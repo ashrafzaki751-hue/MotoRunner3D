@@ -3,3 +3,4 @@
 # Git LFS quota (1GB) is smaller than the total asset size (~1.4GB), so assets
 # are stored as regular Git blobs.
 # See .gitignore for excluded caches/builds/secrets.
+Assets/CoastalDistrict/building_12_optimized.scn filter=lfs diff=lfs merge=lfs -text

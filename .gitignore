@@ -45,4 +45,3 @@ export_credentials.cfg
 # Two oversized source scenes (>100MB, not referenced by any script/scene) are
 # excluded because GitHub rejects regular blobs over 100MB and LFS quota is 1GB.
 Assets/CoastalDistrict/villa_clean.scn
-Assets/CoastalDistrict/building_12_optimized.scn
