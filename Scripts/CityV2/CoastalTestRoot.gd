@@ -1,0 +1,458 @@
+extends Node3D
+
+## Isolated test root for CityV2_CoastalTest.tscn (Phase A: Coastal Environment).
+## Uses CoastalCellBuilder (extending CityCellBuilder) without modifying CityV2/CityV3/TrafficV4.
+
+const CityStreamerV2Script := preload("res://Scripts/CityV2/CityStreamerV2.gd")
+const CoastalCellBuilderScript := preload("res://Scripts/CityV2/CoastalCellBuilder.gd")
+const CoastalDistrictModuleScript := preload("res://Scripts/CityV2/CoastalDistrictModule.gd")
+const CoastalResortVillasScript := preload("res://Scripts/CityV2/CoastalResortVillasModule.gd")
+const AtmosphereSystemScript := preload("res://Scripts/CityV2/CityWorldAtmosphereSystem.gd")
+const ServicesMissionsScript := preload("res://Scripts/CityV2/CityServicesAndMissionsManager.gd")
+const LifeEnhancerScript := preload("res://Scripts/CityV2/CityLifeEnhancer.gd")
+const Task17_24RehabScript := preload("res://Scripts/CityV2/Task17_24_ExperimentalRehab.gd")
+const BikeControllerV2Script := preload("res://Scripts/CityV2/BikeControllerV2.gd")
+const HeroControllerV3Script := preload("res://Scripts/CityV3/HeroControllerV3.gd")
+const HeroStateControllerScript := preload("res://Scripts/CityV3/HeroStateController.gd")
+const CrimeSystemScript := preload("res://Scripts/CityV2/CrimePoliceWeaponSystem.gd")
+const MobileTouchScript := preload("res://Scripts/CityV2/MobileTouchControls.gd")
+const GameFlowUIScript := preload("res://Scripts/CityV2/GameFlowUI.gd")
+const DriveableBoatScript := preload("res://Scripts/CityV2/DriveableBoatV2.gd")
+const DriveableScooterScript := preload("res://Scripts/CityV2/DriveableScooterV2.gd")
+
+@onready var streamer: CityStreamerV2Script = $CityStreamerV2
+@onready var bike: BikeControllerV2Script = $BikeV2
+@onready var hero: HeroControllerV3Script = $HeroV3
+@onready var hero_state: HeroStateControllerScript = $HeroStateController
+@onready var sun: DirectionalLight3D = $DirectionalLight3D
+@onready var hud_label: Label = $HUD/Panel/InfoLabel
+@onready var minimap: Control = $HUD/Minimap
+@onready var focus_anchor: Node3D = $PlayerFocusAnchor
+@onready var traffic_mgr: Node = $TrafficManagerV4
+@onready var ped_mgr: Node = $PedestrianManager
+
+const NO_CAST_DECOR_NAMES := [
+	"Batch_YellowLines", "Batch_WhiteLines", "Batch_StreetLampLEDs",
+	"Batch_SignalGreen", "Batch_SignalRed", "Batch_Benches", "Batch_MetalFurniture",
+	"Batch_Boardwalk", "Batch_Promenade", "Batch_CoastalSand", "Batch_CoastalBollards",
+	"Batch_PromenadeBollards", "Batch_BeachUmbrellas",
+	"Batch_StreetCurbs", "Batch_TactilePaving", "Batch_TrafficSigns", "Batch_ManholesAndDrains", "Batch_HazardCurbs",
+	"Batch_Storefronts", "Batch_Awnings", "Batch_RooftopEquipment", "Batch_BalconyGlass", "Batch_WallACUnits"
+]
+
+var _styled_cells: Dictionary = {}
+var _coastal_district: CoastalDistrictModuleScript = null
+var _resort_villas: CoastalResortVillasScript = null
+var _atmosphere: AtmosphereSystemScript = null
+var _services_missions: ServicesMissionsScript = null
+var _life_enhancer: LifeEnhancerScript = null
+var _task17_24_rehab: Task17_24RehabScript = null
+var prewarm_ms: float = 0.0
+var _hud_speed_lbl: Label = null
+var _hud_fuel_bar: ProgressBar = null
+var _hud_hp_bar: ProgressBar = null
+var _hud_mission_lbl: Label = null
+var _hud_cash_lbl: Label = null
+var _hud_combat_lbl: Label = null
+var _hud_veh_prompt_lbl: Label = null
+var _crime_sys: CrimeSystemScript = null
+var _touch_controls: MobileTouchScript = null
+var _game_ui: GameFlowUIScript = null
+var _boat: DriveableBoatScript = null
+var _scooter: DriveableScooterScript = null
+var _rmb_held: bool = false
+var _last_streamer_loaded_events: int = -1
+var _last_rain_state: int = -1
+var _hud_prompt_timer: float = 0.0
+var _minimap_marker_timer: float = 0.0
+var _bike_cam_yaw: float = 0.0
+var _bike_cam_pitch: float = -0.22
+const BIKE_CAM_SENS_X: float = 0.005
+const BIKE_CAM_SENS_Y: float = 0.004
+const BIKE_CAM_PITCH_MIN: float = -0.75
+const BIKE_CAM_PITCH_MAX: float = 0.35
+const BIKE_CAM_DIST: float = 3.9
+
+func _ready() -> void:
+	if sun:
+		sun.shadow_enabled = true
+		sun.directional_shadow_max_distance = 110.0
+	RenderingServer.directional_shadow_atlas_set_size(1024, false)
+	get_viewport().scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	get_viewport().scaling_3d_scale = 0.85
+
+	streamer.load_radius = 2
+	streamer.unload_radius = 3
+	streamer.max_builds_per_frame = 1
+	streamer.max_build_ms_per_frame = 10.0
+	streamer.initialize(null, CoastalCellBuilderScript.new())
+	streamer.update_streaming(hero.global_position, 25)
+	_apply_shadow_filter_to_new_cells()
+
+	# Task 17.15.2 + 17.16: Mount New Coastal District & Coastal Resort Villas additively
+	_coastal_district = CoastalDistrictModuleScript.new()
+	_coastal_district.name = "NewCoastalDistrict"
+	add_child(_coastal_district)
+
+	_resort_villas = CoastalResortVillasScript.new()
+	_resort_villas.name = "CoastalResortVillas"
+	add_child(_resort_villas)
+
+	# Task 17.17: Living World Systems (Day/Night, Weather, Audio, Services, Missions, Vessels)
+	_atmosphere = AtmosphereSystemScript.new()
+	_atmosphere.name = "CityWorldAtmosphere"
+	add_child(_atmosphere)
+	_atmosphere.setup(sun, $WorldEnvironment)
+
+	_services_missions = ServicesMissionsScript.new()
+	_services_missions.name = "CityServicesAndMissions"
+	add_child(_services_missions)
+	_services_missions.setup(hero, bike)
+
+	_life_enhancer = LifeEnhancerScript.new()
+	_life_enhancer.name = "CityLifeEnhancer"
+	add_child(_life_enhancer)
+	_life_enhancer.setup(traffic_mgr, ped_mgr)
+
+	# Task 17.24 Experimental Integration (reversible additive module)
+	_task17_24_rehab = Task17_24RehabScript.new()
+	_task17_24_rehab.name = "Task17_24_ExperimentalRehab"
+	add_child(_task17_24_rehab)
+
+	# Task 17.24.8: Controlled Downtown mesh pre-warm only (before gameplay)
+	var t_pw := Time.get_ticks_usec()
+	if streamer and streamer.cell_builder and streamer.cell_builder.has_method("prewarm_downtown_meshes"):
+		streamer.cell_builder.prewarm_downtown_meshes()
+	prewarm_ms = float(Time.get_ticks_usec() - t_pw) / 1000.0
+	if hero and hero.camera:
+		hero.camera.far = 1400.0
+	if minimap and minimap.has_method("setup"):
+		minimap.setup(streamer.grid_data)
+	_build_modern_hud()
+
+	_crime_sys = CrimeSystemScript.new()
+	_crime_sys.name = "CrimePoliceWeaponSystem"
+	add_child(_crime_sys)
+	_crime_sys.setup(hero, hero_state, traffic_mgr, _services_missions)
+
+	_boat = DriveableBoatScript.new()
+	_boat.name = "MarinaDriveableBoat"
+	add_child(_boat)
+
+	_scooter = DriveableScooterScript.new()
+	_scooter.name = "CoastalDriveableScooter"
+	_scooter.position = Vector3(-392.0, 0.25, -830.0)
+	add_child(_scooter)
+
+	if hero_state:
+		hero_state.boat = _boat
+		hero_state.scooter = _scooter
+		hero_state._apply_state(HeroStateControllerScript.HeroState.ON_FOOT)
+
+	var hud := get_node_or_null("HUD")
+	if hud:
+		_touch_controls = MobileTouchScript.new()
+		_touch_controls.name = "MobileTouchControls"
+		hud.add_child(_touch_controls)
+
+		_game_ui = GameFlowUIScript.new()
+		_game_ui.name = "GameFlowUI"
+		hud.add_child(_game_ui)
+		_touch_controls.setup(hero, bike, hero_state, _crime_sys, _game_ui)
+		var is_auto_test := get_parent() != get_tree().root
+		_game_ui.setup(hero, bike, hero_state, _services_missions, _crime_sys, _atmosphere, _touch_controls, is_auto_test)
+
+func _build_modern_hud() -> void:
+	var hud := get_node_or_null("HUD")
+	if hud == null:
+		return
+	var card := PanelContainer.new()
+	card.name = "MotoRunnerHUDCard"
+	card.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	card.offset_left = -310.0
+	card.offset_top = -178.0
+	card.offset_right = -18.0
+	card.offset_bottom = -18.0
+
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.06, 0.09, 0.14, 0.84)
+	sb.border_color = Color(0.25, 0.65, 0.95, 0.75)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(10)
+	sb.set_content_margin_all(12)
+	card.add_theme_stylebox_override("panel", sb)
+	hud.add_child(card)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 5)
+	card.add_child(vbox)
+
+	var top_row := HBoxContainer.new()
+	vbox.add_child(top_row)
+	_hud_speed_lbl = Label.new()
+	_hud_speed_lbl.text = "0 km/h"
+	_hud_speed_lbl.add_theme_font_size_override("font_size", 22)
+	_hud_speed_lbl.add_theme_color_override("font_color", Color(0.95, 0.98, 1.0))
+	_hud_speed_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_row.add_child(_hud_speed_lbl)
+
+	_hud_cash_lbl = Label.new()
+	_hud_cash_lbl.text = "250 CR"
+	_hud_cash_lbl.add_theme_font_size_override("font_size", 16)
+	_hud_cash_lbl.add_theme_color_override("font_color", Color(1.0, 0.84, 0.25))
+	top_row.add_child(_hud_cash_lbl)
+
+	var fuel_row := HBoxContainer.new()
+	vbox.add_child(fuel_row)
+	var fl := Label.new(); fl.text = "FUEL "; fl.custom_minimum_size.x = 46
+	fuel_row.add_child(fl)
+	_hud_fuel_bar = ProgressBar.new()
+	_hud_fuel_bar.max_value = 100.0; _hud_fuel_bar.value = 100.0
+	_hud_fuel_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hud_fuel_bar.custom_minimum_size.y = 16
+	fuel_row.add_child(_hud_fuel_bar)
+
+	var hp_row := HBoxContainer.new()
+	vbox.add_child(hp_row)
+	var hl := Label.new(); hl.text = "BIKE "; hl.custom_minimum_size.x = 46
+	hp_row.add_child(hl)
+	_hud_hp_bar = ProgressBar.new()
+	_hud_hp_bar.max_value = 100.0; _hud_hp_bar.value = 100.0
+	_hud_hp_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hud_hp_bar.custom_minimum_size.y = 16
+	hp_row.add_child(_hud_hp_bar)
+
+	_hud_mission_lbl = Label.new()
+	_hud_mission_lbl.text = "Free Ride | [M] Start Mission"
+	_hud_mission_lbl.add_theme_font_size_override("font_size", 13)
+	_hud_mission_lbl.add_theme_color_override("font_color", Color(0.75, 0.90, 1.0))
+	vbox.add_child(_hud_mission_lbl)
+
+	_hud_combat_lbl = Label.new()
+	_hud_combat_lbl.text = "HP:100 | Fists | Wanted: 0"
+	_hud_combat_lbl.add_theme_font_size_override("font_size", 12)
+	_hud_combat_lbl.add_theme_color_override("font_color", Color(0.95, 0.72, 0.45))
+	vbox.add_child(_hud_combat_lbl)
+
+	var hint := Label.new()
+	hint.text = "[F] Bike  [E] Interact  [L] Lights  [T] Time  [U] Weather"
+	hint.add_theme_font_size_override("font_size", 11)
+	hint.add_theme_color_override("font_color", Color(0.65, 0.72, 0.80))
+	vbox.add_child(hint)
+
+	_hud_veh_prompt_lbl = Label.new()
+	_hud_veh_prompt_lbl.name = "VehicleInteractPrompt"
+	_hud_veh_prompt_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hud_veh_prompt_lbl.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_hud_veh_prompt_lbl.offset_top = -185.0
+	_hud_veh_prompt_lbl.offset_bottom = -155.0
+	_hud_veh_prompt_lbl.add_theme_font_size_override("font_size", 18)
+	_hud_veh_prompt_lbl.add_theme_color_override("font_color", Color(1.0, 0.94, 0.45))
+	_hud_veh_prompt_lbl.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0))
+	_hud_veh_prompt_lbl.add_theme_constant_override("outline_size", 4)
+	_hud_veh_prompt_lbl.visible = false
+	hud.add_child(_hud_veh_prompt_lbl)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_rmb_held = false
+		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+var _bike_touch_index: int = -1
+const BIKE_TOUCH_SENS_X: float = 0.0050
+const BIKE_TOUCH_SENS_Y: float = 0.0040
+
+func _unhandled_input(event: InputEvent) -> void:
+	# Global Mouse Capture on click during active gameplay (Esc is owned by GameFlowUI Pause)
+	if _game_ui and _game_ui.game_started and not _game_ui.is_paused:
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+	var on_bike := hero_state != null and hero_state.state == HeroStateControllerScript.HeroState.ON_BIKE
+	if not on_bike:
+		_bike_touch_index = -1
+		return
+
+	# Touch orbit camera on bike (right 55% of screen)
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			var vp_size := get_viewport().get_visible_rect().size
+			if _bike_touch_index == -1 and event.position.x >= vp_size.x * 0.45:
+				_bike_touch_index = event.index
+				get_viewport().set_input_as_handled()
+				return
+		else:
+			if event.index == _bike_touch_index:
+				_bike_touch_index = -1
+				get_viewport().set_input_as_handled()
+				return
+
+	if event is InputEventScreenDrag and event.index == _bike_touch_index:
+		_bike_cam_yaw -= event.relative.x * BIKE_TOUCH_SENS_X
+		_bike_cam_pitch = clampf(_bike_cam_pitch - event.relative.y * BIKE_TOUCH_SENS_Y, BIKE_CAM_PITCH_MIN, BIKE_CAM_PITCH_MAX)
+		get_viewport().set_input_as_handled()
+		return
+
+	if event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_RIGHT:
+			_rmb_held = event.pressed
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if event.pressed else Input.MOUSE_MODE_VISIBLE
+			return
+		elif event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			return
+	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		_rmb_held = false
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		return
+	if event is InputEventMouseMotion:
+		_bike_cam_yaw -= event.relative.x * BIKE_CAM_SENS_X
+		_bike_cam_pitch = clampf(_bike_cam_pitch - event.relative.y * BIKE_CAM_SENS_Y, BIKE_CAM_PITCH_MIN, BIKE_CAM_PITCH_MAX)
+
+func _process(_delta: float) -> void:
+	var on_bike := hero_state != null and hero_state.state == HeroStateControllerScript.HeroState.ON_BIKE
+	if on_bike and bike and bike.chase_cam:
+		var pivot_local := Vector3(0.0, 1.25, 0.0)
+		var cam_rot := Basis(Vector3.UP, _bike_cam_yaw) * Basis(Vector3.RIGHT, _bike_cam_pitch)
+		var cam_offset := cam_rot * Vector3(0.0, 0.0, BIKE_CAM_DIST)
+		var pivot_world := bike.to_global(pivot_local)
+		var desired_world := bike.to_global(pivot_local + cam_offset)
+		var space := get_world_3d().direct_space_state
+		var q := PhysicsRayQueryParameters3D.create(pivot_world, desired_world, 1)
+		q.exclude = [bike.get_rid()]
+		if hero:
+			q.exclude.append(hero.get_rid())
+		var hit := space.intersect_ray(q)
+		if not hit.is_empty():
+			var hit_pos: Vector3 = hit["position"]
+			var safe_dir := (hit_pos - pivot_world)
+			var dist := maxf(safe_dir.length() - 0.30, 0.9)
+			desired_world = pivot_world + safe_dir.normalized() * dist
+		bike.chase_cam.global_position = bike.chase_cam.global_position.lerp(desired_world, clampf(14.0 * _delta, 0.0, 1.0))
+		bike.chase_cam.look_at(pivot_world, Vector3.UP)
+
+	var focus_pos := hero.global_position
+	if on_bike and bike:
+		focus_pos = bike.global_position
+	elif hero_state and hero_state.state == HeroStateControllerScript.HeroState.ON_CAR and is_instance_valid(hero_state.active_car):
+		focus_pos = hero_state.active_car.global_position
+	elif hero_state and hero_state.state == HeroStateControllerScript.HeroState.ON_SCOOTER and is_instance_valid(_scooter):
+		focus_pos = _scooter.global_position
+	elif hero_state and hero_state.state == HeroStateControllerScript.HeroState.ON_BOAT and is_instance_valid(_boat):
+		focus_pos = _boat.global_position
+	if focus_anchor:
+		focus_anchor.global_position = focus_pos
+	streamer.update_streaming(focus_pos)
+	if streamer.total_loaded_events != _last_streamer_loaded_events:
+		_last_streamer_loaded_events = streamer.total_loaded_events
+		_apply_shadow_filter_to_new_cells()
+	if _coastal_district != null:
+		_coastal_district.update_distance_culling(focus_pos)
+	if _resort_villas != null:
+		_resort_villas.update_distance_culling(focus_pos)
+	if _task17_24_rehab != null:
+		_task17_24_rehab.update_distance_culling(focus_pos)
+	if _atmosphere != null:
+		_atmosphere.update_listener_position(focus_pos)
+		var night_now: bool = _atmosphere.is_night() if _atmosphere.has_method("is_night") else false
+		var rain_now: bool = (_atmosphere.weather == 2)
+		if bike and bike.has_method("set_headlight_enabled"):
+			if bike.headlight_on != night_now and not Input.is_key_pressed(KEY_L):
+				bike.set_headlight_enabled(night_now)
+		var rain_int: int = 1 if rain_now else 0
+		if rain_int != _last_rain_state:
+			_last_rain_state = rain_int
+			if streamer and streamer.cell_builder and streamer.cell_builder.has_method("set_rain_wetness"):
+				streamer.cell_builder.set_rain_wetness(rain_now)
+			var ocean := get_node_or_null("OceanHorizonV2")
+			if ocean and ocean.has_method("set_atmosphere_state"):
+				ocean.set_atmosphere_state(night_now, rain_now)
+
+	if minimap and minimap.has_method("update_player"):
+		var facing_yaw: float = bike.rotation.y if on_bike else (hero.model_root.rotation.y if hero and hero.model_root else 0.0)
+		_minimap_marker_timer -= _delta
+		if _minimap_marker_timer <= 0.0:
+			_minimap_marker_timer = 0.25
+			if _services_missions and minimap.has_method("set_markers"):
+				var minfo: Dictionary = _services_missions.get_active_mission_info()
+				minimap.set_markers(_services_missions.get_station_positions(), bool(minfo.get("active", false)), minfo.get("target", Vector3.ZERO))
+		minimap.update_player(focus_pos, facing_yaw)
+
+	_hud_prompt_timer -= _delta
+	if _hud_prompt_timer <= 0.0:
+		_hud_prompt_timer = 0.08
+		if _hud_veh_prompt_lbl and hero_state:
+			var vp_txt: String = hero_state.get_nearest_interact_prompt()
+			_hud_veh_prompt_lbl.text = vp_txt
+			_hud_veh_prompt_lbl.visible = (vp_txt != "")
+
+	if _hud_speed_lbl and _services_missions:
+		var spd_kmh_card: int = 0
+		if on_bike and bike:
+			spd_kmh_card = int(round(bike.get_speed_kmh()))
+		elif hero_state and hero_state.state == HeroStateControllerScript.HeroState.ON_CAR and is_instance_valid(hero_state.active_car):
+			spd_kmh_card = int(round(hero_state.active_car.get_speed_kmh()))
+			_hud_mission_lbl.text = hero_state.active_car.get_interactive_hud_text()
+		elif hero:
+			spd_kmh_card = int(round(Vector2(hero.velocity.x, hero.velocity.z).length() * 3.6))
+		_hud_speed_lbl.text = "%d km/h  [%s]" % [spd_kmh_card, hero_state.get_state_name() if hero_state else "FOOT"]
+		_hud_cash_lbl.text = "%d CR" % _services_missions.get_cash()
+		_hud_fuel_bar.value = _services_missions.get_fuel_pct()
+		_hud_hp_bar.value = _services_missions.get_bike_hp()
+		var mi: Dictionary = _services_missions.get_active_mission_info()
+		if bool(mi.get("active", false)):
+			_hud_mission_lbl.text = "%s (%d/%d) — %dm" % [mi["title"], mi["step"], mi["total"], mi["dist"]]
+		else:
+			_hud_mission_lbl.text = "Free Ride | %d Missions Done | [M] Next" % _services_missions.get_completed_missions()
+		if _hud_combat_lbl and _crime_sys:
+			var stars := "*".repeat(_crime_sys.wanted_level) if _crime_sys.wanted_level > 0 else "0"
+			_hud_combat_lbl.text = "HP:%d | %s | Wanted:%s" % [int(_crime_sys.player_hp), _crime_sys.get_weapon_hud_text(), stars]
+
+	if hud_label and hero and bike and hero_state:
+		var gx_gz: Vector2i = streamer.grid_data.world_to_cell(focus_pos)
+		var spd_kmh: int = int(round(bike.get_speed_kmh())) if on_bike else int(round(Vector2(hero.velocity.x, hero.velocity.z).length() * 3.6))
+		var sprint_tag: String = " [SPRINT]" if (not on_bike and Input.is_key_pressed(KEY_SHIFT) and spd_kmh > 13) else ""
+		var car_cnt: int = traffic_mgr._pool.size() if (traffic_mgr and "_pool" in traffic_mgr) else 0
+		var ped_cnt: int = ped_mgr.get_active_count() if (ped_mgr and ped_mgr.has_method("get_active_count")) else 0
+		var atm_tag := "%s %s" % [_atmosphere.get_time_string(), _atmosphere.get_weather_name()] if _atmosphere else ""
+		var msn_tag := _services_missions.get_mission_hud_text() if _services_missions else ""
+		hud_label.text = "%s | (%d,%d) | %d km/h%s | Cars:%d Peds:%d | %s | FPS:%d\n%s" % [
+			hero_state.get_state_name(),
+			gx_gz.x, gx_gz.y,
+			spd_kmh, sprint_tag, car_cnt, ped_cnt, atm_tag,
+			int(Engine.get_frames_per_second()),
+			msn_tag
+		]
+
+func _apply_shadow_filter_to_new_cells() -> void:
+	for cell_node in streamer.get_children():
+		var id := cell_node.get_instance_id()
+		if _styled_cells.has(id):
+			continue
+		_styled_cells[id] = true
+		for ch in cell_node.get_children():
+			if ch is MeshInstance3D and NO_CAST_DECOR_NAMES.has(ch.name):
+				ch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func _exit_tree() -> void:
+	TrafficVehicleV4._shared_brake_mat = null
+	ArchitectureTextureGenerator._cached_storefront_mat = null
+	ArchitectureTextureGenerator._cached_awning_mat = null
+	ArchitectureTextureGenerator._cached_roof_equip_mat = null
+	ArchitectureTextureGenerator._cached_travertine_mat = null
+	ArchitectureTextureGenerator._cached_balcony_glass_mat = null
+	ArchitectureTextureGenerator._cached_wall_ac_mat = null
+	InteriorTextureGenerator._cached_atlas_mat = null
+	InteriorTextureGenerator._cached_door_glass_mat = null
+	InteriorTextureGenerator._cached_interior_wood_mat = null
+	InteriorTextureGenerator._cached_interior_metal_mat = null
+	InteriorTextureGenerator._cached_wall_plaster_mat = null
+	InteriorTextureGenerator._cached_sign_mats.clear()
+	InteriorTextureGenerator._cached_blade_mats.clear()
+	StreetTextureGenerator._cached_sign_mat = null
+	StreetTextureGenerator._cached_manhole_mat = null
+	StreetTextureGenerator._cached_curb_mat = null
+	StreetTextureGenerator._cached_tactile_mat = null
+	StreetTextureGenerator._cached_hazard_mat = null

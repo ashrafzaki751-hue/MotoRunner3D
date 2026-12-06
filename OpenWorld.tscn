@@ -1,0 +1,69 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://Scripts/OpenWorldStreamer.gd" id="1_streamer"]
+[ext_resource type="PackedScene" path="res://Assets/Bike/bike.glb" id="2_bike"]
+[ext_resource type="Script" path="res://Scripts/OpenWorldPreviewCam.gd" id="3_cam"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_ow"]
+sky_top_color = Color(0.14, 0.34, 0.68, 1)
+sky_horizon_color = Color(0.92, 0.72, 0.52, 1)
+ground_bottom_color = Color(0.18, 0.20, 0.22, 1)
+ground_horizon_color = Color(0.85, 0.68, 0.52, 1)
+sun_angle_max = 18.0
+sun_curve = 0.08
+
+[sub_resource type="Sky" id="Sky_ow"]
+sky_material = SubResource("ProceduralSkyMaterial_ow")
+
+[sub_resource type="Environment" id="Environment_ow"]
+background_mode = 2
+sky = SubResource("Sky_ow")
+ambient_light_source = 3
+ambient_light_sky_contribution = 0.75
+tonemap_mode = 3
+tonemap_exposure = 1.05
+glow_enabled = true
+glow_intensity = 0.25
+glow_bloom = 0.06
+fog_enabled = true
+fog_mode = 1
+fog_light_color = Color(0.82, 0.73, 0.64, 1)
+fog_density = 0.0022
+fog_depth_begin = 140.0
+fog_depth_end = 420.0
+
+[node name="OpenWorld" type="Node3D"]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_ow")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.819152, -0.242362, 0.519837, 0, 0.906308, 0.422618, -0.573576, -0.346189, 0.742404, 0, 80, 0)
+light_color = Color(1, 0.90, 0.76, 1)
+light_energy = 1.35
+shadow_enabled = true
+shadow_bias = 0.05
+shadow_opacity = 0.65
+directional_shadow_mode = 0
+directional_shadow_max_distance = 130.0
+
+[node name="OpenWorldStreamer" type="Node3D" parent="."]
+script = ExtResource("1_streamer")
+focus_node_path = NodePath("../CameraMarker")
+active_radius = 2
+lod_radius = 4
+
+[node name="BikeSpawn" type="Marker3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -50, 0.1, -50)
+
+[node name="BikePreview" parent="BikeSpawn" instance=ExtResource("2_bike")]
+transform = Transform3D(0.008, 0, 0, 0, 0.008, 0, 0, 0, 0.008, 0, 0, 0)
+
+[node name="CameraMarker" type="Marker3D" parent="."]
+transform = Transform3D(0.990268, -0.024184, 0.137043, 0, 0.984808, 0.173648, -0.139173, -0.171958, 0.975224, -46, 7.5, -14)
+script = ExtResource("3_cam")
+
+[node name="Camera3D" type="Camera3D" parent="CameraMarker"]
+current = true
+fov = 62.0
+far = 1200.0

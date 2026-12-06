@@ -1,0 +1,6 @@
+[gd_scene format=3 uid="uid://cetdl8jarhjqt"]
+
+[ext_resource type="Script" path="res://Scripts/DesertChunk.gd" id="1_script"]
+
+[node name="CityChunk" type="Node3D" unique_id=621209018]
+script = ExtResource("1_script")

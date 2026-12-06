@@ -1,0 +1,852 @@
+class_name TrafficVehicleV4
+extends TrafficVehicleV3
+
+## Extends TrafficVehicleV3 with:
+## - Proportional headway following distance (smooth braking & acceleration)
+## - Yellow-light stopping-distance decision via TrafficLightControllerV4
+## - Cornering speed reduction & lane-keeping
+## - Active/Standby pool flag for gradual density scaling
+## - Prepared Service & Emergency role profiles (with emergency dispatch reserved for future phase)
+
+const FleetRegistry := preload("res://Scripts/CityV2/VehicleFleetRegistry.gd")
+const InteriorFX := preload("res://Scripts/CityV2/VehicleInteriorAndFX.gd")
+const WHEEL_NAMES := ["wheel-front-left", "wheel-front-right", "wheel-back-left", "wheel-back-right"]
+
+var is_active: bool = true
+var wheel_radius: float = 0.34
+var _wheel_nodes: Array[Node3D] = []
+var wheel_spin_accum: float = 0.0
+var _desired_speed_limit: float = -1.0
+var _yellow_decided_clear: bool = false
+var _last_sig_cell: Vector2i = Vector2i(-1, -1)
+var _spawn_age: float = 0.0
+var _rb_wait_timer: float = 0.0
+var _rb_creep_timer: float = 0.0
+var ped_collision_logs: Array[String] = []
+var max_zero_speed_streak: float = 0.0
+var _cur_zero_speed_streak: float = 0.0
+var _prev_speed: float = 0.0
+var _brake_lights: Node3D = null
+static var _shared_brake_mat: StandardMaterial3D = null
+
+# Hijacking, Player-Driving & Category Physics
+var vehicle_category: String = "sedan"
+var vehicle_display_name: String = "Sedan"
+var is_motorcycle: bool = false
+var has_npc_driver: bool = true
+var is_player_controlled: bool = false
+var is_parked_empty: bool = false
+var player_max_speed: float = 28.0
+var player_accel: float = 14.0
+var player_brake: float = 28.0
+var player_turn_rate: float = 2.0
+var cam_distance: float = 5.4
+var driver_door_offset: Vector3 = Vector3(-1.35, 0.0, 0.15)
+var _seat_local_offset: Vector3 = Vector3(-0.34, 0.52, 0.05)
+var touch_throttle: float = 0.0
+var touch_steer: float = 0.0
+var touch_brake: bool = false
+var use_auto_input: bool = false
+var auto_throttle: float = 0.0
+var auto_steer: float = 0.0
+var auto_brake: bool = false
+
+# Interior Cockpit & Interactive Vehicle Functions
+var _cockpit: Dictionary = {}
+var _cockpit_cat: String = ""
+var engine_on: bool = true
+var headlight_mode: int = 0 # 0=OFF, 1=LOW, 2=HIGH
+var blinker_mode: int = 0   # 0=OFF, -1=LEFT, 1=RIGHT
+var radio_mode: int = 0     # 0=OFF, 1=Synth Cruise, 2=Coastal FM
+var horn_active_timer: float = 0.0
+var _blinker_timer: float = 0.0
+var _blinker_lit: bool = false
+var _horn_player: AudioStreamPlayer = null
+var _radio_player: AudioStreamPlayer = null
+var _key_prev: Dictionary = {}
+
+func set_category_from_path(glb_path: String) -> void:
+	var low := glb_path.to_lower()
+	if "police" in low:
+		vehicle_category = "police"; vehicle_display_name = "Police Cruiser"
+		player_max_speed = 35.0; player_accel = 17.5; player_brake = 32.0; player_turn_rate = 2.2; cam_distance = 5.6
+	elif "ambulance" in low:
+		vehicle_category = "ambulance"; vehicle_display_name = "Ambulance"
+		player_max_speed = 27.0; player_accel = 11.5; player_brake = 24.0; player_turn_rate = 1.7; cam_distance = 6.4
+	elif "firetruck" in low:
+		vehicle_category = "truck"; vehicle_display_name = "Fire Truck"
+		player_max_speed = 24.0; player_accel = 9.0; player_brake = 21.0; player_turn_rate = 1.45; cam_distance = 7.4
+	elif "sports" in low:
+		vehicle_category = "sports"; vehicle_display_name = "Sports Car"
+		player_max_speed = 38.0; player_accel = 19.5; player_brake = 34.0; player_turn_rate = 2.35; cam_distance = 5.2
+	elif "suv" in low:
+		vehicle_category = "suv"; vehicle_display_name = "SUV"
+		player_max_speed = 28.0; player_accel = 13.0; player_brake = 26.0; player_turn_rate = 1.85; cam_distance = 5.8
+	elif "taxi" in low:
+		vehicle_category = "taxi"; vehicle_display_name = "City Taxi"
+		player_max_speed = 29.0; player_accel = 14.5; player_brake = 28.0; player_turn_rate = 2.05; cam_distance = 5.4
+	elif "truck" in low or "delivery" in low or "garbage" in low:
+		vehicle_category = "truck"; vehicle_display_name = "Heavy Truck"
+		player_max_speed = 22.0; player_accel = 8.5; player_brake = 20.0; player_turn_rate = 1.45; cam_distance = 7.0
+	elif "van" in low:
+		vehicle_category = "suv"; vehicle_display_name = "Utility Van"
+		player_max_speed = 25.0; player_accel = 11.0; player_brake = 24.0; player_turn_rate = 1.75; cam_distance = 6.0
+	else:
+		vehicle_category = "sedan"; vehicle_display_name = "Sedan"
+		player_max_speed = 29.0; player_accel = 14.5; player_brake = 28.0; player_turn_rate = 2.0; cam_distance = 5.4
+
+func is_occupied_by_npc() -> bool:
+	return has_npc_driver and not is_player_controlled
+
+func get_driver_door_world_pos() -> Vector3:
+	return global_transform * driver_door_offset
+
+func apply_fleet_category(cat: String, rng: RandomNumberGenerator) -> void:
+	is_motorcycle = false
+	var spec: Dictionary = FleetRegistry.get_car_spec(cat)
+	vehicle_category = cat
+	vehicle_display_name = str(spec["name"])
+	role = int(spec["role"])
+	player_max_speed = float(spec["max_spd"])
+	player_accel = float(spec["accel"])
+	player_brake = float(spec["brake"])
+	player_turn_rate = float(spec["turn"])
+	cam_distance = float(spec["cam"])
+	driver_door_offset = spec["door"]
+	_seat_local_offset = spec["seat"]
+	cruise_speed = clampf(player_max_speed * 0.45, 9.5, 16.0)
+	accel_rate = clampf(player_accel * 0.65, 6.5, 12.5)
+
+	var col_sz: Vector3 = spec["col"]
+	for ch in get_children():
+		if ch is CollisionShape3D and ch.shape is BoxShape3D:
+			(ch.shape as BoxShape3D).size = col_sz
+			ch.position = Vector3(0.0, col_sz.y * 0.5 + 0.05, 0.0)
+			break
+	if front_ray:
+		front_ray.position = Vector3(0.0, 0.85, -(col_sz.z * 0.5 + 0.2))
+
+	if model_root:
+		for ch in model_root.get_children():
+			ch.queue_free()
+		var vis := FleetRegistry.build_normalized_vehicle(cat, false, rng, true)
+		model_root.add_child(vis)
+		_wheel_nodes.clear()
+		_collect_wheel_nodes(model_root)
+		_setup_brake_lights()
+
+static var _ai_rider_jacket_mats: Array[StandardMaterial3D] = []
+static var _ai_rider_helmet_mats: Array[StandardMaterial3D] = []
+static var _ai_rider_torso_mesh: BoxMesh = null
+static var _ai_rider_head_mesh: SphereMesh = null
+
+func apply_bike_category(cat: String, rng: RandomNumberGenerator) -> void:
+	is_motorcycle = true
+	var spec: Dictionary = FleetRegistry.get_bike_spec(cat)
+	vehicle_category = cat
+	vehicle_display_name = str(spec["name"])
+	role = 0
+	player_max_speed = float(spec["max_spd"])
+	player_accel = float(spec["accel"])
+	player_brake = 28.0
+	player_turn_rate = float(spec["turn"])
+	cam_distance = 3.8
+	driver_door_offset = Vector3(-1.1, 0.0, 0.0)
+	_seat_local_offset = Vector3(0.0, 0.85, 0.0)
+	cruise_speed = clampf(player_max_speed * 0.50, 11.0, 17.5)
+	accel_rate = clampf(player_accel * 0.70, 7.5, 13.5)
+
+	var col_sz := Vector3(0.85, 1.25, 2.20)
+	for ch in get_children():
+		if ch is CollisionShape3D and ch.shape is BoxShape3D:
+			(ch.shape as BoxShape3D).size = col_sz
+			ch.position = Vector3(0.0, col_sz.y * 0.5 + 0.05, 0.0)
+			break
+	if front_ray:
+		front_ray.position = Vector3(0.0, 0.75, -1.25)
+
+	if model_root:
+		for ch in model_root.get_children():
+			ch.queue_free()
+		var vis := FleetRegistry.build_normalized_vehicle(cat, true, rng, false)
+		model_root.add_child(vis)
+		_attach_ai_rider(model_root, cat, rng)
+		_wheel_nodes.clear()
+		_collect_wheel_nodes(model_root)
+		_setup_brake_lights()
+
+func _attach_ai_rider(parent_node: Node3D, cat: String, rng: RandomNumberGenerator) -> void:
+	if _ai_rider_torso_mesh == null:
+		_ai_rider_torso_mesh = BoxMesh.new()
+		_ai_rider_torso_mesh.size = Vector3(0.40, 0.54, 0.24)
+		_ai_rider_head_mesh = SphereMesh.new()
+		_ai_rider_head_mesh.radius = 0.14
+		_ai_rider_head_mesh.height = 0.28
+		for jc in [Color(0.14, 0.16, 0.20), Color(0.55, 0.14, 0.14), Color(0.16, 0.34, 0.58), Color(0.24, 0.22, 0.18)]:
+			var jm := StandardMaterial3D.new()
+			jm.albedo_color = jc; jm.roughness = 0.65
+			_ai_rider_jacket_mats.append(jm)
+		for hc in [Color(0.92, 0.92, 0.94), Color(0.12, 0.12, 0.14), Color(0.82, 0.18, 0.16)]:
+			var hm := StandardMaterial3D.new()
+			hm.albedo_color = hc; hm.roughness = 0.25; hm.metallic = 0.35
+			_ai_rider_helmet_mats.append(hm)
+	var rider := Node3D.new()
+	rider.name = "AIRiderVisual"
+	var torso := MeshInstance3D.new()
+	torso.mesh = _ai_rider_torso_mesh
+	torso.material_override = _ai_rider_jacket_mats[2 if cat == "police_bike" else (rng.randi() % _ai_rider_jacket_mats.size())]
+	torso.position = Vector3(0.0, 1.05, 0.08)
+	torso.rotation_degrees.x = -16.0
+	torso.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	torso.visibility_range_end = 95.0
+	rider.add_child(torso)
+	var helmet := MeshInstance3D.new()
+	helmet.mesh = _ai_rider_head_mesh
+	helmet.material_override = _ai_rider_helmet_mats[0 if cat == "police_bike" else (rng.randi() % _ai_rider_helmet_mats.size())]
+	helmet.position = Vector3(0.0, 1.44, 0.0)
+	helmet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	helmet.visibility_range_end = 95.0
+	rider.add_child(helmet)
+	parent_node.add_child(rider)
+
+func get_seat_world_pos() -> Vector3:
+	return global_transform * _seat_local_offset
+
+func eject_npc_driver() -> String:
+	var reaction := "FLEE"
+	if vehicle_category == "police":
+		reaction = "RESIST"
+	elif vehicle_category == "sports" or vehicle_category == "suv":
+		reaction = "RESIST" if (vehicle_id % 3 == 0) else "FLEE"
+	has_npc_driver = false
+	current_speed = 0.0
+	velocity = Vector3.ZERO
+	return reaction
+
+func ensure_cockpit_built() -> void:
+	if is_motorcycle:
+		return
+	if not _cockpit.is_empty() and _cockpit_cat == vehicle_category and is_instance_valid(_cockpit.get("rig")):
+		return
+	_cockpit = InteriorFX.build_car_cockpit(self, FleetRegistry.get_car_spec(vehicle_category))
+	_cockpit_cat = vehicle_category
+	_apply_headlight_visuals()
+
+func set_door_open_amount(t: float) -> void:
+	ensure_cockpit_built()
+	var dp: Node3D = _cockpit.get("door_pivot", null)
+	if dp and is_instance_valid(dp):
+		dp.visible = (t > 0.02)
+		dp.rotation_degrees.y = lerpf(0.0, -62.0, clampf(t, 0.0, 1.0))
+
+func get_cockpit_cam_world_transform() -> Transform3D:
+	var eye_local := _seat_local_offset + Vector3(0.0, 0.56, -0.22)
+	var eye_world := global_transform * eye_local
+	var fwd := -global_transform.basis.z
+	var look_pt := eye_world + fwd * 8.0 + Vector3(0.0, -0.08, 0.0)
+	return Transform3D(Basis.looking_at(look_pt - eye_world, Vector3.UP), eye_world)
+
+func set_interior_cam_active(active: bool) -> void:
+	for sb in _cockpit.get("seat_backs", []):
+		if is_instance_valid(sb):
+			sb.visible = not active
+
+func toggle_engine() -> bool:
+	engine_on = not engine_on
+	if not engine_on and _radio_player:
+		_radio_player.stop()
+	elif engine_on and radio_mode > 0:
+		_update_radio_audio()
+	return engine_on
+
+func cycle_headlights() -> int:
+	headlight_mode = (headlight_mode + 1) % 3
+	_apply_headlight_visuals()
+	return headlight_mode
+
+func _apply_headlight_visuals() -> void:
+	if _cockpit.is_empty():
+		return
+	var mat := InteriorFX._mat_headlight_off
+	if headlight_mode == 1: mat = InteriorFX._mat_headlight_low
+	elif headlight_mode == 2: mat = InteriorFX._mat_headlight_high
+	for hm in _cockpit.get("hl_meshes", []):
+		if is_instance_valid(hm):
+			hm.material_override = mat
+	var spot: SpotLight3D = _cockpit.get("hl_spot", null)
+	if spot and is_instance_valid(spot):
+		spot.visible = (headlight_mode > 0)
+		spot.light_energy = 2.2 if headlight_mode == 1 else (5.0 if headlight_mode == 2 else 0.0)
+		spot.spot_range = 28.0 if headlight_mode == 1 else 48.0
+
+func toggle_blinker(dir: int) -> int:
+	blinker_mode = 0 if blinker_mode == dir else dir
+	_blinker_timer = 0.0
+	_blinker_lit = (blinker_mode != 0)
+	_apply_blinker_visuals()
+	return blinker_mode
+
+func _apply_blinker_visuals() -> void:
+	if _cockpit.is_empty():
+		return
+	for lm in _cockpit.get("left_blinkers", []):
+		if is_instance_valid(lm):
+			lm.material_override = InteriorFX._mat_blinker_on if (_blinker_lit and blinker_mode == -1) else InteriorFX._mat_blinker_off
+	for rm in _cockpit.get("right_blinkers", []):
+		if is_instance_valid(rm):
+			rm.material_override = InteriorFX._mat_blinker_on if (_blinker_lit and blinker_mode == 1) else InteriorFX._mat_blinker_off
+
+func sound_horn() -> void:
+	horn_active_timer = 0.35
+	if _horn_player == null:
+		_horn_player = AudioStreamPlayer.new()
+		_horn_player.stream = InteriorFX.get_horn_stream()
+		_horn_player.volume_db = -6.0
+		add_child(_horn_player)
+	_horn_player.play()
+
+func cycle_radio() -> int:
+	radio_mode = (radio_mode + 1) % 3
+	_update_radio_audio()
+	return radio_mode
+
+func _update_radio_audio() -> void:
+	if radio_mode == 0 or not engine_on:
+		if _radio_player:
+			_radio_player.stop()
+		return
+	if _radio_player == null:
+		_radio_player = AudioStreamPlayer.new()
+		_radio_player.volume_db = -12.0
+		add_child(_radio_player)
+	_radio_player.stream = InteriorFX.get_radio_stream(radio_mode - 1)
+	_radio_player.play()
+
+func get_interactive_hud_text() -> String:
+	var eng := "ON" if engine_on else "OFF"
+	var lgt := "OFF" if headlight_mode == 0 else ("LOW" if headlight_mode == 1 else "HIGH")
+	var sig := "--" if blinker_mode == 0 else ("LEFT" if blinker_mode == -1 else "RIGHT")
+	var rad := "OFF" if radio_mode == 0 else ("SynthFM" if radio_mode == 1 else "CoastFM")
+	var hrn := " [HORN!]" if horn_active_timer > 0.0 else ""
+	return "Eng:%s | Lights:%s | Sig:%s | Radio:%s%s\n[V] Cam [K] Eng [L] Lights [Z/X] Sig [H] Horn [R] Radio" % [eng, lgt, sig, rad, hrn]
+
+func enter_player_control() -> void:
+	is_player_controlled = true
+	is_parked_empty = false
+	has_npc_driver = false
+	_cached_must_yield = false
+	engine_on = true
+	current_speed = 0.0
+	velocity = Vector3.ZERO
+	ensure_cockpit_built()
+	set_door_open_amount(0.0)
+
+func exit_player_control() -> void:
+	is_player_controlled = false
+	is_parked_empty = true
+	has_npc_driver = false
+	use_auto_input = false
+	auto_throttle = 0.0
+	auto_steer = 0.0
+	auto_brake = false
+	touch_throttle = 0.0
+	touch_steer = 0.0
+	touch_brake = false
+	current_speed = 0.0
+	velocity = Vector3.ZERO
+	if _radio_player:
+		_radio_player.stop()
+
+func get_speed_kmh() -> float:
+	return absf(current_speed) * 3.6
+
+func set_visual_scene(packed: PackedScene, model_scale: float = 1.0, yaw_offset_deg: float = 180.0) -> void:
+	super.set_visual_scene(packed, model_scale, yaw_offset_deg)
+	_wheel_nodes.clear()
+	_collect_wheel_nodes(model_root)
+	_setup_brake_lights()
+
+func _setup_brake_lights() -> void:
+	if _brake_lights and is_instance_valid(_brake_lights):
+		_brake_lights.queue_free()
+	if model_root == null:
+		return
+	if _shared_brake_mat == null:
+		_shared_brake_mat = StandardMaterial3D.new()
+		_shared_brake_mat.albedo_color = Color(1.0, 0.15, 0.10)
+		_shared_brake_mat.emission_enabled = true
+		_shared_brake_mat.emission = Color(1.0, 0.10, 0.06)
+		_shared_brake_mat.emission_energy_multiplier = 3.0
+	_brake_lights = Node3D.new()
+	_brake_lights.name = "BrakeLights"
+	var bm := BoxMesh.new()
+	if is_motorcycle:
+		bm.size = Vector3(0.14, 0.08, 0.05)
+		var mi := MeshInstance3D.new()
+		mi.mesh = bm
+		mi.material_override = _shared_brake_mat
+		mi.position = Vector3(0.0, 0.72, 0.95)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_brake_lights.add_child(mi)
+	else:
+		bm.size = Vector3(0.24, 0.11, 0.06)
+		for sx in [-0.62, 0.62]:
+			var mi := MeshInstance3D.new()
+			mi.mesh = bm
+			mi.material_override = _shared_brake_mat
+			mi.position = Vector3(sx, 0.62, 1.98)
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_brake_lights.add_child(mi)
+	_brake_lights.visible = false
+	add_child(_brake_lights)
+
+func _collect_wheel_nodes(node: Node) -> void:
+	if node == null:
+		return
+	if node is Node3D and WHEEL_NAMES.has(node.name):
+		_wheel_nodes.append(node)
+	for ch in node.get_children():
+		_collect_wheel_nodes(ch)
+
+func set_active_in_pool(active: bool) -> void:
+	is_active = active
+	visible = active
+	set_physics_process(active)
+	if not active:
+		current_speed = 0.0
+		velocity = Vector3.ZERO
+		position = Vector3(0.0, -60.0, 0.0)
+
+## Overrides V3 AI slice with proportional headway, yellow-light decision, and roundabout safety.
+func evaluate_ai_slice(grid: CityGridData, signals: TrafficLightController, peds: Array, all_vehicles: Array, bike_pos: Vector3) -> void:
+	if not is_active or is_player_controlled or is_parked_empty or waypoints.is_empty() or grid == null:
+		_cached_must_yield = false
+		_desired_speed_limit = -1.0
+		return
+
+	if global_position.distance_squared_to(bike_pos) > 25600.0:
+		_cached_must_yield = false
+		_desired_speed_limit = -1.0
+		return
+
+	var must_stop := false
+	var speed_cap := cruise_speed
+	var cell := grid.get_cell(current_cell.x, current_cell.y)
+	var fwd := -global_transform.basis.z
+	fwd.y = 0.0
+	if fwd.length_squared() > 0.001:
+		fwd = fwd.normalized()
+
+	if current_cell != _last_sig_cell:
+		_last_sig_cell = current_cell
+		_yellow_decided_clear = false
+
+	# 1. Traffic light behavior (Red stop, Green go, Yellow stopping-distance decision)
+	if cell != null and (cell.feature == CityGridData.RoadFeature.CROSSROAD or cell.feature == CityGridData.RoadFeature.T_JUNCTION):
+		var center := grid.cell_to_world_center(cell.gx, cell.gz)
+		var dist_center := Vector2(global_position.x - center.x, global_position.z - center.z).length()
+		var to_center := Vector3(center.x - global_position.x, 0.0, center.z - global_position.z)
+		var sig := signals.get_signal_for_cell(cell, entry_dir_to_inward_dir(entry_dir))
+
+		if dist_center > TrafficLightController.INTERSECTION_HALF and dist_center < 24.0 and to_center.dot(fwd) > 0.0:
+			var dist_to_stop := dist_center - TrafficLightController.STOP_LINE_OFFSET
+			if sig == TrafficLightController.SignalState.RED:
+				must_stop = true
+				if not _was_stopped_red:
+					red_stop_count += 1
+				_was_stopped_red = true
+			elif sig == TrafficLightController.SignalState.YELLOW:
+				if not _yellow_decided_clear and signals is TrafficLightControllerV4:
+					if signals.should_stop_on_yellow(current_speed, brake_rate, maxf(dist_to_stop, 0.0)):
+						must_stop = true
+					else:
+						_yellow_decided_clear = true
+				elif not _yellow_decided_clear:
+					must_stop = true
+			else:
+				_yellow_decided_clear = false
+				if _was_stopped_red:
+					_was_stopped_red = false
+					green_go_count += 1
+		elif _was_stopped_red and sig == TrafficLightController.SignalState.GREEN:
+			_was_stopped_red = false
+			green_go_count += 1
+
+	# 2. Roundabout entry, circulation & exit (separated from car-following)
+	var in_rb_ring := false
+	if cell != null and cell.feature == CityGridData.RoadFeature.ROUNDABOUT:
+		var center := grid.cell_to_world_center(cell.gx, cell.gz)
+		var d_center := Vector2(global_position.x - center.x, global_position.z - center.z).length()
+		var to_center := Vector3(center.x - global_position.x, 0.0, center.z - global_position.z)
+		var approaching := to_center.dot(fwd) > 0.0
+		if d_center < 19.2:
+			in_rb_ring = true
+			speed_cap = minf(speed_cap, cruise_speed * 0.65)
+			if not _was_in_roundabout:
+				roundabout_entries += 1
+				_was_in_roundabout = true
+				_rb_wait_timer = 0.0
+		elif _was_in_roundabout and d_center > 21.5:
+			_was_in_roundabout = false
+			roundabout_exits += 1
+			_rb_wait_timer = 0.0
+			_rb_creep_timer = 0.0
+		elif not _was_in_roundabout and approaching and d_center < 28.5:
+			# Approaching roundabout: yield ONLY to cars actually circulating inside the ring (< 19.2m)
+			for other in all_vehicles:
+				if other == self or not is_instance_valid(other) or ("is_active" in other and not other.is_active):
+					continue
+				var o_center_d2 := Vector2(other.global_position.x - center.x, other.global_position.z - center.z).length_squared()
+				if o_center_d2 < 368.64 and other.global_position.distance_squared_to(global_position) < 169.0:
+					must_stop = true
+					break
+	elif _was_in_roundabout:
+		_was_in_roundabout = false
+		roundabout_exits += 1
+		_rb_wait_timer = 0.0
+		_rb_creep_timer = 0.0
+
+	# 2b. Player avoidance check (Hero / Bike / Active Vehicle)
+	var to_player := Vector3(bike_pos.x - global_position.x, 0.0, bike_pos.z - global_position.z)
+	var p_d2 := to_player.length_squared()
+	if p_d2 < 144.0 and p_d2 > 0.01: # 12.0m
+		var p_d := sqrt(p_d2)
+		if fwd.dot(to_player / p_d) > 0.70 and absf(fwd.cross(to_player).y) < 2.6:
+			must_stop = true
+
+	# 3. Pedestrian right-of-way (wider cone for turning corners + crossing protection)
+	var ped_blocked := false
+	for ped in peds:
+		if not is_instance_valid(ped) or not ped.is_active:
+			continue
+		var to_ped: Vector3 = ped.global_position - global_position
+		to_ped.y = 0.0
+		var d_sq := to_ped.length_squared()
+		if d_sq < 225.0: # 15.0m
+			var d := sqrt(d_sq)
+			var forward_dot := fwd.dot(to_ped / maxf(d, 0.001))
+			var cone := 0.25 if d < 7.5 else 0.48
+			if forward_dot > cone:
+				var lateral := absf(fwd.cross(to_ped).y)
+				var stop_lat := 3.2 if ped._is_crossing else 2.1
+				if lateral < stop_lat or (ped._is_crossing and d < 12.5):
+					must_stop = true
+					ped_blocked = true
+					pedestrian_yield_count += 1
+					break
+				elif d < 9.5 and lateral < 3.2:
+					speed_cap = minf(speed_cap, cruise_speed * 0.45)
+		if d_sq < 3.24:
+			if not _was_colliding_ped:
+				ped_collision_count += 1
+				var c_feat: int = cell.feature if cell != null else -1
+				ped_collision_logs.append("t=%.1fs car=%d spd=%.1f spawn_age=%.2f cell=%s feat=%d ped=%d ped_state=%d crossing=%s dist=%.2f" % [
+					Time.get_ticks_msec() / 1000.0, vehicle_id, current_speed, _spawn_age, str(current_cell), c_feat, ped.ped_id, ped.state, str(ped._is_crossing), sqrt(d_sq)
+				])
+			_was_colliding_ped = true
+		else:
+			_was_colliding_ped = false
+
+	# 4. Proportional headway following & collision avoidance
+	# Inside roundabout ring: use narrow forward cone (0.76) & shorter range (7.0m) so entry-arm cars don't block ring traffic
+	var spacing_limit := 7.0 if in_rb_ring else 15.0
+	var hard_stop_dist := 4.2 if in_rb_ring else 5.2
+	var follow_cone := 0.76 if in_rb_ring else 0.62
+	for other in all_vehicles:
+		if other == self or not is_instance_valid(other) or ("is_active" in other and not other.is_active):
+			continue
+		var to_other: Vector3 = other.global_position - global_position
+		to_other.y = 0.0
+		var d_sq := to_other.length_squared()
+		if d_sq < spacing_limit * spacing_limit:
+			var d := sqrt(d_sq)
+			var f_dot := fwd.dot(to_other / maxf(d, 0.001))
+			if f_dot > follow_cone:
+				if d <= hard_stop_dist:
+					must_stop = true
+				else:
+					var ratio := clampf((d - hard_stop_dist) / (spacing_limit - hard_stop_dist), 0.0, 1.0)
+					speed_cap = minf(speed_cap, cruise_speed * ratio)
+			if d < 3.2:
+				if not _was_colliding_car:
+					car_collision_count += 1
+				_was_colliding_car = true
+		else:
+			_was_colliding_car = false
+
+	# Safe anti-deadlock priority creep if stuck inside ring > 4.0s and immediate 4.2m front is clear (NEVER override pedestrian safety!)
+	if in_rb_ring and _rb_creep_timer > 0.0 and not ped_blocked:
+		must_stop = false
+		speed_cap = minf(speed_cap, 4.8)
+		for other in all_vehicles:
+			if other != self and is_instance_valid(other) and (not ("is_active" in other) or other.is_active):
+				var to_o: Vector3 = other.global_position - global_position
+				to_o.y = 0.0
+				if to_o.length_squared() < 17.64 and fwd.dot(to_o.normalized()) > 0.75: # 4.2m safety guard
+					must_stop = true
+					break
+
+	_cached_must_yield = must_stop
+	_desired_speed_limit = speed_cap
+
+func assign_route(p_cell: Vector2i, p_entry_dir: int, p_travel_dir: int, p_waypoints: Array[Vector3]) -> void:
+	super.assign_route(p_cell, p_entry_dir, p_travel_dir, p_waypoints)
+	_spawn_age = 0.0
+	if waypoints.is_empty():
+		wp_index = 0
+		current_speed = 0.0
+		velocity = Vector3.ZERO
+	elif wp_index >= waypoints.size():
+		wp_index = waypoints.size() - 1
+
+func clear_route() -> void:
+	waypoints.clear()
+	wp_index = 0
+	current_speed = 0.0
+	velocity = Vector3.ZERO
+	_cached_must_yield = false
+	_desired_speed_limit = -1.0
+
+func _physics_process(delta: float) -> void:
+	if not is_active:
+		return
+	if is_player_controlled:
+		_physics_process_player(delta)
+		return
+	if is_parked_empty:
+		current_speed = move_toward(current_speed, 0.0, player_brake * delta)
+		velocity = Vector3.ZERO
+		if _brake_lights and is_instance_valid(_brake_lights):
+			_brake_lights.visible = false
+		return
+	if waypoints.is_empty():
+		return
+	_spawn_age += delta
+	if current_speed < 0.15:
+		_cur_zero_speed_streak += delta
+		max_zero_speed_streak = maxf(max_zero_speed_streak, _cur_zero_speed_streak)
+		if _was_in_roundabout:
+			_rb_wait_timer += delta
+			if _rb_wait_timer > 4.0 and _rb_creep_timer <= 0.0:
+				_rb_creep_timer = 1.6
+				_rb_wait_timer = 0.0
+	else:
+		_cur_zero_speed_streak = 0.0
+		if _was_in_roundabout:
+			_rb_wait_timer = 0.0
+	if _rb_creep_timer > 0.0:
+		_rb_creep_timer -= delta
+
+	# Shorten front_ray inside roundabout ring so tangential rays don't hit cars waiting on entry arms
+	if front_ray:
+		front_ray.target_position.z = -5.5 if _was_in_roundabout else -13.0
+
+	var blocked := _cached_must_yield
+	if not blocked and current_speed > 0.8 and is_instance_valid(_manager) and _manager.has_method("_get_active_peds"):
+		var fwd_chk := -global_transform.basis.z
+		fwd_chk.y = 0.0
+		if fwd_chk.length_squared() > 0.001:
+			fwd_chk = fwd_chk.normalized()
+			for ped in _manager._get_active_peds():
+				if is_instance_valid(ped) and ped.is_active:
+					var tp: Vector3 = ped.global_position - global_position
+					tp.y = 0.0
+					var d2 := tp.length_squared()
+					if d2 < 36.0 and fwd_chk.dot(tp.normalized()) > 0.25: # < 6m immediate emergency guard
+						blocked = true
+						break
+	if not blocked and front_ray and front_ray.is_colliding():
+		var col := front_ray.get_collider()
+		if col is CharacterBody3D:
+			blocked = true
+
+	var target_speed := 0.0 if blocked else (_desired_speed_limit if _desired_speed_limit >= 0.0 else cruise_speed)
+	if not blocked and is_instance_valid(_manager) and "_grid" in _manager and _manager._grid != null:
+		var c: CityGridData.CellData = _manager._grid.get_cell(current_cell.x, current_cell.y)
+		if c != null and (c.feature == CityGridData.RoadFeature.CROSSROAD or c.feature == CityGridData.RoadFeature.T_JUNCTION):
+			target_speed = minf(target_speed, cruise_speed * 0.72)
+
+	if blocked:
+		current_speed = move_toward(current_speed, 0.0, brake_rate * delta)
+	else:
+		var rate := brake_rate * 0.65 if current_speed > target_speed else accel_rate
+		current_speed = move_toward(current_speed, target_speed, rate * delta)
+
+	if wp_index < 0 or wp_index >= waypoints.size():
+		if is_instance_valid(_manager) and _manager.has_method("advance_vehicle_route"):
+			_manager.advance_vehicle_route(self)
+		if wp_index < 0 or wp_index >= waypoints.size():
+			clear_route()
+		return
+
+	var tgt := waypoints[wp_index]
+	var to_tgt := Vector3(tgt.x - global_position.x, 0.0, tgt.z - global_position.z)
+	var dist := to_tgt.length()
+
+	if dist < 2.2:
+		wp_index += 1
+		if wp_index >= waypoints.size():
+			if _manager and _manager.has_method("advance_vehicle_route"):
+				_manager.advance_vehicle_route(self)
+			return
+		tgt = waypoints[wp_index]
+		to_tgt = Vector3(tgt.x - global_position.x, 0.0, tgt.z - global_position.z)
+		dist = to_tgt.length()
+
+	if dist > 0.05 and current_speed > 0.05:
+		var desired_dir := to_tgt / dist
+		var target_yaw := atan2(-desired_dir.x, -desired_dir.z)
+		var yaw_diff := wrapf(target_yaw - rotation.y, -PI, PI)
+		rotation.y = lerp_angle(rotation.y, target_yaw, clampf(8.5 * delta, 0.0, 1.0))
+		if model_root:
+			# Natural motorcycle lean vs subtle car body roll into turns
+			var max_roll := 0.26 if is_motorcycle else 0.05
+			var roll_gain := 0.34 if is_motorcycle else 0.12
+			var target_roll := clampf(-yaw_diff * roll_gain * clampf(current_speed / 10.0, 0.0, 1.0), -max_roll, max_roll)
+			model_root.rotation.z = lerpf(model_root.rotation.z, target_roll, clampf(7.5 * delta, 0.0, 1.0))
+
+	# Suspension pitch on braking/acceleration + brake light activation
+	var accel_dt := (current_speed - _prev_speed) / maxf(delta, 0.001)
+	_prev_speed = current_speed
+	var is_braking := blocked or accel_dt < -1.5 or current_speed < 0.25
+	if _brake_lights and is_instance_valid(_brake_lights):
+		_brake_lights.visible = is_braking
+	if model_root:
+		var target_pitch := clampf(-accel_dt * 0.0035, -0.04, 0.03)
+		model_root.rotation.x = lerpf(model_root.rotation.x, target_pitch, clampf(8.0 * delta, 0.0, 1.0))
+
+	var fwd := -global_transform.basis.z
+	velocity.x = fwd.x * current_speed
+	velocity.z = fwd.z * current_speed
+
+	var target_y := tgt.y
+	if floor_ray and floor_ray.is_colliding():
+		var hit_y := floor_ray.get_collision_point().y
+		if absf(hit_y - tgt.y) < 3.5:
+			target_y = hit_y
+	velocity.y = (target_y - global_position.y) * 10.0
+
+	move_and_slide()
+	_spin_wheels(delta)
+
+func _spin_wheels(delta: float) -> void:
+	if _wheel_nodes.is_empty() or absf(current_speed) <= 0.05:
+		return
+	var spin_delta := (current_speed / maxf(wheel_radius, 0.1)) * delta
+	wheel_spin_accum += spin_delta
+	for w in _wheel_nodes:
+		if is_instance_valid(w):
+			w.rotation.x = fmod(w.rotation.x + spin_delta, TAU)
+
+func _physics_process_player(delta: float) -> void:
+	var throttle := 0.0
+	var steer := 0.0
+	var braking := false
+	if use_auto_input:
+		throttle = auto_throttle
+		steer = auto_steer
+		braking = auto_brake
+	else:
+		if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
+			throttle += 1.0
+		if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
+			throttle -= 1.0
+		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
+			steer += 1.0
+		if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+			steer -= 1.0
+		braking = Input.is_key_pressed(KEY_SPACE) or touch_brake
+		if absf(touch_throttle) > 0.01:
+			throttle = clampf(throttle + touch_throttle, -1.0, 1.0)
+		if absf(touch_steer) > 0.01:
+			steer = clampf(steer + touch_steer, -1.0, 1.0)
+
+	if not use_auto_input:
+		if _just_pressed(KEY_K): toggle_engine()
+		if _just_pressed(KEY_L): cycle_headlights()
+		if _just_pressed(KEY_Z): toggle_blinker(-1)
+		if _just_pressed(KEY_X): toggle_blinker(1)
+		if _just_pressed(KEY_H): sound_horn()
+		if _just_pressed(KEY_R): cycle_radio()
+
+	if horn_active_timer > 0.0:
+		horn_active_timer = maxf(0.0, horn_active_timer - delta)
+	if blinker_mode != 0:
+		_blinker_timer += delta
+		if _blinker_timer >= 0.40:
+			_blinker_timer = 0.0
+			_blinker_lit = not _blinker_lit
+			_apply_blinker_visuals()
+
+	if not engine_on:
+		throttle = 0.0
+
+	if braking:
+		current_speed = move_toward(current_speed, 0.0, player_brake * delta)
+	elif throttle > 0.0:
+		if current_speed < -0.5:
+			current_speed = move_toward(current_speed, 0.0, player_brake * delta)
+		else:
+			current_speed = move_toward(current_speed, player_max_speed, player_accel * delta)
+	elif throttle < 0.0:
+		if current_speed > 0.5:
+			current_speed = move_toward(current_speed, 0.0, player_brake * delta)
+		else:
+			current_speed = move_toward(current_speed, -8.5, player_accel * 0.65 * delta)
+	else:
+		current_speed = move_toward(current_speed, 0.0, 5.5 * delta)
+
+	var spd_abs := absf(current_speed)
+	var steer_factor := clampf(spd_abs / 3.5, 0.0, 1.0)
+	var dir_sign := 1.0 if current_speed >= 0.0 else -1.0
+	if spd_abs > 0.2:
+		rotation.y += steer * player_turn_rate * steer_factor * dir_sign * delta
+
+	var fwd := -global_transform.basis.z
+	velocity.x = fwd.x * current_speed
+	velocity.z = fwd.z * current_speed
+	if floor_ray and floor_ray.is_colliding():
+		var hit_y := floor_ray.get_collision_point().y
+		velocity.y = (hit_y - global_position.y) * 12.0
+	else:
+		if global_position.y <= 0.02:
+			global_position.y = 0.02
+			velocity.y = maxf(velocity.y, 0.0)
+		else:
+			velocity.y -= 20.0 * delta
+
+	if _brake_lights and is_instance_valid(_brake_lights):
+		_brake_lights.visible = braking or (throttle < -0.1 and current_speed > 0.5)
+
+	move_and_slide()
+	if global_position.y < 0.0:
+		global_position.y = 0.0
+	if is_on_wall() and absf(current_speed) > 3.0:
+		current_speed *= 0.40
+	_spin_wheels(delta)
+	_animate_cockpit(steer, throttle, delta)
+
+func _just_pressed(kc: int) -> bool:
+	var now := Input.is_key_pressed(kc)
+	var prev := bool(_key_prev.get(kc, false))
+	_key_prev[kc] = now
+	return now and not prev
+
+func _animate_cockpit(steer: float, throttle: float, delta: float) -> void:
+	if _cockpit.is_empty():
+		return
+	var sw: Node3D = _cockpit.get("sw_pivot", null)
+	if sw and is_instance_valid(sw):
+		sw.rotation.z = lerpf(sw.rotation.z, steer * 0.75, clampf(10.0 * delta, 0.0, 1.0))
+	var spd_n: Node3D = _cockpit.get("spd_needle", null)
+	if spd_n and is_instance_valid(spd_n):
+		var ratio := clampf(absf(current_speed) / maxf(player_max_speed, 1.0), 0.0, 1.0)
+		spd_n.rotation.z = lerpf(spd_n.rotation.z, lerpf(1.4, -1.4, ratio), clampf(8.0 * delta, 0.0, 1.0))
+	var rpm_n: Node3D = _cockpit.get("rpm_needle", null)
+	if rpm_n and is_instance_valid(rpm_n):
+		var rpm_r := 0.0 if not engine_on else clampf(0.18 + absf(throttle) * 0.5 + absf(current_speed) / maxf(player_max_speed, 1.0) * 0.45, 0.0, 1.0)
+		rpm_n.rotation.z = lerpf(rpm_n.rotation.z, lerpf(1.4, -1.4, rpm_r), clampf(10.0 * delta, 0.0, 1.0))
+	var sh: Node3D = _cockpit.get("shifter", null)
+	if sh and is_instance_valid(sh):
+		var target_x := -18.0 if current_speed < -0.3 else 14.0
+		sh.rotation_degrees.x = lerpf(sh.rotation_degrees.x, target_x, clampf(10.0 * delta, 0.0, 1.0))

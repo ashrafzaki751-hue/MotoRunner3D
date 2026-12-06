@@ -1,0 +1,571 @@
+class_name CrimePoliceWeaponSystem
+extends Node3D
+
+## Unified Open-World Combat, Weapons, Gang AI, Police Wanted & Arrest/Jail System.
+## Connects HeroV3, HeroStateController, TrafficManagerV4, CityServicesAndMissionsManager, and HUD.
+
+const InteriorMgrScript = preload("res://Scripts/CityV2/InteriorManager.gd")
+const NATHAN_PATH := "res://Assets/CityV2_Rehab/Optimized/nathan_animated_003_opt.scn"
+
+enum WeaponId { FIST, PISTOL, SMG, SHOTGUN }
+enum NpcFaction { CIVILIAN, GANG_EASTSIDE, GANG_HARBOR, POLICE }
+enum NpcState { PATROL, FLEE, ATTACK, KNOCKDOWN }
+
+class FactionNPC extends Node3D:
+	var faction: int = NpcFaction.CIVILIAN
+	var ai_state: int = NpcState.PATROL
+	var hp: float = 100.0
+	var max_hp: float = 100.0
+	var speed: float = 2.6
+	var attack_cd: float = 0.0
+	var state_timer: float = 0.0
+	var home_pos: Vector3 = Vector3.ZERO
+	var patrol_target: Vector3 = Vector3.ZERO
+	var visual_mesh: MeshInstance3D = null
+	var head_mesh: MeshInstance3D = null
+	var hitbox: StaticBody3D = null
+	var skel_root: Node3D = null
+	var anim_player: AnimationPlayer = null
+	var cur_anim: String = ""
+
+var _hero: Node3D = null
+var _hero_state: Node = null
+var _traffic_mgr: Node = null
+var _svc_mgr: Node = null
+var _game_ui: Node = null
+
+var player_hp: float = 100.0
+var player_max_hp: float = 100.0
+var wanted_level: int = 0
+var wanted_cooldown: float = 0.0
+var is_jailed: bool = false
+var jail_timer: float = 0.0
+var jail_fine: int = 0
+var _arrest_progress: float = 0.0
+var _is_blocking: bool = false
+var _dodge_cd: float = 0.0
+
+var current_weapon: int = WeaponId.FIST
+var weapons: Array[Dictionary] = [
+	{"name": "Fists", "unlocked": true, "mag": 0, "mag_size": 0, "reserve": 0, "dmg": 28.0, "rate": 0.42, "range": 2.6},
+	{"name": "Pistol", "unlocked": true, "mag": 12, "mag_size": 12, "reserve": 48, "dmg": 34.0, "rate": 0.30, "range": 42.0},
+	{"name": "Compact SMG", "unlocked": false, "mag": 30, "mag_size": 30, "reserve": 90, "dmg": 18.0, "rate": 0.11, "range": 38.0},
+	{"name": "Shotgun", "unlocked": false, "mag": 6, "mag_size": 6, "reserve": 24, "dmg": 65.0, "rate": 0.75, "range": 22.0},
+]
+var _fire_cd: float = 0.0
+var _reloading: bool = false
+var _reload_timer: float = 0.0
+
+var _npcs: Array[FactionNPC] = []
+var _rng := RandomNumberGenerator.new()
+var _muzzle_flash: OmniLight3D = null
+var _flash_timer: float = 0.0
+var _nathan_ps: PackedScene = null
+var last_fire_result: Dictionary = {"fired": false, "hit": false, "weapon": "Fists", "target_hp_after": -1.0}
+
+# Telemetry
+var crimes_committed: int = 0
+var arrests_count: int = 0
+var npc_knockdowns: int = 0
+
+func setup(p_hero: Node3D, p_hero_state: Node, p_traffic: Node, p_svc: Node, p_game_ui: Node = null) -> void:
+	_hero = p_hero
+	_hero_state = p_hero_state
+	_traffic_mgr = p_traffic
+	_svc_mgr = p_svc
+	_game_ui = p_game_ui
+	_rng.seed = 20261202
+	_nathan_ps = load(NATHAN_PATH)
+	_muzzle_flash = OmniLight3D.new()
+	_muzzle_flash.light_color = Color(1.0, 0.78, 0.35)
+	_muzzle_flash.light_energy = 3.0
+	_muzzle_flash.omni_range = 8.0
+	_muzzle_flash.visible = false
+	add_child(_muzzle_flash)
+	_spawn_gang_territories()
+
+func spawn_test_npc_at(pos: Vector3, faction: int = NpcFaction.GANG_EASTSIDE) -> FactionNPC:
+	return _spawn_faction_npc(faction, NpcState.PATROL, pos)
+
+func _spawn_gang_territories() -> void:
+	# Eastside Syndicate (Industrial / East Downtown)
+	for i in range(4):
+		var pos := Vector3(360.0 + float(i % 2) * 18.0, 0.25, -40.0 + float(i / 2) * 16.0)
+		_spawn_faction_npc(NpcFaction.GANG_EASTSIDE, NpcState.PATROL, pos)
+	# Harbor Crew (South Marina / Coastal)
+	for i in range(4):
+		var pos := Vector3(840.0 + float(i % 2) * 14.0, 0.25, -340.0 + float(i / 2) * 18.0)
+		_spawn_faction_npc(NpcFaction.GANG_HARBOR, NpcState.PATROL, pos)
+
+func _spawn_faction_npc(faction: int, init_state: int, pos: Vector3) -> FactionNPC:
+	if _npcs.size() >= 18:
+		for n in _npcs:
+			if is_instance_valid(n) and n.ai_state == NpcState.KNOCKDOWN:
+				n.queue_free()
+				_npcs.erase(n)
+				break
+	var npc := FactionNPC.new()
+	npc.faction = faction
+	npc.ai_state = init_state
+	npc.home_pos = pos
+	npc.patrol_target = pos + Vector3(_rng.randf_range(-12.0, 12.0), 0.0, _rng.randf_range(-12.0, 12.0))
+	npc.position = pos
+	npc.speed = 4.6 if init_state == NpcState.FLEE else (3.8 if faction == NpcFaction.POLICE else 2.6)
+
+	var body := MeshInstance3D.new()
+	var cm := CapsuleMesh.new()
+	cm.radius = 0.28; cm.height = 1.45; cm.radial_segments = 8; cm.rings = 3
+	var mat := StandardMaterial3D.new()
+	match faction:
+		NpcFaction.POLICE: mat.albedo_color = Color(0.10, 0.22, 0.58)
+		NpcFaction.GANG_EASTSIDE: mat.albedo_color = Color(0.72, 0.14, 0.16)
+		NpcFaction.GANG_HARBOR: mat.albedo_color = Color(0.12, 0.56, 0.52)
+		_: mat.albedo_color = Color(0.55, 0.58, 0.62)
+	body.mesh = cm
+	body.material_override = mat
+	body.position = Vector3(0.0, 0.85, 0.0)
+	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	npc.add_child(body)
+	npc.visual_mesh = body
+
+	var head := MeshInstance3D.new()
+	var hm := SphereMesh.new()
+	hm.radius = 0.18; hm.height = 0.36; hm.radial_segments = 8; hm.rings = 4
+	var hmat := StandardMaterial3D.new()
+	hmat.albedo_color = Color(0.84, 0.68, 0.56)
+	head.mesh = hm
+	head.material_override = hmat
+	head.position = Vector3(0.0, 1.72, 0.0)
+	head.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	npc.add_child(head)
+	npc.head_mesh = head
+
+	# Hitbox StaticBody3D on layer 8 for real PhysicsRayQueryParameters3D weapon hits
+	var hb := StaticBody3D.new()
+	hb.name = "NPCHitbox"
+	hb.collision_layer = 8
+	hb.collision_mask = 0
+	hb.set_meta("faction_npc", npc)
+	var col := CollisionShape3D.new()
+	var cs := CapsuleShape3D.new()
+	cs.radius = 0.38; cs.height = 1.75
+	col.shape = cs
+	col.position = Vector3(0.0, 0.92, 0.0)
+	hb.add_child(col)
+	npc.add_child(hb)
+	npc.hitbox = hb
+
+	add_child(npc)
+	_npcs.append(npc)
+	return npc
+
+func on_vehicle_hijacked(car: Node3D, door_pos: Vector3, reaction: String) -> void:
+	crimes_committed += 1
+	var is_police_car: bool = ("vehicle_category" in car and str(car.get("vehicle_category")) == "police")
+	var fac := NpcFaction.POLICE if is_police_car else NpcFaction.CIVILIAN
+	var st := NpcState.ATTACK if reaction == "RESIST" else NpcState.FLEE
+	_spawn_faction_npc(fac, st, door_pos)
+	add_wanted(2 if is_police_car else 1, "Vehicle Theft")
+
+func add_wanted(stars: int, reason: String) -> void:
+	var prev := wanted_level
+	wanted_level = clampi(wanted_level + stars, 0, 5)
+	wanted_cooldown = 16.0
+	if wanted_level > prev:
+		InteriorMgrScript.show_feedback("WANTED (%d Stars): %s!" % [wanted_level, reason])
+		_spawn_police_response()
+
+func _spawn_police_response() -> void:
+	if _hero == null:
+		return
+	var active_cops := 0
+	for n in _npcs:
+		if is_instance_valid(n) and n.faction == NpcFaction.POLICE and n.ai_state != NpcState.KNOCKDOWN:
+			active_cops += 1
+	var target_cops := mini(wanted_level + 1, 4)
+	while active_cops < target_cops:
+		var ang := _rng.randf_range(0.0, TAU)
+		var spawn_pos := _hero.global_position + Vector3(cos(ang) * 26.0, 0.25, sin(ang) * 26.0)
+		_spawn_faction_npc(NpcFaction.POLICE, NpcState.ATTACK, spawn_pos)
+		active_cops += 1
+
+func _unhandled_input(event: InputEvent) -> void:
+	if is_jailed:
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		match event.keycode:
+			KEY_1: select_weapon(WeaponId.FIST)
+			KEY_2: select_weapon(WeaponId.PISTOL)
+			KEY_3: select_weapon(WeaponId.SMG)
+			KEY_4: select_weapon(WeaponId.SHOTGUN)
+			KEY_R: try_reload()
+			KEY_J: try_attack()
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if _hero_state and _hero_state.state == 0: # ON_FOOT
+			try_attack()
+
+func select_weapon(id: int) -> void:
+	if id < 0 or id >= weapons.size():
+		return
+	if not bool(weapons[id]["unlocked"]):
+		InteriorMgrScript.show_feedback("%s locked — buy in Garage & Shop!" % weapons[id]["name"])
+		return
+	current_weapon = id
+	_reloading = false
+	InteriorMgrScript.show_feedback("Equipped: %s" % weapons[id]["name"])
+
+func cycle_weapon() -> void:
+	for step in range(1, weapons.size() + 1):
+		var idx := (current_weapon + step) % weapons.size()
+		if bool(weapons[idx]["unlocked"]):
+			select_weapon(idx)
+			return
+
+func try_reload() -> void:
+	var w := weapons[current_weapon]
+	if current_weapon == WeaponId.FIST or _reloading:
+		return
+	if int(w["mag"]) >= int(w["mag_size"]) or int(w["reserve"]) <= 0:
+		return
+	_reloading = true
+	_reload_timer = 1.05
+	InteriorMgrScript.show_feedback("Reloading %s..." % w["name"])
+
+func try_dodge() -> void:
+	if _hero == null or _dodge_cd > 0.0 or is_jailed:
+		return
+	if _hero_state and _hero_state.state != 0:
+		return
+	_dodge_cd = 0.85
+	var side := _hero.global_transform.basis.x
+	_hero.velocity += side * 9.5
+
+func try_attack() -> bool:
+	last_fire_result = {"fired": false, "hit": false, "weapon": weapons[current_weapon]["name"], "target_hp_after": -1.0}
+	if is_jailed or _hero == null or _fire_cd > 0.0 or _reloading:
+		return false
+	if _hero_state and _hero_state.state != 0:
+		return false
+
+	var w := weapons[current_weapon]
+	if current_weapon != WeaponId.FIST:
+		if int(w["mag"]) <= 0:
+			try_reload()
+			return false
+		w["mag"] = int(w["mag"]) - 1
+		if _muzzle_flash:
+			_muzzle_flash.global_position = _hero.global_position + Vector3(0.0, 1.35, 0.0) - _hero.global_transform.basis.z * 0.8
+			_muzzle_flash.visible = true
+			_flash_timer = 0.08
+		if Global and Global.has_method("play_sfx"):
+			Global.play_sfx("crash")
+		if _hero.has_method("set_action_pose"):
+			_hero.set_action_pose("aim", 0.35)
+	else:
+		if _hero.has_method("set_action_pose"):
+			_hero.set_action_pose("punch", 0.30)
+
+	_fire_cd = float(w["rate"])
+	var dmg := float(w["dmg"])
+	var rng := float(w["range"])
+	var fwd := -_hero.global_transform.basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized() if fwd.length_squared() > 0.001 else Vector3.FORWARD
+
+	last_fire_result["fired"] = true
+	var hit_any := false
+
+	if current_weapon == WeaponId.FIST:
+		for npc in _npcs:
+			if not is_instance_valid(npc) or npc.ai_state == NpcState.KNOCKDOWN:
+				continue
+			var to_npc := npc.global_position - _hero.global_position
+			to_npc.y = 0.0
+			var dist := to_npc.length()
+			if dist <= rng and dist > 0.01 and fwd.dot(to_npc / dist) > 0.45:
+				_damage_npc(npc, dmg)
+				hit_any = true
+				last_fire_result["target_hp_after"] = npc.hp
+				break
+	else:
+		# Real PhysicsRayQueryParameters3D hitscan against walls (1|2) and NPC hitboxes (8)
+		var space := _hero.get_world_3d().direct_space_state
+		var origin := _hero.global_position + Vector3(0.0, 1.25, 0.0)
+		var q := PhysicsRayQueryParameters3D.create(origin, origin + fwd * rng, 1 | 2 | 8)
+		q.exclude = [_hero.get_rid()]
+		var res := space.intersect_ray(q)
+		if not res.is_empty():
+			var collider: Object = res.get("collider", null)
+			if collider and collider.has_meta("faction_npc"):
+				var hit_npc: FactionNPC = collider.get_meta("faction_npc")
+				if is_instance_valid(hit_npc) and hit_npc.ai_state != NpcState.KNOCKDOWN:
+					_damage_npc(hit_npc, dmg)
+					hit_any = true
+					last_fire_result["target_hp_after"] = hit_npc.hp
+
+	last_fire_result["hit"] = hit_any
+	if current_weapon != WeaponId.FIST:
+		crimes_committed += 1
+		if wanted_level == 0:
+			add_wanted(1, "Public Weapon Discharge")
+	elif hit_any and wanted_level == 0:
+		add_wanted(1, "Street Assault")
+	return true
+
+func _damage_npc(npc: FactionNPC, dmg: float) -> void:
+	npc.hp -= dmg
+	if npc.hp <= 0.0:
+		npc.ai_state = NpcState.KNOCKDOWN
+		npc.state_timer = 10.0
+		npc_knockdowns += 1
+		if npc.visual_mesh:
+			npc.visual_mesh.rotation_degrees.x = 85.0
+			npc.visual_mesh.position.y = 0.28
+		if npc.faction == NpcFaction.GANG_EASTSIDE or npc.faction == NpcFaction.GANG_HARBOR:
+			if _svc_mgr and "_player_cash" in _svc_mgr:
+				_svc_mgr._player_cash += 75
+				InteriorMgrScript.show_feedback("Gang Member Defeated! (+75 CR)")
+	else:
+		npc.ai_state = NpcState.ATTACK
+		_alert_nearby_allies(npc.faction, npc.global_position)
+
+func _ensure_npc_skeletal_lod(npc: FactionNPC, use_skel: bool) -> void:
+	if use_skel:
+		if npc.skel_root == null and _nathan_ps != null:
+			var inst := _nathan_ps.instantiate() as Node3D
+			if inst:
+				inst.name = "NathanLOD0"
+				var ab := _measure_local_aabb(inst)
+				var s := 1.80 / maxf(ab.size.y, 0.001)
+				inst.scale = Vector3.ONE * s
+				inst.rotation_degrees.y = 180.0
+				var c := ab.get_center() * s
+				inst.position = Vector3(-c.x, -ab.position.y * s, -c.z)
+				npc.add_child(inst)
+				npc.skel_root = inst
+				npc.anim_player = _find_anim_player(inst)
+		if npc.skel_root:
+			npc.skel_root.visible = true
+		if npc.visual_mesh: npc.visual_mesh.visible = false
+		if npc.head_mesh: npc.head_mesh.visible = false
+		if npc.anim_player:
+			var target_anim := "Run" if (npc.ai_state == NpcState.ATTACK or npc.ai_state == NpcState.FLEE) else "Walk"
+			if not npc.anim_player.has_animation(target_anim):
+				var list := npc.anim_player.get_animation_list()
+				if not list.is_empty(): target_anim = list[0]
+			if npc.cur_anim != target_anim and npc.anim_player.has_animation(target_anim):
+				npc.anim_player.play(target_anim, 0.2)
+				npc.cur_anim = target_anim
+	else:
+		if npc.skel_root:
+			npc.skel_root.visible = false
+		if npc.visual_mesh: npc.visual_mesh.visible = true
+		if npc.head_mesh: npc.head_mesh.visible = true
+
+func _measure_local_aabb(root: Node3D) -> AABB:
+	var out := AABB()
+	var has := false
+	var stack: Array[Node] = [root]
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back()
+		if cur is MeshInstance3D and (cur as MeshInstance3D).mesh != null:
+			var mi := cur as MeshInstance3D
+			var a := mi.mesh.get_aabb()
+			if not has:
+				out = a; has = true
+			else:
+				out = out.merge(a)
+		for ch in cur.get_children():
+			stack.append(ch)
+	return out if has else AABB(Vector3(-0.3, 0, -0.3), Vector3(0.6, 1.8, 0.6))
+
+func _find_anim_player(n: Node) -> AnimationPlayer:
+	if n is AnimationPlayer:
+		return n as AnimationPlayer
+	for c in n.get_children():
+		var found := _find_anim_player(c)
+		if found != null:
+			return found
+	return null
+
+func _alert_nearby_allies(faction: int, center: Vector3) -> void:
+	if faction == NpcFaction.CIVILIAN:
+		return
+	for n in _npcs:
+		if is_instance_valid(n) and n.faction == faction and n.ai_state == NpcState.PATROL:
+			if n.global_position.distance_squared_to(center) < 625.0:
+				n.ai_state = NpcState.ATTACK
+
+func _process(delta: float) -> void:
+	if is_jailed:
+		jail_timer -= delta
+		if jail_timer <= 0.0:
+			_release_from_jail()
+		return
+
+	if _fire_cd > 0.0:
+		_fire_cd -= delta
+	if _dodge_cd > 0.0:
+		_dodge_cd -= delta
+	if _flash_timer > 0.0:
+		_flash_timer -= delta
+		if _flash_timer <= 0.0 and _muzzle_flash:
+			_muzzle_flash.visible = false
+	if _reloading:
+		_reload_timer -= delta
+		if _reload_timer <= 0.0:
+			_reloading = false
+			var w := weapons[current_weapon]
+			var need := int(w["mag_size"]) - int(w["mag"])
+			var take := mini(need, int(w["reserve"]))
+			w["mag"] = int(w["mag"]) + take
+			w["reserve"] = int(w["reserve"]) - take
+
+	_is_blocking = Input.is_key_pressed(KEY_K)
+	_update_npcs(delta)
+	_update_wanted_and_arrest(delta)
+
+func _update_npcs(delta: float) -> void:
+	if _hero == null:
+		return
+	var ppos := _hero.global_position
+	var cop_near := false
+	var skel_used := 0
+	for npc in _npcs:
+		if not is_instance_valid(npc):
+			continue
+		if npc.attack_cd > 0.0:
+			npc.attack_cd -= delta
+		if npc.ai_state == NpcState.KNOCKDOWN:
+			npc.state_timer -= delta
+			if npc.state_timer <= 0.0:
+				npc.hp = npc.max_hp
+				npc.ai_state = NpcState.PATROL
+				if npc.visual_mesh:
+					npc.visual_mesh.rotation_degrees.x = 0.0
+					npc.visual_mesh.position.y = 0.85
+			continue
+
+		var d2 := npc.global_position.distance_squared_to(ppos)
+		if d2 > 6400.0: # > 80m scalable mobile pause
+			continue
+
+		# Distance-scaled skeletal Nathan hybrid (up to 4 nearest NPCs within 38m)
+		if d2 <= 1444.0 and skel_used < 4 and _nathan_ps != null:
+			skel_used += 1
+			_ensure_npc_skeletal_lod(npc, true)
+		else:
+			_ensure_npc_skeletal_lod(npc, false)
+
+		if npc.ai_state == NpcState.PATROL:
+			# Gang territory aggro check
+			if (npc.faction == NpcFaction.GANG_EASTSIDE or npc.faction == NpcFaction.GANG_HARBOR) and d2 < 225.0:
+				npc.ai_state = NpcState.ATTACK
+			else:
+				var to_t := npc.patrol_target - npc.global_position
+				to_t.y = 0.0
+				if to_t.length() < 1.2:
+					npc.patrol_target = npc.home_pos + Vector3(_rng.randf_range(-14.0, 14.0), 0.0, _rng.randf_range(-14.0, 14.0))
+				else:
+					npc.global_position += to_t.normalized() * npc.speed * 0.65 * delta
+		elif npc.ai_state == NpcState.FLEE:
+			var away := npc.global_position - ppos
+			away.y = 0.0
+			if away.length_squared() > 0.01:
+				npc.global_position += away.normalized() * npc.speed * delta
+		elif npc.ai_state == NpcState.ATTACK:
+			var to_p := ppos - npc.global_position
+			to_p.y = 0.0
+			var dist := to_p.length()
+			if npc.faction == NpcFaction.POLICE and dist <= 2.6:
+				cop_near = true
+			if dist > 1.7:
+				npc.global_position += (to_p / maxf(dist, 0.01)) * npc.speed * delta
+			elif npc.attack_cd <= 0.0:
+				npc.attack_cd = 1.15
+				var dmg := 6.0 if _is_blocking else 14.0
+				player_hp = maxf(player_hp - dmg, 0.0)
+				if player_hp <= 0.0:
+					_handle_player_knockout()
+
+	if cop_near and wanted_level > 0:
+		_arrest_progress += delta
+		if _arrest_progress >= 1.6:
+			arrest_player()
+	else:
+		_arrest_progress = maxf(_arrest_progress - delta * 0.5, 0.0)
+
+func _update_wanted_and_arrest(delta: float) -> void:
+	if wanted_level <= 0:
+		return
+	wanted_cooldown -= delta
+	if wanted_cooldown <= 0.0:
+		wanted_level = 0
+		_arrest_progress = 0.0
+		for n in _npcs:
+			if is_instance_valid(n) and n.faction == NpcFaction.POLICE and n.ai_state == NpcState.ATTACK:
+				n.ai_state = NpcState.PATROL
+		InteriorMgrScript.show_feedback("Escaped Police Pursuit — Wanted Cleared!")
+
+func arrest_player() -> void:
+	if is_jailed:
+		return
+	is_jailed = true
+	arrests_count += 1
+	jail_timer = 4.5
+	jail_fine = wanted_level * 100
+	if _svc_mgr and "_player_cash" in _svc_mgr:
+		var paid := mini(int(_svc_mgr._player_cash), jail_fine)
+		_svc_mgr._player_cash -= paid
+		jail_fine = paid
+	if _hero_state and _hero_state.state != 0:
+		if _hero_state.state == 2 and _hero_state.has_method("try_exit_car"):
+			_hero_state.try_exit_car()
+		elif _hero_state.state == 1 and _hero_state.has_method("try_dismount"):
+			_hero_state.try_dismount()
+	if _hero and "control_enabled" in _hero:
+		_hero.control_enabled = false
+	InteriorMgrScript.show_feedback("BUSTED! Serving sentence (Fine: %d CR)" % jail_fine)
+
+func _release_from_jail() -> void:
+	is_jailed = false
+	wanted_level = 0
+	_arrest_progress = 0.0
+	player_hp = player_max_hp
+	if _hero:
+		_hero.global_position = Vector3(-115.0, 0.5, -145.0)
+		_hero.velocity = Vector3.ZERO
+		if "control_enabled" in _hero:
+			_hero.control_enabled = true
+	for n in _npcs:
+		if is_instance_valid(n) and n.faction == NpcFaction.POLICE:
+			n.ai_state = NpcState.PATROL
+	InteriorMgrScript.show_feedback("Released from Downtown Precinct! Stay out of trouble.")
+
+func _handle_player_knockout() -> void:
+	player_hp = player_max_hp
+	wanted_level = 0
+	if _hero:
+		_hero.global_position = Vector3(-115.0, 0.5, -145.0)
+	InteriorMgrScript.show_feedback("Recovered at Downtown Medical Center!")
+
+func buy_weapon_or_ammo(wid: int, cost: int) -> bool:
+	if wid < 0 or wid >= weapons.size() or _svc_mgr == null:
+		return false
+	if int(_svc_mgr._player_cash) < cost:
+		InteriorMgrScript.show_feedback("Need %d CR!" % cost)
+		return false
+	_svc_mgr._player_cash -= cost
+	var w := weapons[wid]
+	w["unlocked"] = true
+	w["reserve"] = int(w["reserve"]) + int(w["mag_size"]) * 2
+	current_weapon = wid
+	return true
+
+func get_weapon_hud_text() -> String:
+	var w := weapons[current_weapon]
+	if current_weapon == WeaponId.FIST:
+		return "Fists"
+	if _reloading:
+		return "%s [RELOAD]" % w["name"]
+	return "%s %d/%d" % [w["name"], int(w["mag"]), int(w["reserve"])]

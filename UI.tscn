@@ -1,0 +1,33 @@
+[gd_scene format=3 uid="uid://c34m8b7y5a60"]
+
+[ext_resource type="Script" path="res://Scripts/UI.gd" id="1_script"]
+
+[node name="UI" type="CanvasLayer"]
+script = ExtResource("1_script")
+
+[node name="GasButton" type="Button" parent="."]
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -200.0
+offset_top = -200.0
+offset_right = -50.0
+offset_bottom = -50.0
+grow_horizontal = 0
+grow_vertical = 0
+theme_override_font_sizes/font_size = 40
+text = "Gas"
+
+[node name="BrakeButton" type="Button" parent="."]
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 50.0
+offset_top = -200.0
+offset_right = 200.0
+offset_bottom = -50.0
+grow_vertical = 0
+theme_override_font_sizes/font_size = 40
+text = "Brake"

@@ -1,0 +1,2377 @@
+class_name CityCellBuilder
+extends RefCounted
+
+## CityGen v2: Builds all 5 districts (Downtown, Financial, Industrial, Highway, Suburbs & Coastal Park)
+## using CityGridData + Assets/CityV2/Textures.
+## Applies Per-Cell Material Batching, Alpha-Cutout organic foliage, LOD Visibility Ranges, and StaticBody3D collisions.
+
+const FleetRegistry := preload("res://Scripts/CityV2/VehicleFleetRegistry.gd")
+const ROAD_WIDTH: float = 16.0
+const HALF_CELL: float = 50.0
+const CENTER_HALF: float = 8.0
+
+var _initialized := false
+
+# Shared PBR Materials (never duplicated per building)
+var _asphalt_mat: StandardMaterial3D
+var _sidewalk_mat: StandardMaterial3D
+var _facade_mat: StandardMaterial3D
+var _glass_tower_mat: StandardMaterial3D
+var _signage_mat: StandardMaterial3D
+var _concrete_mat: StandardMaterial3D
+var _tunnel_dark_mat: StandardMaterial3D
+var _metal_mat: StandardMaterial3D
+var _wood_mat: StandardMaterial3D
+var _yellow_line_mat: StandardMaterial3D
+var _white_line_mat: StandardMaterial3D
+var _lamp_led_mat: StandardMaterial3D
+var _sig_green_mat: StandardMaterial3D
+var _sig_red_mat: StandardMaterial3D
+var _bark_mat: StandardMaterial3D
+var _leaf_cutout_mat: ShaderMaterial
+var _palm_frond_mat: ShaderMaterial
+var _grass_mat: StandardMaterial3D
+var _water_mat: StandardMaterial3D
+var _container_red_mat: StandardMaterial3D
+var _container_blue_mat: StandardMaterial3D
+var _container_green_mat: StandardMaterial3D
+var _curb_mat: StandardMaterial3D
+var _tactile_mat: StandardMaterial3D
+var _hazard_curb_mat: StandardMaterial3D
+var _traffic_sign_mat: StandardMaterial3D
+var _manhole_mat: StandardMaterial3D
+var _storefront_mat: StandardMaterial3D
+var _awning_mat: StandardMaterial3D
+var _roof_equip_mat: StandardMaterial3D
+var _travertine_mat: StandardMaterial3D
+var _balcony_glass_mat: StandardMaterial3D
+var _wall_ac_mat: StandardMaterial3D
+
+# Luxury Skyline & Multi-Palette Architectural Materials (Task 17.1 + 17.2.3)
+var _luxury_glass_mat: StandardMaterial3D
+var _luxury_crown_mat: StandardMaterial3D
+var _luxury_accent_mat: StandardMaterial3D
+var _luxury_spire_mat: StandardMaterial3D
+var _glass_emerald_mat: StandardMaterial3D
+var _stone_travertine_tower_mat: StandardMaterial3D
+var _platinum_silver_mat: StandardMaterial3D
+var _warm_terracotta_mat: StandardMaterial3D
+
+const StreetTextureGen = preload("res://Scripts/CityV2/StreetTextureGenerator.gd")
+const ArchTextureGen = preload("res://Scripts/CityV2/ArchitectureTextureGenerator.gd")
+const BuildingLib = preload("res://Scripts/CityV2/BuildingAssetLibrary.gd")
+
+# Shared base meshes & collision shapes
+var _asphalt_plane_mesh: BoxMesh
+var _sidewalk_quad_mesh: BoxMesh
+var _grass_quad_mesh: BoxMesh
+var _water_plane_mesh: BoxMesh
+var _floor_col_shape: BoxShape3D
+var _bldg_col_shape: BoxShape3D
+var _bldg_upper_col_shape: BoxShape3D
+var _tall_col_shape: BoxShape3D
+var _low_col_shape: BoxShape3D
+var _pad_col_shape: BoxShape3D
+
+# Cached architectural meshes (shared across all cells)
+var _building_meshes: Dictionary = {}
+var _sign_quads: Dictionary = {}
+
+func ensure_initialized() -> void:
+	if _initialized:
+		return
+	_initialized = true
+	_init_materials()
+	_init_shared_meshes()
+
+func set_rain_wetness(is_rain: bool) -> void:
+	if _asphalt_mat:
+		_asphalt_mat.roughness = 0.22 if is_rain else 0.88
+		_asphalt_mat.metallic_specular = 0.88 if is_rain else 0.22
+	if _sidewalk_mat:
+		_sidewalk_mat.roughness = 0.34 if is_rain else 0.86
+		_sidewalk_mat.metallic_specular = 0.65 if is_rain else 0.20
+
+func _init_materials() -> void:
+	_asphalt_mat = StandardMaterial3D.new()
+	_asphalt_mat.albedo_texture = load("res://Assets/CityV2/Textures/city_asphalt_albedo.png")
+	_asphalt_mat.albedo_color = Color(0.80, 0.82, 0.85)
+	_asphalt_mat.normal_enabled = true
+	_asphalt_mat.normal_texture = load("res://Assets/CityV2/Textures/city_asphalt_normal.png")
+	_asphalt_mat.normal_scale = 0.85
+	_asphalt_mat.roughness_texture = load("res://Assets/CityV2/Textures/city_asphalt_roughness.png")
+	_asphalt_mat.roughness = 0.88
+	_asphalt_mat.metallic_specular = 0.22
+	_asphalt_mat.uv1_scale = Vector3(14.0, 14.0, 1.0)
+
+	_sidewalk_mat = StandardMaterial3D.new()
+	_sidewalk_mat.albedo_texture = load("res://Assets/CityV2/Textures/city_sidewalk_albedo.png")
+	_sidewalk_mat.albedo_color = Color(0.90, 0.90, 0.88)
+	_sidewalk_mat.normal_enabled = true
+	_sidewalk_mat.normal_texture = load("res://Assets/CityV2/Textures/city_sidewalk_normal.png")
+	_sidewalk_mat.normal_scale = 0.80
+	_sidewalk_mat.roughness = 0.86
+	_sidewalk_mat.metallic_specular = 0.20
+	_sidewalk_mat.uv1_scale = Vector3(8.0, 8.0, 1.0)
+
+	_curb_mat = StreetTextureGen.get_curb_material()
+	_tactile_mat = StreetTextureGen.get_tactile_material()
+	_hazard_curb_mat = StreetTextureGen.get_hazard_curb_material()
+	_traffic_sign_mat = StreetTextureGen.get_sign_material()
+	_manhole_mat = StreetTextureGen.get_manhole_material()
+	_storefront_mat = ArchTextureGen.get_storefront_material()
+	_awning_mat = ArchTextureGen.get_awning_material()
+	_roof_equip_mat = ArchTextureGen.get_roof_equipment_material()
+	_travertine_mat = ArchTextureGen.get_travertine_stone_material()
+	_balcony_glass_mat = ArchTextureGen.get_balcony_glass_material()
+	_wall_ac_mat = ArchTextureGen.get_wall_ac_material()
+
+	# --- Luxury Skyline Materials (Task 17.1 + 17.2.3 realistic daytime reflection) ---
+	_luxury_glass_mat = StandardMaterial3D.new()
+	_luxury_glass_mat.albedo_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_albedo.png")
+	_luxury_glass_mat.albedo_color = Color(0.62, 0.80, 0.96)  # Crisp sapphire glass
+	_luxury_glass_mat.normal_enabled = true
+	_luxury_glass_mat.normal_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_normal.png")
+	_luxury_glass_mat.normal_scale = 0.65
+	_luxury_glass_mat.metallic = 0.84
+	_luxury_glass_mat.roughness = 0.11
+	_luxury_glass_mat.emission_enabled = true
+	_luxury_glass_mat.emission_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_emission.png")
+	_luxury_glass_mat.emission_energy_multiplier = 0.22
+
+	_glass_emerald_mat = StandardMaterial3D.new()
+	_glass_emerald_mat.albedo_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_albedo.png")
+	_glass_emerald_mat.albedo_color = Color(0.56, 0.84, 0.78)  # Coastal emerald glass
+	_glass_emerald_mat.normal_enabled = true
+	_glass_emerald_mat.normal_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_normal.png")
+	_glass_emerald_mat.normal_scale = 0.65
+	_glass_emerald_mat.metallic = 0.80
+	_glass_emerald_mat.roughness = 0.13
+	_glass_emerald_mat.emission_enabled = true
+	_glass_emerald_mat.emission_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_emission.png")
+	_glass_emerald_mat.emission_energy_multiplier = 0.18
+
+	_stone_travertine_tower_mat = StandardMaterial3D.new()
+	_stone_travertine_tower_mat.albedo_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_albedo.png")
+	_stone_travertine_tower_mat.albedo_color = Color(0.96, 0.88, 0.74)  # Warm Egyptian limestone / travertine
+	_stone_travertine_tower_mat.normal_enabled = true
+	_stone_travertine_tower_mat.normal_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_normal.png")
+	_stone_travertine_tower_mat.normal_scale = 0.85
+	_stone_travertine_tower_mat.metallic = 0.16
+	_stone_travertine_tower_mat.roughness = 0.56
+	_stone_travertine_tower_mat.emission_enabled = true
+	_stone_travertine_tower_mat.emission_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_emission.png")
+	_stone_travertine_tower_mat.emission_energy_multiplier = 0.16
+
+	_platinum_silver_mat = StandardMaterial3D.new()
+	_platinum_silver_mat.albedo_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_albedo.png")
+	_platinum_silver_mat.albedo_color = Color(0.86, 0.88, 0.92)  # Platinum silver curtain wall
+	_platinum_silver_mat.normal_enabled = true
+	_platinum_silver_mat.normal_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_normal.png")
+	_platinum_silver_mat.normal_scale = 0.70
+	_platinum_silver_mat.metallic = 0.76
+	_platinum_silver_mat.roughness = 0.16
+	_platinum_silver_mat.emission_enabled = true
+	_platinum_silver_mat.emission_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_emission.png")
+	_platinum_silver_mat.emission_energy_multiplier = 0.18
+
+	_warm_terracotta_mat = StandardMaterial3D.new()
+	_warm_terracotta_mat.albedo_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_albedo.png")
+	_warm_terracotta_mat.albedo_color = Color(0.92, 0.78, 0.68)  # Mediterranean terracotta/sandstone
+	_warm_terracotta_mat.normal_enabled = true
+	_warm_terracotta_mat.normal_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_normal.png")
+	_warm_terracotta_mat.normal_scale = 0.90
+	_warm_terracotta_mat.metallic = 0.12
+	_warm_terracotta_mat.roughness = 0.66
+	_warm_terracotta_mat.emission_enabled = true
+	_warm_terracotta_mat.emission_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_emission.png")
+	_warm_terracotta_mat.emission_energy_multiplier = 0.15
+
+	_luxury_crown_mat = StandardMaterial3D.new()
+	_luxury_crown_mat.albedo_color = Color(1.0, 0.92, 0.72)  # Warm gold
+	_luxury_crown_mat.metallic = 0.65
+	_luxury_crown_mat.roughness = 0.25
+	_luxury_crown_mat.emission_enabled = true
+	_luxury_crown_mat.emission = Color(1.0, 0.88, 0.60)
+	_luxury_crown_mat.emission_energy_multiplier = 2.5
+
+	_luxury_accent_mat = StandardMaterial3D.new()
+	_luxury_accent_mat.albedo_color = Color(0.90, 0.92, 0.95)  # Platinum silver
+	_luxury_accent_mat.metallic = 0.78
+	_luxury_accent_mat.roughness = 0.18
+
+	_luxury_spire_mat = StandardMaterial3D.new()
+	_luxury_spire_mat.albedo_color = Color(0.88, 0.90, 0.95)
+	_luxury_spire_mat.metallic = 0.85
+	_luxury_spire_mat.roughness = 0.12
+	_luxury_spire_mat.emission_enabled = true
+	_luxury_spire_mat.emission = Color(0.95, 0.92, 0.85)
+	_luxury_spire_mat.emission_energy_multiplier = 1.8
+
+	_concrete_mat = StandardMaterial3D.new()
+	_concrete_mat.albedo_texture = load("res://Assets/CityV2/Textures/city_sidewalk_albedo.png")
+	_concrete_mat.albedo_color = Color(0.86, 0.86, 0.84)
+	_concrete_mat.normal_enabled = true
+	_concrete_mat.normal_texture = load("res://Assets/CityV2/Textures/city_sidewalk_normal.png")
+	_concrete_mat.normal_scale = 0.65
+	_concrete_mat.roughness = 0.88
+	_concrete_mat.metallic_specular = 0.18
+	_concrete_mat.uv1_scale = Vector3(6.0, 6.0, 1.0)
+
+	_tunnel_dark_mat = StandardMaterial3D.new()
+	_tunnel_dark_mat.albedo_color = Color(0.18, 0.19, 0.21)
+	_tunnel_dark_mat.roughness = 0.92
+
+	_facade_mat = StandardMaterial3D.new()
+	_facade_mat.albedo_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_albedo.png")
+	_facade_mat.normal_enabled = true
+	_facade_mat.normal_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_normal.png")
+	_facade_mat.normal_scale = 0.9
+	_facade_mat.roughness_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_roughness.png")
+	_facade_mat.metallic = 0.24
+	_facade_mat.emission_enabled = true
+	_facade_mat.emission_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_emission.png")
+	_facade_mat.emission_energy_multiplier = 0.45
+
+	_glass_tower_mat = StandardMaterial3D.new()
+	_glass_tower_mat.albedo_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_albedo.png")
+	_glass_tower_mat.albedo_color = Color(0.80, 0.90, 0.98)
+	_glass_tower_mat.normal_enabled = true
+	_glass_tower_mat.normal_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_normal.png")
+	_glass_tower_mat.normal_scale = 0.75
+	_glass_tower_mat.metallic = 0.76
+	_glass_tower_mat.roughness = 0.15
+	_glass_tower_mat.emission_enabled = true
+	_glass_tower_mat.emission_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_emission.png")
+	_glass_tower_mat.emission_energy_multiplier = 0.20
+
+	_signage_mat = StandardMaterial3D.new()
+	_signage_mat.albedo_texture = load("res://Assets/CityV2/Textures/city_signage_albedo.png")
+	_signage_mat.roughness = 0.3
+	_signage_mat.emission_enabled = true
+	_signage_mat.emission_texture = load("res://Assets/CityV2/Textures/city_signage_emission.png")
+	_signage_mat.emission_energy_multiplier = 1.1
+
+	_metal_mat = StandardMaterial3D.new()
+	_metal_mat.albedo_color = Color(0.16, 0.18, 0.20)
+	_metal_mat.metallic = 0.72
+	_metal_mat.roughness = 0.36
+
+	_wood_mat = StandardMaterial3D.new()
+	_wood_mat.albedo_color = Color(0.45, 0.28, 0.15)
+	_wood_mat.roughness = 0.82
+
+	_yellow_line_mat = StandardMaterial3D.new()
+	_yellow_line_mat.albedo_color = Color(0.95, 0.74, 0.10)
+	_yellow_line_mat.roughness = 0.65
+
+	_white_line_mat = StandardMaterial3D.new()
+	_white_line_mat.albedo_color = Color(0.90, 0.92, 0.94)
+	_white_line_mat.roughness = 0.65
+
+	_lamp_led_mat = StandardMaterial3D.new()
+	_lamp_led_mat.albedo_color = Color(1.0, 0.94, 0.82)
+	_lamp_led_mat.emission_enabled = true
+	_lamp_led_mat.emission = Color(1.0, 0.90, 0.72)
+	_lamp_led_mat.emission_energy_multiplier = 2.0
+
+	_sig_green_mat = StandardMaterial3D.new()
+	_sig_green_mat.albedo_color = Color(0.15, 0.95, 0.35)
+	_sig_green_mat.emission_enabled = true
+	_sig_green_mat.emission = Color(0.15, 0.95, 0.35)
+	_sig_green_mat.emission_energy_multiplier = 2.2
+
+	_sig_red_mat = StandardMaterial3D.new()
+	_sig_red_mat.albedo_color = Color(0.98, 0.15, 0.12)
+	_sig_red_mat.emission_enabled = true
+	_sig_red_mat.emission = Color(0.98, 0.15, 0.12)
+	_sig_red_mat.emission_energy_multiplier = 2.2
+
+	_bark_mat = StandardMaterial3D.new()
+	_bark_mat.albedo_texture = load("res://Assets/CityV2/Textures/city_bark_albedo.png")
+	_bark_mat.normal_enabled = true
+	_bark_mat.normal_texture = load("res://Assets/CityV2/Textures/city_bark_normal.png")
+	_bark_mat.roughness = 0.92
+
+	var wind_sh := Shader.new()
+	wind_sh.code = """
+shader_type spatial;
+render_mode cull_disabled, depth_draw_opaque;
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap;
+uniform float sway_amp = 0.10;
+void vertex() {
+	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float weight = clamp(1.0 - UV.y, 0.0, 1.0);
+	float gust = sin(TIME * 2.1 + wp.x * 0.27 + wp.z * 0.23) + 0.35 * sin(TIME * 4.3 + wp.x * 0.7);
+	VERTEX.x += gust * sway_amp * weight;
+	VERTEX.z += cos(TIME * 1.6 + wp.z * 0.31) * sway_amp * 0.65 * weight;
+	VERTEX.y += sin(TIME * 3.2 + wp.x * 0.5 + wp.z * 0.5) * sway_amp * 0.18 * weight;
+}
+void fragment() {
+	vec4 tex = texture(albedo_tex, UV);
+	if (tex.a < 0.42) discard;
+	ALBEDO = tex.rgb * vec3(0.95, 1.05, 0.90);
+	ROUGHNESS = 0.78;
+}
+"""
+	_leaf_cutout_mat = ShaderMaterial.new()
+	_leaf_cutout_mat.shader = wind_sh
+	_leaf_cutout_mat.set_shader_parameter("albedo_tex", load("res://Assets/CityV2/Textures/city_leaf_cutout_albedo.png"))
+	_leaf_cutout_mat.set_shader_parameter("sway_amp", 0.11)
+
+	_palm_frond_mat = ShaderMaterial.new()
+	_palm_frond_mat.shader = wind_sh
+	_palm_frond_mat.set_shader_parameter("albedo_tex", load("res://Assets/CityV2/Textures/city_palm_frond_albedo.png"))
+	_palm_frond_mat.set_shader_parameter("sway_amp", 0.18)
+
+	_grass_mat = StandardMaterial3D.new()
+	_grass_mat.albedo_texture = load("res://Assets/CityV2/Textures/city_grass_albedo.png")
+	_grass_mat.albedo_color = Color(0.76, 0.84, 0.70)
+	_grass_mat.normal_enabled = true
+	_grass_mat.normal_texture = load("res://Assets/CityV2/Textures/city_grass_normal.png")
+	_grass_mat.normal_scale = 0.70
+	_grass_mat.roughness = 0.94
+	_grass_mat.metallic_specular = 0.12
+	_grass_mat.uv1_scale = Vector3(7.0, 7.0, 1.0)
+
+	_water_mat = StandardMaterial3D.new()
+	_water_mat.albedo_color = Color(0.05, 0.30, 0.44)
+	_water_mat.metallic = 0.35
+	_water_mat.roughness = 0.12
+
+	_container_red_mat = StandardMaterial3D.new()
+	_container_red_mat.albedo_color = Color(0.62, 0.18, 0.14)
+	_container_red_mat.metallic = 0.38
+	_container_red_mat.roughness = 0.56
+
+	_container_blue_mat = StandardMaterial3D.new()
+	_container_blue_mat.albedo_color = Color(0.14, 0.30, 0.52)
+	_container_blue_mat.metallic = 0.38
+	_container_blue_mat.roughness = 0.56
+
+	_container_green_mat = StandardMaterial3D.new()
+	_container_green_mat.albedo_color = Color(0.16, 0.38, 0.24)
+	_container_green_mat.metallic = 0.38
+	_container_green_mat.roughness = 0.56
+
+func _init_shared_meshes() -> void:
+	_asphalt_plane_mesh = BoxMesh.new()
+	_asphalt_plane_mesh.size = Vector3(CityGridData.CELL_SIZE, 0.1, CityGridData.CELL_SIZE)
+
+	_sidewalk_quad_mesh = BoxMesh.new()
+	_sidewalk_quad_mesh.size = Vector3(42.0, 0.24, 42.0)
+
+	_grass_quad_mesh = BoxMesh.new()
+	_grass_quad_mesh.size = Vector3(42.0, 0.22, 42.0)
+
+	_water_plane_mesh = BoxMesh.new()
+	_water_plane_mesh.size = Vector3(CityGridData.CELL_SIZE, 0.2, CityGridData.CELL_SIZE)
+
+	_floor_col_shape = BoxShape3D.new()
+	_floor_col_shape.size = Vector3(CityGridData.CELL_SIZE, 1.0, CityGridData.CELL_SIZE)
+
+	_bldg_col_shape = BoxShape3D.new()
+	_bldg_col_shape.size = Vector3(26.0, 28.0, 26.0)
+
+	_bldg_upper_col_shape = BoxShape3D.new()
+	_bldg_upper_col_shape.size = Vector3(26.0, 24.2, 26.0)
+
+	_tall_col_shape = BoxShape3D.new()
+	_tall_col_shape.size = Vector3(28.0, 72.0, 28.0)
+
+	_low_col_shape = BoxShape3D.new()
+	_low_col_shape.size = Vector3(22.0, 12.0, 22.0)
+
+	_pad_col_shape = BoxShape3D.new()
+	_pad_col_shape.size = Vector3(42.0, 0.24, 42.0)
+
+## Pre-warm all 14 Downtown building mesh variants (7 styles x 2 variants) into _building_meshes cache
+func prewarm_downtown_meshes() -> int:
+	ensure_initialized()
+	for style_id in range(7):
+		for variant in range(2):
+			_get_or_build_downtown_building(style_id, variant)
+	# Phase 2 pilot: pre-warm the real Kenney GLB building library (Downtown only)
+	# so streaming never hitches on first GLB load.
+	BuildingLib.prewarm_downtown_pilot()
+	return _building_meshes.size()
+
+## Backward-compatible entry point for DowntownTestRoot.gd
+func build_downtown_cell(cell: CityGridData.CellData, world_center: Vector3) -> Node3D:
+	return build_cell(cell, world_center, null)
+
+## Main entry point for all 5 districts
+func build_cell(cell: CityGridData.CellData, world_center: Vector3, grid_data: CityGridData = null) -> Node3D:
+	ensure_initialized()
+	var root := Node3D.new()
+	root.name = "CityV2_%d_%d_%d" % [cell.district, cell.gx, cell.gz]
+	root.position = world_center
+
+	# Coastal Water cell shortcut
+	if cell.is_coastal_water:
+		_build_coastal_water_cell(root)
+		return root
+
+	# 1. Road floor collision + base asphalt (or grass for off-road Suburbs/Park)
+	var road_body := StaticBody3D.new()
+	road_body.name = "RoadFloorCol"
+	var floor_col := CollisionShape3D.new()
+	floor_col.shape = _floor_col_shape
+	road_body.position.y = -0.5
+	road_body.add_child(floor_col)
+	root.add_child(road_body)
+
+	var base_ground := MeshInstance3D.new()
+	base_ground.mesh = _asphalt_plane_mesh
+	base_ground.material_override = _grass_mat if (cell.district == CityGridData.District.SUBURBS_COASTAL and cell.road_mask == 0) else _asphalt_mat
+	base_ground.position.y = -0.05
+	root.add_child(base_ground)
+
+	var quad_centers := [
+		Vector3(-29.0, 0.12, -29.0),
+		Vector3(29.0, 0.12, -29.0),
+		Vector3(-29.0, 0.12, 29.0),
+		Vector3(29.0, 0.12, 29.0)
+	]
+
+	# 2. Quadrant pads (concrete sidewalks for urban, grass lawns for suburbs/park, minimal shoulders for highway)
+	if cell.district != CityGridData.District.HIGHWAY:
+		var pad_mesh := _grass_quad_mesh if cell.district == CityGridData.District.SUBURBS_COASTAL else _sidewalk_quad_mesh
+		var pad_mat := _grass_mat if cell.district == CityGridData.District.SUBURBS_COASTAL else _sidewalk_mat
+		for qpos in quad_centers:
+			var sw := MeshInstance3D.new()
+			sw.mesh = pad_mesh
+			sw.material_override = pad_mat
+			sw.position = qpos
+			root.add_child(sw)
+
+			var pad_body := StaticBody3D.new()
+			pad_body.name = "SidewalkPadCol"
+			var p_col := CollisionShape3D.new()
+			p_col.shape = _pad_col_shape
+			pad_body.position = qpos
+			pad_body.add_child(p_col)
+			root.add_child(pad_body)
+	else:
+		# Highway grass/gravel shoulders outside the 16m expressway
+		for qpos in quad_centers:
+			var sh := MeshInstance3D.new()
+			sh.mesh = _grass_quad_mesh
+			sh.material_override = _grass_mat
+			sh.position = Vector3(qpos.x, 0.04, qpos.z)
+			root.add_child(sh)
+
+	# 3. Per-Cell Batched SurfaceTools (1 ArrayMesh per shared material!)
+	var st_yellow := _begin_st()
+	var st_white := _begin_st()
+	var st_metal := _begin_st()
+	var st_concrete := _begin_st()
+	var st_tunnel := _begin_st()
+	var st_led := _begin_st()
+	var st_green := _begin_st()
+	var st_red := _begin_st()
+	var st_bark := _begin_st()
+	var st_leaf := _begin_st()
+	var st_palm := _begin_st()
+	var st_wood := _begin_st()
+	var st_c_red := _begin_st()
+	var st_c_blue := _begin_st()
+	var st_c_green := _begin_st()
+	var st_curb := _begin_st()
+	var st_tactile := _begin_st()
+	var st_signs := _begin_st()
+	var st_manhole := _begin_st()
+	var st_hazard := _begin_st()
+	var st_storefront := _begin_st()
+	var st_awning := _begin_st()
+	var st_roof_equip := _begin_st()
+	var st_balcony_glass := _begin_st()
+	var st_wall_ac := _begin_st()
+	var st_luxury_crown := _begin_st()
+	var st_luxury_accent := _begin_st()
+	var st_luxury_spire := _begin_st()
+
+	if cell.road_mask != 0:
+		_batch_road_markings(cell, st_yellow, st_white, st_metal, st_concrete, st_green, st_red, st_curb, st_tactile, st_signs, st_manhole, st_hazard)
+
+	# Special Road Features: Bridges, Ramps, Tunnels, Roundabouts
+	match cell.feature:
+		CityGridData.RoadFeature.BRIDGE:
+			_build_bridge_feature(root, cell, st_concrete, st_metal, st_yellow, st_white)
+		CityGridData.RoadFeature.RAMP_ENTRY:
+			_build_ramp_feature(root, cell, grid_data, st_concrete, st_metal)
+		CityGridData.RoadFeature.TUNNEL:
+			_build_tunnel_feature(root, cell, st_concrete, st_tunnel, st_led)
+		CityGridData.RoadFeature.ROUNDABOUT:
+			_build_roundabout_feature(root, st_concrete, st_bark, st_palm, st_luxury_crown, st_wood, st_metal)
+
+	# District Quadrant Population
+	match cell.district:
+		CityGridData.District.DOWNTOWN:
+			_populate_downtown_quadrants(root, cell, quad_centers, st_metal, st_concrete, st_led, st_bark, st_leaf, st_wood, st_storefront, st_awning, st_roof_equip, st_balcony_glass, st_wall_ac)
+		CityGridData.District.FINANCIAL:
+			_populate_financial_quadrants(root, cell, quad_centers, st_metal, st_concrete, st_led, st_bark, st_leaf, st_roof_equip, st_luxury_crown, st_luxury_accent, st_luxury_spire)
+		CityGridData.District.INDUSTRIAL:
+			_populate_industrial_quadrants(root, cell, quad_centers, st_metal, st_concrete, st_led, st_c_red, st_c_blue, st_c_green, st_roof_equip, st_wall_ac)
+		CityGridData.District.HIGHWAY:
+			_populate_highway_corridor(root, cell, st_concrete, st_metal, st_led, st_bark, st_leaf)
+		CityGridData.District.SUBURBS_COASTAL:
+			_populate_suburbs_coastal_quadrants(root, cell, grid_data, quad_centers, st_metal, st_concrete, st_led, st_bark, st_leaf, st_palm, st_wood, st_storefront, st_awning, st_roof_equip, st_balcony_glass, st_wall_ac)
+
+	_populate_static_curbside_vehicles(root, cell)
+
+	# Commit Per-Cell Batches with LOD Visibility Ranges
+	_commit_batch(root, st_yellow, _yellow_line_mat, "Batch_YellowLines", 280.0)
+	_commit_batch(root, st_white, _white_line_mat, "Batch_WhiteLines", 280.0)
+	_commit_batch(root, st_concrete, _concrete_mat, "Batch_ConcreteStructures", 450.0)
+	_commit_batch(root, st_tunnel, _tunnel_dark_mat, "Batch_TunnelInterior", 420.0)
+	_commit_batch(root, st_metal, _metal_mat, "Batch_MetalFurniture", 220.0)
+	_commit_batch(root, st_led, _lamp_led_mat, "Batch_StreetLampLEDs", 220.0)
+	_commit_batch(root, st_green, _sig_green_mat, "Batch_SignalGreen", 200.0)
+	_commit_batch(root, st_red, _sig_red_mat, "Batch_SignalRed", 200.0)
+	_commit_batch(root, st_bark, _bark_mat, "Batch_TreeTrunks", 260.0)
+	_commit_batch(root, st_leaf, _leaf_cutout_mat, "Batch_TreeFoliage", 240.0)
+	_commit_batch(root, st_palm, _palm_frond_mat, "Batch_PalmFronds", 260.0)
+	_commit_batch(root, st_wood, _wood_mat, "Batch_Benches", 190.0)
+	_commit_batch(root, st_c_red, _container_red_mat, "Batch_ContainersRed", 360.0)
+	_commit_batch(root, st_c_blue, _container_blue_mat, "Batch_ContainersBlue", 360.0)
+	_commit_batch(root, st_c_green, _container_green_mat, "Batch_ContainersGreen", 360.0)
+	_commit_batch(root, st_curb, _curb_mat, "Batch_StreetCurbs", 280.0)
+	_commit_batch(root, st_tactile, _tactile_mat, "Batch_TactilePaving", 180.0)
+	_commit_batch(root, st_signs, _traffic_sign_mat, "Batch_TrafficSigns", 220.0)
+	_commit_batch(root, st_manhole, _manhole_mat, "Batch_ManholesAndDrains", 180.0)
+	_commit_batch(root, st_hazard, _hazard_curb_mat, "Batch_HazardCurbs", 220.0)
+	_commit_batch(root, st_storefront, _storefront_mat, "Batch_Storefronts", 260.0)
+	_commit_batch(root, st_awning, _awning_mat, "Batch_Awnings", 220.0)
+	_commit_batch(root, st_roof_equip, _roof_equip_mat, "Batch_RooftopEquipment", 320.0)
+	_commit_batch(root, st_balcony_glass, _balcony_glass_mat, "Batch_BalconyGlass", 240.0)
+	_commit_batch(root, st_wall_ac, _wall_ac_mat, "Batch_WallACUnits", 180.0)
+	_commit_batch(root, st_luxury_crown, _luxury_crown_mat, "Batch_LuxuryCrown", 400.0)
+	_commit_batch(root, st_luxury_accent, _luxury_accent_mat, "Batch_LuxuryAccent", 350.0)
+	_commit_batch(root, st_luxury_spire, _luxury_spire_mat, "Batch_LuxurySpire", 500.0)
+
+	return root
+
+func _build_coastal_water_cell(root: Node3D) -> void:
+	var water := MeshInstance3D.new()
+	water.name = "CoastalWater"
+	water.mesh = _water_plane_mesh
+	water.material_override = _water_mat
+	water.position.y = -0.35
+	root.add_child(water)
+
+	# Boundary barrier collision so bikes cannot fall off the map into water
+	var body := StaticBody3D.new()
+	body.name = "WaterCol"
+	var col := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(CityGridData.CELL_SIZE, 4.0, CityGridData.CELL_SIZE)
+	col.shape = shape
+	body.position.y = 1.5
+	body.add_child(col)
+	root.add_child(body)
+
+func _begin_st() -> SurfaceTool:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	return st
+
+func _commit_batch(root: Node3D, st: SurfaceTool, mat: Material, node_name: String, vis_end: float = 0.0) -> void:
+	var mesh := st.commit()
+	if mesh.get_surface_count() > 0:
+		var mi := MeshInstance3D.new()
+		mi.name = node_name
+		mi.mesh = mesh
+		mi.material_override = mat
+		if vis_end > 0.0:
+			mi.visibility_range_end = vis_end
+		root.add_child(mi)
+
+# ==============================================================================
+# ROAD MARKINGS, INTERSECTIONS, BRIDGES, RAMPS, TUNNELS, ROUNDABOUTS
+# ==============================================================================
+
+func _batch_road_markings(cell: CityGridData.CellData, st_y: SurfaceTool, st_w: SurfaceTool, st_m: SurfaceTool, st_c: SurfaceTool, st_g: SurfaceTool, st_r: SurfaceTool, st_curb: SurfaceTool, st_tactile: SurfaceTool, st_signs: SurfaceTool, st_manhole: SurfaceTool, st_hazard: SurfaceTool) -> void:
+	var arm_mid := CENTER_HALF + (HALF_CELL - CENTER_HALF) * 0.5
+	var has_n := (cell.road_mask & CityGridData.DIR_N) != 0
+	var has_s := (cell.road_mask & CityGridData.DIR_S) != 0
+	var has_e := (cell.road_mask & CityGridData.DIR_E) != 0
+	var has_w := (cell.road_mask & CityGridData.DIR_W) != 0
+	var is_junc := (cell.feature == CityGridData.RoadFeature.CROSSROAD or cell.feature == CityGridData.RoadFeature.T_JUNCTION or cell.feature == CityGridData.RoadFeature.ROUNDABOUT)
+
+	if has_n: _append_arm_road_enhanced(st_y, st_w, st_manhole, Vector3(0.0, 0.015, -arm_mid), 0.0, is_junc, cell.district)
+	if has_s: _append_arm_road_enhanced(st_y, st_w, st_manhole, Vector3(0.0, 0.015, arm_mid), 0.0, is_junc, cell.district)
+	if has_e: _append_arm_road_enhanced(st_y, st_w, st_manhole, Vector3(arm_mid, 0.015, 0.0), 90.0, is_junc, cell.district)
+	if has_w: _append_arm_road_enhanced(st_y, st_w, st_manhole, Vector3(-arm_mid, 0.015, 0.0), 90.0, is_junc, cell.district)
+
+	# 2. 3D Beveled Curbs, Pedestrian Ramps & Hazard Corners
+	_batch_cell_curbs_and_ramps(cell, st_curb, st_tactile, st_hazard, is_junc)
+
+	# 3. Intersections: Traffic Lights & Street Signs
+	if is_junc:
+		_append_traffic_light_enhanced(st_m, st_g, st_r, Vector3(-9.2, 0.24, -9.2), 0.0)
+		_append_traffic_light_enhanced(st_m, st_g, st_r, Vector3(9.2, 0.24, 9.2), 180.0)
+		_append_street_signpost(st_m, st_signs, Vector3(-9.4, 0.24, -14.5), 0.0, StreetTextureGen.UV_STOP)
+		_append_street_signpost(st_m, st_signs, Vector3(9.4, 0.24, 14.5), 180.0, StreetTextureGen.UV_STREET_NAME)
+		_append_street_signpost(st_m, st_signs, Vector3(-14.5, 0.24, 9.4), 90.0, StreetTextureGen.UV_CROSSWALK)
+		_append_fire_hydrant(st_hazard, st_m, Vector3(-9.4, 0.24, -12.0))
+	elif cell.feature == CityGridData.RoadFeature.STRAIGHT:
+		var rot_sign := 0.0 if not _is_ew_road(cell) else 90.0
+		var p_sign := Vector3(-9.4, 0.24, 0.0) if not _is_ew_road(cell) else Vector3(0.0, 0.24, -9.4)
+		_append_street_signpost(st_m, st_signs, p_sign, rot_sign, StreetTextureGen.UV_SPEED_50)
+		var p_name := Vector3(9.4, 0.24, 0.0) if not _is_ew_road(cell) else Vector3(0.0, 0.24, 9.4)
+		_append_street_signpost(st_m, st_signs, p_name, rot_sign + 180.0, StreetTextureGen.UV_STREET_NAME)
+
+func _append_arm_road_enhanced(st_y: SurfaceTool, st_w: SurfaceTool, st_manhole: SurfaceTool, pos: Vector3, rot_y: float, is_junc: bool, _district: int) -> void:
+	var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(rot_y)), pos)
+	# 1. Double Solid Yellow Centerline
+	for dx in [-0.18, 0.18]:
+		_add_flat_quad(st_y, xf * Vector3(dx, 0.0, 0.0), 0.15, 42.0, rot_y)
+	# 2. Outer Solid White Fog Lines (Road Edge Borders)
+	for fx in [-7.30, 7.30]:
+		_add_flat_quad(st_w, xf * Vector3(fx, 0.0, 0.0), 0.16, 42.0, rot_y)
+	# 3. Broken White Lane Dividers
+	for dz in [-15.0, -5.0, 5.0, 15.0]:
+		for lx in [-3.65, 3.65]:
+			_add_flat_quad(st_w, xf * Vector3(lx, 0.0, dz), 0.15, 3.5, rot_y)
+	# 4. Storm Drain Grates in Gutter
+	for gx in [-7.60, 7.60]:
+		_append_drain_grate(st_manhole, xf * Vector3(gx, 0.005, -12.0), rot_y)
+		_append_drain_grate(st_manhole, xf * Vector3(gx, 0.005, 12.0), rot_y)
+	# 5. Sewer Manhole Cover
+	_append_manhole_cover(st_manhole, xf * Vector3(-3.65, 0.005, 0.0))
+	# 6. Stop Bar, Crosswalk & Road Arrows
+	if is_junc:
+		var stop_z := -16.2 if pos.z > 0.0 or pos.x < 0.0 else 16.2
+		var cw_z := -18.5 if pos.z > 0.0 or pos.x < 0.0 else 18.5
+		# Stop Bar
+		_add_flat_quad(st_w, xf * Vector3(3.65, 0.006, stop_z), 6.8, 0.45, rot_y)
+		# Zebra Stripes
+		for cx in range(-5, 6):
+			_add_flat_quad(st_w, xf * Vector3(float(cx) * 1.25, 0.005, cw_z), 0.60, 3.2, rot_y)
+		# Road Arrows
+		var arr_z := stop_z + (8.5 if stop_z < 0.0 else -8.5)
+		var arr_rot := rot_y + (0.0 if stop_z < 0.0 else 180.0)
+		_add_straight_arrow(st_w, xf * Vector3(5.2, 0.006, arr_z), arr_rot)
+		_add_turn_arrow(st_w, xf * Vector3(1.8, 0.006, arr_z), arr_rot, true)
+
+func _batch_cell_curbs_and_ramps(_cell: CityGridData.CellData, st_curb: SurfaceTool, st_tactile: SurfaceTool, st_hazard: SurfaceTool, is_junc: bool) -> void:
+	for qx: float in [-1.0, 1.0]:
+		for qz: float in [-1.0, 1.0]:
+			var cx: float = qx * 7.95
+			var cz: float = qz * 7.95
+			# Along Z-axis (running z = 8 to 50)
+			if is_junc:
+				_add_textured_box_xf(st_curb, Transform3D.IDENTITY, Vector3(cx, 0.10, qz * 13.0), Vector3(0.28, 0.20, 9.6))
+				_add_textured_box_xf(st_curb, Transform3D.IDENTITY, Vector3(cx, 0.04, qz * 18.5), Vector3(0.28, 0.08, 2.4))
+				_add_textured_box_xf(st_tactile, Transform3D.IDENTITY, Vector3(cx + qx * 0.8, 0.245, qz * 18.5), Vector3(1.2, 0.01, 2.4))
+				_add_textured_box_xf(st_curb, Transform3D.IDENTITY, Vector3(cx, 0.10, qz * 34.8), Vector3(0.28, 0.20, 30.4))
+			else:
+				_add_textured_box_xf(st_curb, Transform3D.IDENTITY, Vector3(cx, 0.10, qz * 29.0), Vector3(0.28, 0.20, 42.0))
+				
+			# Along X-axis (running x = 8 to 50)
+			if is_junc:
+				_add_textured_box_xf(st_curb, Transform3D.IDENTITY, Vector3(qx * 13.0, 0.10, cz), Vector3(9.6, 0.20, 0.28))
+				_add_textured_box_xf(st_curb, Transform3D.IDENTITY, Vector3(qx * 18.5, 0.04, cz), Vector3(2.4, 0.08, 0.28))
+				_add_textured_box_xf(st_tactile, Transform3D.IDENTITY, Vector3(qx * 18.5, 0.245, cz + qz * 0.8), Vector3(2.4, 0.01, 1.2))
+				_add_textured_box_xf(st_curb, Transform3D.IDENTITY, Vector3(qx * 34.8, 0.10, cz), Vector3(30.4, 0.20, 0.28))
+			else:
+				_add_textured_box_xf(st_curb, Transform3D.IDENTITY, Vector3(qx * 29.0, 0.10, cz), Vector3(42.0, 0.20, 0.28))
+
+			# Corner Hazard Striping at intersection corner
+			_add_textured_box_xf(st_hazard, Transform3D.IDENTITY, Vector3(cx, 0.10, cz), Vector3(0.60, 0.20, 0.60))
+
+func _append_traffic_light_enhanced(st_m: SurfaceTool, st_g: SurfaceTool, st_r: SurfaceTool, pos: Vector3, rot_y: float) -> void:
+	var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(rot_y)), pos)
+	_add_box_xf(st_m, xf, Vector3(0.0, 0.35, 0.0), Vector3(0.55, 0.70, 0.55))
+	_add_box_xf(st_m, xf, Vector3(0.0, 3.2, 0.0), Vector3(0.28, 5.8, 0.28))
+	_add_box_xf(st_m, xf, Vector3(2.6, 5.8, 0.0), Vector3(5.6, 0.18, 0.18))
+	_add_box_xf(st_m, xf, Vector3(4.8, 5.5, 0.0), Vector3(0.48, 1.25, 0.40))
+	_add_box_xf(st_g, xf, Vector3(4.8, 5.15, 0.21), Vector3(0.24, 0.24, 0.06))
+	_add_box_xf(st_r, xf, Vector3(4.8, 5.85, 0.21), Vector3(0.24, 0.24, 0.06))
+	_add_box_xf(st_m, xf, Vector3(0.0, 2.4, 0.18), Vector3(0.32, 0.65, 0.24))
+	_add_box_xf(st_r, xf, Vector3(0.0, 2.58, 0.31), Vector3(0.18, 0.18, 0.04))
+	_add_box_xf(st_g, xf, Vector3(0.0, 2.22, 0.31), Vector3(0.18, 0.18, 0.04))
+
+func _append_street_signpost(st_m: SurfaceTool, st_signs: SurfaceTool, pos: Vector3, rot_y: float, uv_rect: Rect2) -> void:
+	var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(rot_y)), pos)
+	_add_box_xf(st_m, xf, Vector3(0.0, 1.4, 0.0), Vector3(0.08, 2.8, 0.08))
+	_add_box_xf(st_m, xf, Vector3(0.0, 0.04, 0.0), Vector3(0.25, 0.08, 0.25))
+	_add_box_xf(st_m, xf, Vector3(0.0, 2.35, -0.02), Vector3(0.68, 0.68, 0.04))
+	_add_sign_quad(st_signs, xf * Transform3D(Basis.IDENTITY, Vector3(0.0, 2.35, 0.01)), 0.65, 0.65, uv_rect)
+
+func _append_coastal_lantern(st_m: SurfaceTool, st_led: SurfaceTool, pos: Vector3, rot_y: float) -> void:
+	var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(rot_y)), pos)
+	_add_box_xf(st_m, xf, Vector3(0.0, 0.45, 0.0), Vector3(0.50, 0.90, 0.50))
+	_add_tapered_cylinder(st_m, pos + Vector3(0.0, 0.90, 0.0), 0.18, 0.11, 4.8, 6, false)
+	_add_box_xf(st_m, xf, Vector3(0.65, 5.75, 0.0), Vector3(1.4, 0.10, 0.10))
+	_add_box_xf(st_m, xf, Vector3(0.40, 5.45, 0.0), Vector3(0.70, 0.10, 0.10))
+	_add_box_xf(st_m, xf, Vector3(1.30, 5.85, 0.0), Vector3(0.48, 0.12, 0.48))
+	_add_box_xf(st_m, xf, Vector3(1.30, 5.35, 0.0), Vector3(0.36, 0.10, 0.36))
+	_add_box_xf(st_led, xf, Vector3(1.30, 5.58, 0.0), Vector3(0.32, 0.42, 0.32))
+
+func _append_fire_hydrant(st_hazard: SurfaceTool, st_m: SurfaceTool, pos: Vector3) -> void:
+	var xf := Transform3D.IDENTITY.translated(pos)
+	_add_box_xf(st_hazard, xf, Vector3(0.0, 0.32, 0.0), Vector3(0.32, 0.64, 0.32))
+	_add_box_xf(st_hazard, xf, Vector3(0.0, 0.68, 0.0), Vector3(0.24, 0.12, 0.24))
+	_add_box_xf(st_m, xf, Vector3(-0.20, 0.42, 0.0), Vector3(0.12, 0.12, 0.12))
+	_add_box_xf(st_m, xf, Vector3(0.20, 0.42, 0.0), Vector3(0.12, 0.12, 0.12))
+	_add_box_xf(st_m, xf, Vector3(0.0, 0.42, 0.20), Vector3(0.14, 0.14, 0.12))
+
+func _append_drain_grate(st_manhole: SurfaceTool, pos: Vector3, rot_y: float) -> void:
+	_add_textured_flat_quad(st_manhole, pos, 0.50, 0.75, rot_y)
+
+func _append_manhole_cover(st_manhole: SurfaceTool, pos: Vector3) -> void:
+	_add_textured_flat_quad(st_manhole, pos, 0.85, 0.85, 0.0)
+
+func _add_straight_arrow(st_w: SurfaceTool, center: Vector3, rot_y: float) -> void:
+	var b := Basis(Vector3.UP, deg_to_rad(rot_y))
+	_add_flat_quad(st_w, center + b * Vector3(0.0, 0.0, 0.4), 0.32, 2.4, rot_y)
+	_add_flat_quad(st_w, center + b * Vector3(-0.35, 0.0, -1.0), 0.32, 1.1, rot_y + 35.0)
+	_add_flat_quad(st_w, center + b * Vector3(0.35, 0.0, -1.0), 0.32, 1.1, rot_y - 35.0)
+
+func _add_turn_arrow(st_w: SurfaceTool, center: Vector3, rot_y: float, turn_left: bool) -> void:
+	var b := Basis(Vector3.UP, deg_to_rad(rot_y))
+	var s := -1.0 if turn_left else 1.0
+	_add_flat_quad(st_w, center + b * Vector3(0.0, 0.0, 0.6), 0.32, 1.8, rot_y)
+	_add_flat_quad(st_w, center + b * Vector3(s * 0.45, 0.0, -0.3), 1.0, 0.32, rot_y + (s * 30.0))
+	_add_flat_quad(st_w, center + b * Vector3(s * 1.1, 0.0, -0.45), 0.32, 0.9, rot_y + (s * 75.0))
+	_add_flat_quad(st_w, center + b * Vector3(s * 0.95, 0.0, -0.85), 0.32, 0.9, rot_y + (s * 15.0))
+
+func _add_sign_quad(st: SurfaceTool, xf: Transform3D, w: float, h: float, uv_rect: Rect2) -> void:
+	var hw := w * 0.5; var hh := h * 0.5
+	var p0: Vector3 = xf * Vector3(-hw, -hh, 0.0)
+	var p1: Vector3 = xf * Vector3(hw, -hh, 0.0)
+	var p2: Vector3 = xf * Vector3(hw, hh, 0.0)
+	var p3: Vector3 = xf * Vector3(-hw, hh, 0.0)
+	st.set_normal((xf.basis * Vector3(0, 0, 1)).normalized())
+	st.set_uv(Vector2(uv_rect.position.x, uv_rect.end.y)); st.add_vertex(p0)
+	st.set_uv(Vector2(uv_rect.end.x, uv_rect.position.y)); st.add_vertex(p2)
+	st.set_uv(Vector2(uv_rect.end.x, uv_rect.end.y)); st.add_vertex(p1)
+	st.set_uv(Vector2(uv_rect.position.x, uv_rect.end.y)); st.add_vertex(p0)
+	st.set_uv(Vector2(uv_rect.position.x, uv_rect.position.y)); st.add_vertex(p3)
+	st.set_uv(Vector2(uv_rect.end.x, uv_rect.position.y)); st.add_vertex(p2)
+
+func _is_ew_road(cell: CityGridData.CellData) -> bool:
+	return (cell.road_mask & (CityGridData.DIR_E | CityGridData.DIR_W)) != 0 and (cell.road_mask & (CityGridData.DIR_N | CityGridData.DIR_S)) == 0
+
+func _build_bridge_feature(root: Node3D, cell: CityGridData.CellData, st_c: SurfaceTool, st_m: SurfaceTool, st_y: SurfaceTool, st_w: SurfaceTool) -> void:
+	var rot_y := 90.0 if _is_ew_road(cell) else 0.0
+	var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(rot_y)), Vector3.ZERO)
+	var elev := cell.elevation if cell.elevation > 0.1 else 5.5
+
+	# Elevated concrete deck + girder beams
+	_add_box_xf(st_c, xf, Vector3(0.0, elev - 0.35, 0.0), Vector3(17.2, 0.7, 100.0))
+	for gx_off in [-6.5, 0.0, 6.5]:
+		_add_box_xf(st_c, xf, Vector3(gx_off, elev - 1.1, 0.0), Vector3(1.1, 0.9, 100.0))
+	# Piers
+	for pz in [-32.0, 32.0]:
+		for px in [-5.8, 5.8]:
+			_add_box_xf(st_c, xf, Vector3(px, (elev - 1.2) * 0.5, pz), Vector3(1.6, elev - 1.2, 2.2))
+	# Side guardrails
+	for sx in [-8.1, 8.1]:
+		_add_box_xf(st_c, xf, Vector3(sx, elev + 0.55, 0.0), Vector3(0.55, 1.1, 100.0))
+		_add_box_xf(st_m, xf, Vector3(sx, elev + 1.25, 0.0), Vector3(0.18, 0.3, 100.0))
+
+	# Deck asphalt markings
+	_add_flat_quad(st_y, xf * Vector3(-0.18, elev + 0.02, 0.0), 0.16, 98.0, rot_y)
+	_add_flat_quad(st_y, xf * Vector3(0.18, elev + 0.02, 0.0), 0.16, 98.0, rot_y)
+	for dz in range(-40, 44, 12):
+		for lx in [-4.0, 4.0]:
+			_add_flat_quad(st_w, xf * Vector3(lx, elev + 0.02, float(dz)), 0.16, 4.5, rot_y)
+
+	# Bridge deck collision
+	var b_body := StaticBody3D.new()
+	b_body.name = "BridgeDeckCol"
+	b_body.rotation_degrees.y = rot_y
+	var col := CollisionShape3D.new()
+	var shp := BoxShape3D.new()
+	shp.size = Vector3(17.2, 0.7, 100.0)
+	col.shape = shp
+	b_body.position = Vector3(0.0, elev - 0.35, 0.0)
+	b_body.add_child(col)
+	root.add_child(b_body)
+
+func _build_ramp_feature(root: Node3D, cell: CityGridData.CellData, grid_data: CityGridData, st_c: SurfaceTool, st_m: SurfaceTool) -> void:
+	# Determine which neighbor has the BRIDGE so the high end points toward it
+	var ramp_rot := 0.0 # +Z is high by default
+	if grid_data:
+		var n := grid_data.get_cell(cell.gx, cell.gz - 1)
+		var s := grid_data.get_cell(cell.gx, cell.gz + 1)
+		var e := grid_data.get_cell(cell.gx + 1, cell.gz)
+		var w := grid_data.get_cell(cell.gx - 1, cell.gz)
+		if n and n.feature == CityGridData.RoadFeature.BRIDGE: ramp_rot = 180.0
+		elif s and s.feature == CityGridData.RoadFeature.BRIDGE: ramp_rot = 0.0
+		elif e and e.feature == CityGridData.RoadFeature.BRIDGE: ramp_rot = 90.0
+		elif w and w.feature == CityGridData.RoadFeature.BRIDGE: ramp_rot = -90.0
+
+	var elev := 5.5
+	var ramp_len := 100.0
+	var slope_ang := atan2(elev, ramp_len)
+	var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(ramp_rot)), Vector3.ZERO)
+	# Sloped deck mesh (10 stepped-smooth segments for clean visuals + exact angled collision)
+	var segs := 5
+	var seg_l := ramp_len / float(segs)
+	for i in range(segs):
+		var t0 := float(i) / float(segs)
+		var t1 := float(i + 1) / float(segs)
+		var h_mid := (t0 + t1) * 0.5 * elev
+		var z_mid := -50.0 + (t0 + t1) * 0.5 * ramp_len
+		var seg_xf := xf * Transform3D(Basis(Vector3.RIGHT, -slope_ang), Vector3(0.0, h_mid - 0.3, z_mid))
+		_add_box_xf(st_c, seg_xf, Vector3.ZERO, Vector3(16.6, 0.6, seg_l + 0.4))
+		for sx in [-8.0, 8.0]:
+			_add_box_xf(st_m, seg_xf, Vector3(sx, 0.65, 0.0), Vector3(0.3, 0.9, seg_l + 0.4))
+
+	# Smooth continuous sloped BoxShape3D collision
+	var r_body := StaticBody3D.new()
+	r_body.name = "RampDeckCol"
+	var col := CollisionShape3D.new()
+	var shp := BoxShape3D.new()
+	shp.size = Vector3(16.6, 0.6, sqrt(ramp_len * ramp_len + elev * elev))
+	col.shape = shp
+	r_body.transform = xf * Transform3D(Basis(Vector3.RIGHT, -slope_ang), Vector3(0.0, elev * 0.5 - 0.3, 0.0))
+	r_body.add_child(col)
+	root.add_child(r_body)
+
+func _build_tunnel_feature(root: Node3D, cell: CityGridData.CellData, st_c: SurfaceTool, st_t: SurfaceTool, st_led: SurfaceTool) -> void:
+	var rot_y := 90.0 if _is_ew_road(cell) else 0.0
+	var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(rot_y)), Vector3.ZERO)
+
+	# Side walls + roof slab + portals
+	for sx in [-8.6, 8.6]:
+		_add_box_xf(st_t, xf, Vector3(sx, 3.2, 0.0), Vector3(1.2, 6.4, 98.0))
+	_add_box_xf(st_t, xf, Vector3(0.0, 6.7, 0.0), Vector3(18.4, 1.0, 98.0))
+	# Concrete exterior portals at both ends
+	for pz in [-48.5, 48.5]:
+		_add_box_xf(st_c, xf, Vector3(0.0, 7.2, pz), Vector3(20.0, 2.2, 2.8))
+		_add_box_xf(st_c, xf, Vector3(-9.2, 3.6, pz), Vector3(1.6, 7.2, 2.8))
+		_add_box_xf(st_c, xf, Vector3(9.2, 3.6, pz), Vector3(1.6, 7.2, 2.8))
+	# Overhead tunnel LED strips
+	for lz in range(-40, 44, 16):
+		_add_box_xf(st_led, xf, Vector3(0.0, 6.12, float(lz)), Vector3(3.6, 0.12, 1.8))
+
+	# Tunnel side wall collisions
+	for sx in [-8.6, 8.6]:
+		var w_body := StaticBody3D.new()
+		w_body.rotation_degrees.y = rot_y
+		var col := CollisionShape3D.new()
+		var shp := BoxShape3D.new()
+		shp.size = Vector3(1.2, 6.4, 98.0)
+		col.shape = shp
+		w_body.position = xf * Vector3(sx, 3.2, 0.0)
+		w_body.add_child(col)
+		root.add_child(w_body)
+
+func _build_roundabout_feature(root: Node3D, st_c: SurfaceTool, st_bark: SurfaceTool, st_palm: SurfaceTool, st_crown: SurfaceTool, st_wd: SurfaceTool, st_m: SurfaceTool) -> void:
+	# Grand Tourist Plaza & Fountain with Egyptian-inspired modern obelisk monument
+	# Outer stepped travertine/stone curb ring
+	_add_textured_box_xf(st_c, Transform3D.IDENTITY, Vector3(0.0, 0.22, 0.0), Vector3(13.2, 0.44, 13.2))
+	_add_textured_box_xf(st_c, Transform3D(Basis(Vector3.UP, deg_to_rad(45.0)), Vector3.ZERO), Vector3(0.0, 0.22, 0.0), Vector3(13.2, 0.44, 13.2))
+	# Inner raised fountain rim
+	_add_textured_box_xf(st_c, Transform3D.IDENTITY, Vector3(0.0, 0.56, 0.0), Vector3(7.6, 0.36, 7.6))
+	# Central tapered Egyptian-inspired modern obelisk + gold pyramidion cap
+	_add_box_xf(st_c, Transform3D.IDENTITY, Vector3(0.0, 1.4, 0.0), Vector3(2.8, 1.6, 2.8))
+	_add_tapered_cylinder(st_c, Vector3(0.0, 2.2, 0.0), 1.05, 0.52, 8.5, 4, true)
+	_add_tapered_cylinder(st_crown, Vector3(0.0, 10.7, 0.0), 0.55, 0.04, 1.6, 4, false)
+	# Fountain water surface (lightweight single MeshInstance3D)
+	var pool_mi := MeshInstance3D.new()
+	var pool_mesh := CylinderMesh.new()
+	pool_mesh.top_radius = 4.6
+	pool_mesh.bottom_radius = 4.6
+	pool_mesh.height = 0.14
+	pool_mi.mesh = pool_mesh
+	pool_mi.material_override = _water_mat
+	pool_mi.position = Vector3(0.0, 0.68, 0.0)
+	pool_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(pool_mi)
+	# 4 corner palms & perimeter plaza benches
+	for p_off in [Vector3(-4.6, 0.44, -4.6), Vector3(4.6, 0.44, -4.6), Vector3(-4.6, 0.44, 4.6), Vector3(4.6, 0.44, 4.6)]:
+		_append_palm_tree(st_bark, st_palm, p_off, 0.95)
+	for b_ang in [0.0, 90.0, 180.0, 270.0]:
+		var b_pos := Basis(Vector3.UP, deg_to_rad(b_ang)) * Vector3(0.0, 0.44, 5.8)
+		_append_bench(st_wd, st_m, b_pos, b_ang)
+
+	var body := StaticBody3D.new()
+	body.name = "RoundaboutIslandCol"
+	var col := CollisionShape3D.new()
+	var shp := CylinderShape3D.new()
+	shp.radius = 7.2
+	shp.height = 2.4
+	col.shape = shp
+	body.position.y = 1.2
+	body.add_child(col)
+	root.add_child(body)
+
+# ==============================================================================
+# DISTRICT 1: DOWNTOWN (Commercial, Shopfronts, Balconies, Realistic Trees)
+# ==============================================================================
+
+func _populate_downtown_quadrants(root: Node3D, cell: CityGridData.CellData, quad_centers: Array, st_m: SurfaceTool, st_c: SurfaceTool, st_led: SurfaceTool, st_bark: SurfaceTool, st_leaf: SurfaceTool, st_wd: SurfaceTool, st_store: SurfaceTool, st_awn: SurfaceTool, st_roof: SurfaceTool, st_bglass: SurfaceTool, st_ac: SurfaceTool) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = cell.seed_val
+
+	for i in range(quad_centers.size()):
+		var qpos: Vector3 = quad_centers[i]
+		var style_id := (cell.gx * 2 + cell.gz + i) % 7
+		var variant := rng.randi() % 2
+		var rot_y := float((i + cell.gx + cell.gz) % 4) * 90.0
+
+		var is_interactive := (cell.gx == 8 and cell.gz == 8 and (i == 0 or i == 1))
+
+		# Phase 2 pilot (Downtown only): use the real Kenney building GLB with its
+		# true geometric detail. Falls back to the procedural mesh if the GLB is
+		# unavailable, so Downtown never loses a building.
+		var lib_cat := BuildingLib.pick_category_for_cell(cell.gx, cell.gz, i)
+		var lib_key := BuildingLib.pick_key_for_cell(cell.gx, cell.gz, i, variant)
+		var built: Dictionary = BuildingLib.build_building_node(lib_key)
+		var top_y := 20.0
+		if not built.is_empty():
+			var b_root: Node3D = built["node"]
+			var b_size: Vector3 = built["size"]
+			b_root.position = Vector3(qpos.x, 0.24, qpos.z)
+			b_root.rotation_degrees.y = rot_y
+			# Tag the node with its architectural category + source GLB key so the
+			# classification is observable from the scene tree (validation/reporting).
+			b_root.set_meta("asset_category", BuildingLib.get_category_name(lib_cat))
+			b_root.set_meta("asset_key", lib_key)
+			root.add_child(b_root)
+			top_y = b_size.y
+			var fp := maxf(b_size.x, b_size.z)
+			var b_col := BoxShape3D.new()
+			b_col.size = Vector3(fp, b_size.y, fp)
+			_add_box_collider(root, Vector3(qpos.x, 0.24 + b_size.y * 0.5, qpos.z), b_col)
+		else:
+			var b_inst := MeshInstance3D.new()
+			b_inst.mesh = _get_or_build_downtown_building(style_id, variant)
+			var dt_pal := (cell.gx + cell.gz * 2 + i) % 6
+			match dt_pal:
+				0: b_inst.material_override = _facade_mat
+				1: b_inst.material_override = _stone_travertine_tower_mat
+				2: b_inst.material_override = _warm_terracotta_mat
+				3: b_inst.material_override = _platinum_silver_mat
+				4: b_inst.material_override = _glass_tower_mat
+				_: b_inst.material_override = _glass_emerald_mat
+			var h_scale := 1.0 + float((cell.gx * 2 + cell.gz + i) % 4 - 1) * 0.08
+			b_inst.position = Vector3(qpos.x, 0.24, qpos.z)
+			b_inst.rotation_degrees.y = rot_y
+			b_inst.scale = Vector3(1.0, h_scale, 1.0)
+			b_inst.visibility_range_end = 480.0
+			root.add_child(b_inst)
+			top_y = 20.0 * h_scale
+			if is_interactive:
+				_add_box_collider(root, Vector3(qpos.x, 15.8, qpos.z), _bldg_upper_col_shape)
+			elif style_id == 4:
+				_add_box_collider(root, Vector3(qpos.x, 36.24, qpos.z), _tall_col_shape)
+			else:
+				_add_box_collider(root, Vector3(qpos.x, 14.24, qpos.z), _bldg_col_shape)
+
+		var sx := -1.0 if qpos.x < 0.0 else 1.0
+		var sz := -1.0 if qpos.z < 0.0 else 1.0
+
+		# Street-level Commercial Storefront (Cafe, Seafood, Supermarket, Boutique)
+		var shop_idx := (cell.gx + cell.gz + i) % 4
+		var store_pos := Vector3(qpos.x - sx * 12.6, 0.24, qpos.z)
+		var store_rot := 90.0 if sx < 0.0 else -90.0
+		_append_commercial_storefront(st_store, st_awn, st_m, store_pos, store_rot, 16.0, shop_idx, is_interactive)
+		if not is_interactive and i % 2 == 0:
+			var store_pos_z := Vector3(qpos.x, 0.24, qpos.z - sz * 12.6)
+			var store_rot_z := 0.0 if sz < 0.0 else 180.0
+			_append_commercial_storefront(st_store, st_awn, st_m, store_pos_z, store_rot_z, 14.0, (shop_idx + 1) % 4, false)
+
+		# Rooftop Equipment (HVAC Chiller, Louvers, Antenna) seated on the real roof
+		_append_rooftop_equipment(st_roof, st_m, qpos, rot_y, top_y > 40.0, false, top_y + 0.24)
+
+		# Corner Infill Kiosk / Cafe Pavilion or Marked Parking Bay on outer block corner (keeps sidewalks clear)
+		if not is_interactive:
+			var corner_pos := Vector3(qpos.x + sx * 15.5, 0.24, qpos.z + sz * 15.5)
+			if (cell.gx + cell.gz + i) % 2 == 0:
+				_add_box_xf(st_c, Transform3D.IDENTITY, corner_pos + Vector3(0.0, 2.0, 0.0), Vector3(7.5, 4.0, 7.5))
+				_add_box_xf(st_m, Transform3D.IDENTITY, corner_pos + Vector3(0.0, 4.15, 0.0), Vector3(8.4, 0.3, 8.4))
+				_append_commercial_storefront(st_store, st_awn, st_m, corner_pos + Vector3(-sx * 3.8, 0.0, 0.0), store_rot, 6.5, (shop_idx + 2) % 4, false)
+			else:
+				# Marked urban parking bay with concrete wheel stops
+				for pb in [-2.2, 2.2]:
+					_add_box_xf(st_c, Transform3D.IDENTITY, corner_pos + Vector3(pb, 0.09, 0.0), Vector3(1.8, 0.14, 0.28))
+
+		# Wall-mounted AC compressor split units (procedural facades only; real GLBs
+		# already carry their own facade detail, so skip to avoid clipping).
+		if built.is_empty() and (style_id == 0 or style_id == 1):
+			_append_wall_ac_units(st_ac, st_m, qpos + Vector3(0.0, 0.0, -sz * 11.4), rot_y + 90.0, 2, 12.0)
+
+		# Upper floor balconies with glass/metal railing (procedural facades only)
+		if built.is_empty() and (style_id == 1 or style_id == 3):
+			_append_glass_balconies(st_bglass, st_m, qpos + Vector3(sx * 12.4, 0.0, 0.0), store_rot + 180.0, 2 + variant, 8.0, 1.8)
+
+		var lamp_pos := Vector3(sx * 9.5, 0.24, sz * 26.0) if i % 2 == 0 else Vector3(sx * 26.0, 0.24, sz * 9.5)
+		var lamp_rot := (0.0 if sx < 0.0 else 180.0) if i % 2 == 0 else (-90.0 if sz < 0.0 else 90.0)
+		_append_streetlight(st_m, st_led, lamp_pos, lamp_rot, 7.5)
+
+		var tree_pos := Vector3(sx * (11.0 + rng.randf_range(-0.6, 0.6)), 0.24, sz * (15.5 + rng.randf_range(-1.5, 1.5)))
+		_append_broadleaf_tree(st_c, st_bark, st_leaf, tree_pos, rng.randf_range(0.9, 1.25), true)
+
+		if i % 2 == 0:
+			_append_bench(st_wd, st_m, Vector3(sx * 11.4, 0.24, sz * 21.5), 0.0 if sx < 0.0 else 180.0)
+			_add_box_xf(st_m, Transform3D.IDENTITY, Vector3(sx * 11.4, 0.69, sz * 23.8), Vector3(0.65, 0.90, 0.65))
+		else:
+			# Outdoor sidewalk cafe seating cluster (table + 2 chairs + shade canopy)
+			var cafe_c := Vector3(sx * 12.2, 0.24, sz * 19.5)
+			_add_box_xf(st_wd, Transform3D.IDENTITY, cafe_c + Vector3(0.0, 0.72, 0.0), Vector3(1.1, 0.08, 1.1))
+			_add_box_xf(st_m, Transform3D.IDENTITY, cafe_c + Vector3(0.0, 0.36, 0.0), Vector3(0.14, 0.72, 0.14))
+			_add_box_xf(st_m, Transform3D.IDENTITY, cafe_c + Vector3(0.0, 1.5, 0.0), Vector3(0.08, 2.2, 0.08))
+			_add_textured_flat_quad_uv(st_awn, Transform3D.IDENTITY, cafe_c + Vector3(0.0, 2.55, 0.0), Vector2(2.2, 2.2), ArchTextureGen.UV_AWN_BLUE_WHITE if shop_idx % 2 == 0 else ArchTextureGen.UV_AWN_RED_WHITE)
+			_add_box_xf(st_wd, Transform3D.IDENTITY, cafe_c + Vector3(0.0, 0.44, -0.85), Vector3(0.48, 0.44, 0.48))
+			_add_box_xf(st_wd, Transform3D.IDENTITY, cafe_c + Vector3(0.0, 0.44,  0.85), Vector3(0.48, 0.44, 0.48))
+			for kb in range(3):
+				_add_box_xf(st_m, Transform3D.IDENTITY, Vector3(sx * (9.2 + float(kb) * 1.8), 0.64, sz * 9.2), Vector3(0.22, 0.80, 0.22))
+
+		if (cell.gx + cell.gz + i) % 3 == 0:
+			var sign_y := top_y + 6.0
+			_add_signage_board(root, st_m, Vector3(qpos.x, sign_y, qpos.z), rot_y, (cell.gx + i) % 4)
+
+# ==============================================================================
+# DISTRICT 2: LUXURY SKYLINE — FINANCIAL DISTRICT (Task 17.1 Upgrade)
+# Tall Glass Skyscrapers + 4 New Luxury Signature Towers with Distinctive Silhouettes
+# ==============================================================================
+
+func _populate_financial_quadrants(root: Node3D, cell: CityGridData.CellData, quad_centers: Array, st_m: SurfaceTool, st_c: SurfaceTool, st_led: SurfaceTool, st_bark: SurfaceTool, st_leaf: SurfaceTool, st_roof: SurfaceTool, st_crown: SurfaceTool, st_accent: SurfaceTool, st_spire: SurfaceTool) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = cell.seed_val + 77
+
+	for i in range(quad_centers.size()):
+		var qpos: Vector3 = quad_centers[i]
+		var style_id := (cell.gx * 3 + cell.gz + i) % 8  # 8 styles now (4 original + 4 luxury)
+		var height_tier := rng.randi() % 3
+		var rot_y := float((i + cell.gx * 2 + cell.gz) % 4) * 90.0
+
+		var tower := MeshInstance3D.new()
+
+		if style_id < 4:
+			# Original 4 financial skyscraper styles with varied architectural palettes
+			tower.mesh = _get_or_build_skyscraper(style_id, height_tier)
+			var fin_pal_a := (cell.gx + cell.gz + i) % 3
+			tower.material_override = _glass_tower_mat if fin_pal_a == 0 else (_platinum_silver_mat if fin_pal_a == 1 else _stone_travertine_tower_mat)
+		else:
+			# NEW 4 luxury signature tower styles with contrasting luxury glass & stone palettes
+			tower.mesh = _get_or_build_luxury_tower(style_id - 4, height_tier)
+			var fin_pal_b := (cell.gx * 2 + cell.gz + i) % 4
+			match fin_pal_b:
+				0: tower.material_override = _luxury_glass_mat
+				1: tower.material_override = _glass_emerald_mat
+				2: tower.material_override = _stone_travertine_tower_mat
+				_: tower.material_override = _platinum_silver_mat
+
+		tower.position = Vector3(qpos.x, 0.24, qpos.z)
+		tower.rotation_degrees.y = rot_y
+		tower.visibility_range_end = 600.0
+		root.add_child(tower)
+
+		_add_box_collider(root, Vector3(qpos.x, 36.24, qpos.z), _tall_col_shape)
+
+		var sx := -1.0 if qpos.x < 0.0 else 1.0
+		var sz := -1.0 if qpos.z < 0.0 else 1.0
+
+		# Rooftop Architecture: Chillers, Antenna, and Helipad
+		var base_floors := 7 + height_tier * 3
+		var top_y: float
+		if style_id < 4:
+			top_y = 7.0 + float(base_floors) * 6.4 if style_id == 0 else (6.0 + float(base_floors) * 6.4)
+		else:
+			top_y = _get_luxury_tower_top_y(style_id - 4, height_tier)
+		_append_rooftop_equipment(st_roof, st_m, qpos, rot_y, style_id == 2 or style_id >= 6, false, top_y)
+
+		# Luxury tower crown lighting and spire (uses single Batch_LuxuryCrown for low draw calls)
+		if style_id >= 4:
+			_append_luxury_crown_lighting(st_crown, st_m, st_crown, qpos, rot_y, style_id - 4, height_tier, top_y)
+
+		# Ground Floor Travertine Colonnade Portico
+		var ent_pos := Vector3(qpos.x - sx * 13.8, 0.24, qpos.z)
+		var ent_rot := 90.0 if sx < 0.0 else -90.0
+		var xf_ent := Transform3D(Basis(Vector3.UP, deg_to_rad(ent_rot)), ent_pos)
+		for px in [-6.0, -2.0, 2.0, 6.0]:
+			_add_box_xf(st_c, xf_ent, Vector3(px, 3.2, 0.0), Vector3(0.9, 6.4, 0.9))
+		_add_box_xf(st_m, xf_ent, Vector3(0.0, 6.5, 0.0), Vector3(15.0, 0.5, 2.2))
+		_add_box_xf(st_m, xf_ent, Vector3(0.0, 2.2, -0.8), Vector3(3.2, 4.2, 0.4)) # Revolving door frame
+
+		# Luxury upgrade: ground-level lobby cornice accent flush with podium (no floating upper strips)
+		if style_id >= 4:
+			var strip_xf := Transform3D(Basis(Vector3.UP, deg_to_rad(rot_y)), qpos)
+			_add_box_xf(st_crown, strip_xf, Vector3(0.0, 7.2, 13.2), Vector3(24.0, 0.35, 0.35))
+			_add_box_xf(st_crown, strip_xf, Vector3(0.0, 7.2, -13.2), Vector3(24.0, 0.35, 0.35))
+
+		var lamp_pos := Vector3(sx * 9.4, 0.24, sz * 25.0)
+		_append_streetlight(st_m, st_led, lamp_pos, 0.0 if sx < 0.0 else 180.0, 9.0)
+		_append_broadleaf_tree(st_c, st_bark, st_leaf, Vector3(sx * 11.2, 0.24, sz * 14.0), 1.0, true)
+		if i % 2 == 0:
+			_append_bench(st_c, st_m, Vector3(sx * 11.4, 0.24, sz * 21.0), 0.0 if sx < 0.0 else 180.0)
+
+		# Luxury upgrade: add palm trees and planters near luxury towers + outer corner parking stops
+		if style_id >= 4:
+			_append_broadleaf_tree(st_c, st_bark, st_leaf, Vector3(sx * 20.0, 0.24, sz * 20.0), 0.8, true)
+		var fin_park := Vector3(qpos.x + sx * 15.8, 0.24, qpos.z + sz * 15.8)
+		for fb in [-2.4, 2.4]:
+			_add_box_xf(st_c, Transform3D.IDENTITY, fin_park + Vector3(fb, 0.09, 0.0), Vector3(1.9, 0.14, 0.30))
+
+# ==============================================================================
+# DISTRICT 3: INDUSTRIAL ZONE (Factories, Warehouses, Containers, Silos)
+# ==============================================================================
+
+func _populate_industrial_quadrants(root: Node3D, cell: CityGridData.CellData, quad_centers: Array, st_m: SurfaceTool, st_c: SurfaceTool, st_led: SurfaceTool, st_cr: SurfaceTool, st_cb: SurfaceTool, st_cg: SurfaceTool, st_roof: SurfaceTool, st_ac: SurfaceTool) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = cell.seed_val + 144
+
+	for i in range(quad_centers.size()):
+		var qpos: Vector3 = quad_centers[i]
+		var style_id := (cell.gx + cell.gz * 2 + i) % 5
+		var variant := rng.randi() % 2
+		var rot_y := float((i + cell.gz) % 4) * 90.0
+
+		if (cell.gx + cell.gz + i) % 5 == 4:
+			# Freight Container Yard quadrant (stacked containers + concrete blocks)
+			for c_idx in range(4):
+				var cx := qpos.x + (-8.5 if c_idx % 2 == 0 else 8.5)
+				var cz := qpos.z + (-8.0 if c_idx < 2 else 8.0)
+				var target_st: SurfaceTool = [st_cr, st_cb, st_cg][(c_idx + cell.gx + i) % 3]
+				_add_box_xf(target_st, Transform3D.IDENTITY, Vector3(cx, 1.74, cz), Vector3(12.2, 3.0, 3.2))
+				if c_idx % 2 == 0:
+					var top_st: SurfaceTool = [st_cb, st_cg, st_cr][(c_idx + cell.gz) % 3]
+					_add_box_xf(top_st, Transform3D.IDENTITY, Vector3(cx, 4.74, cz), Vector3(12.2, 3.0, 3.2))
+			_add_box_collider(root, Vector3(qpos.x, 6.24, qpos.z), _low_col_shape)
+		else:
+			var ind := MeshInstance3D.new()
+			ind.mesh = _get_or_build_industrial(style_id, variant)
+			ind.material_override = _facade_mat
+			ind.position = Vector3(qpos.x, 0.24, qpos.z)
+			ind.rotation_degrees.y = rot_y
+			ind.visibility_range_end = 450.0
+			root.add_child(ind)
+			_add_box_collider(root, Vector3(qpos.x, 14.24, qpos.z), _bldg_col_shape)
+
+			# Industrial Rooftop Ventilators
+			_append_rooftop_equipment(st_roof, st_m, qpos, rot_y, false, false, 9.5 if style_id == 0 else 8.8)
+
+		var sx := -1.0 if qpos.x < 0.0 else 1.0
+		var sz := -1.0 if qpos.z < 0.0 else 1.0
+		_append_streetlight(st_m, st_led, Vector3(sx * 9.5, 0.24, sz * 22.0), 0.0 if sx < 0.0 else 180.0, 8.5)
+		_add_box_xf(st_c, Transform3D.IDENTITY, Vector3(sx * 9.6, 0.74, sz * 15.0), Vector3(0.6, 1.0, 4.5))
+		# Industrial perimeter fence rails on outer lot edges
+		_add_box_xf(st_m, Transform3D.IDENTITY, Vector3(qpos.x, 1.05, qpos.z + sz * 19.5), Vector3(34.0, 0.14, 0.14))
+		_add_box_xf(st_m, Transform3D.IDENTITY, Vector3(qpos.x + sx * 19.5, 1.05, qpos.z), Vector3(0.14, 0.14, 34.0))
+
+# ==============================================================================
+# DISTRICT 4: HIGHWAY CORRIDOR (Jersey Barriers, Gantries, High-Mast Lamps)
+# ==============================================================================
+
+func _populate_highway_corridor(root: Node3D, cell: CityGridData.CellData, st_c: SurfaceTool, st_m: SurfaceTool, st_led: SurfaceTool, st_bark: SurfaceTool, st_leaf: SurfaceTool) -> void:
+	if cell.feature == CityGridData.RoadFeature.STRAIGHT:
+		var rot_y := 90.0 if _is_ew_road(cell) else 0.0
+		var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(rot_y)), Vector3.ZERO)
+		# Continuous concrete Jersey edge barriers along highway shoulders
+		for sx in [-8.4, 8.4]:
+			_add_box_xf(st_c, xf, Vector3(sx, 0.55, 0.0), Vector3(0.65, 1.1, 96.0))
+		# Highway gantry sign arch every 3rd cell
+		if (cell.gx + cell.gz) % 3 == 0:
+			for sx in [-9.2, 9.2]:
+				_add_box_xf(st_m, xf, Vector3(sx, 4.2, 0.0), Vector3(0.45, 8.4, 0.45))
+			_add_box_xf(st_m, xf, Vector3(0.0, 8.2, 0.0), Vector3(18.8, 0.55, 0.55))
+			_add_signage_board(root, st_m, xf * Vector3(0.0, 8.0, 0.2), rot_y, (cell.gx + cell.gz) % 4)
+		# Dual high-mast highway lamps
+		_append_streetlight(st_m, st_led, xf * Vector3(-9.2, 0.0, -24.0), rot_y, 10.5)
+		_append_streetlight(st_m, st_led, xf * Vector3(9.2, 0.0, 24.0), rot_y + 180.0, 10.5)
+
+	# Roadside trees & commercial beltway buildings set well back from the highway
+	var rng := RandomNumberGenerator.new()
+	rng.seed = cell.seed_val + 313
+	if cell.feature == CityGridData.RoadFeature.STRAIGHT or cell.feature == CityGridData.RoadFeature.CORNER:
+		var hw_idx := (cell.gx + cell.gz) % 3
+		for side_i in range(2):
+			var b_pos := Vector3(-34.0 if side_i == 0 else 34.0, 0.10, -26.0 if side_i == 0 else 26.0)
+			if _is_ew_road(cell):
+				b_pos = Vector3(-26.0 if side_i == 0 else 26.0, 0.10, -34.0 if side_i == 0 else 34.0)
+			var hw_b := MeshInstance3D.new()
+			if hw_idx == 0:
+				hw_b.mesh = _get_or_build_industrial(3 + side_i, (cell.gx + side_i) % 2)
+				hw_b.material_override = _facade_mat
+			elif hw_idx == 1:
+				hw_b.mesh = _get_or_build_downtown_building(6 if side_i == 0 else 3, side_i)
+				hw_b.material_override = _stone_travertine_tower_mat if side_i == 0 else _warm_terracotta_mat
+			else:
+				hw_b.mesh = _get_or_build_suburb_building(6 if side_i == 0 else 4)
+				hw_b.material_override = _facade_mat if side_i == 0 else _warm_terracotta_mat
+			hw_b.position = b_pos
+			hw_b.rotation_degrees.y = (90.0 if side_i == 0 else -90.0) if not _is_ew_road(cell) else (0.0 if side_i == 0 else 180.0)
+			hw_b.visibility_range_end = 380.0
+			root.add_child(hw_b)
+			_add_box_collider(root, b_pos + Vector3(0.0, 6.0, 0.0), _low_col_shape)
+	for sx in [-28.0, 28.0]:
+		for sz in [-26.0, 26.0]:
+			_append_broadleaf_tree(st_c, st_bark, st_leaf, Vector3(sx + rng.randf_range(-3.0, 3.0), 0.1, sz + rng.randf_range(-3.0, 3.0)), rng.randf_range(0.95, 1.35), false)
+
+# ==============================================================================
+# DISTRICT 5: SUBURBS & COASTAL PARK (Hotels, Apartments, Villas, Palms)
+# ==============================================================================
+
+func _populate_suburbs_coastal_quadrants(root: Node3D, cell: CityGridData.CellData, grid_data: CityGridData, quad_centers: Array, st_m: SurfaceTool, st_c: SurfaceTool, st_led: SurfaceTool, st_bark: SurfaceTool, st_leaf: SurfaceTool, st_palm: SurfaceTool, st_wd: SurfaceTool, st_store: SurfaceTool, st_awn: SurfaceTool, st_roof: SurfaceTool, st_bglass: SurfaceTool, st_ac: SurfaceTool) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = cell.seed_val + 509
+
+	# Check if on coastal strip (gz == 0 / gx == 19) or adjacent to coastal water
+	var near_water := (cell.gz == 0 or cell.gx == 19)
+	if not near_water and grid_data:
+		for off in [Vector2i(0, -1), Vector2i(0, 1), Vector2i(1, 0), Vector2i(-1, 0)]:
+			var nb := grid_data.get_cell(cell.gx + off.x, cell.gz + off.y)
+			if nb and nb.is_coastal_water:
+				near_water = true
+				break
+
+	for i in range(quad_centers.size()):
+		var qpos: Vector3 = quad_centers[i]
+		# Never generate buildings/storefronts/rooftops on the seaward beach half of North (gz==0) or East (gx==19) coastal road cells
+		if (cell.gz == 0 and qpos.z < 0.0) or (cell.gx == 19 and qpos.x > 0.0):
+			continue
+		var sx := -1.0 if qpos.x < 0.0 else 1.0
+		var sz := -1.0 if qpos.z < 0.0 else 1.0
+		var rot_y := float((i + cell.gx) % 4) * 90.0
+
+		if near_water:
+			# Coastal Strip: alternating Seaside Parks, Beachfront Resort Hotels, and Modern Sea-View Apartments!
+			var coastal_role := (cell.gx + cell.gz + i) % 3
+			# Force Beachfront Resort Hotel (27x27m) on the interactive Coastal Cafe (5,0 i=3) & Seafood Restaurant (4,0 i=3) lots
+			if (cell.gx == 5 and cell.gz == 0 and i == 3) or (cell.gx == 4 and cell.gz == 0 and i == 3):
+				coastal_role = 1
+			match coastal_role:
+				0: # Coastal Park / Promenade Walkway with Gazebo, Palms & Benches
+					_add_box_xf(st_c, Transform3D.IDENTITY, Vector3(qpos.x, 0.25, qpos.z), Vector3(32.0, 0.08, 3.2))
+					_add_box_xf(st_c, Transform3D.IDENTITY, Vector3(qpos.x, 0.25, qpos.z), Vector3(3.2, 0.08, 32.0))
+					_append_bench(st_wd, st_m, Vector3(qpos.x - 4.0, 0.26, qpos.z + 2.6), 90.0)
+					_append_palm_tree(st_bark, st_palm, Vector3(qpos.x - 10.0, 0.22, qpos.z - 10.0), rng.randf_range(0.95, 1.25))
+					_append_palm_tree(st_bark, st_palm, Vector3(qpos.x + 10.0, 0.22, qpos.z + 10.0), rng.randf_range(0.90, 1.20))
+					_append_broadleaf_tree(st_c, st_bark, st_leaf, Vector3(qpos.x + 9.0, 0.22, qpos.z - 9.0), rng.randf_range(0.9, 1.2), false)
+
+				1: # Luxury Beachfront Resort Hotel (3 distinct resort silhouettes + contrasting materials)
+					var hotel := MeshInstance3D.new()
+					hotel.mesh = _get_or_build_coastal_hotel((cell.gx + cell.gz + i) % 3)
+					var h_pal := (cell.gx + i) % 3
+					hotel.material_override = _stone_travertine_tower_mat if h_pal == 0 else (_platinum_silver_mat if h_pal == 1 else _warm_terracotta_mat)
+					hotel.position = Vector3(qpos.x, 0.22, qpos.z)
+					hotel.rotation_degrees.y = rot_y
+					hotel.visibility_range_end = 500.0
+					root.add_child(hotel)
+					var is_interactive_cafe := (cell.gx == 5 and cell.gz == 0 and i == 3)
+					var is_interactive_rest := (cell.gx == 4 and cell.gz == 0 and i == 3)
+					var is_interactive := is_interactive_cafe or is_interactive_rest
+					if is_interactive:
+						_add_box_collider(root, Vector3(qpos.x, 15.8, qpos.z), _bldg_upper_col_shape)
+					else:
+						_add_box_collider(root, Vector3(qpos.x, 14.22, qpos.z), _bldg_col_shape)
+
+					# Coastal Cafe / Dining Terrace on ground floor with Ocean Blue awning
+					var store_pos := Vector3(qpos.x - sx * 13.6, 0.22, qpos.z)
+					var store_rot := 90.0 if sx < 0.0 else -90.0
+					var shop_idx := 0 if is_interactive_cafe else (1 if is_interactive_rest else 0)
+					_append_commercial_storefront(st_store, st_awn, st_m, store_pos, store_rot, 16.0, shop_idx, is_interactive)
+
+					# Wrap-around oceanfront glass railings
+					_append_glass_balconies(st_bglass, st_m, qpos + Vector3(0.0, 0.0, 12.8), rot_y, 4, 22.0, 2.2)
+
+					# Rooftop equipment
+					_append_rooftop_equipment(st_roof, st_m, qpos, rot_y, false, false, 30.0)
+					_append_palm_tree(st_bark, st_palm, Vector3(qpos.x - sx * 13.0, 0.22, qpos.z - sz * 13.0), 1.15)
+
+				2: # Modern Coastal Terrace Apartments (Staggered balconies, solar panels, grocery store)
+					var apt := MeshInstance3D.new()
+					apt.mesh = _get_or_build_modern_apartments(i % 2)
+					apt.material_override = _facade_mat
+					apt.position = Vector3(qpos.x, 0.22, qpos.z)
+					apt.rotation_degrees.y = rot_y
+					apt.visibility_range_end = 450.0
+					root.add_child(apt)
+					_add_box_collider(root, Vector3(qpos.x, 12.22, qpos.z), _bldg_col_shape)
+
+					# Street-level Supermarket / Fresh Market with green awning
+					var store_pos := Vector3(qpos.x - sx * 12.6, 0.22, qpos.z)
+					var store_rot := 90.0 if sx < 0.0 else -90.0
+					_append_commercial_storefront(st_store, st_awn, st_m, store_pos, store_rot, 14.0, 2)
+
+					# Solar panels on roof
+					_append_rooftop_equipment(st_roof, st_m, qpos, rot_y, false, true, 22.0)
+					_append_glass_balconies(st_bglass, st_m, qpos + Vector3(0.0, 0.0, 11.8), rot_y, 3, 16.0, 1.8)
+					_append_palm_tree(st_bark, st_palm, Vector3(qpos.x + sx * 12.5, 0.22, qpos.z - sz * 12.5), 1.05)
+
+		else:
+			# Inland Suburbs: ~87.5% American Detached Houses, Villas & Neighborhood Condos + ~12.5% Gardens
+			if (cell.gx * 3 + cell.gz + i) % 8 == 7:
+				# Cross stone pathways + octagonal garden gazebo pavilion + multi-species trees
+				_add_textured_box_xf(st_c, Transform3D.IDENTITY, Vector3(qpos.x, 0.25, qpos.z), Vector3(28.0, 0.08, 2.8))
+				_add_textured_box_xf(st_c, Transform3D.IDENTITY, Vector3(qpos.x, 0.25, qpos.z), Vector3(2.8, 0.08, 28.0))
+				# Central garden gazebo / pergola
+				_add_textured_box_xf(st_c, Transform3D.IDENTITY, Vector3(qpos.x, 0.32, qpos.z), Vector3(6.4, 0.20, 6.4))
+				for gx_p in [-2.4, 2.4]:
+					for gz_p in [-2.4, 2.4]:
+						_add_box_xf(st_m, Transform3D.IDENTITY, Vector3(qpos.x + gx_p, 1.85, qpos.z + gz_p), Vector3(0.24, 3.0, 0.24))
+				_add_box_xf(st_wd, Transform3D.IDENTITY, Vector3(qpos.x, 3.45, qpos.z), Vector3(6.8, 0.24, 6.8))
+				_append_bench(st_wd, st_m, Vector3(qpos.x - 4.2, 0.26, qpos.z + 2.2), 90.0)
+				_append_bench(st_wd, st_m, Vector3(qpos.x + 4.2, 0.26, qpos.z - 2.2), -90.0)
+				_append_palm_tree(st_bark, st_palm, Vector3(qpos.x - 8.5, 0.22, qpos.z - 8.5), rng.randf_range(0.9, 1.2))
+				_append_palm_tree(st_bark, st_palm, Vector3(qpos.x + 8.5, 0.22, qpos.z - 8.5), rng.randf_range(0.85, 1.1))
+				_append_broadleaf_tree(st_c, st_bark, st_leaf, Vector3(qpos.x + 8.0, 0.22, qpos.z + 8.0), rng.randf_range(0.9, 1.25), false)
+				_append_broadleaf_tree(st_c, st_bark, st_leaf, Vector3(qpos.x - 8.0, 0.22, qpos.z + 8.0), rng.randf_range(0.8, 1.1), false)
+			else:
+				var res := MeshInstance3D.new()
+				var v_var := (cell.gx * 3 + cell.gz * 2 + i) % 7
+				res.mesh = _get_or_build_suburb_building(v_var)
+				var v_pal := (cell.gx + cell.gz + i) % 4
+				res.material_override = _stone_travertine_tower_mat if v_pal == 0 else (_warm_terracotta_mat if v_pal == 1 else (_platinum_silver_mat if v_pal == 2 else _facade_mat))
+				res.position = Vector3(qpos.x, 0.22, qpos.z)
+				res.rotation_degrees.y = rot_y
+				res.visibility_range_end = 400.0
+				root.add_child(res)
+				_add_box_collider(root, Vector3(qpos.x, 6.22, qpos.z), _low_col_shape)
+
+				# Residential lot enclosure: driveway, wooden yard fence, porch lamp & garden trees
+				var v_xf := Transform3D(Basis(Vector3.UP, deg_to_rad(rot_y)), Vector3(qpos.x, 0.22, qpos.z))
+				_add_textured_box_xf(st_c, v_xf, Vector3(0.0, 0.04, 13.5), Vector3(4.2, 0.08, 10.5)) # Front walkway
+				_add_textured_box_xf(st_c, v_xf, Vector3(7.2, 0.04, 11.5), Vector3(5.6, 0.08, 12.0)) # Garage driveway
+				_add_box_xf(st_wd, Transform3D.IDENTITY, Vector3(qpos.x, 0.62, qpos.z - sz * 19.5), Vector3(38.0, 0.85, 0.28))
+				_add_box_xf(st_wd, Transform3D.IDENTITY, Vector3(qpos.x - sx * 19.5, 0.62, qpos.z), Vector3(0.28, 0.85, 38.0))
+				_append_palm_tree(st_bark, st_palm, Vector3(qpos.x - sx * 13.0, 0.22, qpos.z - sz * 13.0), 1.05)
+				_append_broadleaf_tree(st_c, st_bark, st_leaf, Vector3(qpos.x + sx * 12.5, 0.22, qpos.z + sz * 12.0), rng.randf_range(0.85, 1.15), false)
+				for ti in range(3):
+					var t_off := Vector3(rng.randf_range(-14.0, 14.0), 0.22, rng.randf_range(-14.0, 14.0))
+					if t_off.length() > 10.5:
+						_append_shrub_tuft(st_leaf, Vector3(qpos.x + t_off.x, 0.22, qpos.z + t_off.z), rng.randf_range(0.55, 0.90))
+
+		if cell.road_mask != 0:
+			_append_streetlight(st_m, st_led, Vector3(sx * 9.5, 0.22, sz * 22.0), 0.0 if sx < 0.0 else 180.0, 6.8)
+
+# ==============================================================================
+# ORGANIC ALPHA-CUTOUT TREES & PALMS (NO BLOCKY CUBES)
+# ==============================================================================
+
+func _append_shrub_tuft(st_leaf: SurfaceTool, pos: Vector3, sc: float) -> void:
+	var seed_rot := fmod(absf(pos.x * 19.1 + pos.z * 11.7), 180.0)
+	for k in range(4):
+		var ang := seed_rot + float(k) * 45.0
+		_add_textured_quad_xf(st_leaf, Transform3D(Basis(Vector3.UP, deg_to_rad(ang)), pos + Vector3(0.0, 0.50 * sc, 0.0)), 1.45 * sc, 1.05 * sc)
+
+func _append_broadleaf_tree(st_c: SurfaceTool, st_bark: SurfaceTool, st_leaf: SurfaceTool, pos: Vector3, sc: float, with_planter: bool) -> void:
+	var xf := Transform3D.IDENTITY.translated(pos)
+	if with_planter:
+		_add_box_xf(st_c, xf, Vector3(0.0, 0.16, 0.0), Vector3(2.5, 0.34, 2.5))
+	# Tapered trunk + 2 upper branches for natural silhouette
+	_add_tapered_cylinder(st_bark, pos, 0.28 * sc, 0.15 * sc, 3.4 * sc, 6)
+	var b_rot := fmod(absf(pos.x * 13.7 + pos.z * 7.3), 180.0)
+	for br in [-1.0, 1.0]:
+		var br_basis := Basis(Vector3.UP, deg_to_rad(b_rot)) * Basis(Vector3.FORWARD, deg_to_rad(28.0 * br))
+		var br_xf := Transform3D(br_basis, pos + Vector3(0.0, 2.5 * sc, 0.0))
+		_add_box_xf(st_bark, br_xf, Vector3(0.0, 0.75 * sc, 0.0), Vector3(0.14 * sc, 1.5 * sc, 0.14 * sc))
+	# 9 crossed vertical organic alpha-cutout foliage cards with varied heights & widths
+	for k in range(9):
+		var ang := b_rot + float(k) * 20.0
+		var y_off := (3.2 + float(k % 3) * 0.55) * sc
+		var w := (4.1 - float(k % 2) * 0.65) * sc
+		var h := (3.7 - float(k % 2) * 0.45) * sc
+		_add_textured_quad_xf(st_leaf, Transform3D(Basis(Vector3.UP, deg_to_rad(ang)), pos + Vector3(0.0, y_off, 0.0)), w, h)
+
+func _append_palm_tree(st_bark: SurfaceTool, st_palm: SurfaceTool, pos: Vector3, sc: float) -> void:
+	# Varied natural curve & height per palm position
+	var seed_hash := fmod(absf(pos.x * 0.37 + pos.z * 0.53), 1.0)
+	var varied_sc := sc * (0.85 + seed_hash * 0.35)
+	var lean_ang := seed_hash * TAU
+	var lean_dir := Vector3(cos(lean_ang), 0.0, sin(lean_ang))
+	var seg_h := 2.4 * varied_sc
+	var p0 := pos
+	var p1 := pos + Vector3(0.0, seg_h, 0.0) + lean_dir * (0.28 * varied_sc)
+	var p2 := pos + Vector3(0.0, seg_h * 2.0, 0.0) + lean_dir * (0.72 * varied_sc)
+	_add_tapered_cylinder(st_bark, p0, 0.24 * varied_sc, 0.19 * varied_sc, seg_h, 6)
+	_add_tapered_cylinder(st_bark, p1, 0.19 * varied_sc, 0.15 * varied_sc, seg_h, 6)
+	_add_tapered_cylinder(st_bark, p2, 0.15 * varied_sc, 0.11 * varied_sc, seg_h * 0.8, 6)
+
+	var crown := p2 + Vector3(0.0, seg_h * 0.8, 0.0)
+	# 7 arched radial palm fronds using alpha-cutout texture
+	for k in range(7):
+		var yaw := float(k) * (360.0 / 7.0)
+		var b := Basis(Vector3.UP, deg_to_rad(yaw)) * Basis(Vector3.RIGHT, deg_to_rad(56.0))
+		var frond_xf := Transform3D(b, crown + b * Vector3(0.0, 1.35 * sc, 0.0))
+		_add_textured_quad_xf(st_palm, frond_xf, 1.65 * sc, 3.1 * sc)
+
+func _append_streetlight(st_m: SurfaceTool, st_led: SurfaceTool, pos: Vector3, rot_y: float, height: float) -> void:
+	var lxf := Transform3D(Basis(Vector3.UP, deg_to_rad(rot_y)), pos)
+	# Base mounting pedestal
+	_add_box_xf(st_m, lxf, Vector3(0.0, 0.25, 0.0), Vector3(0.42, 0.50, 0.42))
+	# Tapered hexagonal steel mast
+	_add_tapered_cylinder(st_m, pos + Vector3(0.0, 0.50, 0.0), 0.16, 0.10, height - 0.50, 6, false)
+	# Roadside curved cantilever arm
+	_add_box_xf(st_m, lxf, Vector3(1.15, height - 0.12, 0.0), Vector3(2.3, 0.12, 0.12))
+	_add_box_xf(st_m, lxf, Vector3(0.70, height - 0.35, 0.0), Vector3(1.1, 0.08, 0.08))
+	# Aerodynamic luminaire fixture head
+	_add_box_xf(st_m, lxf, Vector3(2.15, height - 0.10, 0.0), Vector3(0.95, 0.12, 0.38))
+	_add_box_xf(st_led, lxf, Vector3(2.15, height - 0.17, 0.0), Vector3(0.85, 0.04, 0.30))
+	# Pedestrian sidewalk luminaire arm (lower height facing backwards)
+	_add_box_xf(st_m, lxf, Vector3(-0.55, height * 0.52, 0.0), Vector3(0.95, 0.08, 0.08))
+	_add_box_xf(st_led, lxf, Vector3(-0.95, height * 0.52 - 0.06, 0.0), Vector3(0.35, 0.04, 0.22))
+
+func _append_bench(st_wd: SurfaceTool, st_m: SurfaceTool, pos: Vector3, rot_y: float) -> void:
+	var b_xf := Transform3D(Basis(Vector3.UP, deg_to_rad(rot_y)), pos)
+	# Teak wood seat slats
+	for s in range(4):
+		_add_box_xf(st_wd, b_xf, Vector3(-0.24 + float(s) * 0.16, 0.46, 0.0), Vector3(0.12, 0.04, 2.3))
+	# Teak wood backrest slats
+	for b in range(3):
+		_add_box_xf(st_wd, b_xf, Vector3(-0.36, 0.62 + float(b) * 0.15, 0.0), Vector3(0.04, 0.11, 2.3))
+	# Cast iron end supports & armrests
+	for end_z in [-0.95, 0.95]:
+		_add_box_xf(st_m, b_xf, Vector3(0.0, 0.23, end_z), Vector3(0.65, 0.46, 0.08))
+		_add_box_xf(st_m, b_xf, Vector3(-0.36, 0.55, end_z), Vector3(0.08, 0.55, 0.08))
+		_add_box_xf(st_m, b_xf, Vector3(-0.05, 0.62, end_z), Vector3(0.55, 0.06, 0.08))
+
+func _add_box_collider(root: Node3D, pos: Vector3, shape: Shape3D) -> void:
+	var b_body := StaticBody3D.new()
+	var b_col := CollisionShape3D.new()
+	b_col.shape = shape
+	b_body.position = pos
+	b_body.add_child(b_col)
+	root.add_child(b_body)
+
+func _add_signage_board(root: Node3D, st_m: SurfaceTool, pos: Vector3, rot_y: float, idx: int) -> void:
+	var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(rot_y)), pos)
+	_add_box_xf(st_m, xf, Vector3.ZERO, Vector3(10.4, 5.4, 0.4))
+	var face := MeshInstance3D.new()
+	face.mesh = _get_sign_quad(idx)
+	face.material_override = _signage_mat
+	face.position = pos + Basis(Vector3.UP, deg_to_rad(rot_y)) * Vector3(0.0, 0.0, 0.24)
+	face.rotation_degrees.y = rot_y
+	face.visibility_range_end = 300.0
+	root.add_child(face)
+
+func _get_sign_quad(idx: int) -> ArrayMesh:
+	if _sign_quads.has(idx):
+		return _sign_quads[idx]
+	var st := _begin_st()
+	var col := float(idx % 2) * 0.5
+	var row := float(idx / 2) * 0.5
+	var u0 := col; var u1 := col + 0.5
+	var v0 := row; var v1 := row + 0.5
+	var hw := 5.0; var hh := 2.5
+	st.set_normal(Vector3(0, 0, 1))
+	st.set_uv(Vector2(u0, v1)); st.add_vertex(Vector3(-hw, -hh, 0))
+	st.set_uv(Vector2(u1, v0)); st.add_vertex(Vector3(hw, hh, 0))
+	st.set_uv(Vector2(u1, v1)); st.add_vertex(Vector3(hw, -hh, 0))
+	st.set_uv(Vector2(u0, v1)); st.add_vertex(Vector3(-hw, -hh, 0))
+	st.set_uv(Vector2(u0, v0)); st.add_vertex(Vector3(-hw, hh, 0))
+	st.set_uv(Vector2(u1, v0)); st.add_vertex(Vector3(hw, hh, 0))
+	var m := st.commit()
+	_sign_quads[idx] = m
+	return m
+
+# ==============================================================================
+# CACHED PROCEDURAL ARCHITECTURAL MESHES (DOWNTOWN / FINANCIAL / INDUSTRIAL / SUBURBS)
+# ==============================================================================
+
+func _get_or_build_downtown_building(style_id: int, variant: int) -> ArrayMesh:
+	var key := 100 + style_id * 10 + variant
+	if _building_meshes.has(key):
+		return _building_meshes[key]
+
+	var st := _begin_st()
+	match style_id:
+		0: # Glass & Steel Mid-Rise with vertical mullions + canopy + penthouse
+			var floors := 4 + variant
+			_add_uv_box(st, Vector3(0, 2.7, 0), Vector3(25.0, 5.4, 25.0), 0, variant % 4)
+			_add_uv_box(st, Vector3(0, 5.5, 13.4), Vector3(19.0, 0.4, 2.2), 3, 3)
+			_add_uv_box(st, Vector3(0, 5.5, -13.4), Vector3(19.0, 0.4, 2.2), 3, 3)
+			for f in range(floors):
+				_add_uv_box(st, Vector3(0, 5.4 + 3.2 + float(f) * 6.4, 0), Vector3(22.5, 6.4, 22.5), 1, (f + variant) % 4)
+			var top_y := 5.4 + float(floors) * 6.4
+			for fx in [-9.5, -3.2, 3.2, 9.5]:
+				_add_uv_box(st, Vector3(fx, 5.4 + float(floors) * 3.2, 11.4), Vector3(0.65, float(floors) * 6.4, 0.65), 3, 3)
+				_add_uv_box(st, Vector3(fx, 5.4 + float(floors) * 3.2, -11.4), Vector3(0.65, float(floors) * 6.4, 0.65), 3, 3)
+			_add_uv_box(st, Vector3(0, top_y + 0.45, 0), Vector3(23.2, 0.9, 23.2), 3, 2)
+			_add_uv_box(st, Vector3(-3.0, top_y + 2.2, -2.0), Vector3(7.0, 2.6, 6.0), 3, 3)
+
+		1: # Urban Brick Commercial Block with projecting balconies + cornice
+			var floors := 3 + variant
+			_add_uv_box(st, Vector3(0, 2.6, 0), Vector3(26.0, 5.2, 24.0), 0, 1 + variant)
+			_add_uv_box(st, Vector3(0, 5.3, 12.9), Vector3(21.0, 0.35, 2.0), 3, 3)
+			for f in range(floors):
+				var fy := 5.2 + 3.0 + float(f) * 6.0
+				_add_uv_box(st, Vector3(0, fy, 0), Vector3(24.0, 6.0, 22.0), 2, (f + variant) % 4)
+				for bx in [-6.0, 6.0]:
+					_add_uv_box(st, Vector3(bx, fy - 2.6, 11.9), Vector3(6.4, 0.35, 1.9), 3, 2)
+					_add_uv_box(st, Vector3(bx, fy - 1.85, 12.75), Vector3(6.4, 1.1, 0.2), 3, 3)
+					_add_uv_box(st, Vector3(bx, fy - 2.6, -11.9), Vector3(6.4, 0.35, 1.9), 3, 2)
+					_add_uv_box(st, Vector3(bx, fy - 1.85, -12.75), Vector3(6.4, 1.1, 0.2), 3, 3)
+			var top_y := 5.2 + float(floors) * 6.0
+			_add_uv_box(st, Vector3(0, top_y + 0.5, 0), Vector3(25.0, 1.0, 23.0), 3, 2)
+
+		2: # Corporate Twin-Tier Setback Tower with ground colonnade
+			_add_uv_box(st, Vector3(0, 3.0, 0), Vector3(26.0, 6.0, 26.0), 0, 2)
+			for px in [-10.5, -3.5, 3.5, 10.5]:
+				_add_uv_box(st, Vector3(px, 3.0, 13.6), Vector3(1.1, 6.0, 1.1), 3, 2)
+				_add_uv_box(st, Vector3(px, 3.0, -13.6), Vector3(1.1, 6.0, 1.1), 3, 2)
+			for f in range(2):
+				if variant == 0:
+					_add_uv_box(st, Vector3(0, 9.0 + float(f) * 6.0, 0), Vector3(24.0, 6.0, 24.0), 3, 1)
+				else:
+					_add_uv_box(st, Vector3(0, 9.0 + float(f) * 6.0, 0), Vector3(24.0, 6.0, 24.0), 1, (f + 1) % 4)
+			var upper_floors := 2 + variant
+			for f in range(upper_floors):
+				_add_uv_box(st, Vector3(-2.0, 21.0 + float(f) * 6.0, -1.5), Vector3(16.0, 6.0, 16.0), 1, 2 + (f % 2))
+			var top_y := 18.0 + float(upper_floors) * 6.0
+			_add_uv_box(st, Vector3(-2.0, top_y + 0.4, -1.5), Vector3(16.6, 0.8, 16.6), 3, 2)
+			_add_uv_box(st, Vector3(2.0, top_y + 3.0, -1.5), Vector3(1.0, 4.5, 1.0), 3, 3)
+
+		# 4. Corporate Twin-Tier Setback Tower with ground colonnade
+		3: # Boutique Commercial Plaza
+			var floors := 2 + variant
+			_add_uv_box(st, Vector3(0, 2.8, 0), Vector3(26.0, 5.6, 26.0), 0, 3)
+			_add_uv_box(st, Vector3(0, 5.7, 13.9), Vector3(24.0, 0.4, 2.2), 3, 3)
+			for f in range(floors):
+				_add_uv_box(st, Vector3(0, 5.6 + 3.0 + float(f) * 6.0, 0), Vector3(22.0, 6.0, 22.0), 2 if f % 2 == 0 else 1, (variant + f) % 4)
+			var top_y := 5.6 + float(floors) * 6.0
+			_add_uv_box(st, Vector3(0, top_y + 0.45, 0), Vector3(22.8, 0.9, 22.8), 3, 2)
+
+		4: # Modern Downtown Skyscraper / Mixed-Use Office Tower
+			var mid_floors := 4 + variant
+			var top_floors := 3 + variant
+			_add_uv_box(st, Vector3(0, 3.0, 0), Vector3(27.0, 6.0, 27.0), 0, variant % 4)
+			_add_uv_box(st, Vector3(0, 6.1, 14.2), Vector3(20.0, 0.45, 2.4), 3, 3)
+			for f in range(mid_floors):
+				_add_uv_box(st, Vector3(0, 6.0 + 3.0 + float(f) * 6.0, 0), Vector3(23.5, 6.0, 23.5), 1, (f + variant) % 4)
+			var mid_top := 6.0 + float(mid_floors) * 6.0
+			for f in range(top_floors):
+				_add_uv_box(st, Vector3(0, mid_top + 3.0 + float(f) * 6.0, 0), Vector3(17.5, 6.0, 17.5), 1, (f + 2) % 4)
+			var top_y := mid_top + float(top_floors) * 6.0
+			_add_uv_box(st, Vector3(0, top_y + 0.6, 0), Vector3(18.4, 1.2, 18.4), 3, 2)
+			_add_uv_box(st, Vector3(0, top_y + 3.5, 0), Vector3(1.1, 5.0, 1.1), 3, 3)
+
+		5: # Multi-Story Urban Residential Apartment Block (U-Shape Wing + Balconies)
+			var floors := 4 + variant
+			_add_uv_box(st, Vector3(0, 2.7, 0), Vector3(26.5, 5.4, 24.5), 0, 2)
+			_add_uv_box(st, Vector3(0, 5.5, 13.0), Vector3(16.0, 0.35, 2.0), 3, 3)
+			for f in range(floors):
+				var fy := 5.4 + 2.8 + float(f) * 5.6
+				_add_uv_box(st, Vector3(-6.8, fy, 0), Vector3(10.5, 5.6, 22.5), 2, (f + variant) % 4)
+				_add_uv_box(st, Vector3( 6.8, fy, 0), Vector3(10.5, 5.6, 22.5), 2, (f + variant + 1) % 4)
+				_add_uv_box(st, Vector3(0, fy, -4.0), Vector3(5.5, 5.6, 13.5), 2, f % 4)
+			var top_y := 5.4 + float(floors) * 5.6
+			_add_uv_box(st, Vector3(-6.8, top_y + 0.45, 0), Vector3(11.2, 0.9, 23.2), 3, 2)
+			_add_uv_box(st, Vector3( 6.8, top_y + 0.45, 0), Vector3(11.2, 0.9, 23.2), 3, 2)
+
+		6: # Downtown Boutique Hotel & Restaurant Plaza
+			var floors := 3 + variant
+			_add_uv_box(st, Vector3(0, 3.0, 0), Vector3(26.5, 6.0, 26.5), 0, 1)
+			_add_uv_box(st, Vector3(0, 5.8, 14.4), Vector3(12.0, 0.45, 3.6), 3, 2) # Porte-cochere
+			for px in [-5.2, 5.2]:
+				_add_uv_box(st, Vector3(px, 2.9, 15.6), Vector3(0.6, 5.8, 0.6), 3, 3)
+			for f in range(floors):
+				var w := 24.0 - float(f / 2) * 2.5
+				_add_uv_box(st, Vector3(0, 6.0 + 2.9 + float(f) * 5.8, 0), Vector3(w, 5.8, w), 2 if variant == 0 else 1, (f + 1) % 4)
+			var top_y := 6.0 + float(floors) * 5.8
+			_add_uv_box(st, Vector3(0, top_y + 0.5, 0), Vector3(20.0, 1.0, 20.0), 3, 2)
+			_add_uv_box(st, Vector3(2.5, top_y + 2.0, 2.5), Vector3(8.5, 2.4, 7.5), 3, 3)
+
+	st.generate_normals()
+	st.generate_tangents()
+	var mesh := st.commit()
+	_building_meshes[key] = mesh
+	return mesh
+
+func _get_or_build_skyscraper(style_id: int, tier: int) -> ArrayMesh:
+	var key := 200 + style_id * 10 + tier
+	if _building_meshes.has(key):
+		return _building_meshes[key]
+
+	var st := _begin_st()
+	var base_floors := 7 + tier * 3
+	match style_id:
+		0: # Tapered Stepped Glass Spire
+			_add_uv_box(st, Vector3(0, 3.5, 0), Vector3(28.0, 7.0, 28.0), 0, 0)
+			for f in range(base_floors):
+				var shrink := clampf(1.0 - float(f) * 0.025, 0.55, 1.0)
+				_add_uv_box(st, Vector3(0, 7.0 + 3.2 + float(f) * 6.4, 0), Vector3(24.0 * shrink, 6.4, 24.0 * shrink), 3 if f % 3 == 0 else 1, 1 if f % 3 == 0 else (f % 4))
+			var top_y := 7.0 + float(base_floors) * 6.4
+			_add_uv_box(st, Vector3(0, top_y + 5.0, 0), Vector3(1.2, 10.0, 1.2), 3, 3)
+
+		1: # Twin Glass Towers + Skybridge
+			_add_uv_box(st, Vector3(0, 3.0, 0), Vector3(28.0, 6.0, 26.0), 0, 2)
+			for f in range(base_floors):
+				var fy := 6.0 + 3.2 + float(f) * 6.4
+				_add_uv_box(st, Vector3(-7.0, fy, 0), Vector3(11.0, 6.4, 18.0), 1, f % 4)
+				_add_uv_box(st, Vector3(7.0, fy, 0), Vector3(11.0, 6.4, 18.0), 3, 1)
+			var bridge_y := 6.0 + float(base_floors / 2) * 6.4
+			_add_uv_box(st, Vector3(0, bridge_y, 0), Vector3(6.0, 4.8, 8.0), 3, 1)
+
+		2: # Executive Curtain-Wall Monolith with Vertical Fins & Helipad
+			_add_uv_box(st, Vector3(0, 3.2, 0), Vector3(27.0, 6.4, 27.0), 0, 3)
+			for f in range(base_floors + 1):
+				_add_uv_box(st, Vector3(0, 6.4 + 3.2 + float(f) * 6.4, 0), Vector3(23.5, 6.4, 23.5), 3 if f % 2 == 0 else 1, 1)
+			var h_tot := float(base_floors + 1) * 6.4
+			for fx in [-8.0, 0.0, 8.0]:
+				_add_uv_box(st, Vector3(fx, 6.4 + h_tot * 0.5, 12.0), Vector3(0.8, h_tot, 0.9), 3, 3)
+				_add_uv_box(st, Vector3(fx, 6.4 + h_tot * 0.5, -12.0), Vector3(0.8, h_tot, 0.9), 3, 3)
+			_add_uv_box(st, Vector3(0, 6.4 + h_tot + 0.6, 0), Vector3(18.0, 1.2, 18.0), 3, 2)
+
+		3: # Cantilevered Executive Tower
+			_add_uv_box(st, Vector3(0, 3.0, 0), Vector3(26.0, 6.0, 26.0), 0, 1)
+			for f in range(base_floors):
+				var off_x := 2.5 if f >= base_floors / 2 else -1.5
+				_add_uv_box(st, Vector3(off_x, 6.0 + 3.2 + float(f) * 6.4, 0), Vector3(21.0, 6.4, 21.0), 1, (f + 1) % 4)
+			var top_y := 6.0 + float(base_floors) * 6.4
+			_add_uv_box(st, Vector3(2.5, top_y + 1.5, 0), Vector3(14.0, 3.0, 14.0), 3, 3)
+
+	st.generate_normals()
+	st.generate_tangents()
+	var mesh := st.commit()
+	_building_meshes[key] = mesh
+	return mesh
+
+# ==============================================================================
+# LUXURY SIGNATURE TOWERS (Task 17.1 — 4 distinctive silhouettes)
+# ==============================================================================
+
+func _get_or_build_luxury_tower(style_id: int, tier: int) -> ArrayMesh:
+	var key := 700 + style_id * 10 + tier
+	if _building_meshes.has(key):
+		return _building_meshes[key]
+
+	var st := _begin_st()
+	var base_floors := 8 + tier * 3
+	match style_id:
+		0: # TWISTED SPIRAL TOWER — Each floor rotates 3° creating a helical silhouette
+			# Grand double-height lobby with glass curtain wall
+			_add_uv_box(st, Vector3(0, 4.0, 0), Vector3(26.0, 8.0, 26.0), 0, 0)
+			# Twisted floors
+			for f in range(base_floors):
+				var fy := 8.0 + 3.2 + float(f) * 6.4
+				var twist_rad := deg_to_rad(3.0 * float(f))
+				var cos_t := cos(twist_rad)
+				var sin_t := sin(twist_rad)
+				# Approximate twist with slightly offset position
+				var off_x := sin_t * 1.5
+				var off_z := (1.0 - cos_t) * 1.5
+				var shrink := clampf(1.0 - float(f) * 0.018, 0.65, 1.0)
+				var w := 22.0 * shrink
+				_add_uv_box(st, Vector3(off_x, fy, off_z), Vector3(w, 6.4, w), 1 if f % 2 == 0 else 3, f % 4)
+			var top0 := 8.0 + float(base_floors) * 6.4
+			# Decorative crown: angled glass pyramid cap
+			_add_uv_box(st, Vector3(0, top0 + 2.5, 0), Vector3(16.0, 5.0, 16.0), 3, 1)
+			_add_uv_box(st, Vector3(0, top0 + 6.5, 0), Vector3(10.0, 3.0, 10.0), 3, 2)
+			# Spire
+			_add_uv_box(st, Vector3(0, top0 + 11.0, 0), Vector3(1.0, 8.0, 1.0), 3, 3)
+
+		1: # CROWN TIERED SETBACK TOWER — Stepped Art Deco profile with illuminated crown
+			_add_uv_box(st, Vector3(0, 4.0, 0), Vector3(28.0, 8.0, 28.0), 0, 1)
+			# Lower section: full-width floors
+			var lower_count := maxi(base_floors / 3, 3)
+			for f in range(lower_count):
+				var fy := 8.0 + 3.2 + float(f) * 6.4
+				_add_uv_box(st, Vector3(0, fy, 0), Vector3(25.0, 6.4, 25.0), 1, (f + 1) % 4)
+			# Middle section: first setback
+			var mid_start := 8.0 + float(lower_count) * 6.4
+			var mid_count := maxi(base_floors / 3, 2)
+			for f in range(mid_count):
+				var fy := mid_start + 3.2 + float(f) * 6.4
+				_add_uv_box(st, Vector3(0, fy, 0), Vector3(20.0, 6.4, 20.0), 3, f % 4)
+			# Upper section: second setback — distinctive slim top
+			var upper_start := mid_start + float(mid_count) * 6.4
+			var upper_count := base_floors - lower_count - mid_count
+			for f in range(upper_count):
+				var fy := upper_start + 3.2 + float(f) * 6.4
+				_add_uv_box(st, Vector3(0, fy, 0), Vector3(14.0, 6.4, 14.0), 1, 2)
+			var top1 := upper_start + float(upper_count) * 6.4
+			# Crown: stepped ornamental cap
+			_add_uv_box(st, Vector3(0, top1 + 1.5, 0), Vector3(16.0, 3.0, 16.0), 3, 2)
+			_add_uv_box(st, Vector3(0, top1 + 4.0, 0), Vector3(12.0, 2.0, 12.0), 3, 3)
+			_add_uv_box(st, Vector3(0, top1 + 6.5, 0), Vector3(8.0, 3.0, 8.0), 3, 1)
+			# Decorative corner pinnacles
+			for cx in [-7.0, 7.0]:
+				for cz in [-7.0, 7.0]:
+					_add_uv_box(st, Vector3(cx, top1 + 3.0, cz), Vector3(1.6, 6.0, 1.6), 3, 3)
+
+		2: # SAIL TOWER — Asymmetric curved profile like a billowing sail
+			_add_uv_box(st, Vector3(0, 3.5, 0), Vector3(27.0, 7.0, 25.0), 0, 2)
+			# Main body with progressive asymmetric widening
+			for f in range(base_floors):
+				var fy := 7.0 + 3.2 + float(f) * 6.4
+				var t := float(f) / float(maxi(base_floors - 1, 1))
+				# Width narrows on one side, maintains on the other = sail profile
+				var w_left := 12.0 * (1.0 - t * 0.4)   # narrows
+				var w_right := 12.0 * (1.0 + t * 0.15)  # slightly wider
+				var total_w := w_left + w_right
+				var center_x := (w_right - w_left) * 0.5
+				var depth := 22.0 * clampf(1.0 - t * 0.15, 0.7, 1.0)
+				_add_uv_box(st, Vector3(center_x, fy, 0), Vector3(total_w, 6.4, depth), 1 if f % 3 != 0 else 3, f % 4)
+			var top2 := 7.0 + float(base_floors) * 6.4
+			# Curved crown plate
+			_add_uv_box(st, Vector3(1.5, top2 + 1.0, 0), Vector3(18.0, 2.0, 16.0), 3, 2)
+			# Observation deck cantilever
+			_add_uv_box(st, Vector3(4.0, top2 + 3.0, 0), Vector3(10.0, 2.0, 12.0), 3, 1)
+			# Mast/spire
+			_add_uv_box(st, Vector3(2.0, top2 + 8.0, 0), Vector3(0.8, 10.0, 0.8), 3, 3)
+
+		3: # TRIPLE-FIN TOWER — Three interlocking glass volumes creating a star footprint
+			_add_uv_box(st, Vector3(0, 3.5, 0), Vector3(28.0, 7.0, 28.0), 0, 3)
+			# Three fins arranged at 120° conceptual (approximated with 3 rectangular volumes)
+			for f in range(base_floors):
+				var fy := 7.0 + 3.2 + float(f) * 6.4
+				var shrink := clampf(1.0 - float(f) * 0.02, 0.6, 1.0)
+				# Central core
+				_add_uv_box(st, Vector3(0, fy, 0), Vector3(10.0 * shrink, 6.4, 10.0 * shrink), 3, 1)
+				# Fin 1: North
+				_add_uv_box(st, Vector3(0, fy, -7.0 * shrink), Vector3(8.0 * shrink, 6.4, 8.0 * shrink), 1, f % 4)
+				# Fin 2: South-West
+				_add_uv_box(st, Vector3(-6.0 * shrink, fy, 5.0 * shrink), Vector3(8.0 * shrink, 6.4, 8.0 * shrink), 1, (f + 1) % 4)
+				# Fin 3: South-East
+				_add_uv_box(st, Vector3(6.0 * shrink, fy, 5.0 * shrink), Vector3(8.0 * shrink, 6.4, 8.0 * shrink), 1, (f + 2) % 4)
+			var top3 := 7.0 + float(base_floors) * 6.4
+			# Central spire platform
+			_add_uv_box(st, Vector3(0, top3 + 1.5, 0), Vector3(12.0, 3.0, 12.0), 3, 2)
+			# Tall antenna spire
+			_add_uv_box(st, Vector3(0, top3 + 7.5, 0), Vector3(1.2, 12.0, 1.2), 3, 3)
+
+	st.generate_normals()
+	st.generate_tangents()
+	var mesh := st.commit()
+	_building_meshes[key] = mesh
+	return mesh
+
+func _get_luxury_tower_top_y(style_id: int, tier: int) -> float:
+	var base_floors := 8 + tier * 3
+	match style_id:
+		0: return 8.0 + float(base_floors) * 6.4  # Twisted Spiral
+		1: return 8.0 + float(base_floors) * 6.4  # Crown Tiered
+		2: return 7.0 + float(base_floors) * 6.4  # Sail
+		3: return 7.0 + float(base_floors) * 6.4  # Triple-Fin
+	return 7.0 + float(base_floors) * 6.4
+
+func _append_luxury_crown_lighting(st_crown: SurfaceTool, st_accent: SurfaceTool, st_spire: SurfaceTool, pos: Vector3, rot_y: float, style_id: int, tier: int, top_y: float) -> void:
+	var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(rot_y)), pos)
+
+	match style_id:
+		0: # Twisted Spiral — glowing ring bands on crown
+			for ring_y in [top_y + 1.0, top_y + 4.0, top_y + 7.0]:
+				_add_box_xf(st_crown, xf, Vector3(0.0, ring_y, 0.0), Vector3(14.0, 0.4, 14.0))
+			# Spire glow
+			_add_box_xf(st_spire, xf, Vector3(0.0, top_y + 11.0, 0.0), Vector3(0.6, 8.0, 0.6))
+
+		1: # Crown Tiered — corner pinnacle lights + horizontal crown bands
+			for cx in [-7.0, 7.0]:
+				for cz in [-7.0, 7.0]:
+					_add_box_xf(st_crown, xf, Vector3(cx, top_y + 5.0, cz), Vector3(0.8, 0.8, 0.8))
+			# Horizontal crown emission bands
+			_add_box_xf(st_crown, xf, Vector3(0.0, top_y + 2.0, 0.0), Vector3(17.0, 0.3, 17.0))
+			_add_box_xf(st_crown, xf, Vector3(0.0, top_y + 5.5, 0.0), Vector3(13.0, 0.3, 13.0))
+
+		2: # Sail — observation deck edge glow + mast beacon
+			_add_box_xf(st_crown, xf, Vector3(4.0, top_y + 2.5, 0.0), Vector3(11.0, 0.3, 13.0))
+			_add_box_xf(st_spire, xf, Vector3(2.0, top_y + 12.5, 0.0), Vector3(0.5, 1.5, 0.5))
+
+		3: # Triple-Fin — spire beacon + ring light
+			_add_box_xf(st_crown, xf, Vector3(0.0, top_y + 2.0, 0.0), Vector3(13.0, 0.3, 13.0))
+			_add_box_xf(st_spire, xf, Vector3(0.0, top_y + 13.0, 0.0), Vector3(0.8, 1.5, 0.8))
+
+func _get_or_build_industrial(style_id: int, variant: int) -> ArrayMesh:
+	var key := 300 + style_id * 10 + variant
+	if _building_meshes.has(key):
+		return _building_meshes[key]
+
+	var st := _begin_st()
+	match style_id:
+		0: # Brick Factory with Sawtooth Roof + Smokestack
+			_add_uv_box(st, Vector3(0, 4.5, 0), Vector3(28.0, 9.0, 24.0), 2, variant % 4)
+			for sx in [-8.0, 0.0, 8.0]:
+				_add_uv_box(st, Vector3(sx, 10.5, 0), Vector3(6.5, 3.0, 23.0), 3, 0)
+			# Tall industrial smokestack
+			_add_uv_box(st, Vector3(11.0, 13.0, -9.0), Vector3(2.6, 26.0, 2.6), 3, 3)
+
+		1: # Corrugated Logistics Warehouse with Loading Bays
+			_add_uv_box(st, Vector3(0, 4.0, 0), Vector3(30.0, 8.0, 26.0), 3, 0)
+			for bx in [-9.0, 0.0, 9.0]:
+				_add_uv_box(st, Vector3(bx, 2.2, 13.2), Vector3(5.2, 4.2, 0.5), 3, 3)
+			_add_uv_box(st, Vector3(0, 8.5, 0), Vector3(30.8, 1.0, 26.8), 3, 2)
+
+		2: # Silo & Processing Plant
+			_add_uv_box(st, Vector3(-5.0, 4.5, 0), Vector3(16.0, 9.0, 22.0), 2, 2)
+			for sz in [-6.5, 0.0, 6.5]:
+				_add_uv_box(st, Vector3(8.0, 8.5, sz), Vector3(5.6, 17.0, 5.6), 3, 0)
+			_add_uv_box(st, Vector3(8.0, 17.4, 0), Vector3(4.5, 0.8, 18.0), 3, 3)
+
+		3: # Twin-Bay Distribution Warehouse with Pitched Roof & Office Wing
+			_add_uv_box(st, Vector3(-2.0, 4.2, 0), Vector3(24.0, 8.4, 26.0), 3, variant % 2)
+			_add_uv_gable_roof(st, Vector3(-2.0, 8.4, 0), Vector3(25.2, 3.2, 26.8), 3, 2)
+			_add_uv_box(st, Vector3(11.5, 3.0, 5.0), Vector3(6.5, 6.0, 12.0), 1, 2) # Attached 2-story office
+			for bz in [-7.5, -2.5, 2.5, 7.5]:
+				_add_uv_box(st, Vector3(-14.2, 2.1, bz), Vector3(0.5, 4.0, 3.6), 3, 3) # Loading docks
+
+		4: # Modern Manufacturing / Cold-Storage Facility with Pipe Racks
+			_add_uv_box(st, Vector3(0, 5.0, -2.0), Vector3(28.0, 10.0, 20.0), 3, 1)
+			_add_uv_box(st, Vector3(0, 10.5, -2.0), Vector3(28.8, 1.0, 20.8), 3, 2)
+			_add_uv_box(st, Vector3(-6.0, 3.0, 10.5), Vector3(14.0, 6.0, 6.0), 0, 2)
+			for sx in [-7.0, 0.0, 7.0]:
+				_add_uv_box(st, Vector3(sx, 12.5, -2.0), Vector3(2.2, 3.6, 2.2), 3, 3)
+
+	st.generate_normals()
+	st.generate_tangents()
+	var mesh := st.commit()
+	_building_meshes[key] = mesh
+	return mesh
+
+func _get_or_build_suburb_building(variant: int) -> ArrayMesh:
+	var key := 400 + variant
+	if _building_meshes.has(key):
+		return _building_meshes[key]
+
+	var st := _begin_st()
+	match variant % 7:
+		0: # Mediterranean Courtyard L-Shape Villa
+			_add_uv_box(st, Vector3(-2.0, 2.4, 0.0), Vector3(14.0, 4.8, 16.0), 2, 0)
+			_add_uv_box(st, Vector3(6.0, 2.2, -3.5), Vector3(6.5, 4.4, 9.0), 2, 1)
+			_add_uv_box(st, Vector3(0.0, 2.2, 8.8), Vector3(6.5, 4.4, 2.4), 2, 1)
+			_add_uv_box(st, Vector3(0.0, 4.5, 9.2), Vector3(7.5, 0.4, 3.2), 3, 2)
+			_add_uv_box(st, Vector3(-2.0, 7.0, 0.0), Vector3(12.8, 4.4, 14.5), 2, 2)
+			_add_uv_box(st, Vector3(-2.0, 9.55, 0.0), Vector3(14.2, 0.7, 16.0), 3, 2)
+			_add_uv_box(st, Vector3(-2.0, 10.4, 0.0), Vector3(10.0, 1.0, 11.0), 3, 3)
+
+		1: # Modern Cantilevered Glass Villa with Rooftop Pergola
+			_add_uv_box(st, Vector3(0.0, 2.4, -1.0), Vector3(16.0, 4.8, 13.0), 1, 1)
+			_add_uv_box(st, Vector3(2.0, 7.0, 1.0), Vector3(18.0, 4.4, 15.0), 1, 2) # Cantilever
+			_add_uv_box(st, Vector3(-5.5, 2.2, 6.5), Vector3(0.7, 4.4, 0.7), 3, 2)
+			_add_uv_box(st, Vector3( 7.5, 2.2, 6.5), Vector3(0.7, 4.4, 0.7), 3, 2)
+			_add_uv_box(st, Vector3(2.0, 9.5, 1.0), Vector3(19.0, 0.55, 16.0), 3, 3)
+			_add_uv_box(st, Vector3(-2.0, 11.2, -1.0), Vector3(8.5, 0.3, 8.5), 3, 2) # Pergola
+
+		2: # Egyptian-Modern Limestone Villa with Recessed Portico & Crown Cornice
+			_add_uv_box(st, Vector3(0.0, 2.6, 0.0), Vector3(18.5, 5.2, 16.5), 2, 3)
+			for px in [-6.0, -2.0, 2.0, 6.0]:
+				_add_uv_box(st, Vector3(px, 2.6, 8.9), Vector3(0.75, 5.2, 0.75), 3, 2)
+			_add_uv_box(st, Vector3(0.0, 5.3, 9.0), Vector3(14.5, 0.6, 2.4), 3, 2)
+			_add_uv_box(st, Vector3(0.0, 7.6, -0.5), Vector3(15.0, 4.6, 13.5), 2, 1)
+			_add_uv_box(st, Vector3(0.0, 10.2, -0.5), Vector3(16.2, 0.75, 14.8), 3, 2)
+			_add_uv_box(st, Vector3(0.0, 11.2, -0.5), Vector3(9.0, 1.3, 8.0), 3, 3)
+
+		3: # Twin-Volume Coastal Townhouse
+			_add_uv_box(st, Vector3(-4.8, 2.5, 0.0), Vector3(8.4, 5.0, 15.0), 2, 0)
+			_add_uv_box(st, Vector3( 4.8, 2.5, 0.0), Vector3(8.4, 5.0, 15.0), 2, 2)
+			_add_uv_box(st, Vector3(-4.8, 7.2, 0.0), Vector3(8.0, 4.4, 14.0), 2, 1)
+			_add_uv_box(st, Vector3( 4.8, 7.2, 0.0), Vector3(8.0, 4.4, 14.0), 2, 3)
+			_add_uv_box(st, Vector3(-4.8, 9.75, 0.0), Vector3(9.0, 0.7, 15.0), 3, 2)
+			_add_uv_box(st, Vector3( 4.8, 9.75, 0.0), Vector3(9.0, 0.7, 15.0), 3, 3)
+
+		4: # Classic American Detached House (2-Story Gabled Roof + Front Porch + 2-Car Garage)
+			_add_uv_box(st, Vector3(-2.5, 2.3, 0.0), Vector3(13.0, 4.6, 13.0), 2, 1)
+			_add_uv_box(st, Vector3(-2.5, 6.7, 0.0), Vector3(12.6, 4.2, 12.2), 2, 2)
+			_add_uv_gable_roof(st, Vector3(-2.5, 8.8, 0.0), Vector3(14.0, 3.2, 13.6), 3, 2)
+			# Front Porch + Columns
+			_add_uv_box(st, Vector3(-2.5, 0.35, 7.8), Vector3(10.0, 0.7, 2.8), 3, 2)
+			_add_uv_box(st, Vector3(-2.5, 4.4, 7.8), Vector3(10.4, 0.4, 3.2), 3, 3)
+			for px in [-6.8, -2.5, 1.8]:
+				_add_uv_box(st, Vector3(px, 2.4, 8.9), Vector3(0.45, 4.0, 0.45), 3, 2)
+			# Attached 2-Car Garage + Chimney
+			_add_uv_box(st, Vector3(7.2, 2.0, 1.5), Vector3(7.2, 4.0, 9.5), 2, 0)
+			_add_uv_gable_roof(st, Vector3(7.2, 4.0, 1.5), Vector3(8.0, 2.0, 10.2), 3, 3)
+			_add_uv_box(st, Vector3(7.2, 1.6, 6.35), Vector3(5.4, 3.0, 0.25), 3, 3) # Garage door
+			_add_uv_box(st, Vector3(-6.8, 10.5, -3.5), Vector3(1.2, 3.4, 1.2), 2, 0) # Brick chimney
+
+		5: # Craftsman Suburban Family Home (Wide Veranda + Bay Window + Carport)
+			_add_uv_box(st, Vector3(0.0, 2.4, -0.5), Vector3(16.5, 4.8, 12.5), 2, 3)
+			_add_uv_gable_roof(st, Vector3(0.0, 4.8, -0.5), Vector3(18.0, 3.4, 14.0), 3, 2)
+			_add_uv_box(st, Vector3(0.0, 6.2, 2.5), Vector3(8.0, 2.4, 5.5), 2, 1) # Upper dormer
+			_add_uv_gable_roof(st, Vector3(0.0, 7.4, 2.5), Vector3(8.8, 1.8, 6.0), 3, 2)
+			_add_uv_box(st, Vector3(0.0, 3.8, 7.2), Vector3(13.0, 0.35, 3.0), 3, 2) # Veranda roof
+			for px in [-5.8, -1.8, 2.2, 5.8]:
+				_add_uv_box(st, Vector3(px, 2.0, 8.4), Vector3(0.5, 3.6, 0.5), 3, 2)
+
+		_: # 3-Story Suburban Apartment / Condo Building
+			_add_uv_box(st, Vector3(0.0, 2.4, 0.0), Vector3(21.0, 4.8, 17.5), 0, 2)
+			_add_uv_box(st, Vector3(0.0, 7.0, 0.0), Vector3(20.0, 4.4, 16.5), 2, 1)
+			_add_uv_box(st, Vector3(0.0, 11.4, 0.0), Vector3(20.0, 4.4, 16.5), 2, 3)
+			_add_uv_box(st, Vector3(0.0, 14.0, 0.0), Vector3(21.2, 0.8, 17.6), 3, 2)
+			_add_uv_box(st, Vector3(0.0, 4.8, 9.6), Vector3(8.0, 0.4, 2.4), 3, 3) # Lobby canopy
+
+	st.generate_normals()
+	st.generate_tangents()
+	var mesh := st.commit()
+	_building_meshes[key] = mesh
+	return mesh
+
+func _get_or_build_coastal_hotel(variant: int) -> ArrayMesh:
+	var key := 500 + variant
+	if _building_meshes.has(key):
+		return _building_meshes[key]
+
+	var st := _begin_st()
+	match variant % 3:
+		0: # Classic Grand Terraced Resort
+			var floors := 4
+			_add_uv_box(st, Vector3(0, 3.2, 0), Vector3(27.0, 6.4, 27.0), 0, 0)
+			_add_uv_box(st, Vector3(0, 5.8, 14.2), Vector3(14.0, 0.6, 6.5), 3, 3)
+			_add_uv_box(st, Vector3(-6.0, 2.9, 16.8), Vector3(0.8, 5.8, 0.8), 3, 2)
+			_add_uv_box(st, Vector3( 6.0, 2.9, 16.8), Vector3(0.8, 5.8, 0.8), 3, 2)
+			for f in range(floors):
+				var fy := 6.4 + 3.0 + float(f) * 6.0
+				_add_uv_box(st, Vector3(0, fy, 0), Vector3(25.0, 6.0, 24.0), 1, f % 4)
+				_add_uv_box(st, Vector3(0, fy - 2.6, 12.8), Vector3(23.0, 0.4, 2.4), 3, 2)
+				_add_uv_box(st, Vector3(0, fy - 2.6, -12.8), Vector3(23.0, 0.4, 2.4), 3, 2)
+			var top_y := 6.4 + float(floors) * 6.0
+			_add_uv_box(st, Vector3(0, top_y + 0.4, 0), Vector3(25.8, 0.8, 24.8), 3, 2)
+			_add_uv_box(st, Vector3(-2.0, top_y + 2.4, -1.0), Vector3(16.0, 4.0, 14.0), 1, 1)
+			_add_uv_box(st, Vector3(4.0, top_y + 3.8, 4.0), Vector3(8.0, 0.3, 8.0), 3, 3)
+
+		1: # U-Shaped Palm Courtyard Resort
+			_add_uv_box(st, Vector3(0, 3.2, -2.0), Vector3(28.0, 6.4, 22.0), 0, 2)
+			for f in range(4):
+				var fy := 6.4 + 3.0 + float(f) * 6.0
+				# Back spine + two projecting wings
+				_add_uv_box(st, Vector3(0, fy, -7.0), Vector3(26.0, 6.0, 10.0), 1, (f + 1) % 4)
+				_add_uv_box(st, Vector3(-9.0, fy, 4.0), Vector3(8.0, 6.0, 14.0), 1, (f + 2) % 4)
+				_add_uv_box(st, Vector3( 9.0, fy, 4.0), Vector3(8.0, 6.0, 14.0), 1, (f + 2) % 4)
+			var top1 := 6.4 + 4.0 * 6.0
+			_add_uv_box(st, Vector3(0, top1 + 0.4, -7.0), Vector3(26.8, 0.8, 10.8), 3, 2)
+
+		_: # Stepped Ziggurat Egyptian-Inspired Luxury Resort
+			_add_uv_box(st, Vector3(0, 3.2, 0), Vector3(28.0, 6.4, 28.0), 0, 3)
+			for f in range(5):
+				var fy := 6.4 + 3.0 + float(f) * 5.8
+				var shrink := 1.0 - float(f) * 0.11
+				_add_uv_box(st, Vector3(0, fy, 0), Vector3(26.0 * shrink, 5.8, 26.0 * shrink), 1 if f % 2 == 0 else 3, f % 4)
+			var top2 := 6.4 + 5.0 * 5.8
+			_add_uv_box(st, Vector3(0, top2 + 1.2, 0), Vector3(11.0, 2.4, 11.0), 3, 2)
+
+	st.generate_normals()
+	st.generate_tangents()
+	var mesh := st.commit()
+	_building_meshes[key] = mesh
+	return mesh
+
+func _get_or_build_modern_apartments(variant: int) -> ArrayMesh:
+	var key := 600 + variant
+	if _building_meshes.has(key):
+		return _building_meshes[key]
+
+	var st := _begin_st()
+	var floors := 3 + variant
+
+	# 1. Retail / Residential Entry Base (row 0, col 2)
+	_add_uv_box(st, Vector3(0, 2.8, 0), Vector3(25.0, 5.6, 24.0), 0, 2)
+
+	# 2. Residential Apartment Floors with staggered balconies (row 2, col 1)
+	for f in range(floors):
+		var fy := 5.6 + 2.8 + float(f) * 5.6
+		_add_uv_box(st, Vector3(0, fy, 0), Vector3(23.0, 5.6, 22.0), 2, (variant + f) % 4)
+		# Alternating staggered balcony blocks
+		var bal_side := -6.0 if f % 2 == 0 else 6.0
+		_add_uv_box(st, Vector3(bal_side, fy - 2.4, 11.8), Vector3(8.0, 0.35, 2.0), 3, 2)
+		_add_uv_box(st, Vector3(-bal_side, fy - 2.4, -11.8), Vector3(8.0, 0.35, 2.0), 3, 2)
+
+	var top_y := 5.6 + float(floors) * 5.6
+
+	# 3. Terraced Roof Parapet
+	_add_uv_box(st, Vector3(0, top_y + 0.45, 0), Vector3(23.8, 0.9, 22.8), 3, 2)
+	_add_uv_box(st, Vector3(0, top_y + 1.8, 0), Vector3(10.0, 2.6, 10.0), 3, 3)
+
+	st.generate_normals()
+	st.generate_tangents()
+	var mesh := st.commit()
+	_building_meshes[key] = mesh
+	return mesh
+
+# ==============================================================================
+# LOW-LEVEL GEOMETRY HELPERS
+# ==============================================================================
+
+func _add_uv_gable_roof(st: SurfaceTool, base_center: Vector3, size: Vector3, row: int, col: int) -> void:
+	var hx := size.x * 0.5; var hy := size.y; var hz := size.z * 0.5
+	var u0 := float(col) * 0.25 + 0.004; var u1 := float(col + 1) * 0.25 - 0.004
+	var v0 := float(row) * 0.25 + 0.004; var v1 := float(row + 1) * 0.25 - 0.004
+	var fl := base_center + Vector3(-hx, 0.0, hz)
+	var fr := base_center + Vector3( hx, 0.0, hz)
+	var bl := base_center + Vector3(-hx, 0.0, -hz)
+	var br := base_center + Vector3( hx, 0.0, -hz)
+	var tf := base_center + Vector3(0.0, hy, hz)
+	var tb := base_center + Vector3(0.0, hy, -hz)
+	# Left & Right sloped roof planes
+	var ln := Vector3(-hy, hx, 0.0).normalized()
+	st.set_normal(ln)
+	st.set_uv(Vector2(u0, v1)); st.add_vertex(fl)
+	st.set_uv(Vector2(u1, v0)); st.add_vertex(tb)
+	st.set_uv(Vector2(u1, v1)); st.add_vertex(bl)
+	st.set_uv(Vector2(u0, v1)); st.add_vertex(fl)
+	st.set_uv(Vector2(u0, v0)); st.add_vertex(tf)
+	st.set_uv(Vector2(u1, v0)); st.add_vertex(tb)
+	var rn := Vector3(hy, hx, 0.0).normalized()
+	st.set_normal(rn)
+	st.set_uv(Vector2(u0, v1)); st.add_vertex(br)
+	st.set_uv(Vector2(u1, v0)); st.add_vertex(tf)
+	st.set_uv(Vector2(u1, v1)); st.add_vertex(fr)
+	st.set_uv(Vector2(u0, v1)); st.add_vertex(br)
+	st.set_uv(Vector2(u0, v0)); st.add_vertex(tb)
+	st.set_uv(Vector2(u1, v0)); st.add_vertex(tf)
+	# Front & Back gable triangles
+	st.set_normal(Vector3(0, 0, 1))
+	st.set_uv(Vector2(u0, v1)); st.add_vertex(fl)
+	st.set_uv(Vector2(u1, v1)); st.add_vertex(fr)
+	st.set_uv(Vector2((u0 + u1) * 0.5, v0)); st.add_vertex(tf)
+	st.set_normal(Vector3(0, 0, -1))
+	st.set_uv(Vector2(u0, v1)); st.add_vertex(br)
+	st.set_uv(Vector2(u1, v1)); st.add_vertex(bl)
+	st.set_uv(Vector2((u0 + u1) * 0.5, v0)); st.add_vertex(tb)
+
+func _add_uv_box(st: SurfaceTool, center: Vector3, size: Vector3, row: int, col: int) -> void:
+	var hx := size.x * 0.5; var hy := size.y * 0.5; var hz := size.z * 0.5
+	var u0 := float(col) * 0.25 + 0.004; var u1 := float(col + 1) * 0.25 - 0.004
+	var v0 := float(row) * 0.25 + 0.004; var v1 := float(row + 1) * 0.25 - 0.004
+	var faces := [
+		[Vector3(0,0,1),  Vector3(-hx,-hy, hz), Vector3( hx,-hy, hz), Vector3( hx, hy, hz), Vector3(-hx, hy, hz)],
+		[Vector3(0,0,-1), Vector3( hx,-hy,-hz), Vector3(-hx,-hy,-hz), Vector3(-hx, hy,-hz), Vector3( hx, hy,-hz)],
+		[Vector3(1,0,0),  Vector3( hx,-hy, hz), Vector3( hx,-hy,-hz), Vector3( hx, hy,-hz), Vector3( hx, hy, hz)],
+		[Vector3(-1,0,0), Vector3(-hx,-hy,-hz), Vector3(-hx,-hy, hz), Vector3(-hx, hy, hz), Vector3(-hx, hy,-hz)],
+		[Vector3(0,1,0),  Vector3(-hx, hy, hz), Vector3( hx, hy, hz), Vector3( hx, hy,-hz), Vector3(-hx, hy,-hz)]
+	]
+	for fi in range(faces.size()):
+		var f: Array = faces[fi]
+		var fu0 := u0 if fi < 4 else 0.505; var fu1 := u1 if fi < 4 else 0.745
+		var fv0 := v0 if fi < 4 else 0.755; var fv1 := v1 if fi < 4 else 0.995
+		st.set_normal(f[0])
+		st.set_uv(Vector2(fu0, fv1)); st.add_vertex(center + f[1])
+		st.set_uv(Vector2(fu1, fv0)); st.add_vertex(center + f[3])
+		st.set_uv(Vector2(fu1, fv1)); st.add_vertex(center + f[2])
+		st.set_uv(Vector2(fu0, fv1)); st.add_vertex(center + f[1])
+		st.set_uv(Vector2(fu0, fv0)); st.add_vertex(center + f[4])
+		st.set_uv(Vector2(fu1, fv0)); st.add_vertex(center + f[3])
+
+func _add_box_xf(st: SurfaceTool, xf: Transform3D, local_center: Vector3, size: Vector3) -> void:
+	var hx := size.x * 0.5; var hy := size.y * 0.5; var hz := size.z * 0.5
+	var faces := [
+		[Vector3(0,0,1),  Vector3(-hx,-hy, hz), Vector3( hx,-hy, hz), Vector3( hx, hy, hz), Vector3(-hx, hy, hz)],
+		[Vector3(0,0,-1), Vector3( hx,-hy,-hz), Vector3(-hx,-hy,-hz), Vector3(-hx, hy,-hz), Vector3( hx, hy,-hz)],
+		[Vector3(1,0,0),  Vector3( hx,-hy, hz), Vector3( hx,-hy,-hz), Vector3( hx, hy,-hz), Vector3( hx, hy, hz)],
+		[Vector3(-1,0,0), Vector3(-hx,-hy,-hz), Vector3(-hx,-hy, hz), Vector3(-hx, hy, hz), Vector3(-hx, hy,-hz)],
+		[Vector3(0,1,0),  Vector3(-hx, hy, hz), Vector3( hx, hy, hz), Vector3( hx, hy,-hz), Vector3(-hx, hy,-hz)]
+	]
+	for f in faces:
+		st.set_normal((xf.basis * f[0]).normalized())
+		var p0: Vector3 = xf * (local_center + f[1])
+		var p1: Vector3 = xf * (local_center + f[2])
+		var p2: Vector3 = xf * (local_center + f[3])
+		var p3: Vector3 = xf * (local_center + f[4])
+		st.add_vertex(p0); st.add_vertex(p2); st.add_vertex(p1)
+		st.add_vertex(p0); st.add_vertex(p3); st.add_vertex(p2)
+
+func _add_textured_box_xf(st: SurfaceTool, xf: Transform3D, local_center: Vector3, size: Vector3) -> void:
+	var hx := size.x * 0.5; var hy := size.y * 0.5; var hz := size.z * 0.5
+	var faces := [
+		[Vector3(0,0,1),  Vector3(-hx,-hy, hz), Vector3( hx,-hy, hz), Vector3( hx, hy, hz), Vector3(-hx, hy, hz)],
+		[Vector3(0,0,-1), Vector3( hx,-hy,-hz), Vector3(-hx,-hy,-hz), Vector3(-hx, hy,-hz), Vector3( hx, hy,-hz)],
+		[Vector3(1,0,0),  Vector3( hx,-hy, hz), Vector3( hx,-hy,-hz), Vector3( hx, hy,-hz), Vector3( hx, hy, hz)],
+		[Vector3(-1,0,0), Vector3(-hx,-hy,-hz), Vector3(-hx,-hy, hz), Vector3(-hx, hy, hz), Vector3(-hx, hy,-hz)],
+		[Vector3(0,1,0),  Vector3(-hx, hy, hz), Vector3( hx, hy, hz), Vector3( hx, hy,-hz), Vector3(-hx, hy,-hz)]
+	]
+	for f in faces:
+		st.set_normal((xf.basis * f[0]).normalized())
+		var p0: Vector3 = xf * (local_center + f[1])
+		var p1: Vector3 = xf * (local_center + f[2])
+		var p2: Vector3 = xf * (local_center + f[3])
+		var p3: Vector3 = xf * (local_center + f[4])
+		st.set_uv(Vector2(0, 1)); st.add_vertex(p0)
+		st.set_uv(Vector2(1, 0)); st.add_vertex(p2)
+		st.set_uv(Vector2(1, 1)); st.add_vertex(p1)
+		st.set_uv(Vector2(0, 1)); st.add_vertex(p0)
+		st.set_uv(Vector2(0, 0)); st.add_vertex(p3)
+		st.set_uv(Vector2(1, 0)); st.add_vertex(p2)
+
+func _add_tapered_cylinder(st: SurfaceTool, base_pos: Vector3, r_bot: float, r_top: float, height: float, sides: int, with_uv: bool = true) -> void:
+	for i in range(sides):
+		var a0 := float(i) * TAU / float(sides)
+		var a1 := float(i + 1) * TAU / float(sides)
+		var b0 := base_pos + Vector3(cos(a0) * r_bot, 0.0, sin(a0) * r_bot)
+		var b1 := base_pos + Vector3(cos(a1) * r_bot, 0.0, sin(a1) * r_bot)
+		var t0 := base_pos + Vector3(cos(a0) * r_top, height, sin(a0) * r_top)
+		var t1 := base_pos + Vector3(cos(a1) * r_top, height, sin(a1) * r_top)
+		var nrm := Vector3(cos((a0 + a1) * 0.5), 0.1, sin((a0 + a1) * 0.5)).normalized()
+		st.set_normal(nrm)
+		if with_uv:
+			st.set_uv(Vector2(float(i) / float(sides), 1.0)); st.add_vertex(b0)
+			st.set_uv(Vector2(float(i + 1) / float(sides), 0.0)); st.add_vertex(t1)
+			st.set_uv(Vector2(float(i + 1) / float(sides), 1.0)); st.add_vertex(b1)
+			st.set_uv(Vector2(float(i) / float(sides), 1.0)); st.add_vertex(b0)
+			st.set_uv(Vector2(float(i) / float(sides), 0.0)); st.add_vertex(t0)
+			st.set_uv(Vector2(float(i + 1) / float(sides), 0.0)); st.add_vertex(t1)
+		else:
+			st.add_vertex(b0)
+			st.add_vertex(t1)
+			st.add_vertex(b1)
+			st.add_vertex(b0)
+			st.add_vertex(t0)
+			st.add_vertex(t1)
+
+func _add_textured_flat_quad(st: SurfaceTool, center: Vector3, w: float, l: float, rot_y: float) -> void:
+	var b := Basis(Vector3.UP, deg_to_rad(rot_y))
+	var hw := w * 0.5; var hl := l * 0.5
+	var p0 := center + b * Vector3(-hw, 0.0, hl)
+	var p1 := center + b * Vector3(hw, 0.0, hl)
+	var p2 := center + b * Vector3(hw, 0.0, -hl)
+	var p3 := center + b * Vector3(-hw, 0.0, -hl)
+	st.set_normal(Vector3.UP)
+	st.set_uv(Vector2(0, 1)); st.add_vertex(p0)
+	st.set_uv(Vector2(1, 0)); st.add_vertex(p2)
+	st.set_uv(Vector2(1, 1)); st.add_vertex(p1)
+	st.set_uv(Vector2(0, 1)); st.add_vertex(p0)
+	st.set_uv(Vector2(0, 0)); st.add_vertex(p3)
+	st.set_uv(Vector2(1, 0)); st.add_vertex(p2)
+
+func _add_textured_quad_xf(st: SurfaceTool, xf: Transform3D, w: float, h: float) -> void:
+	var hw := w * 0.5; var hh := h * 0.5
+	var p0: Vector3 = xf * Vector3(-hw, -hh, 0.0)
+	var p1: Vector3 = xf * Vector3(hw, -hh, 0.0)
+	var p2: Vector3 = xf * Vector3(hw, hh, 0.0)
+	var p3: Vector3 = xf * Vector3(-hw, hh, 0.0)
+	st.set_normal((xf.basis * Vector3(0, 0, 1)).normalized())
+	st.set_uv(Vector2(0, 1)); st.add_vertex(p0)
+	st.set_uv(Vector2(1, 0)); st.add_vertex(p2)
+	st.set_uv(Vector2(1, 1)); st.add_vertex(p1)
+	st.set_uv(Vector2(0, 1)); st.add_vertex(p0)
+	st.set_uv(Vector2(0, 0)); st.add_vertex(p3)
+	st.set_uv(Vector2(1, 0)); st.add_vertex(p2)
+
+func _add_flat_quad(st: SurfaceTool, center: Vector3, w: float, l: float, rot_y: float) -> void:
+	var b := Basis(Vector3.UP, deg_to_rad(rot_y))
+	var hw := w * 0.5; var hl := l * 0.5
+	var p0 := center + b * Vector3(-hw, 0.0, hl)
+	var p1 := center + b * Vector3(hw, 0.0, hl)
+	var p2 := center + b * Vector3(hw, 0.0, -hl)
+	var p3 := center + b * Vector3(-hw, 0.0, -hl)
+	st.set_normal(Vector3.UP)
+	st.add_vertex(p0); st.add_vertex(p2); st.add_vertex(p1)
+	st.add_vertex(p0); st.add_vertex(p3); st.add_vertex(p2)
+
+func _add_textured_flat_quad_uv(st: SurfaceTool, xf: Transform3D, local_center: Vector3, size: Vector2, uv_rect: Rect2, normal: Vector3 = Vector3.UP) -> void:
+	var hw := size.x * 0.5; var hh := size.y * 0.5
+	st.set_normal((xf.basis * normal).normalized())
+	var u0 := uv_rect.position.x; var u1 := uv_rect.position.x + uv_rect.size.x
+	var v0 := uv_rect.position.y; var v1 := uv_rect.position.y + uv_rect.size.y
+	var p0 := xf * (local_center + Vector3(-hw, 0.0, -hh))
+	var p1 := xf * (local_center + Vector3( hw, 0.0, -hh))
+	var p2 := xf * (local_center + Vector3( hw, 0.0,  hh))
+	var p3 := xf * (local_center + Vector3(-hw, 0.0,  hh))
+	st.set_uv(Vector2(u0, v0)); st.add_vertex(p0)
+	st.set_uv(Vector2(u1, v1)); st.add_vertex(p2)
+	st.set_uv(Vector2(u1, v0)); st.add_vertex(p1)
+	st.set_uv(Vector2(u0, v0)); st.add_vertex(p0)
+	st.set_uv(Vector2(u0, v1)); st.add_vertex(p3)
+	st.set_uv(Vector2(u1, v1)); st.add_vertex(p2)
+
+func _add_vertical_wall_quad_uv(st: SurfaceTool, xf: Transform3D, local_center: Vector3, width: float, height: float, uv_rect: Rect2) -> void:
+	var hw := width * 0.5; var hh := height * 0.5
+	st.set_normal((xf.basis * Vector3(0.0, 0.0, 1.0)).normalized())
+	var u0 := uv_rect.position.x; var u1 := uv_rect.position.x + uv_rect.size.x
+	var v0 := uv_rect.position.y; var v1 := uv_rect.position.y + uv_rect.size.y
+	var p0 := xf * (local_center + Vector3(-hw, -hh, 0.0))
+	var p1 := xf * (local_center + Vector3( hw, -hh, 0.0))
+	var p2 := xf * (local_center + Vector3( hw,  hh, 0.0))
+	var p3 := xf * (local_center + Vector3(-hw,  hh, 0.0))
+	st.set_uv(Vector2(u0, v1)); st.add_vertex(p0)
+	st.set_uv(Vector2(u1, v0)); st.add_vertex(p2)
+	st.set_uv(Vector2(u1, v1)); st.add_vertex(p1)
+	st.set_uv(Vector2(u0, v1)); st.add_vertex(p0)
+	st.set_uv(Vector2(u0, v0)); st.add_vertex(p3)
+	st.set_uv(Vector2(u1, v0)); st.add_vertex(p2)
+
+func _add_awning_wedge(st: SurfaceTool, xf: Transform3D, pos: Vector3, width: float, depth: float, drop: float, uv_rect: Rect2) -> void:
+	var hw := width * 0.5
+	var u0 := uv_rect.position.x; var u1 := uv_rect.position.x + uv_rect.size.x
+	var v0 := uv_rect.position.y; var v1 := uv_rect.position.y + uv_rect.size.y
+	var p_tl := xf * (pos + Vector3(-hw, 0.0, 0.0))
+	var p_tr := xf * (pos + Vector3( hw, 0.0, 0.0))
+	var p_bl := xf * (pos + Vector3(-hw, -drop, depth))
+	var p_br := xf * (pos + Vector3( hw, -drop, depth))
+	var norm := (xf.basis * Vector3(0.0, depth, drop)).normalized()
+	st.set_normal(norm)
+	st.set_uv(Vector2(u0, v0)); st.add_vertex(p_tl)
+	st.set_uv(Vector2(u1, v1)); st.add_vertex(p_br)
+	st.set_uv(Vector2(u1, v0)); st.add_vertex(p_tr)
+	st.set_uv(Vector2(u0, v0)); st.add_vertex(p_tl)
+	st.set_uv(Vector2(u0, v1)); st.add_vertex(p_bl)
+	st.set_uv(Vector2(u1, v1)); st.add_vertex(p_br)
+	var p_vbl := xf * (pos + Vector3(-hw, -drop - 0.25, depth))
+	var p_vbr := xf * (pos + Vector3( hw, -drop - 0.25, depth))
+	st.set_normal((xf.basis * Vector3(0.0, 0.0, 1.0)).normalized())
+	st.set_uv(Vector2(u0, v1)); st.add_vertex(p_bl)
+	st.set_uv(Vector2(u1, v1)); st.add_vertex(p_vbr)
+	st.set_uv(Vector2(u1, v1)); st.add_vertex(p_br)
+	st.set_uv(Vector2(u0, v1)); st.add_vertex(p_bl)
+	st.set_uv(Vector2(u0, v1)); st.add_vertex(p_vbl)
+	st.set_uv(Vector2(u1, v1)); st.add_vertex(p_vbr)
+
+func _append_commercial_storefront(st_store: SurfaceTool, st_awn: SurfaceTool, st_m: SurfaceTool, pos: Vector3, rot_y: float, width: float, shop_idx: int, open_doorway: bool = false) -> void:
+	var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(rot_y)), pos)
+	var store_uv: Rect2 = [
+		ArchTextureGen.UV_STORE_CAFE,
+		ArchTextureGen.UV_STORE_SEAFOOD,
+		ArchTextureGen.UV_STORE_MARKET,
+		ArchTextureGen.UV_STORE_BOUTIQUE
+	][shop_idx % 4]
+	var awn_uv: Rect2 = [
+		ArchTextureGen.UV_AWN_RED_WHITE,
+		ArchTextureGen.UV_AWN_BLUE_WHITE,
+		ArchTextureGen.UV_AWN_GREEN_CREAM,
+		ArchTextureGen.UV_AWN_NAVY_GOLD
+	][shop_idx % 4]
+
+	var door_w := 2.4
+	var door_h := 2.8
+
+	if open_doorway:
+		# Split storefront into left display window, right display window, and upper transom/signboard
+		var side_w := (width - door_w) * 0.5
+		# Left window & wall
+		var uv_lw := Rect2(store_uv.position.x, store_uv.position.y, store_uv.size.x * (side_w / width), store_uv.size.y * (door_h / 4.8))
+		_add_vertical_wall_quad_uv(st_store, xf, Vector3(-door_w * 0.5 - side_w * 0.5, door_h * 0.5, 0.06), side_w, door_h, uv_lw)
+		# Right window & wall
+		var uv_rw := Rect2(store_uv.position.x + store_uv.size.x * ((width - side_w) / width), store_uv.position.y, store_uv.size.x * (side_w / width), store_uv.size.y * (door_h / 4.8))
+		_add_vertical_wall_quad_uv(st_store, xf, Vector3(door_w * 0.5 + side_w * 0.5, door_h * 0.5, 0.06), side_w, door_h, uv_rw)
+		# Upper transom / signboard across the top (from Y=door_h to Y=4.8)
+		var sign_h := 4.8 - door_h
+		var uv_sign := Rect2(store_uv.position.x, store_uv.position.y + store_uv.size.y * (door_h / 4.8), store_uv.size.x, store_uv.size.y * (sign_h / 4.8))
+		_add_vertical_wall_quad_uv(st_store, xf, Vector3(0.0, door_h + sign_h * 0.5, 0.06), width, sign_h, uv_sign)
+	else:
+		# Solid storefront quad: width x 4.8m height
+		_add_vertical_wall_quad_uv(st_store, xf, Vector3(0.0, 2.4, 0.06), width, 4.8, store_uv)
+
+	# 3D Fabric sun awning protruding 1.35m over the storefront
+	_add_awning_wedge(st_awn, xf, Vector3(0.0, 3.8, 0.08), width * 0.88, 1.35, 0.65, awn_uv)
+
+	# Side stone pillars, vertical window mullions & cornice frame for 3D depth
+	_add_box_xf(st_m, xf, Vector3(-width * 0.5 + 0.25, 2.4, 0.08), Vector3(0.5, 4.8, 0.24))
+	_add_box_xf(st_m, xf, Vector3( width * 0.5 - 0.25, 2.4, 0.08), Vector3(0.5, 4.8, 0.24))
+	_add_box_xf(st_m, xf, Vector3(0.0, 4.75, 0.10), Vector3(width, 0.28, 0.28))
+	if not open_doorway:
+		for mx in [-width * 0.25, 0.0, width * 0.25]:
+			_add_box_xf(st_m, xf, Vector3(mx, 1.9, 0.09), Vector3(0.14, 3.8, 0.16))
+		# Kickplate base across whole width
+		_add_box_xf(st_m, xf, Vector3(0.0, 0.15, 0.06), Vector3(width, 0.30, 0.22))
+	else:
+		# Kickplate on sides only, leaving doorway threshold flush with ground
+		var side_w := (width - door_w) * 0.5
+		_add_box_xf(st_m, xf, Vector3(-door_w * 0.5 - side_w * 0.5, 0.15, 0.04), Vector3(side_w, 0.30, 0.2))
+		_add_box_xf(st_m, xf, Vector3( door_w * 0.5 + side_w * 0.5, 0.15, 0.04), Vector3(side_w, 0.30, 0.2))
+
+	# Entry decorative planters flanking door
+	_add_box_xf(st_m, xf, Vector3(-width * 0.38, 0.40, 0.75), Vector3(0.9, 0.80, 0.7))
+	_add_box_xf(st_m, xf, Vector3( width * 0.38, 0.40, 0.75), Vector3(0.9, 0.80, 0.7))
+
+func _append_rooftop_equipment(st_roof: SurfaceTool, st_m: SurfaceTool, pos: Vector3, rot_y: float, has_helipad: bool, has_solar: bool, top_y: float) -> void:
+	var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(rot_y)), pos)
+
+	# 1. Main HVAC Chiller unit
+	var chiller_pos := Vector3(-4.0, top_y + 0.9, -3.5)
+	_add_box_xf(st_m, xf, chiller_pos, Vector3(4.2, 1.8, 3.2))
+	_add_textured_flat_quad_uv(st_roof, xf, chiller_pos + Vector3(0.0, 0.91, 0.0), Vector2(3.8, 2.8), ArchTextureGen.UV_ROOF_CHILLER)
+
+	# 2. Elevator motor penthouse / service bulkhead
+	var bulk_pos := Vector3(3.5, top_y + 1.6, 2.5)
+	_add_box_xf(st_m, xf, bulk_pos, Vector3(4.8, 3.2, 5.0))
+	_add_vertical_wall_quad_uv(st_roof, xf, bulk_pos + Vector3(0.0, 0.0, 2.52), 4.2, 2.6, ArchTextureGen.UV_ROOF_LOUVER)
+
+	# 3. Communications antenna mast
+	_add_tapered_cylinder(st_m, xf * (Vector3(bulk_pos.x, top_y + 3.2, bulk_pos.z)), 0.18, 0.04, 6.5, 6, false)
+
+	# 4. Optional Helipad (Financial towers)
+	if has_helipad:
+		var heli_pos := Vector3(0.0, top_y + 0.08, 0.0)
+		_add_textured_flat_quad_uv(st_roof, xf, heli_pos, Vector2(16.0, 16.0), ArchTextureGen.UV_ROOF_HELIPAD)
+		_add_box_xf(st_m, xf, heli_pos + Vector3(0.0, 0.20, -8.1), Vector3(16.4, 0.40, 0.3))
+		_add_box_xf(st_m, xf, heli_pos + Vector3(0.0, 0.20,  8.1), Vector3(16.4, 0.40, 0.3))
+		_add_box_xf(st_m, xf, heli_pos + Vector3(-8.1, 0.20, 0.0), Vector3(0.3, 0.40, 16.4))
+		_add_box_xf(st_m, xf, heli_pos + Vector3( 8.1, 0.20, 0.0), Vector3(0.3, 0.40, 16.4))
+
+	# 5. Optional Solar Panel Array
+	if has_solar:
+		for s in range(3):
+			var sol_pos := Vector3(-2.0 + float(s) * 3.5, top_y + 0.6, 3.0)
+			_add_textured_flat_quad_uv(st_roof, xf, sol_pos, Vector2(2.8, 1.8), ArchTextureGen.UV_ROOF_SOLAR)
+			_add_box_xf(st_m, xf, sol_pos - Vector3(0.0, 0.3, 0.0), Vector3(2.6, 0.6, 0.15))
+
+func _append_wall_ac_units(st_ac: SurfaceTool, st_m: SurfaceTool, pos: Vector3, rot_y: float, floors: int, width: float) -> void:
+	var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(rot_y)), pos)
+	for f in range(floors):
+		var fy := 6.5 + float(f) * 5.8
+		for side in [-1.0, 1.0]:
+			var ac_pos := Vector3(side * (width * 0.32), fy, 0.35)
+			_add_box_xf(st_m, xf, ac_pos - Vector3(0.0, 0.35, 0.1), Vector3(0.85, 0.10, 0.55))
+			_add_vertical_wall_quad_uv(st_ac, xf, ac_pos, 1.1, 0.75, Rect2(0.0, 0.0, 1.0, 1.0))
+
+func _append_glass_balconies(st_glass: SurfaceTool, st_m: SurfaceTool, pos: Vector3, rot_y: float, floors: int, width: float, depth: float) -> void:
+	var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(rot_y)), pos)
+	for f in range(floors):
+		var fy := 6.0 + float(f) * 6.0
+		var bal_pos := Vector3(0.0, fy, depth * 0.5)
+		_add_box_xf(st_m, xf, bal_pos, Vector3(width, 0.32, depth))
+		_add_vertical_wall_quad_uv(st_glass, xf, bal_pos + Vector3(0.0, 0.65, depth * 0.5), width, 1.0, Rect2(0, 0, 1, 1))
+		_add_box_xf(st_m, xf, bal_pos + Vector3(0.0, 1.18, depth * 0.5), Vector3(width, 0.06, 0.06))
+
+func _populate_static_curbside_vehicles(root: Node3D, cell: CityGridData.CellData) -> void:
+	if cell.feature != CityGridData.RoadFeature.STRAIGHT or cell.district == CityGridData.District.HIGHWAY:
+		return
+	if (cell.gx + cell.gz) % 2 != 0:
+		return
+	# Skip CoastalDistrictModule reserved cells (gx=4..7, gz=0..1) so we don't duplicate
+	if cell.gx >= 4 and cell.gx <= 7 and cell.gz <= 1:
+		return
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = cell.seed_val ^ 0x5A17
+
+	var car_pool: Array[String]
+	var bike_pool: Array[String]
+	match cell.district:
+		CityGridData.District.FINANCIAL:
+			car_pool = ["luxury", "sports", "supercar", "suv"]
+			bike_pool = ["sport", "street", "cruiser"]
+		CityGridData.District.DOWNTOWN:
+			car_pool = ["taxi", "sedan", "economy", "delivery", "luxury"]
+			bike_pool = ["street", "scooter", "police_bike"]
+		CityGridData.District.INDUSTRIAL:
+			car_pool = ["pickup", "delivery", "suv", "economy"]
+			bike_pool = ["cruiser", "street", "police_bike"]
+		_:
+			car_pool = ["economy", "sedan", "suv", "pickup"]
+			bike_pool = ["scooter", "cruiser", "sport"]
+
+	var is_ns := (cell.road_mask & (CityGridData.DIR_N | CityGridData.DIR_S)) != 0
+	var car_pos := Vector3(6.85, 0.0, -24.0) if is_ns else Vector3(24.0, 0.0, 6.85)
+	var car_yaw := 0.0 if is_ns else 90.0
+	var bike_pos := Vector3(-6.85, 0.0, 22.0) if is_ns else Vector3(-22.0, 0.0, -6.85)
+	var bike_yaw := 180.0 if is_ns else -90.0
+
+	var car_cat: String = car_pool[rng.randi_range(0, car_pool.size() - 1)]
+	var car_vis := FleetRegistry.build_normalized_vehicle(car_cat, false, rng, true)
+	var car_body := StaticBody3D.new()
+	car_body.name = "StaticCurbCar_" + car_cat
+	car_body.position = car_pos
+	car_body.rotation_degrees.y = car_yaw
+	car_body.add_to_group("enterable_static_cars")
+	car_body.set_meta("car_cat", car_cat)
+	car_body.set_meta("car_name", str(FleetRegistry.get_car_spec(car_cat)["name"]))
+	var ccol := CollisionShape3D.new()
+	var cbs := BoxShape3D.new()
+	cbs.size = FleetRegistry.get_car_spec(car_cat)["col"]
+	ccol.shape = cbs
+	ccol.position = Vector3(0.0, cbs.size.y * 0.5, 0.0)
+	car_body.add_child(ccol)
+	car_body.add_child(car_vis)
+	root.add_child(car_body)
+
+	var bike_cat: String = bike_pool[rng.randi_range(0, bike_pool.size() - 1)]
+	var bike_vis := FleetRegistry.build_normalized_vehicle(bike_cat, true, rng, false)
+	var bike_body := StaticBody3D.new()
+	bike_body.name = "StaticCurbBike_" + bike_cat
+	bike_body.position = bike_pos
+	bike_body.rotation_degrees.y = bike_yaw
+	var bcol := CollisionShape3D.new()
+	var bbs := BoxShape3D.new()
+	bbs.size = Vector3(0.85, 1.15, 2.2)
+	bcol.shape = bbs
+	bcol.position = Vector3(0.0, 0.58, 0.0)
+	bike_body.add_child(bcol)
+	bike_body.add_child(bike_vis)
+	root.add_child(bike_body)

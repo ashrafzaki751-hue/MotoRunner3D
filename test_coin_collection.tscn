@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://c3testcoin001"]
+
+[ext_resource type="Script" path="res://test_coin_collection.gd" id="1_test"]
+
+[node name="TestCoinCollection" type="Node"]
+script = ExtResource("1_test")

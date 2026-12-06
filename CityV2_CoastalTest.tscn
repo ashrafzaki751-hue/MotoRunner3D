@@ -1,0 +1,162 @@
+[gd_scene load_steps=17 format=3]
+
+[ext_resource type="Script" path="res://Scripts/CityV2/CoastalTestRoot.gd" id="1_root"]
+[ext_resource type="Script" path="res://Scripts/CityV2/CityStreamerV2.gd" id="2_streamer"]
+[ext_resource type="Script" path="res://Scripts/CityV2/OceanHorizonV2.gd" id="3_ocean"]
+[ext_resource type="Script" path="res://Scripts/CityV2/BikeControllerV2.gd" id="4_bike"]
+[ext_resource type="PackedScene" uid="uid://dcjs74s3qr1tx" path="res://Assets/Bike/bike.glb" id="5_bikeglb"]
+[ext_resource type="Script" path="res://Scripts/CityV2/CoastalHeroAdapter.gd" id="6_hero"]
+[ext_resource type="Script" path="res://Scripts/CityV3/HeroStateController.gd" id="7_state"]
+[ext_resource type="Script" path="res://Scripts/CityV2/WorldBoundarySkirtV2.gd" id="8_skirt"]
+[ext_resource type="Script" path="res://Scripts/CityV2/CoastalMinimapHUD.gd" id="9_minimap"]
+[ext_resource type="Script" path="res://Scripts/CityV4/TrafficManagerV4.gd" id="10_traffic4"]
+[ext_resource type="Script" path="res://Character_Integration_Test/Scripts/TestPedestrianRealisticManager.gd" id="11_peds"]
+[ext_resource type="Script" path="res://Scripts/CityV2/InputForensicOverlay.gd" id="12_forensic"]
+[ext_resource type="Script" path="res://Scripts/CityV2/F5StartupVerifier.gd" id="13_verifier"]
+[ext_resource type="Script" path="res://Scripts/CityV2/InteriorManager.gd" id="14_interiors"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_c"]
+sky_top_color = Color(0.14, 0.45, 0.80, 1)
+sky_horizon_color = Color(0.76, 0.84, 0.90, 1)
+sky_curve = 0.12
+ground_bottom_color = Color(0.08, 0.25, 0.40, 1)
+ground_horizon_color = Color(0.76, 0.84, 0.90, 1)
+sun_angle_max = 18.0
+sun_curve = 0.08
+
+[sub_resource type="Sky" id="Sky_c"]
+sky_material = SubResource("ProceduralSkyMaterial_c")
+
+[sub_resource type="Environment" id="Environment_c"]
+background_mode = 2
+sky = SubResource("Sky_c")
+ambient_light_source = 3
+ambient_light_sky_contribution = 0.56
+tonemap_mode = 3
+tonemap_exposure = 1.0
+fog_enabled = true
+fog_mode = 1
+fog_light_color = Color(0.74, 0.83, 0.90, 1)
+fog_density = 0.0014
+fog_sky_affect = 0.18
+fog_depth_begin = 260.0
+fog_depth_end = 620.0
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_bike_c"]
+size = Vector3(0.76, 1.15, 2.15)
+
+[node name="CityV2_CoastalTest" type="Node3D"]
+script = ExtResource("1_root")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_c")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.819152, -0.242362, 0.519837, 0, 0.906308, 0.422618, -0.573576, -0.346189, 0.742404, 0, 120, 0)
+light_color = Color(1, 0.94, 0.85, 1)
+light_energy = 1.28
+shadow_enabled = true
+shadow_bias = 0.04
+shadow_opacity = 0.62
+directional_shadow_mode = 0
+directional_shadow_max_distance = 135.0
+
+[node name="OceanHorizonV2" type="Node3D" parent="."]
+script = ExtResource("3_ocean")
+
+[node name="WorldBoundarySkirtV2" type="Node3D" parent="."]
+script = ExtResource("8_skirt")
+
+[node name="CityStreamerV2" type="Node3D" parent="."]
+script = ExtResource("2_streamer")
+
+[node name="BikeV2" type="CharacterBody3D" parent="."]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -399.0, 0.5, -856.0)
+script = ExtResource("4_bike")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="BikeV2"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.575, 0)
+shape = SubResource("BoxShape3D_bike_c")
+
+[node name="BikePivot" type="Node3D" parent="BikeV2"]
+
+[node name="bike" parent="BikeV2/BikePivot" instance=ExtResource("5_bikeglb")]
+transform = Transform3D(0.0168, 0, 0, 0, 0.0168, 0, 0, 0, 0.0168, 0, 0, 0)
+
+[node name="ChaseCamera" type="Camera3D" parent="BikeV2"]
+transform = Transform3D(1, 0, 0, 0, 0.965926, 0.258819, 0, -0.258819, 0.965926, 0, 1.75, 3.8)
+fov = 64.0
+far = 1400.0
+
+[node name="HeroV3" type="CharacterBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -402.0, 0.5, -856.0)
+script = ExtResource("6_hero")
+hero_scene_path = "res://Character_Integration_Test/Models/GTA_Male_Hero_V3.glb"
+model_scale = 1.0
+
+[node name="HeroStateController" type="Node" parent="."]
+script = ExtResource("7_state")
+
+[node name="PlayerFocusAnchor" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -402.0, 0.5, -856.0)
+
+[node name="TrafficManagerV4" type="Node3D" parent="."]
+script = ExtResource("10_traffic4")
+pool_capacity = 12
+initial_active_cars = 8
+target_active_cars = 12
+streamer_path = NodePath("../CityStreamerV2")
+bike_path = NodePath("../PlayerFocusAnchor")
+pedestrian_manager_path = NodePath("../PedestrianManager")
+
+[node name="PedestrianManager" type="Node3D" parent="."]
+script = ExtResource("11_peds")
+active_ped_target = 22
+optimize_textures = true
+streamer_path = NodePath("../CityStreamerV2")
+bike_path = NodePath("../PlayerFocusAnchor")
+traffic_path = NodePath("../TrafficManagerV4")
+
+[node name="InteriorManager" type="Node3D" parent="."]
+script = ExtResource("14_interiors")
+hero_path = NodePath("../HeroV3")
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="Panel" type="PanelContainer" parent="HUD"]
+offset_left = 16.0
+offset_top = 16.0
+offset_right = 760.0
+offset_bottom = 56.0
+mouse_filter = 2
+
+[node name="InfoLabel" type="Label" parent="HUD/Panel"]
+layout_mode = 2
+text = "Coastal | State: ON_FOOT | FPS: 0"
+
+[node name="Minimap" type="Control" parent="HUD"]
+layout_mode = 3
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -196.0
+offset_top = 16.0
+offset_right = -16.0
+offset_bottom = 196.0
+grow_horizontal = 0
+mouse_filter = 2
+script = ExtResource("9_minimap")
+
+[node name="InputForensicOverlay" type="Control" parent="HUD"]
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("12_forensic")
+
+[node name="F5StartupVerifier" type="Node" parent="."]
+script = ExtResource("13_verifier")

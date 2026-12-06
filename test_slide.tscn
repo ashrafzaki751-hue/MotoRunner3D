@@ -1,0 +1,6 @@
+[gd_scene format=3 uid="uid://slide_sys_test_100"]
+
+[ext_resource type="Script" path="res://test_slide.gd" id="1_test"]
+
+[node name="TestSlide" type="Node"]
+script = ExtResource("1_test")

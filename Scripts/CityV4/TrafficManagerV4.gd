@@ -1,0 +1,489 @@
+class_name TrafficManagerV4
+extends Node3D
+
+## Advanced Traffic System V4:
+## - Builds on V3 architecture with TrafficLightControllerV4 & TrafficVehicleV4
+## - Gradual density scaling using pre-allocated Object Pool (6 -> 10 active cars based on FPS)
+## - Civilian, Service, and Standby Emergency vehicle profiles
+
+const LANE_OFFSET: float = 4.0
+const RECYCLE_RADIUS: float = 210.0
+const SPAWN_MIN_DIST: float = 65.0
+const SPAWN_MAX_DIST: float = 175.0
+const SAFE_PLAYER_SPAWN_RADIUS: float = 65.0
+const AI_SLICE_GROUPS: int = 2
+
+@export var pool_capacity: int = 12
+@export var initial_active_cars: int = 8
+@export var target_active_cars: int = 12
+@export var streamer_path: NodePath = NodePath("../CityStreamerV2")
+@export var bike_path: NodePath = NodePath("../BikeV2")
+@export var pedestrian_manager_path: NodePath = NodePath("../PedestrianManager")
+
+@export var civilian_glb_paths: Array[String] = [
+	"res://Assets/Cars/sedan.glb",
+	"res://Assets/Cars/sedan-sports.glb",
+	"res://Assets/Cars/hatchback-sports.glb",
+	"res://Assets/Cars/suv.glb",
+	"res://Assets/Cars/taxi.glb",
+	"res://Assets/Cars/van.glb"
+]
+
+@export var service_glb_paths: Array[String] = [
+	"res://Assets/Cars/delivery.glb",
+	"res://Assets/Cars/truck.glb",
+	"res://Assets/Cars/garbage-truck.glb"
+]
+
+@export var emergency_glb_paths: Array[String] = [
+	"res://Assets/Cars/police.glb",
+	"res://Assets/Cars/ambulance.glb",
+	"res://Assets/Cars/firetruck.glb"
+]
+
+const VehicleV4Script := preload("res://Scripts/CityV4/TrafficVehicleV4.gd")
+const TrafficLightV4Script := preload("res://Scripts/CityV4/TrafficLightControllerV4.gd")
+const SignalVisualSyncScript := preload("res://Scripts/CityV4/TrafficSignalVisualSyncV4.gd")
+const FleetRegistry := preload("res://Scripts/CityV2/VehicleFleetRegistry.gd")
+
+var _streamer = null
+var _bike: Node3D = null
+var _hero: Node3D = null
+var _ped_manager = null
+var _grid: CityGridData = null
+var _pool: Array = []
+var _rng := RandomNumberGenerator.new()
+var _signals: TrafficLightControllerV4 = TrafficLightV4Script.new(7.5, 2.5, 1.0)
+var _signal_visuals: TrafficSignalVisualSyncV4
+var _slice_index: int = 0
+var _density_timer: float = 2.0
+var _active_target: int = 6
+
+var recycle_count: int = 0
+var route_advances: int = 0
+var density_scale_events: int = 0
+
+func _ready() -> void:
+	_rng.seed = 202611274
+	_active_target = clampi(initial_active_cars, 1, pool_capacity)
+	_streamer = get_node_or_null(streamer_path)
+	_bike = get_node_or_null(bike_path)
+	_hero = get_node_or_null(NodePath("../HeroV3"))
+	_ped_manager = get_node_or_null(pedestrian_manager_path)
+
+	if _streamer and "grid_data" in _streamer and _streamer.grid_data:
+		_grid = _streamer.grid_data
+	else:
+		_grid = CityGridData.new()
+
+	_signal_visuals = SignalVisualSyncScript.new()
+	_signal_visuals.name = "SignalVisualSyncV4"
+	add_child(_signal_visuals)
+
+	_init_pool()
+	_spawn_initial_cars()
+
+func _init_pool() -> void:
+	# Pool mixes realistic cars + 3 AI motorcycles (i % 4 == 3) for authentic urban traffic
+	var initial_cats: Array[String] = ["sedan", "suv", "taxi", "police", "delivery", "economy", "luxury", "sports"]
+	var bike_cats: Array[String] = ["sport", "street", "cruiser", "scooter", "police_bike"]
+	var bike_idx := 0
+	for i in range(pool_capacity):
+		var v: TrafficVehicleV4 = VehicleV4Script.new()
+		v.name = "TrafficV4_%d" % i
+		v.vehicle_id = i
+		v._manager = self
+		v._ai_slice_group = i % AI_SLICE_GROUPS
+		add_child(v)
+
+		if i % 4 == 3:
+			var bcat: String = bike_cats[bike_idx % bike_cats.size()]
+			bike_idx += 1
+			v.apply_bike_category(bcat, _rng)
+		else:
+			var init_cat: String = initial_cats[i % initial_cats.size()]
+			v.apply_fleet_category(init_cat, _rng)
+		v.set_active_in_pool(i < _active_target)
+		_pool.append(v)
+
+func _load_scenes(paths: Array[String]) -> Array[PackedScene]:
+	var out: Array[PackedScene] = []
+	for p in paths:
+		var sc: PackedScene = load(p)
+		if sc:
+			out.append(sc)
+	return out
+
+func _spawn_initial_cars() -> void:
+	var ref_pos := _bike.global_position if is_instance_valid(_bike) else Vector3(-150.0, 0.0, -150.0)
+	for v in _pool:
+		if v.is_active:
+			_place_vehicle_near(v, ref_pos)
+
+func _physics_process(delta: float) -> void:
+	if _streamer and "grid_data" in _streamer and _streamer.grid_data and _grid != _streamer.grid_data:
+		_grid = _streamer.grid_data
+
+	_signals.update(delta)
+	if _signal_visuals:
+		_signal_visuals.sync_signals(_signals, _streamer)
+	_update_gradual_density(delta)
+
+	var bpos := _bike.global_position if is_instance_valid(_bike) else Vector3(-150.0, 0.0, -150.0)
+	var peds := _get_active_peds()
+
+	_slice_index = (_slice_index + 1) % AI_SLICE_GROUPS
+	for v in _pool:
+		if not is_instance_valid(v) or not v.is_active:
+			continue
+		if ("is_player_controlled" in v and v.is_player_controlled) or ("is_parked_empty" in v and v.is_parked_empty):
+			continue
+		var d := Vector2(v.global_position.x - bpos.x, v.global_position.z - bpos.z).length()
+		if d > RECYCLE_RADIUS or v.waypoints.is_empty():
+			_place_vehicle_near(v, bpos)
+			recycle_count += 1
+			continue
+		if v._ai_slice_group == _slice_index:
+			v.evaluate_ai_slice(_grid, _signals, peds, _pool, bpos)
+
+func _update_gradual_density(delta: float) -> void:
+	_density_timer -= delta
+	if _density_timer > 0.0:
+		return
+	_density_timer = 2.5
+
+	var fps := Engine.get_frames_per_second()
+	var bpos := _bike.global_position if is_instance_valid(_bike) else Vector3(-150.0, 0.0, -150.0)
+	if fps >= 26.0 and _active_target < clampi(target_active_cars, 1, pool_capacity):
+		var v: TrafficVehicleV4 = _pool[_active_target]
+		v.set_active_in_pool(true)
+		_place_vehicle_near(v, bpos)
+		_active_target += 1
+		density_scale_events += 1
+	elif fps > 0.0 and fps < 22.0 and _active_target > 4:
+		_active_target -= 1
+		_pool[_active_target].set_active_in_pool(false)
+		density_scale_events += 1
+
+func advance_vehicle_route(v: CharacterBody3D) -> void:
+	if not is_instance_valid(v) or _grid == null:
+		return
+	route_advances += 1
+	var nxt_cell := _step_cell(v.current_cell, v.travel_dir)
+	var c := _grid.get_cell(nxt_cell.x, nxt_cell.y)
+	if c == null or c.road_mask == 0:
+		_recycle_vehicle(v)
+		return
+
+	if is_instance_valid(_bike):
+		var d := Vector2(v.global_position.x - _bike.global_position.x, v.global_position.z - _bike.global_position.z).length()
+		if d > RECYCLE_RADIUS:
+			_recycle_vehicle(v)
+			return
+
+	var entry_dir := _opposite_dir(v.travel_dir)
+	var exit_dir := _choose_exit_dir(c, entry_dir)
+	if exit_dir == 0:
+		_recycle_vehicle(v)
+		return
+
+	var wps := _build_cell_waypoints(c, entry_dir, exit_dir)
+	v.assign_route(nxt_cell, entry_dir, exit_dir, wps)
+
+func _recycle_vehicle(v: CharacterBody3D) -> void:
+	if "is_player_controlled" in v and v.is_player_controlled:
+		return
+	if "is_parked_empty" in v and v.is_parked_empty:
+		return
+	var ref_pos := _bike.global_position if is_instance_valid(_bike) else Vector3(-150.0, 0.0, -150.0)
+	_place_vehicle_near(v, ref_pos)
+	recycle_count += 1
+
+func get_nearest_interactable_vehicle(world_pos: Vector3, max_dist: float = 4.8) -> TrafficVehicleV4:
+	var best: TrafficVehicleV4 = null
+	var best_d2 := max_dist * max_dist
+	for v in _pool:
+		if is_instance_valid(v) and v.is_active and not v.is_player_controlled:
+			var d2: float = (v as Node3D).global_position.distance_squared_to(world_pos)
+			if v.has_method("get_driver_door_world_pos"):
+				d2 = minf(d2, v.get_driver_door_world_pos().distance_squared_to(world_pos))
+			if d2 <= best_d2:
+				best_d2 = d2
+				best = v
+	return best
+
+func promote_static_car_to_driveable(static_car: StaticBody3D) -> TrafficVehicleV4:
+	if not is_instance_valid(static_car):
+		return null
+	var cat: String = str(static_car.get_meta("car_cat", "sedan"))
+	var target_xf: Transform3D = static_car.global_transform
+	var chosen: TrafficVehicleV4 = null
+	for v in _pool:
+		if is_instance_valid(v) and not v.is_active and not v.is_player_controlled:
+			chosen = v
+			break
+	if chosen == null:
+		var best_dist := -1.0
+		var ref_pos := target_xf.origin
+		for v in _pool:
+			if is_instance_valid(v) and not v.is_player_controlled and not v.is_parked_empty:
+				var d: float = (v as Node3D).global_position.distance_squared_to(ref_pos)
+				if d > best_dist:
+					best_dist = d
+					chosen = v
+	if chosen == null:
+		return null
+	chosen.set_active_in_pool(true)
+	chosen.waypoints.clear()
+	chosen.wp_index = 0
+	chosen.is_parked_empty = true
+	chosen.has_npc_driver = false
+	chosen.current_speed = 0.0
+	chosen.velocity = Vector3.ZERO
+	chosen.apply_fleet_category(cat, _rng)
+	chosen.global_transform = target_xf
+	static_car.remove_from_group("enterable_static_cars")
+	for ch in static_car.get_children():
+		if ch is CollisionShape3D:
+			ch.disabled = true
+	static_car.visible = false
+	static_car.queue_free()
+	return chosen
+
+func get_police_vehicles() -> Array[TrafficVehicleV4]:
+	var out: Array[TrafficVehicleV4] = []
+	for v in _pool:
+		if is_instance_valid(v) and v.is_active and v.vehicle_category == "police" and not v.is_player_controlled:
+			out.append(v)
+	return out
+
+func _place_vehicle_near(v: CharacterBody3D, ref_pos: Vector3) -> void:
+	if not is_instance_valid(v) or _grid == null:
+		return
+	if v.has_method("clear_route"):
+		v.clear_route()
+	else:
+		v.waypoints.clear()
+		v.wp_index = 0
+		v.current_speed = 0.0
+
+	var candidates: Array[CityGridData.CellData] = []
+	var center_cell := _grid.world_to_cell(ref_pos)
+	for dx in range(-2, 3):
+		for dz in range(-2, 3):
+			var c := _grid.get_cell(center_cell.x + dx, center_cell.y + dz)
+			if c == null or c.road_mask == 0:
+				continue
+			var wc := _grid.cell_to_world_center(c.gx, c.gz)
+			var d := Vector2(wc.x - ref_pos.x, wc.z - ref_pos.z).length()
+			if d >= SPAWN_MIN_DIST and d <= SPAWN_MAX_DIST:
+				candidates.append(c)
+
+	# Fallback wider search for coastal/edge areas (e.g. Grand Marina)
+	if candidates.is_empty():
+		for dx in range(-3, 4):
+			for dz in range(-3, 4):
+				var c := _grid.get_cell(center_cell.x + dx, center_cell.y + dz)
+				if c == null or c.road_mask == 0:
+					continue
+				var wc := _grid.cell_to_world_center(c.gx, c.gz)
+				var d := Vector2(wc.x - ref_pos.x, wc.z - ref_pos.z).length()
+				if d >= SAFE_PLAYER_SPAWN_RADIUS and d <= 220.0:
+					candidates.append(c)
+
+	if candidates.is_empty():
+		v.position = Vector3(0.0, -60.0, 0.0)
+		return
+
+	for _attempt in range(12):
+		var chosen: CityGridData.CellData = candidates[_rng.randi() % candidates.size()]
+		var dirs := _mask_to_dirs(chosen.road_mask)
+		if dirs.is_empty():
+			continue
+		var exit_dir: int = dirs[_rng.randi() % dirs.size()]
+		var entry_dir := _opposite_dir(exit_dir)
+		if (chosen.road_mask & entry_dir) == 0:
+			entry_dir = dirs[0]
+			if dirs.size() > 1 and entry_dir == exit_dir:
+				entry_dir = dirs[1]
+
+		var wps := _build_cell_waypoints(chosen, entry_dir, exit_dir)
+		if wps.is_empty():
+			continue
+		if _is_spawn_occupied(wps[0], v):
+			continue
+		if _is_heading_into_player(wps):
+			continue
+		if v is TrafficVehicleV4 and not v.is_player_controlled and not v.is_parked_empty and not v.is_motorcycle:
+			var dist_cat: String = FleetRegistry.pick_category_for_district(chosen.district, _rng)
+			# Only swap visual model from already-cached GLBs to avoid main-thread frame spikes during driving
+			var glb_p := str(FleetRegistry.get_car_spec(dist_cat)["glb"])
+			if v.vehicle_category != dist_cat and FleetRegistry._packed_cache.has(glb_p):
+				v.apply_fleet_category(dist_cat, _rng)
+		v.assign_route(Vector2i(chosen.gx, chosen.gz), entry_dir, exit_dir, wps)
+		return
+
+	# All spawn attempts occupied; keep parked safely until next tick
+	v.position = Vector3(0.0, -60.0, 0.0)
+
+func _is_spawn_occupied(pos: Vector3, self_v) -> bool:
+	var safe_sq := SAFE_PLAYER_SPAWN_RADIUS * SAFE_PLAYER_SPAWN_RADIUS
+	if is_instance_valid(_bike) and _bike.global_position.distance_squared_to(pos) < safe_sq:
+		return true
+	if is_instance_valid(_hero) and _hero.global_position.distance_squared_to(pos) < safe_sq:
+		return true
+	for other in _pool:
+		if other != self_v and is_instance_valid(other) and other.is_active:
+			if other.global_position.distance_squared_to(pos) < 256.0: # 16m min car-to-car spawn spacing
+				return true
+	for ped in _get_active_peds():
+		if is_instance_valid(ped) and ped.is_active:
+			if ped.global_position.distance_squared_to(pos) < 42.25: # 6.5m clearance from pedestrians
+				return true
+	return false
+
+func _is_heading_into_player(wps: Array[Vector3]) -> bool:
+	if wps.size() < 2:
+		return false
+	var fwd := Vector3(wps[1].x - wps[0].x, 0.0, wps[1].z - wps[0].z)
+	if fwd.length_squared() < 0.001:
+		return false
+	fwd = fwd.normalized()
+	for p_node in [_bike, _hero]:
+		if is_instance_valid(p_node):
+			var to_p := Vector3(p_node.global_position.x - wps[0].x, 0.0, p_node.global_position.z - wps[0].z)
+			var d := to_p.length()
+			if d < 95.0 and d > 0.01 and fwd.dot(to_p / d) > 0.78:
+				return true
+	return false
+
+func _build_cell_waypoints(cell: CityGridData.CellData, entry_dir: int, exit_dir: int) -> Array[Vector3]:
+	var center := _grid.cell_to_world_center(cell.gx, cell.gz)
+	var elev := _cell_base_elevation(cell)
+	var in_vec := _dir_vec(_opposite_dir(entry_dir))
+	var out_vec := _dir_vec(exit_dir)
+	var in_right := Vector3(-in_vec.z, 0.0, in_vec.x)
+	var out_right := Vector3(-out_vec.z, 0.0, out_vec.x)
+
+	var start_y := _edge_elevation(cell, entry_dir, elev)
+	var end_y := _edge_elevation(cell, exit_dir, elev)
+	var mid_y := (start_y + end_y) * 0.5
+
+	var p_start := center + _dir_vec(entry_dir) * 48.0 + in_right * LANE_OFFSET
+	p_start.y = start_y
+	var p_end := center + _dir_vec(exit_dir) * 48.0 + out_right * LANE_OFFSET
+	p_end.y = end_y
+
+	var wps: Array[Vector3] = [p_start]
+
+	if cell.feature == CityGridData.RoadFeature.CROSSROAD or cell.feature == CityGridData.RoadFeature.T_JUNCTION:
+		var stop_pt := TrafficLightController.get_stop_line_world(center, _opposite_dir(entry_dir), LANE_OFFSET)
+		stop_pt.y = lerpf(start_y, mid_y, 0.75)
+		wps.append(stop_pt)
+
+	if cell.feature == CityGridData.RoadFeature.ROUNDABOUT:
+		var enter_ang := atan2(p_start.z - center.z, p_start.x - center.x)
+		var exit_ang := atan2(p_end.z - center.z, p_end.x - center.x)
+		var ccw_delta := fposmod(enter_ang - exit_ang, TAU)
+		if ccw_delta < 0.35:
+			ccw_delta += TAU
+		var steps := maxi(2, int(ceil(ccw_delta / (PI * 0.4))))
+		for s in range(1, steps):
+			var ang := enter_ang - ccw_delta * (float(s) / float(steps))
+			var arc_pt := center + Vector3(cos(ang) * 14.5, mid_y, sin(ang) * 14.5)
+			wps.append(arc_pt)
+	elif entry_dir != _opposite_dir(exit_dir):
+		var corner_pt := center + in_right * LANE_OFFSET + out_right * LANE_OFFSET
+		corner_pt.y = mid_y
+		wps.append(corner_pt)
+	else:
+		var mid_pt := center + in_right * LANE_OFFSET
+		mid_pt.y = mid_y
+		wps.append(mid_pt)
+
+	wps.append(p_end)
+	return wps
+
+func _get_active_peds() -> Array:
+	if is_instance_valid(_ped_manager) and "_pool" in _ped_manager:
+		return _ped_manager._pool.get_all()
+	return []
+
+func _cell_base_elevation(cell: CityGridData.CellData) -> float:
+	if cell.feature == CityGridData.RoadFeature.BRIDGE:
+		return 6.0
+	if cell.feature == CityGridData.RoadFeature.TUNNEL:
+		return -4.5
+	return 0.0
+
+func _edge_elevation(cell: CityGridData.CellData, dir: int, base_elev: float) -> float:
+	if cell.feature != CityGridData.RoadFeature.RAMP_ENTRY:
+		return base_elev
+	var nb_pos := _step_cell(Vector2i(cell.gx, cell.gz), dir)
+	var nb := _grid.get_cell(nb_pos.x, nb_pos.y)
+	if nb:
+		if nb.feature == CityGridData.RoadFeature.BRIDGE:
+			return 6.0
+		if nb.feature == CityGridData.RoadFeature.TUNNEL:
+			return -4.5
+	return 0.0
+
+func _choose_exit_dir(cell: CityGridData.CellData, entry_dir: int) -> int:
+	var dirs := _mask_to_dirs(cell.road_mask)
+	if dirs.is_empty():
+		return 0
+	var non_uturn: Array[int] = []
+	for d in dirs:
+		if d != entry_dir:
+			non_uturn.append(d)
+	if non_uturn.is_empty():
+		return dirs[0]
+	var straight := _opposite_dir(entry_dir)
+	if non_uturn.has(straight) and _rng.randf() < 0.60:
+		return straight
+	return non_uturn[_rng.randi() % non_uturn.size()]
+
+func _mask_to_dirs(mask: int) -> Array[int]:
+	var out: Array[int] = []
+	if (mask & CityGridData.DIR_N) != 0: out.append(CityGridData.DIR_N)
+	if (mask & CityGridData.DIR_E) != 0: out.append(CityGridData.DIR_E)
+	if (mask & CityGridData.DIR_S) != 0: out.append(CityGridData.DIR_S)
+	if (mask & CityGridData.DIR_W) != 0: out.append(CityGridData.DIR_W)
+	return out
+
+func _step_cell(c: Vector2i, dir: int) -> Vector2i:
+	match dir:
+		CityGridData.DIR_N: return Vector2i(c.x, c.y - 1)
+		CityGridData.DIR_E: return Vector2i(c.x + 1, c.y)
+		CityGridData.DIR_S: return Vector2i(c.x, c.y + 1)
+		CityGridData.DIR_W: return Vector2i(c.x - 1, c.y)
+	return c
+
+func _opposite_dir(dir: int) -> int:
+	match dir:
+		CityGridData.DIR_N: return CityGridData.DIR_S
+		CityGridData.DIR_S: return CityGridData.DIR_N
+		CityGridData.DIR_E: return CityGridData.DIR_W
+		CityGridData.DIR_W: return CityGridData.DIR_E
+	return 0
+
+func _dir_vec(dir: int) -> Vector3:
+	match dir:
+		CityGridData.DIR_N: return Vector3(0, 0, -1)
+		CityGridData.DIR_S: return Vector3(0, 0, 1)
+		CityGridData.DIR_E: return Vector3(1, 0, 0)
+		CityGridData.DIR_W: return Vector3(-1, 0, 0)
+	return Vector3.ZERO
+
+func get_pool_size() -> int:
+	return _pool.size()
+
+func get_active_count() -> int:
+	var c := 0
+	for v in _pool:
+		if v.is_active:
+			c += 1
+	return c
+
+func get_signal_controller() -> TrafficLightControllerV4:
+	return _signals

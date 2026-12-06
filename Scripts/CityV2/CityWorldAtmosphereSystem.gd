@@ -1,0 +1,188 @@
+class_name CityWorldAtmosphereSystem
+extends Node3D
+
+## Task 17.17 Living World System:
+## - Real 24h Day/Night cycle (sun arc, sky gradient, ambient light, night tint)
+## - Mobile-friendly Weather system (Clear, Coastal Mist, Light Rain GPU particles)
+## - Procedural Coastal & Urban Ambient Audio (AudioStreamGenerator, zero external files)
+
+enum WeatherState { CLEAR, COASTAL_MIST, LIGHT_RAIN }
+
+@export var day_duration_seconds: float = 240.0 # 4-minute full 24h cycle
+@export var start_hour: float = 10.5
+
+var time_of_day: float = 10.5 # 0.0 .. 24.0
+var weather: int = WeatherState.CLEAR
+var _weather_timer: float = 0.0
+
+var _sun: DirectionalLight3D = null
+var _world_env: WorldEnvironment = null
+var _sky_mat: ProceduralSkyMaterial = null
+var _env: Environment = null
+var _rain_particles: GPUParticles3D = null
+var _audio_player: AudioStreamPlayer = null
+var _audio_gen: AudioStreamGenerator = null
+var _audio_pb: AudioStreamGeneratorPlayback = null
+var _audio_phase: float = 0.0
+var _coastal_mix: float = 0.7
+var _lp1: float = 0.0
+var _lp2: float = 0.0
+
+func setup(p_sun: DirectionalLight3D, p_world_env: WorldEnvironment) -> void:
+	_sun = p_sun
+	_world_env = p_world_env
+	time_of_day = start_hour
+	if _world_env and _world_env.environment:
+		_env = _world_env.environment
+		if _env.sky and _env.sky.sky_material is ProceduralSkyMaterial:
+			_sky_mat = _env.sky.sky_material as ProceduralSkyMaterial
+	_setup_rain_particles()
+	_setup_procedural_audio()
+	_apply_atmosphere(0.0)
+
+func _process(delta: float) -> void:
+	time_of_day = fmod(time_of_day + (24.0 / maxf(day_duration_seconds, 30.0)) * delta, 24.0)
+	_weather_timer += delta
+	if _weather_timer >= 75.0:
+		_weather_timer = 0.0
+		weather = (weather + 1) % 3
+	_apply_atmosphere(delta)
+	_fill_audio_buffer()
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_T:
+			time_of_day = fmod(time_of_day + 3.0, 24.0)
+			_apply_atmosphere(0.0)
+		elif event.keycode == KEY_Y:
+			weather = (weather + 1) % 3
+			_apply_atmosphere(0.0)
+
+func update_listener_position(pos: Vector3) -> void:
+	if _rain_particles:
+		_rain_particles.global_position = pos + Vector3(0.0, 14.0, 0.0)
+	# Closer to North (z < -850) or East (x > 800) coast = stronger ocean surf, inland = city hum
+	var dist_north := maxf(pos.z + 950.0, 0.0)
+	var dist_east := maxf(950.0 - pos.x, 0.0)
+	var coast_dist := minf(dist_north, dist_east)
+	_coastal_mix = clampf(1.0 - (coast_dist / 400.0), 0.15, 0.95)
+
+func get_time_string() -> String:
+	var h := int(floor(time_of_day)) % 24
+	var m := int(floor((time_of_day - floor(time_of_day)) * 60.0))
+	return "%02d:%02d" % [h, m]
+
+func get_weather_name() -> String:
+	match weather:
+		WeatherState.COASTAL_MIST: return "Mist"
+		WeatherState.LIGHT_RAIN: return "Rain"
+		_: return "Clear"
+
+func is_night() -> bool:
+	return time_of_day < 6.0 or time_of_day >= 18.5
+
+func _apply_atmosphere(_delta: float) -> void:
+	# Sun elevation: noon (12:00) = +70 deg, 6:00/18:00 = 0 deg, midnight = -50 deg
+	var day_frac := (time_of_day - 6.0) / 12.0 # 0 at 6am, 1 at 6pm
+	var sun_angle := sin(day_frac * PI)
+	var is_day := time_of_day >= 5.5 and time_of_day <= 18.5
+
+	if _sun:
+		var pitch := clampf(sun_angle * 68.0, -45.0, 72.0)
+		_sun.rotation_degrees = Vector3(-pitch, -32.0 + time_of_day * 4.0, 0.0)
+		_sun.shadow_enabled = (sun_angle > -0.02)
+		if sun_angle > 0.25:
+			_sun.light_color = Color(1.0, 0.95, 0.88)
+			_sun.light_energy = lerpf(0.85, 1.30, sun_angle)
+		elif sun_angle > -0.05:
+			_sun.light_color = Color(1.0, 0.68, 0.42) # Golden sunset/sunrise
+			_sun.light_energy = lerpf(0.25, 0.85, (sun_angle + 0.05) / 0.30)
+		else:
+			_sun.light_color = Color(0.55, 0.70, 0.96) # Crisp Moonlight
+			_sun.light_energy = 0.48
+
+	if _sky_mat:
+		if sun_angle > 0.2:
+			_sky_mat.sky_top_color = Color(0.14, 0.45, 0.80)
+			_sky_mat.sky_horizon_color = Color(0.76, 0.84, 0.90)
+		elif sun_angle > -0.1:
+			_sky_mat.sky_top_color = Color(0.16, 0.26, 0.48)
+			_sky_mat.sky_horizon_color = Color(0.88, 0.56, 0.42)
+		else:
+			_sky_mat.sky_top_color = Color(0.03, 0.06, 0.14)
+			_sky_mat.sky_horizon_color = Color(0.08, 0.14, 0.24)
+
+	if _env:
+		var base_amb := 0.56 if is_day else 0.52
+		_env.ambient_light_color = Color(0.75, 0.82, 0.90) if is_day else Color(0.26, 0.36, 0.54)
+		_env.ambient_light_energy = 0.08 if is_day else 0.85
+		if weather == WeatherState.LIGHT_RAIN:
+			_env.ambient_light_sky_contribution = base_amb * 0.78
+			_env.fog_density = 0.0028
+			_env.fog_light_color = Color(0.56, 0.64, 0.72) if is_day else Color(0.08, 0.12, 0.18)
+		elif weather == WeatherState.COASTAL_MIST:
+			_env.ambient_light_sky_contribution = base_amb * 0.90
+			_env.fog_density = 0.0022
+			_env.fog_light_color = Color(0.74, 0.82, 0.88) if is_day else Color(0.10, 0.15, 0.22)
+		else:
+			_env.ambient_light_sky_contribution = base_amb
+			_env.fog_density = 0.0012
+			_env.fog_light_color = Color(0.74, 0.83, 0.90) if is_day else Color(0.08, 0.13, 0.22)
+
+	if _rain_particles:
+		_rain_particles.emitting = (weather == WeatherState.LIGHT_RAIN)
+
+func _setup_rain_particles() -> void:
+	_rain_particles = GPUParticles3D.new()
+	_rain_particles.name = "WeatherRain"
+	_rain_particles.amount = 220
+	_rain_particles.lifetime = 0.55
+	_rain_particles.emitting = false
+	_rain_particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pm.emission_box_extents = Vector3(18.0, 2.5, 18.0)
+	pm.direction = Vector3(0.10, -1.0, 0.05)
+	pm.spread = 2.5
+	pm.initial_velocity_min = 24.0
+	pm.initial_velocity_max = 32.0
+	_rain_particles.process_material = pm
+
+	var drop := QuadMesh.new()
+	drop.size = Vector2(0.018, 1.45)
+	var dmat := StandardMaterial3D.new()
+	dmat.albedo_color = Color(0.78, 0.88, 0.98, 0.28)
+	dmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	dmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dmat.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
+	drop.material = dmat
+	_rain_particles.draw_pass_1 = drop
+	add_child(_rain_particles)
+
+func _setup_procedural_audio() -> void:
+	_audio_gen = AudioStreamGenerator.new()
+	_audio_gen.mix_rate = 22050.0
+	_audio_gen.buffer_length = 0.15
+	_audio_player = AudioStreamPlayer.new()
+	_audio_player.name = "AmbientWorldAudio"
+	_audio_player.stream = _audio_gen
+	_audio_player.bus = "Ambient" if AudioServer.get_bus_index("Ambient") >= 0 else "Master"
+	_audio_player.volume_db = -26.0
+	add_child(_audio_player)
+	_audio_player.play()
+	_audio_pb = _audio_player.get_stream_playback() as AudioStreamGeneratorPlayback
+
+func _fill_audio_buffer() -> void:
+	if _audio_pb == null:
+		return
+	var frames := _audio_pb.get_frames_available()
+	if frames <= 0:
+		return
+	var cap := mini(frames, 512)
+	for i in range(cap):
+		_audio_phase += 0.00045
+		var surf_env := 0.5 + 0.5 * sin(_audio_phase * 1.4)
+		var raw := (randf() * 2.0 - 1.0) * (0.18 * _coastal_mix + 0.05 * (1.0 - _coastal_mix)) * surf_env
+		_lp1 = lerpf(_lp1, raw, 0.025)
+		_lp2 = lerpf(_lp2, _lp1, 0.045)
+		_audio_pb.push_frame(Vector2(_lp2, _lp2))

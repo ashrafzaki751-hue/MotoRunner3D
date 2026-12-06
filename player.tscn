@@ -1,0 +1,18 @@
+[gd_scene format=3 uid="uid://ctkm0pltrj3pr"]
+
+[ext_resource type="Script" uid="uid://dtg04g84q5r4u" path="res://Scripts/Player.gd" id="1_onrkg"]
+[ext_resource type="PackedScene" uid="uid://dcjs74s3qr1tx" path="res://Assets/Bike/bike.glb" id="2_i3pqv"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_hqtel"]
+
+[node name="Player" type="CharacterBody3D" unique_id=2110955335]
+script = ExtResource("1_onrkg")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=14339130]
+shape = SubResource("BoxShape3D_hqtel")
+
+[node name="bike" parent="." unique_id=661546439 instance=ExtResource("2_i3pqv")]
+transform = Transform3D(0.005, 0, 0, 0, 0.005, 0, 0, 0, 0.005, 0, 0, 0)
+
+[node name="Camera3D" type="Camera3D" parent="." unique_id=857375459]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.22200131, 0.92284274)

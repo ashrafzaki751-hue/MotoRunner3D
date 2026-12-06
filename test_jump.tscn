@@ -1,0 +1,6 @@
+[gd_scene format=3 uid="uid://jump_sys_test_99"]
+
+[ext_resource type="Script" path="res://test_jump.gd" id="1_test"]
+
+[node name="TestJump" type="Node"]
+script = ExtResource("1_test")

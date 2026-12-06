@@ -1,0 +1,56 @@
+[gd_scene format=3 uid="uid://cvfpootgiac1f"]
+
+[ext_resource type="Script" uid="uid://d1e4o1lrohhgc" path="res://Scripts/MainWorld.gd" id="1_uoqbt"]
+[ext_resource type="PackedScene" uid="uid://b8226igo8vwnr" path="res://CityChunk.tscn" id="2_3etub"]
+[ext_resource type="PackedScene" uid="uid://ctkm0pltrj3pr" path="res://player.tscn" id="2_43o5b"]
+[ext_resource type="PackedScene" uid="uid://c34m8b7y5a60" path="res://UI.tscn" id="4_3etub"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_43o5b"]
+sky_top_color = Color(0.18, 0.52, 0.95, 1)
+sky_horizon_color = Color(0.55, 0.78, 0.98, 1)
+ground_bottom_color = Color(0.28, 0.70, 0.22, 1)
+ground_horizon_color = Color(0.55, 0.78, 0.98, 1)
+sun_angle_max = 5.0
+sun_curve = 0.25
+
+[sub_resource type="Sky" id="Sky_3etub"]
+sky_material = SubResource("ProceduralSkyMaterial_43o5b")
+
+[sub_resource type="Environment" id="Environment_whfra"]
+background_mode = 2
+sky = SubResource("Sky_3etub")
+tonemap_mode = 1
+tonemap_exposure = 1.1
+tonemap_white = 1.0
+ambient_light_source = 2
+ambient_light_color = Color(0.9, 0.92, 1.0, 1)
+ambient_light_energy = 0.7
+ssao_enabled = false
+glow_enabled = true
+glow_intensity = 0.3
+glow_bloom = 0.05
+fog_enabled = true
+fog_light_color = Color(0.55, 0.78, 0.98, 1)
+fog_density = 0.0015
+adjustment_enabled = true
+adjustment_contrast = 1.08
+adjustment_saturation = 1.4
+
+[node name="MainWorld" type="Node3D" unique_id=2132589096]
+script = ExtResource("1_uoqbt")
+chunk_scene = ExtResource("2_3etub")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1312016858]
+environment = SubResource("Environment_whfra")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="." unique_id=1990131540]
+transform = Transform3D(0.866025, -0.353553, 0.353553, 0, 0.707107, 0.707107, -0.5, -0.612372, 0.612372, 0, 15, 0)
+light_color = Color(1, 0.97, 0.9, 1)
+light_energy = 1.8
+shadow_enabled = false
+
+[node name="player" parent="." unique_id=2110955335 instance=ExtResource("2_43o5b")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.38510883, -1.1920929e-07, 0.0074465275)
+road_limit = 2.0
+
+[node name="UI" parent="." unique_id=403687417 instance=ExtResource("4_3etub")]

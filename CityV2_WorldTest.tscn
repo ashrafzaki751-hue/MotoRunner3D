@@ -1,0 +1,57 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://Scripts/CityV2/CityWorldTestRoot.gd" id="1_root"]
+[ext_resource type="Script" path="res://Scripts/CityV2/CityStreamerV2.gd" id="2_streamer"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_v2w"]
+sky_top_color = Color(0.14, 0.36, 0.72, 1)
+sky_horizon_color = Color(0.90, 0.74, 0.56, 1)
+ground_bottom_color = Color(0.18, 0.20, 0.22, 1)
+ground_horizon_color = Color(0.84, 0.70, 0.54, 1)
+sun_angle_max = 18.0
+sun_curve = 0.08
+
+[sub_resource type="Sky" id="Sky_v2w"]
+sky_material = SubResource("ProceduralSkyMaterial_v2w")
+
+[sub_resource type="Environment" id="Environment_v2w"]
+background_mode = 2
+sky = SubResource("Sky_v2w")
+ambient_light_source = 3
+ambient_light_sky_contribution = 0.75
+tonemap_mode = 3
+tonemap_exposure = 1.05
+glow_enabled = true
+glow_intensity = 0.20
+glow_bloom = 0.04
+fog_enabled = true
+fog_mode = 1
+fog_light_color = Color(0.82, 0.75, 0.66, 1)
+fog_density = 0.0020
+fog_depth_begin = 150.0
+fog_depth_end = 440.0
+
+[node name="CityV2_WorldTest" type="Node3D"]
+script = ExtResource("1_root")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_v2w")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.819152, -0.242362, 0.519837, 0, 0.906308, 0.422618, -0.573576, -0.346189, 0.742404, 0, 120, 0)
+light_color = Color(1, 0.91, 0.78, 1)
+light_energy = 1.35
+shadow_enabled = true
+shadow_bias = 0.05
+shadow_opacity = 0.60
+directional_shadow_mode = 0
+directional_shadow_max_distance = 110.0
+
+[node name="CityStreamerV2" type="Node3D" parent="."]
+script = ExtResource("2_streamer")
+
+[node name="Camera3D" type="Camera3D" parent="."]
+transform = Transform3D(0.990268, -0.024184, 0.137043, 0, 0.984808, 0.173648, -0.139173, -0.171958, 0.975224, -46, 9.5, -14)
+current = true
+fov = 62.0
+far = 1000.0

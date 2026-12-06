@@ -1,0 +1,387 @@
+extends Node3D
+
+## Isolated test pedestrian manager using realistic CHR-M02.glb & CHR-C04.glb models.
+## Mirrors PedestrianManager's sidewalk navigation & TrafficV4 compatibility without modifying CityV2/V3/V4.
+
+const SPAWN_MIN_DIST: float = 22.0
+const SPAWN_MAX_DIST: float = 98.0
+const RECYCLE_RADIUS: float = 108.0
+const AI_SLICE_GROUPS: int = 3
+const MAX_REALISTIC_PEDS: int = 22
+
+@export var active_ped_target: int = 22
+@export var optimize_textures: bool = false
+@export var enable_nathan_pedestrian: bool = true
+@export var streamer_path: NodePath = NodePath("../CityStreamerV2")
+@export var bike_path: NodePath = NodePath("../BikeV2")
+@export var traffic_path: NodePath = NodePath("../TrafficManagerV4")
+
+class PoolWrapper extends RefCounted:
+	var items: Array = []
+	func get_all() -> Array:
+		return items
+
+var _streamer = null
+var _bike: Node3D = null
+var _focus_anchor: Node3D = null
+var _traffic = null
+var _grid: CityGridData = null
+var _pool: PoolWrapper = PoolWrapper.new()
+var _rng := RandomNumberGenerator.new()
+var _slice_index: int = 0
+var _spawn_cooldown: float = 0.0
+
+var total_spawns: int = 0
+var total_recycles: int = 0
+
+class RealisticPedAgent extends Node3D:
+	var ped_id: int = 0
+	var is_active: bool = false
+	var state: int = 0 # 0=IDLE, 1=WALK, 2=WAIT, 3=AVOID
+	var walk_speed: float = 1.45
+	var target_pos: Vector3 = Vector3.ZERO
+	var move_dir: Vector3 = Vector3.FORWARD
+	var _state_timer: float = 0.0
+	var _is_crossing: bool = false
+	var anim_player: AnimationPlayer
+	var skeleton: Skeleton3D
+	var _current_anim: String = ""
+	var distance_walked: float = 0.0
+	var _fade_in_timer: float = 0.0
+
+	func setup_model(packed: PackedScene, opt_tex: bool, is_nathan: bool = false) -> void:
+		if packed == null:
+			return
+		var inst := packed.instantiate()
+		if is_nathan:
+			var ab := _measure_local_aabb(inst)
+			var s := 1.80 / maxf(ab.size.y, 0.001)
+			inst.scale = Vector3.ONE * s
+			inst.rotation_degrees.y = 180.0
+			var c := ab.get_center() * s
+			inst.position = Vector3(-c.x, -ab.position.y * s, -c.z)
+		else:
+			var ab2 := _measure_local_aabb(inst)
+			if ab2.size.y > 2.4 or (ab2.size.y > 0.05 and ab2.size.y < 1.2):
+				var s2 := 1.80 / maxf(ab2.size.y, 0.001)
+				inst.scale = Vector3.ONE * s2
+			else:
+				inst.scale = Vector3(0.90, 0.90, 0.90)
+			inst.rotation_degrees.y = 180.0
+		add_child(inst)
+		skeleton = _find_cls(inst, "Skeleton3D")
+		anim_player = _find_cls(inst, "AnimationPlayer")
+		if anim_player:
+			for a in ["Idle", "Walk", "Run", "Take 001"]:
+				if anim_player.has_animation(a):
+					anim_player.get_animation(a).loop_mode = Animation.LOOP_LINEAR
+		_configure_meshes(inst, opt_tex)
+
+	func _measure_local_aabb(root: Node3D) -> AABB:
+		var box := AABB()
+		var first := true
+		var stack: Array[Dictionary] = [{"node": root, "xf": Transform3D.IDENTITY}]
+		while not stack.is_empty():
+			var item: Dictionary = stack.pop_back()
+			var n: Node = item["node"]
+			var xf: Transform3D = item["xf"]
+			for ch in n.get_children():
+				var cxf := xf * (ch as Node3D).transform if ch is Node3D else xf
+				stack.append({"node": ch, "xf": cxf})
+			if n is MeshInstance3D and (n as MeshInstance3D).mesh != null:
+				var mi := n as MeshInstance3D
+				for s in range(mi.mesh.get_surface_count()):
+					var arr := mi.mesh.surface_get_arrays(s)
+					var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+					for v in verts:
+						var wv := xf * v
+						if first:
+							box = AABB(wv, Vector3.ZERO); first = false
+						else:
+							box = box.expand(wv)
+		return box
+
+	func _configure_meshes(n: Node, opt_tex: bool) -> void:
+		if n is MeshInstance3D:
+			var mi: MeshInstance3D = n
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if opt_tex:
+				mi.visibility_range_end = 90.0
+				if mi.mesh:
+					for s in range(mi.mesh.get_surface_count()):
+						var mat := mi.mesh.surface_get_material(s)
+						if mat is StandardMaterial3D:
+							var mname := mat.resource_name.to_lower()
+							var is_face := ("skin" in mname or "head" in mname or "face" in mname or "eye" in mname or "mouth" in mname or "hair" in mname)
+							var max_dim := 512 if is_face else 256
+							_downscale_tex(mat.albedo_texture, max_dim)
+							_downscale_tex(mat.normal_texture, 256)
+							_downscale_tex(mat.roughness_texture, 256)
+		for ch in n.get_children():
+			_configure_meshes(ch, opt_tex)
+
+	func _downscale_tex(tex: Texture2D, max_sz: int) -> void:
+		if tex is ImageTexture:
+			var img: Image = tex.get_image()
+			if img and (img.get_width() > max_sz or img.get_height() > max_sz):
+				var w := mini(img.get_width(), max_sz)
+				var h := mini(img.get_height(), max_sz)
+				img.resize(w, h, Image.INTERPOLATE_BILINEAR)
+				tex.set_image(img)
+
+	func activate(spawn_pos: Vector3, p_target: Vector3, p_speed: float, start_social: bool = false, social_dur: float = 0.0) -> void:
+		is_active = true
+		visible = true
+		global_position = spawn_pos
+		target_pos = p_target
+		walk_speed = p_speed
+		_is_crossing = false
+		_fade_in_timer = 0.40
+		scale = Vector3.ONE * 0.05
+		if start_social:
+			state = 4
+			_state_timer = social_dur
+			var look_d := p_target - spawn_pos
+			look_d.y = 0.0
+			if look_d.length_squared() > 0.001:
+				look_at(spawn_pos + look_d.normalized(), Vector3.UP)
+			_play("Idle")
+		else:
+			state = 1
+			_state_timer = 0.0
+			_play("Walk")
+
+	func deactivate() -> void:
+		is_active = false
+		visible = false
+		state = 0
+		position = Vector3(0.0, -50.0, 0.0)
+		if anim_player and anim_player.is_playing():
+			anim_player.pause()
+
+	func step_movement(delta: float) -> void:
+		if not is_active:
+			return
+		if _fade_in_timer > 0.0:
+			_fade_in_timer = maxf(0.0, _fade_in_timer - delta)
+			var sc := lerpf(1.0, 0.05, _fade_in_timer / 0.40)
+			scale = Vector3.ONE * sc
+		if state == 0 or state == 2 or state == 4:
+			_play("Idle")
+			return
+		var spd := walk_speed * (1.75 if state == 3 else (1.45 if state == 5 else 1.0))
+		var to_t := target_pos - global_position
+		to_t.y = 0.0
+		var dist := to_t.length()
+		if dist > 0.05:
+			move_dir = to_t / dist
+			var mv := move_dir * minf(spd * delta, dist)
+			global_position += mv
+			global_position.y = PedestrianNavigation.SIDEWALK_Y
+			distance_walked += mv.length()
+			if global_position.distance_squared_to(global_position + move_dir) > 0.001:
+				look_at(global_position + move_dir, Vector3.UP)
+			_play("Run" if (state == 3 or state == 5) else "Walk")
+
+	func step_ai(slice_dt: float, grid: CityGridData, rng: RandomNumberGenerator, vehicles: Array, bike_pos: Vector3) -> void:
+		if not is_active:
+			return
+		# 1. Vehicle / Bike avoidance check (within 4.8m)
+		for v in vehicles:
+			if is_instance_valid(v) and (v as Node3D).global_position.distance_squared_to(global_position) < 23.04:
+				if state != 3:
+					state = 3
+					_state_timer = 1.1
+					var away := global_position - (v as Node3D).global_position
+					away.y = 0.0
+					away = away.normalized() if away.length_squared() > 0.01 else -move_dir
+					var evade_pt := global_position + away * 2.4
+					evade_pt.y = PedestrianNavigation.SIDEWALK_Y
+					if PedestrianNavigation.is_safe_sidewalk_point(evade_pt, grid):
+						target_pos = evade_pt
+				return
+		if state == 0 or state == 2 or state == 3 or state == 4:
+			_state_timer -= slice_dt
+			if _state_timer <= 0.0:
+				state = 5 if (_is_crossing or rng.randf() < 0.12) else 1
+				var nxt := PedestrianNavigation.pick_next_waypoint(global_position, move_dir, grid, rng, vehicles, bike_pos)
+				if not nxt.is_empty():
+					target_pos = nxt["pos"]
+					_is_crossing = nxt["is_crossing"]
+			return
+		var flat_d2 := Vector2(target_pos.x - global_position.x, target_pos.z - global_position.z).length_squared()
+		if flat_d2 <= 0.35:
+			if not _is_crossing and rng.randf() < 0.28:
+				state = 4 if rng.randf() < 0.5 else 0
+				_state_timer = rng.randf_range(1.5, 3.5)
+				return
+			var nxt := PedestrianNavigation.pick_next_waypoint(global_position, move_dir, grid, rng, vehicles, bike_pos)
+			if not nxt.is_empty():
+				target_pos = nxt["pos"]
+				_is_crossing = nxt["is_crossing"]
+				state = 5 if _is_crossing else 1
+
+	func _play(anim_name: String) -> void:
+		if anim_player == null:
+			return
+		if anim_player.has_animation("Take 001") and not anim_player.has_animation("Walk"):
+			if anim_name == "Idle":
+				if anim_player.is_playing():
+					anim_player.pause()
+				_current_anim = "Idle"
+			else:
+				anim_player.speed_scale = (walk_speed / 1.45) * (1.55 if anim_name == "Run" else 1.0)
+				if not anim_player.is_playing() or _current_anim != anim_name:
+					anim_player.play("Take 001", 0.16)
+					_current_anim = anim_name
+			return
+		if _current_anim == anim_name:
+			return
+		if anim_player.has_animation(anim_name):
+			anim_player.play(anim_name, 0.16)
+			_current_anim = anim_name
+
+	func _find_cls(n: Node, cls: String):
+		if n.get_class() == cls:
+			return n
+		for ch in n.get_children():
+			var r = _find_cls(ch, cls)
+			if r != null:
+				return r
+		return null
+
+func _ready() -> void:
+	_rng.seed = 20261128
+	_streamer = get_node_or_null(streamer_path)
+	_bike = get_node_or_null(bike_path)
+	_focus_anchor = get_node_or_null(NodePath("../PlayerFocusAnchor"))
+	_traffic = get_node_or_null(traffic_path)
+	_grid = _streamer.grid_data if (_streamer and "grid_data" in _streamer and _streamer.grid_data) else CityGridData.new()
+
+	var m02_sc: PackedScene = load("res://Character_Integration_Test/Models/CHR-M02.glb")
+	var c04_sc: PackedScene = load("res://Character_Integration_Test/Models/CHR-C04.glb")
+	var nathan_sc: PackedScene = load("res://Assets/CityV2_Rehab/Optimized/nathan_animated_003_opt.scn") if enable_nathan_pedestrian else null
+
+	for i in range(MAX_REALISTIC_PEDS):
+		var ped := RealisticPedAgent.new()
+		ped.name = "RealisticPed_%d" % i
+		ped.ped_id = i
+		add_child(ped)
+		if nathan_sc != null and (i % 3 == 2):
+			ped.setup_model(nathan_sc, optimize_textures, true)
+		else:
+			ped.setup_model(m02_sc if (i % 2 == 0) else c04_sc, optimize_textures, false)
+		ped.deactivate()
+		_pool.items.append(ped)
+
+	set_active_target(active_ped_target)
+
+func set_active_target(target_count: int) -> void:
+	active_ped_target = clampi(target_count, 1, MAX_REALISTIC_PEDS)
+	for i in range(_pool.items.size()):
+		if i >= active_ped_target and _pool.items[i].is_active:
+			_pool.items[i].deactivate()
+	var ppos := _focus_anchor.global_position if is_instance_valid(_focus_anchor) else (_bike.global_position if is_instance_valid(_bike) else Vector3(-350, 0, -350))
+	while get_active_count() < active_ped_target:
+		if not _try_spawn_near(ppos):
+			break
+
+func _process(delta: float) -> void:
+	if _streamer and "grid_data" in _streamer and _streamer.grid_data and _grid != _streamer.grid_data:
+		_grid = _streamer.grid_data
+	var ppos := _focus_anchor.global_position if is_instance_valid(_focus_anchor) else (_bike.global_position if is_instance_valid(_bike) else Vector3(-350, 0, -350))
+	var vehicles: Array = _traffic._pool if (is_instance_valid(_traffic) and "_pool" in _traffic) else []
+
+	for ped in _pool.items:
+		if not ped.is_active:
+			continue
+		if ped.global_position.distance_squared_to(ppos) > RECYCLE_RADIUS * RECYCLE_RADIUS:
+			ped.deactivate()
+			total_recycles += 1
+			continue
+		ped.step_movement(delta)
+
+	_slice_index = (_slice_index + 1) % AI_SLICE_GROUPS
+	var slice_dt := delta * float(AI_SLICE_GROUPS)
+	for i in range(_pool.items.size()):
+		if i % AI_SLICE_GROUPS == _slice_index and _pool.items[i].is_active and is_instance_valid(_grid):
+			_pool.items[i].step_ai(slice_dt, _grid, _rng, vehicles, ppos)
+
+	_spawn_cooldown -= delta
+	var fps := Engine.get_frames_per_second()
+	var dist_cap := MAX_REALISTIC_PEDS
+	if is_instance_valid(_grid):
+		var center_cell := _grid.world_to_cell(ppos)
+		var cdata := _grid.get_cell(center_cell.x, center_cell.y)
+		if cdata != null:
+			if cdata.district == CityGridData.District.INDUSTRIAL or cdata.district == CityGridData.District.SUBURBS_COASTAL:
+				dist_cap = 14
+	var eff_target := mini(active_ped_target, dist_cap)
+	if fps > 0.0 and fps < 14.0:
+		eff_target = mini(eff_target, 10)
+	elif fps >= 14.0 and fps < 18.0:
+		eff_target = mini(eff_target, 16)
+	if _spawn_cooldown <= 0.0 and get_active_count() < eff_target:
+		_try_spawn_near(ppos)
+		_spawn_cooldown = 0.08
+
+func _try_spawn_near(player_pos: Vector3) -> bool:
+	if not is_instance_valid(_grid):
+		return false
+	var center := _grid.world_to_cell(player_pos)
+	var cells: Array[CityGridData.CellData] = []
+	for dx in range(-2, 3):
+		for dz in range(-2, 3):
+			var c := _grid.get_cell(center.x + dx, center.y + dz)
+			if PedestrianNavigation.is_walkable_cell(c):
+				var w := 1
+				if c.district == CityGridData.District.DOWNTOWN or c.district == CityGridData.District.FINANCIAL:
+					w = 3
+				elif c.district == CityGridData.District.SUBURBS_COASTAL:
+					w = 2
+				for _wi in range(w):
+					cells.append(c)
+	if cells.is_empty():
+		return false
+	for _a in range(12):
+		var c: CityGridData.CellData = cells[_rng.randi() % cells.size()]
+		var seg := PedestrianNavigation.pick_spawn_segment(c, _grid, _rng)
+		if seg.is_empty():
+			continue
+		var sp: Vector3 = seg["spawn"]
+		var d2 := sp.distance_squared_to(player_pos)
+		if d2 < SPAWN_MIN_DIST * SPAWN_MIN_DIST or d2 > SPAWN_MAX_DIST * SPAWN_MAX_DIST:
+			continue
+		var p1: RealisticPedAgent = null
+		var p2: RealisticPedAgent = null
+		for ped in _pool.items:
+			if not ped.is_active:
+				if p1 == null:
+					p1 = ped
+				elif p2 == null:
+					p2 = ped
+					break
+		if p1 != null:
+			# 25% chance to spawn a social pair talking on the sidewalk
+			if p2 != null and _rng.randf() < 0.25:
+				var partner_pos := sp + Vector3(1.25, 0.0, 0.0)
+				if PedestrianNavigation.is_safe_sidewalk_point(partner_pos, _grid):
+					var dur := _rng.randf_range(3.0, 5.5)
+					p1.activate(sp, partner_pos, _rng.randf_range(1.25, 1.55), true, dur)
+					p2.activate(partner_pos, sp, _rng.randf_range(1.25, 1.55), true, dur)
+					total_spawns += 2
+					return true
+			p1.activate(sp, seg["target"], _rng.randf_range(1.25, 1.65))
+			total_spawns += 1
+			return true
+	return false
+
+func get_active_count() -> int:
+	var c := 0
+	for p in _pool.items:
+		if p.is_active:
+			c += 1
+	return c
+
+func get_pool_size() -> int:
+	return _pool.items.size()
