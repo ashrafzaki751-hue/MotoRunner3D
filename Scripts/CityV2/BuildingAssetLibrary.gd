@@ -168,6 +168,40 @@ static func pick_key_for_cell(gx: int, gz: int, quadrant: int, variant: int) -> 
 		tries += 1
 	return String(pool[idx])
 
+## Financial District zoning (V1 pilot): a glass-and-steel financial core —
+## mostly skyscrapers + offices, some hotels, a small commercial share, and
+## never industrial or residential. Deterministic in (gx, gz, quadrant),
+## independent from the Downtown picker above (which is left untouched).
+static func pick_category_for_financial(gx: int, gz: int, quadrant: int) -> int:
+	var h: int = (gx * 2654435761) ^ (gz * 40503) ^ (quadrant * 97531) ^ 0x51ab3
+	var r: int = absi(h) % 100
+	if r < 45:
+		return Category.SKYSCRAPERS
+	elif r < 80:
+		return Category.OFFICE
+	elif r < 90:
+		return Category.HOTELS
+	else:
+		return Category.COMMERCIAL
+
+## Financial key selection with a HARD no-repeat guarantee that also holds
+## across cell borders: the pool index is (qx + qz) % N over GLOBAL quadrant
+## coordinates (qx = gx*2 + quadrant%2, qz = gz*2 + quadrant/2), so any two
+## edge-adjacent quadrants differ in qx or qz by exactly 1 and therefore land
+## on different pool indices whenever the category pool has N >= 2 models.
+## (All four Financial categories have N >= 2: 5 / 4 / 2 / 5.)
+static func pick_key_for_financial(gx: int, gz: int, quadrant: int) -> String:
+	var cat := pick_category_for_financial(gx, gz, quadrant)
+	var pool: Array = get_category_keys(cat)
+	if pool.is_empty():
+		pool = get_category_keys(Category.OFFICE)
+	var n := pool.size()
+	if n == 0:
+		return "sky_a"
+	var qx := gx * 2 + (quadrant % 2)
+	var qz := gz * 2 + (quadrant / 2)
+	return String(pool[(qx + qz) % n])
+
 static func _ensure_cached(key: String) -> Dictionary:
 	if _cache.has(key):
 		return _cache[key]

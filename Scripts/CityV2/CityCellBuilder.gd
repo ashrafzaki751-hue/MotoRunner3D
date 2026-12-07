@@ -510,7 +510,7 @@ func build_cell(cell: CityGridData.CellData, world_center: Vector3, grid_data: C
 		CityGridData.District.DOWNTOWN:
 			_populate_downtown_quadrants(root, cell, quad_centers, st_metal, st_concrete, st_led, st_bark, st_leaf, st_wood, st_storefront, st_awning, st_roof_equip, st_balcony_glass, st_wall_ac)
 		CityGridData.District.FINANCIAL:
-			_populate_financial_quadrants(root, cell, quad_centers, st_metal, st_concrete, st_led, st_bark, st_leaf, st_roof_equip, st_luxury_crown, st_luxury_accent, st_luxury_spire)
+			_populate_financial_quadrants(root, cell, quad_centers, st_metal, st_concrete, st_led, st_bark, st_leaf, st_roof_equip, st_luxury_crown, st_luxury_accent, st_luxury_spire, st_white, st_storefront, st_awning)
 		CityGridData.District.INDUSTRIAL:
 			_populate_industrial_quadrants(root, cell, quad_centers, st_metal, st_concrete, st_led, st_c_red, st_c_blue, st_c_green, st_roof_equip, st_wall_ac)
 		CityGridData.District.HIGHWAY:
@@ -1033,7 +1033,7 @@ func _populate_downtown_quadrants(root: Node3D, cell: CityGridData.CellData, qua
 # Tall Glass Skyscrapers + 4 New Luxury Signature Towers with Distinctive Silhouettes
 # ==============================================================================
 
-func _populate_financial_quadrants(root: Node3D, cell: CityGridData.CellData, quad_centers: Array, st_m: SurfaceTool, st_c: SurfaceTool, st_led: SurfaceTool, st_bark: SurfaceTool, st_leaf: SurfaceTool, st_roof: SurfaceTool, st_crown: SurfaceTool, st_accent: SurfaceTool, st_spire: SurfaceTool) -> void:
+func _populate_financial_quadrants(root: Node3D, cell: CityGridData.CellData, quad_centers: Array, st_m: SurfaceTool, st_c: SurfaceTool, st_led: SurfaceTool, st_bark: SurfaceTool, st_leaf: SurfaceTool, st_roof: SurfaceTool, st_crown: SurfaceTool, st_accent: SurfaceTool, st_spire: SurfaceTool, st_w: SurfaceTool, st_store: SurfaceTool, st_awn: SurfaceTool) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = cell.seed_val + 77
 
@@ -1043,29 +1043,58 @@ func _populate_financial_quadrants(root: Node3D, cell: CityGridData.CellData, qu
 		var height_tier := rng.randi() % 3
 		var rot_y := float((i + cell.gx * 2 + cell.gz) % 4) * 90.0
 
-		var tower := MeshInstance3D.new()
+		# V1 pilot, generalised district-wide by B1 (Plan B phase 1, approved):
+		# try a real GLB tower from BuildingAssetLibrary (+ Atlanta signature).
+		# The helper returns {} only when a GLB fails to build, and such a
+		# quadrant falls back to the procedural tower below.
+		var pilot_res: Dictionary = _fin_pilot_try_tower(root, cell, i, qpos, rot_y)
+		var pilot_built := not pilot_res.is_empty()
+		var pilot_top_y: float = float(pilot_res.get("top_y", 0.0))
 
-		if style_id < 4:
-			# Original 4 financial skyscraper styles with varied architectural palettes
-			tower.mesh = _get_or_build_skyscraper(style_id, height_tier)
-			var fin_pal_a := (cell.gx + cell.gz + i) % 3
-			tower.material_override = _glass_tower_mat if fin_pal_a == 0 else (_platinum_silver_mat if fin_pal_a == 1 else _stone_travertine_tower_mat)
-		else:
-			# NEW 4 luxury signature tower styles with contrasting luxury glass & stone palettes
-			tower.mesh = _get_or_build_luxury_tower(style_id - 4, height_tier)
-			var fin_pal_b := (cell.gx * 2 + cell.gz + i) % 4
-			match fin_pal_b:
-				0: tower.material_override = _luxury_glass_mat
-				1: tower.material_override = _glass_emerald_mat
-				2: tower.material_override = _stone_travertine_tower_mat
-				_: tower.material_override = _platinum_silver_mat
+		# V1.5 street upgrade (GLB quadrants; district-wide since B1):
+		# fitted ground floors, measured crowns and streetscape detail,
+		# all in the existing batches.
+		if pilot_built:
+			var p_size: Vector3 = pilot_res.get("size", Vector3.ZERO)
+			if p_size != Vector3.ZERO:
+				_fin_pilot_ground_floor(st_store, st_awn, st_m, st_c, st_led, cell, i, qpos, p_size)
+				# Atlanta (category -1) keeps its authored silhouette: no crown.
+				if int(pilot_res.get("category", -1)) >= 0:
+					_fin_pilot_crown(st_crown, st_accent, st_spire, qpos, p_size)
+			_fin_pilot_streetscape(st_w, st_m, st_c, st_bark, st_leaf, st_led, cell, i, qpos)
 
-		tower.position = Vector3(qpos.x, 0.24, qpos.z)
-		tower.rotation_degrees.y = rot_y
-		tower.visibility_range_end = 600.0
-		root.add_child(tower)
+		# One-street phase (avenue cells only, once per cell): continuous
+		# sidewalks across the cell-centre band, and the parked-vehicle
+		# pair the shared parity rule skips in cell (15,8).
+		if i == 0 and cell.gx == 15 and _fin_is_pilot_cell(cell.gx, cell.gz):
+			_fin_pilot_sidewalk_infill(root)
+			if cell.gz == 8:
+				_fin_pilot_parked_vehicles(root, cell)
 
-		_add_box_collider(root, Vector3(qpos.x, 36.24, qpos.z), _tall_col_shape)
+		if not pilot_built:
+			var tower := MeshInstance3D.new()
+
+			if style_id < 4:
+				# Original 4 financial skyscraper styles with varied architectural palettes
+				tower.mesh = _get_or_build_skyscraper(style_id, height_tier)
+				var fin_pal_a := (cell.gx + cell.gz + i) % 3
+				tower.material_override = _glass_tower_mat if fin_pal_a == 0 else (_platinum_silver_mat if fin_pal_a == 1 else _stone_travertine_tower_mat)
+			else:
+				# NEW 4 luxury signature tower styles with contrasting luxury glass & stone palettes
+				tower.mesh = _get_or_build_luxury_tower(style_id - 4, height_tier)
+				var fin_pal_b := (cell.gx * 2 + cell.gz + i) % 4
+				match fin_pal_b:
+					0: tower.material_override = _luxury_glass_mat
+					1: tower.material_override = _glass_emerald_mat
+					2: tower.material_override = _stone_travertine_tower_mat
+					_: tower.material_override = _platinum_silver_mat
+
+			tower.position = Vector3(qpos.x, 0.24, qpos.z)
+			tower.rotation_degrees.y = rot_y
+			tower.visibility_range_end = 600.0
+			root.add_child(tower)
+
+			_add_box_collider(root, Vector3(qpos.x, 36.24, qpos.z), _tall_col_shape)
 
 		var sx := -1.0 if qpos.x < 0.0 else 1.0
 		var sz := -1.0 if qpos.z < 0.0 else 1.0
@@ -1073,27 +1102,38 @@ func _populate_financial_quadrants(root: Node3D, cell: CityGridData.CellData, qu
 		# Rooftop Architecture: Chillers, Antenna, and Helipad
 		var base_floors := 7 + height_tier * 3
 		var top_y: float
-		if style_id < 4:
+		if pilot_built:
+			top_y = pilot_top_y
+		elif style_id < 4:
 			top_y = 7.0 + float(base_floors) * 6.4 if style_id == 0 else (6.0 + float(base_floors) * 6.4)
 		else:
 			top_y = _get_luxury_tower_top_y(style_id - 4, height_tier)
-		_append_rooftop_equipment(st_roof, st_m, qpos, rot_y, style_id == 2 or style_id >= 6, false, top_y)
+		# Rooftop gear is sized for the procedural tower bodies; GLB towers carry
+		# their own roof geometry, so it is skipped for pilot quadrants.
+		if not pilot_built:
+			_append_rooftop_equipment(st_roof, st_m, qpos, rot_y, style_id == 2 or style_id >= 6, false, top_y)
 
 		# Luxury tower crown lighting and spire (uses single Batch_LuxuryCrown for low draw calls)
-		if style_id >= 4:
+		if style_id >= 4 and not pilot_built:
 			_append_luxury_crown_lighting(st_crown, st_m, st_crown, qpos, rot_y, style_id - 4, height_tier, top_y)
 
-		# Ground Floor Travertine Colonnade Portico
-		var ent_pos := Vector3(qpos.x - sx * 13.8, 0.24, qpos.z)
-		var ent_rot := 90.0 if sx < 0.0 else -90.0
-		var xf_ent := Transform3D(Basis(Vector3.UP, deg_to_rad(ent_rot)), ent_pos)
-		for px in [-6.0, -2.0, 2.0, 6.0]:
-			_add_box_xf(st_c, xf_ent, Vector3(px, 3.2, 0.0), Vector3(0.9, 6.4, 0.9))
-		_add_box_xf(st_m, xf_ent, Vector3(0.0, 6.5, 0.0), Vector3(15.0, 0.5, 2.2))
-		_add_box_xf(st_m, xf_ent, Vector3(0.0, 2.2, -0.8), Vector3(3.2, 4.2, 0.4)) # Revolving door frame
+		# Ground Floor Travertine Colonnade Portico (procedural towers only:
+		# it is sized for the 28 m procedural podiums and, in front of the
+		# narrower pilot GLB facades, its dark columns stand free of the
+		# building and hide the fitted V1.5 storefronts from the street —
+		# pilot towers get their entrance portico from the storefront
+		# system itself: pillars, cornice, awning, threshold).
+		if not pilot_built:
+			var ent_pos := Vector3(qpos.x - sx * 13.8, 0.24, qpos.z)
+			var ent_rot := 90.0 if sx < 0.0 else -90.0
+			var xf_ent := Transform3D(Basis(Vector3.UP, deg_to_rad(ent_rot)), ent_pos)
+			for px in [-6.0, -2.0, 2.0, 6.0]:
+				_add_box_xf(st_c, xf_ent, Vector3(px, 3.2, 0.0), Vector3(0.9, 6.4, 0.9))
+			_add_box_xf(st_m, xf_ent, Vector3(0.0, 6.5, 0.0), Vector3(15.0, 0.5, 2.2))
+			_add_box_xf(st_m, xf_ent, Vector3(0.0, 2.2, -0.8), Vector3(3.2, 4.2, 0.4)) # Revolving door frame
 
 		# Luxury upgrade: ground-level lobby cornice accent flush with podium (no floating upper strips)
-		if style_id >= 4:
+		if style_id >= 4 and not pilot_built:
 			var strip_xf := Transform3D(Basis(Vector3.UP, deg_to_rad(rot_y)), qpos)
 			_add_box_xf(st_crown, strip_xf, Vector3(0.0, 7.2, 13.2), Vector3(24.0, 0.35, 0.35))
 			_add_box_xf(st_crown, strip_xf, Vector3(0.0, 7.2, -13.2), Vector3(24.0, 0.35, 0.35))
@@ -1110,6 +1150,376 @@ func _populate_financial_quadrants(root: Node3D, cell: CityGridData.CellData, qu
 		var fin_park := Vector3(qpos.x + sx * 15.8, 0.24, qpos.z + sz * 15.8)
 		for fb in [-2.4, 2.4]:
 			_add_box_xf(st_c, Transform3D.IDENTITY, fin_park + Vector3(fb, 0.09, 0.0), Vector3(1.9, 0.14, 0.30))
+
+# ==============================================================================
+# V1 FINANCIAL PILOT → B1 GENERALISATION (Plan B phase 1, approved 2026-12-07)
+# V1 built real GLB towers from BuildingAssetLibrary in cells
+# (15,7),(16,7),(15,8),(16,8) only; B1 widens that gate to the WHOLE
+# Financial district (43 cells) — this section's helpers now run for every
+# Financial quadrant, and the procedural path above remains only as the
+# build-failure fallback. Street-level elements (colonnade, streetlight,
+# tree, bench, parking) are shared between both paths; procedural rooftop
+# gear / lobby strip are skipped for GLB towers because they are sized for
+# the procedural tower bodies. V1.5 fitted ground floors, measured crowns
+# and streetscape detail (see _fin_pilot_ground_floor/_crown/_streetscape)
+# generalise with the towers. Still pilot-only by design: the Atlanta
+# signature guard below, the one-street sidewalk infill + parked pair, and
+# the avenue zebra / tree-rhythm blocks inside _fin_pilot_streetscape
+# (all keep their _fin_is_pilot_cell guards).
+# ==============================================================================
+
+const FIN_PILOT_ATLANTA_CELL := Vector2i(16, 8)
+const FIN_PILOT_ATLANTA_QUADRANT := 2  # south-west quadrant: on the gz=9 expressway side, centred in the pilot viewpoint
+const FIN_ATLANTA_PATH := "res://Assets/CityV2_Rehab/Optimized/atlanta_office_building_opt.scn"
+const FIN_ATLANTA_TARGET_HEIGHT := 72.0  # same target height as the existing Downtown Atlanta placement
+
+static var _fin_atlanta_norm_cache: Dictionary = {}
+
+static func _fin_is_pilot_cell(gx: int, gz: int) -> bool:
+	return (gx == 15 or gx == 16) and (gz == 7 or gz == 8)
+
+## Returns {"top_y": float} when a GLB tower was built for this quadrant,
+## {} for any build failure (procedural fallback). Called solely from
+## _populate_financial_quadrants, so every call is a Financial cell; the
+## V1 pilot-cell gate was removed by B1 to generalise the treatment to
+## the whole district. The Atlanta guard below is unchanged and still
+## pins the signature tower to exactly (16,8) quadrant 2.
+func _fin_pilot_try_tower(root: Node3D, cell: CityGridData.CellData, i: int, qpos: Vector3, rot_y: float) -> Dictionary:
+	if cell.gx == FIN_PILOT_ATLANTA_CELL.x and cell.gz == FIN_PILOT_ATLANTA_CELL.y and i == FIN_PILOT_ATLANTA_QUADRANT:
+		return _fin_pilot_atlanta(root, qpos)
+	var lib_cat := BuildingLib.pick_category_for_financial(cell.gx, cell.gz, i)
+	var lib_key := BuildingLib.pick_key_for_financial(cell.gx, cell.gz, i)
+	var built: Dictionary = BuildingLib.build_building_node(lib_key)
+	if built.is_empty():
+		return {}
+	var b_root: Node3D = built["node"]
+	var b_size: Vector3 = built["size"]
+	b_root.position = Vector3(qpos.x, 0.24, qpos.z)
+	b_root.rotation_degrees.y = rot_y
+	b_root.set_meta("asset_category", BuildingLib.get_category_name(lib_cat))
+	b_root.set_meta("asset_key", lib_key)
+	b_root.set_meta("fin_pilot", true)
+	root.add_child(b_root)
+	var fp := maxf(b_size.x, b_size.z)
+	var b_col := BoxShape3D.new()
+	b_col.size = Vector3(fp, b_size.y, fp)
+	_add_box_collider(root, Vector3(qpos.x, 0.24 + b_size.y * 0.5, qpos.z), b_col)
+	# World-axis extents (rot_y is a multiple of 90°, so odd rotations swap
+	# the horizontal axes) — used by the V1.5 ground-floor/crown fitting.
+	var odd_rot := int(round(absf(rot_y) / 90.0)) % 2 == 1
+	var world_size := Vector3(b_size.z, b_size.y, b_size.x) if odd_rot else b_size
+	return {"top_y": b_size.y, "size": world_size, "key": lib_key, "category": lib_cat}
+
+func _fin_pilot_atlanta(root: Node3D, qpos: Vector3) -> Dictionary:
+	var norm := _fin_atlanta_norm()
+	if norm.is_empty():
+		return {}
+	var inst := (norm["scene"] as PackedScene).instantiate() as Node3D
+	if inst == null:
+		return {}
+	var ab: AABB = norm["aabb"]
+	var s: float = norm["scale"]
+	inst.scale = Vector3.ONE * s
+	var c := ab.get_center()
+	# Same grounding convention as Task17_24's _normalize_height_and_ground:
+	# AABB centre-x/z lands on the target point, AABB base lands on the ground.
+	inst.position = Vector3(qpos.x - c.x * s, 0.24 - ab.position.y * s, qpos.z - c.z * s)
+	inst.name = "AtlantaSignature"
+	inst.set_meta("asset_category", "Signature")
+	inst.set_meta("asset_key", "ATLANTA")
+	inst.set_meta("fin_pilot", true)
+	root.add_child(inst)
+	var a_col := BoxShape3D.new()
+	a_col.size = Vector3(ab.size.x * s, FIN_ATLANTA_TARGET_HEIGHT, ab.size.z * s)
+	_add_box_collider(root, Vector3(qpos.x, 0.24 + FIN_ATLANTA_TARGET_HEIGHT * 0.5, qpos.z), a_col)
+	return {"top_y": FIN_ATLANTA_TARGET_HEIGHT, "size": Vector3(ab.size.x * s, FIN_ATLANTA_TARGET_HEIGHT, ab.size.z * s), "key": "ATLANTA", "category": -1}
+
+# ==============================================================================
+# V1.5 STREET UPGRADE (called solely when the GLB branch built a tower;
+# district-wide since B1). Fitted ground floors, measured crowns and
+# streetscape detail, all appended to the existing per-cell batches (no
+# new draw calls, no collision/streaming changes). See street_upgrade/plan.md.
+# ==============================================================================
+
+## Detailed architectural ground floor for a pilot tower, fitted to its
+## measured world-axis footprint (size). The Kenney GLBs' own lowest storey is
+## a tall blank dark band; this wraps all four faces with the project's
+## existing storefront system (glazed shopfront/lobby panels, awning, metal
+## pillars and cornice, entry planters, emissive signage strip): the inner-x
+## face (colonnade side) carries the open main entrance + threshold slab, the
+## other three faces get solid frontage — every face of a pilot tower fronts
+## a pad or a street seam, so no blank dark band remains visible.
+## Fitted ground-floor wrap (V1.5/B1, Financial GLB towers). B2 adds the
+## optional centre_offset for buildings whose ground-floor main mass is
+## not centred on the quadrant point (coastal hotel variant 1); the
+## default ZERO leaves every Financial placement bit-identical.
+func _fin_pilot_ground_floor(st_store: SurfaceTool, st_awn: SurfaceTool, st_m: SurfaceTool, st_c: SurfaceTool, st_led: SurfaceTool, cell: CityGridData.CellData, i: int, qpos: Vector3, size: Vector3, centre_offset: Vector3 = Vector3.ZERO) -> void:
+	var sx := -1.0 if qpos.x < 0.0 else 1.0
+	var sz := -1.0 if qpos.z < 0.0 else 1.0
+	var cpos := qpos + centre_offset
+	var shop_idx := absi(cell.gx + cell.gz + i) % 4
+
+	# Main entrance face (inner-x, colonnade side): open doorway storefront.
+	var main_w := clampf(size.z - 1.5, 6.0, 20.0)
+	var main_pos := Vector3(cpos.x - sx * (size.x * 0.5 + 0.10), 0.24, cpos.z)
+	var main_rot := 90.0 if sx < 0.0 else -90.0
+	_append_commercial_storefront(st_store, st_awn, st_m, main_pos, main_rot, main_w, shop_idx, true)
+	var main_xf := Transform3D(Basis(Vector3.UP, deg_to_rad(main_rot)), main_pos)
+	# Emissive signage band just above the storefront cornice.
+	_add_box_xf(st_led, main_xf, Vector3(0.0, 5.05, 0.16), Vector3(main_w, 0.26, 0.14))
+	# Entrance threshold slab, flush with the pad.
+	_add_box_xf(st_c, main_xf, Vector3(0.0, 0.04, 0.95), Vector3(3.6, 0.08, 1.9))
+
+	# Remaining three faces: solid glazed storefront / lobby frontage, each
+	# with its own signage strip. Rotations follow the Downtown convention:
+	# the storefront's local +Z points out of the face.
+	var faces: Array = [
+		# [position, rot_y, width, shop offset]
+		[Vector3(cpos.x + sx * (size.x * 0.5 + 0.10), 0.24, cpos.z), -90.0 if sx < 0.0 else 90.0, clampf(size.z - 1.5, 6.0, 16.0), 2],
+		[Vector3(cpos.x, 0.24, cpos.z - sz * (size.z * 0.5 + 0.10)), 0.0 if sz < 0.0 else 180.0, clampf(size.x - 1.5, 6.0, 16.0), 1],
+		[Vector3(cpos.x, 0.24, cpos.z + sz * (size.z * 0.5 + 0.10)), 180.0 if sz < 0.0 else 0.0, clampf(size.x - 1.5, 6.0, 16.0), 3],
+	]
+	for f in faces:
+		var f_pos: Vector3 = f[0]
+		var f_rot: float = f[1]
+		var f_w: float = f[2]
+		_append_commercial_storefront(st_store, st_awn, st_m, f_pos, f_rot, f_w, (shop_idx + int(f[3])) % 4, false)
+		var f_xf := Transform3D(Basis(Vector3.UP, deg_to_rad(f_rot)), f_pos)
+		_add_box_xf(st_led, f_xf, Vector3(0.0, 5.05, 0.16), Vector3(f_w, 0.26, 0.14))
+
+## Measured crown treatment for pilot GLB towers >= 30 m: a platinum parapet
+## slab and a gold emissive cornice strip seated on the tower's true roof
+## line, a stepped cap on tall skyscrapers and a spire on the tallest. (V1
+## skipped crowns because the procedural crown sizes did not fit GLB roofs;
+## these are sized from each model's measured footprint/height instead.)
+func _fin_pilot_crown(st_crown: SurfaceTool, st_accent: SurfaceTool, st_spire: SurfaceTool, qpos: Vector3, size: Vector3) -> void:
+	if size.y < 30.0:
+		return
+	var roof_y := 0.24 + size.y
+	_add_box_xf(st_accent, Transform3D.IDENTITY, qpos + Vector3(0.0, roof_y + 0.28, 0.0), Vector3(size.x + 0.7, 0.55, size.z + 0.7))
+	_add_box_xf(st_crown, Transform3D.IDENTITY, qpos + Vector3(0.0, roof_y + 0.66, 0.0), Vector3(size.x + 1.0, 0.22, size.z + 1.0))
+	if size.y >= 55.0:
+		_add_box_xf(st_accent, Transform3D.IDENTITY, qpos + Vector3(0.0, roof_y + 1.02, 0.0), Vector3(size.x * 0.55, 0.5, size.z * 0.55))
+	if size.y >= 75.0:
+		_add_tapered_cylinder(st_spire, qpos + Vector3(0.0, roof_y + 1.2, 0.0), 0.35, 0.05, 6.5, 6, false)
+
+## Streetscape detail for GLB-tower quadrants: bollards along the pad's
+## inner-x edge (with a clear gap on the entrance axis), an extra planter
+## tree at the outer corner opposite the parking stops, and extra
+## streetlights in the roadless gx=16 cells — these generalise with B1.
+## The mid-block crosswalk across the Financial avenue in the gx=15 cells
+## and the one-street tree rhythm stay pilot-guarded (the zebra's landings
+## depend on the pilot-only sidewalk infill; the shared
+## _batch_road_markings() is not modified).
+func _fin_pilot_streetscape(st_w: SurfaceTool, st_m: SurfaceTool, st_c: SurfaceTool, st_bark: SurfaceTool, st_leaf: SurfaceTool, st_led: SurfaceTool, cell: CityGridData.CellData, i: int, qpos: Vector3) -> void:
+	var sx := -1.0 if qpos.x < 0.0 else 1.0
+	var sz := -1.0 if qpos.z < 0.0 else 1.0
+
+	for bz in [-13.5, -4.5, 4.5, 13.5]:
+		_add_box_xf(st_m, Transform3D.IDENTITY, Vector3(qpos.x - sx * 20.6, 0.66, qpos.z + bz), Vector3(0.22, 0.84, 0.22))
+
+	_append_broadleaf_tree(st_c, st_bark, st_leaf, Vector3(qpos.x + sx * 17.5, 0.24, qpos.z - sz * 17.5), 0.9, true)
+
+	# One-street phase (avenue cells gx==15 only): an even ~25 m
+	# planter-tree rhythm along the avenue — the shared populate plants
+	# only at |z|=14, which clusters trees around each cell centre and
+	# leaves ~72 m gaps at the cell seams — plus the east-side benches
+	# the shared i%2 rule never places (its benches land on the west
+	# side only), mirrored with the same facing convention.
+	# B1: this block stays pilot-only — it composes the one-street
+	# showcase stretch and is not part of the generalised treatment.
+	if cell.gx == 15 and _fin_is_pilot_cell(cell.gx, cell.gz):
+		_append_broadleaf_tree(st_c, st_bark, st_leaf, Vector3(sx * 11.2, 0.24, sz * 39.0), 1.0, true)
+		if i % 2 == 1:
+			_append_bench(st_c, st_m, Vector3(sx * 11.4, 0.24, sz * 21.0), 0.0 if sx < 0.0 else 180.0)
+
+	if cell.gx == 16:
+		_append_streetlight(st_m, st_led, Vector3(sx * 25.0, 0.24, sz * 9.4), 0.0 if sx < 0.0 else 180.0, 9.0)
+
+	if cell.gx == 15 and i == 0 and _fin_is_pilot_cell(cell.gx, cell.gz):
+		# Zebra stripes + stop bars across the avenue at the block's mid-line,
+		# same geometry style as the junction crossings in
+		# _append_arm_road_enhanced(), plus low curb-ramp blocks at both ends.
+		for cx in range(-5, 6):
+			_add_flat_quad(st_w, Vector3(float(cx) * 1.25, 0.02, 0.0), 0.6, 3.4, 0.0)
+		_add_flat_quad(st_w, Vector3(3.65, 0.021, -5.6), 6.8, 0.45, 0.0)
+		_add_flat_quad(st_w, Vector3(-3.65, 0.021, 5.6), 6.8, 0.45, 0.0)
+		for rx in [-8.55, 8.55]:
+			_add_box_xf(st_c, Transform3D.IDENTITY, Vector3(rx, 0.05, 0.0), Vector3(1.7, 0.10, 3.2))
+
+# ==============================================================================
+# ONE-STREET SHOWCASE (pilot avenue cells (15,7)/(15,8) only). Continuous
+# sidewalks across the cell-centre band and the (15,8) parked-vehicle pair.
+# All pilot-guarded; shared systems and every other cell are untouched.
+# ==============================================================================
+
+var _fin_strip_mesh: ArrayMesh = null
+
+## Sidewalk infill strips for the avenue cells: the quadrant pads leave
+## the cell-centre band (|z| < 8) as bare asphalt at road height, so the
+## avenue sidewalks dip 0.24 m twice per cell and the mid-block zebra
+## lands on asphalt. These strips fill the band on both sides of the
+## avenue with the shared sidewalk material at pad height (top y=0.24);
+## their colliders mirror the quadrant pads.
+func _fin_pilot_sidewalk_infill(root: Node3D) -> void:
+	for sx in [-1.0, 1.0]:
+		var side_tag := "W" if sx < 0.0 else "E"
+		var strip := MeshInstance3D.new()
+		strip.name = "FinPilotSidewalkInfill_" + side_tag
+		strip.mesh = _fin_get_sidewalk_strip_mesh()
+		strip.material_override = _sidewalk_mat
+		strip.position = Vector3(sx * 29.0, 0.12, 0.0)
+		root.add_child(strip)
+		var body := StaticBody3D.new()
+		body.name = "SidewalkStripCol_" + side_tag
+		var col := CollisionShape3D.new()
+		var shape := BoxShape3D.new()
+		shape.size = Vector3(42.0, 0.24, 16.0)
+		col.shape = shape
+		body.position = Vector3(sx * 29.0, 0.12, 0.0)
+		body.add_child(col)
+		root.add_child(body)
+
+## 42 x 0.24 x 16 m sidewalk strip mesh. The top face's UVs are
+## world-scaled to the quadrant pads (one texture repeat per 42 m, so
+## the paver density matches the pads exactly instead of stretching);
+## side faces use plain 0..1 UVs (0.24 m tall, barely visible). Face
+## winding/normals follow the _add_box_xf convention of this builder.
+func _fin_get_sidewalk_strip_mesh() -> ArrayMesh:
+	if _fin_strip_mesh != null:
+		return _fin_strip_mesh
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var hx := 21.0
+	var hy := 0.12
+	var hz := 8.0
+	# Top (+Y): u = (x + 21) / 42, v spans 16/42 of one repeat.
+	_fin_strip_face(st, Vector3.UP,
+		Vector3(-hx, hy, hz), Vector3(hx, hy, hz), Vector3(hx, hy, -hz), Vector3(-hx, hy, -hz),
+		Vector2(0.0, 0.0), Vector2(1.0, 0.0), Vector2(1.0, -16.0 / 42.0), Vector2(0.0, -16.0 / 42.0))
+	# +Z side
+	_fin_strip_face(st, Vector3(0, 0, 1),
+		Vector3(-hx, -hy, hz), Vector3(hx, -hy, hz), Vector3(hx, hy, hz), Vector3(-hx, hy, hz),
+		Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0))
+	# -Z side
+	_fin_strip_face(st, Vector3(0, 0, -1),
+		Vector3(hx, -hy, -hz), Vector3(-hx, -hy, -hz), Vector3(-hx, hy, -hz), Vector3(hx, hy, -hz),
+		Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0))
+	# +X side
+	_fin_strip_face(st, Vector3(1, 0, 0),
+		Vector3(hx, -hy, hz), Vector3(hx, -hy, -hz), Vector3(hx, hy, -hz), Vector3(hx, hy, hz),
+		Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0))
+	# -X side
+	_fin_strip_face(st, Vector3(-1, 0, 0),
+		Vector3(-hx, -hy, -hz), Vector3(-hx, -hy, hz), Vector3(-hx, hy, hz), Vector3(-hx, hy, -hz),
+		Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0))
+	_fin_strip_mesh = st.commit()
+	return _fin_strip_mesh
+
+## Emits one quad as two triangles in the _add_box_xf winding order
+## (c1, c3, c2) + (c1, c4, c3) with per-corner UVs uv1..uv4.
+func _fin_strip_face(st: SurfaceTool, n: Vector3, c1: Vector3, c2: Vector3, c3: Vector3, c4: Vector3, uv1: Vector2, uv2: Vector2, uv3: Vector2, uv4: Vector2) -> void:
+	st.set_normal(n)
+	st.set_uv(uv1); st.add_vertex(c1)
+	st.set_uv(uv3); st.add_vertex(c3)
+	st.set_uv(uv2); st.add_vertex(c2)
+	st.set_uv(uv1); st.add_vertex(c1)
+	st.set_uv(uv4); st.add_vertex(c4)
+	st.set_uv(uv3); st.add_vertex(c3)
+
+## Parked-vehicle pair for cell (15,8): the shared
+## _populate_static_curbside_vehicles() skips this cell only because of
+## its (gx + gz) % 2 parity rule, leaving the avenue's southern half
+## without the parked car + bike its northern half (15,7) gets. This
+## mirrors the shared function's construction exactly (same Financial
+## pools, same N-S curb positions/orientations, same group, metas and
+## colliders), seeded independently for a different car/bike + colours.
+func _fin_pilot_parked_vehicles(root: Node3D, cell: CityGridData.CellData) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = cell.seed_val ^ 0x5A17 ^ 0x9E37
+	var car_pool: Array[String] = ["luxury", "sports", "supercar", "suv"]
+	var bike_pool: Array[String] = ["sport", "street", "cruiser"]
+
+	var car_cat: String = car_pool[rng.randi_range(0, car_pool.size() - 1)]
+	var car_vis := FleetRegistry.build_normalized_vehicle(car_cat, false, rng, true)
+	var car_body := StaticBody3D.new()
+	car_body.name = "StaticCurbCar_" + car_cat
+	car_body.position = Vector3(6.85, 0.0, -24.0)
+	car_body.rotation_degrees.y = 0.0
+	car_body.add_to_group("enterable_static_cars")
+	car_body.set_meta("car_cat", car_cat)
+	car_body.set_meta("car_name", str(FleetRegistry.get_car_spec(car_cat)["name"]))
+	var ccol := CollisionShape3D.new()
+	var cbs := BoxShape3D.new()
+	cbs.size = FleetRegistry.get_car_spec(car_cat)["col"]
+	ccol.shape = cbs
+	ccol.position = Vector3(0.0, cbs.size.y * 0.5, 0.0)
+	car_body.add_child(ccol)
+	car_body.add_child(car_vis)
+	root.add_child(car_body)
+
+	var bike_cat: String = bike_pool[rng.randi_range(0, bike_pool.size() - 1)]
+	var bike_vis := FleetRegistry.build_normalized_vehicle(bike_cat, true, rng, false)
+	var bike_body := StaticBody3D.new()
+	bike_body.name = "StaticCurbBike_" + bike_cat
+	bike_body.position = Vector3(-6.85, 0.0, 22.0)
+	bike_body.rotation_degrees.y = 180.0
+	var bcol := CollisionShape3D.new()
+	var bbs := BoxShape3D.new()
+	bbs.size = Vector3(0.85, 1.15, 2.2)
+	bcol.shape = bbs
+	bcol.position = Vector3(0.0, 0.58, 0.0)
+	bike_body.add_child(bcol)
+	bike_body.add_child(bike_vis)
+	root.add_child(bike_body)
+
+## One-time (statically cached) raw AABB + uniform scale for the Atlanta
+## scene, height-normalised to the project's existing 72 m convention.
+func _fin_atlanta_norm() -> Dictionary:
+	if not _fin_atlanta_norm_cache.is_empty():
+		return _fin_atlanta_norm_cache
+	var ps: PackedScene = load(FIN_ATLANTA_PATH)
+	if ps == null:
+		return {}
+	var inst := ps.instantiate() as Node3D
+	if inst == null:
+		return {}
+	var ab := AABB()
+	var has := false
+	var stack: Array = [[inst, inst.transform]]
+	while not stack.is_empty():
+		var pair: Array = stack.pop_back()
+		var n: Node = pair[0]
+		var xf: Transform3D = pair[1]
+		if n is MeshInstance3D and (n as MeshInstance3D).mesh != null:
+			var ma := _fin_xf_aabb(xf, (n as MeshInstance3D).mesh.get_aabb())
+			if not has:
+				ab = ma
+				has = true
+			else:
+				ab = ab.merge(ma)
+		for ch in n.get_children():
+			var cxf: Transform3D = xf * (ch as Node3D).transform if ch is Node3D else xf
+			stack.append([ch, cxf])
+	inst.free()
+	if not has or ab.size.y <= 0.001:
+		return {}
+	_fin_atlanta_norm_cache = {"scene": ps, "aabb": ab, "scale": FIN_ATLANTA_TARGET_HEIGHT / ab.size.y}
+	return _fin_atlanta_norm_cache
+
+static func _fin_xf_aabb(xf: Transform3D, aabb: AABB) -> AABB:
+	var out := AABB()
+	var first := true
+	for ix in [0.0, 1.0]:
+		for iy in [0.0, 1.0]:
+			for iz in [0.0, 1.0]:
+				var pt := xf * (aabb.position + Vector3(aabb.size.x * ix, aabb.size.y * iy, aabb.size.z * iz))
+				if first:
+					out = AABB(pt, Vector3.ZERO)
+					first = false
+				else:
+					out = out.expand(pt)
+	return out
 
 # ==============================================================================
 # DISTRICT 3: INDUSTRIAL ZONE (Factories, Warehouses, Containers, Silos)
@@ -1207,6 +1617,225 @@ func _populate_highway_corridor(root: Node3D, cell: CityGridData.CellData, st_c:
 			_append_broadleaf_tree(st_c, st_bark, st_leaf, Vector3(sx + rng.randf_range(-3.0, 3.0), 0.1, sz + rng.randf_range(-3.0, 3.0)), rng.randf_range(0.95, 1.35), false)
 
 # ==============================================================================
+# B3 (Plan B, Phase 3): NEIGHBOURHOOD RETAIL (محلات أحياء) for inland
+# Suburbs_Coastal. The B2 survey proved the inland suburbs have no
+# commercial building type at all (houses/villas/condos + gardens only;
+# hotels/apartments live on the coastal strip). B3 adds ONE new type —
+# a low-rise procedural retail block — placed sparsely and
+# deterministically on inland road-fronting residential quadrants.
+# Selection is a pure function of (gx, gz, quadrant), independent of
+# build order: an eligible quadrant (inland, not a garden, cell carries
+# a road) whose retail hash is a candidate (1 in SUBURB_RETAIL_MODULUS)
+# and the strict priority maximum among eligible candidates in its
+# 4-neighbourhood in global quadrant space — so two shops can never be
+# edge-adjacent. A selected quadrant replaces the house that would
+# have been built there; everything else is untouched.
+#
+# PINNING (Ashraf's decision after the 1-in-3 density retune): the
+# original B3 selection at SUBURB_RETAIL_PIN_MODULUS is computed first
+# and PINNED — those quadrants always become shops. The density layer
+# (SUBURB_RETAIL_MODULUS) then adds shops only where it neither
+# displaces nor edge-touches a pinned shop: a density candidate
+# edge-adjacent to any pinned shop is rejected outright, and the
+# priority competition runs among the remaining candidates with the
+# pinned shops treated as already-occupied blockers.
+# ==============================================================================
+
+const SUBURB_RETAIL_MODULUS := 3
+const SUBURB_RETAIL_PIN_MODULUS := 6
+
+static func _suburb_retail_hash(gx: int, gz: int, i: int, salt: int) -> int:
+	var h := gx * 374761393 + gz * 668265263 + i * 1442695041 + salt * 2246822519
+	h = (h ^ (h >> 13)) * 1274126177
+	h = h ^ (h >> 16)
+	return h
+
+static func _suburb_retail_posmod(v: int, m: int) -> int:
+	var r := v % m
+	return r + m if r < 0 else r
+
+## The populate's own near_water test, factored for an arbitrary cell.
+static func _suburb_cell_near_water(grid_data: CityGridData, c: CityGridData.CellData) -> bool:
+	if c.gz == 0 or c.gx == 19:
+		return true
+	if grid_data:
+		for off in [Vector2i(0, -1), Vector2i(0, 1), Vector2i(1, 0), Vector2i(-1, 0)]:
+			var nb := grid_data.get_cell(c.gx + off.x, c.gz + off.y)
+			if nb and nb.is_coastal_water:
+				return true
+	return false
+
+## Eligibility mirrors the tests the populate itself applies: a
+## residential (non-garden) quadrant of an inland Suburbs_Coastal cell
+## that carries a road. Coastal-strip, reserved, marina, beach and
+## water cells can never qualify (strip cells are near_water, reserved
+## cells are near_water or roadless, water cells fail the water test).
+func _suburb_retail_eligible(grid_data: CityGridData, gx: int, gz: int, i: int) -> bool:
+	if grid_data == null:
+		return false
+	var c := grid_data.get_cell(gx, gz)
+	if c == null:
+		return false
+	if c.district != CityGridData.District.SUBURBS_COASTAL:
+		return false
+	if c.is_coastal_water:
+		return false
+	if c.road_mask == 0:
+		return false
+	if (gx * 3 + gz + i) % 8 == 7:
+		return false
+	if _suburb_cell_near_water(grid_data, c):
+		return false
+	return true
+
+static func _suburb_retail_candidate_m(gx: int, gz: int, i: int, modulus: int) -> bool:
+	return _suburb_retail_posmod(_suburb_retail_hash(gx, gz, i, 13), modulus) == 0
+
+static func _suburb_retail_candidate(gx: int, gz: int, i: int) -> bool:
+	return _suburb_retail_candidate_m(gx, gz, i, SUBURB_RETAIL_MODULUS)
+
+## Strict priority maximum among eligible candidates at `modulus` in
+## the 4-neighbourhood (global quadrant space): this quadrant wins iff
+## no eligible candidate neighbour carries a higher salt-77 priority
+## (lexicographic global-quadrant tie-break). In the density layer
+## (`density` set), neighbours blocked by a pinned shop do not
+## compete — the competition runs among the remaining candidates only.
+func _suburb_retail_priority_max(grid_data: CityGridData, gx: int, gz: int, i: int, modulus: int, density: bool) -> bool:
+	var qx := gx * 2 + (i % 2)
+	var qz := gz * 2 + (i / 2)
+	var my_prio := _suburb_retail_hash(gx, gz, i, 77)
+	for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		var nqx: int = qx + d.x
+		var nqz: int = qz + d.y
+		if nqx < 0 or nqz < 0 or nqx > 39 or nqz > 39:
+			continue
+		var ngx: int = nqx / 2
+		var ngz: int = nqz / 2
+		var ni: int = (nqx % 2) + (nqz % 2) * 2
+		if not _suburb_retail_eligible(grid_data, ngx, ngz, ni):
+			continue
+		if not _suburb_retail_candidate_m(ngx, ngz, ni, modulus):
+			continue
+		if density and _suburb_retail_touches_pin(grid_data, ngx, ngz, ni):
+			continue
+		var np := _suburb_retail_hash(ngx, ngz, ni, 77)
+		if np > my_prio:
+			return false
+		if np == my_prio and (nqx > qx or (nqx == qx and nqz > qz)):
+			return false
+	return true
+
+## The original B3 selection, reproduced exactly (the pre-density
+## rule): an eligible candidate at SUBURB_RETAIL_PIN_MODULUS that is
+## the strict priority maximum among eligible pin-modulus candidates.
+## These quadrants are PINNED — they always become shops, whatever
+## the density layer decides around them.
+func _suburb_retail_pinned(grid_data: CityGridData, gx: int, gz: int, i: int) -> bool:
+	if not _suburb_retail_eligible(grid_data, gx, gz, i):
+		return false
+	if not _suburb_retail_candidate_m(gx, gz, i, SUBURB_RETAIL_PIN_MODULUS):
+		return false
+	return _suburb_retail_priority_max(grid_data, gx, gz, i, SUBURB_RETAIL_PIN_MODULUS, false)
+
+## True when any 4-neighbour in global quadrant space is a pinned shop.
+func _suburb_retail_touches_pin(grid_data: CityGridData, gx: int, gz: int, i: int) -> bool:
+	var qx := gx * 2 + (i % 2)
+	var qz := gz * 2 + (i / 2)
+	for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		var nqx: int = qx + d.x
+		var nqz: int = qz + d.y
+		if nqx < 0 or nqz < 0 or nqx > 39 or nqz > 39:
+			continue
+		if _suburb_retail_pinned(grid_data, nqx / 2, nqz / 2, (nqx % 2) + (nqz % 2) * 2):
+			return true
+	return false
+
+func _suburb_retail_selected(grid_data: CityGridData, gx: int, gz: int, i: int) -> bool:
+	if not _suburb_retail_eligible(grid_data, gx, gz, i):
+		return false
+	# Layer 1 — the pinned originals (B3 selection): always shops.
+	if _suburb_retail_pinned(grid_data, gx, gz, i):
+		return true
+	if not _suburb_retail_candidate(gx, gz, i):
+		return false
+	# Layer 2 — density additions: a candidate edge-adjacent to any
+	# pinned shop is rejected (pinned shops are already-occupied
+	# blockers, so no pinned quadrant can be a competitor below)...
+	if _suburb_retail_touches_pin(grid_data, gx, gz, i):
+		return false
+	# ...and the priority competition runs among the remaining
+	# candidates only.
+	return _suburb_retail_priority_max(grid_data, gx, gz, i, SUBURB_RETAIL_MODULUS, true)
+
+## One neighbourhood retail block: a 1–2 storey procedural shop fitted
+## to the quadrant. The body is a plain concrete-batch block; the
+## retail read comes from the fitted ground-floor machinery proven in
+## B1/B2 (open-doorway storefront on the inner-x face, glazed returns
+## on the other faces, LED signage bands), a forecourt apron, a
+## parapet cap and the shared rooftop-equipment helper. A hash third
+## of shops get a second storey with a glass window band. Placement is
+## world-axis aligned like the fitted ground floor itself, so the
+## frontage faces the cell-centre road exactly as the district's other
+## storefronts do. Consumes no rng: the decorative vegetation of every
+## other quadrant in the cell stays bit-identical.
+func _append_suburb_retail_shop(root: Node3D, st_store: SurfaceTool, st_awn: SurfaceTool, st_m: SurfaceTool, st_c: SurfaceTool, st_led: SurfaceTool, st_roof: SurfaceTool, st_bglass: SurfaceTool, st_bark: SurfaceTool, st_leaf: SurfaceTool, cell: CityGridData.CellData, i: int, qpos: Vector3) -> void:
+	var sx := -1.0 if qpos.x < 0.0 else 1.0
+	var sz := -1.0 if qpos.z < 0.0 else 1.0
+	var vh := _suburb_retail_hash(cell.gx, cell.gz, i, 29)
+	var two_storey := _suburb_retail_posmod(vh, 3) == 0
+	var has_solar := _suburb_retail_posmod(vh, 2) == 0
+	var depth_x := 18.0 if two_storey else 16.0
+	var width_z := 24.0 if two_storey else 22.0
+	var wall_h := 10.4 if two_storey else 5.6
+	var base_y := 0.22
+
+	# Body: one concrete-batch block + the same low collider the house
+	# it replaces would have used.
+	_add_box_xf(st_c, Transform3D.IDENTITY, Vector3(qpos.x, base_y + wall_h * 0.5, qpos.z), Vector3(depth_x, wall_h, width_z))
+	_add_box_collider(root, Vector3(qpos.x, 6.22, qpos.z), _low_col_shape)
+
+	# Fitted retail ground floor (B1/B2 machinery).
+	_fin_pilot_ground_floor(st_store, st_awn, st_m, st_c, st_led, cell, i, qpos, Vector3(depth_x, wall_h, width_z))
+	# Dark recess panel just inside the open doorway: without it the
+	# solid body's culled interior would show through the opening.
+	_add_box_xf(st_m, Transform3D.IDENTITY, Vector3(qpos.x - sx * (depth_x * 0.5 - 0.30), base_y + 1.45, qpos.z), Vector3(0.7, 2.9, 2.6))
+
+	# Forecourt apron in front of the entrance face.
+	_add_box_xf(st_c, Transform3D.IDENTITY, Vector3(qpos.x - sx * (depth_x * 0.5 + 2.5), 0.24, qpos.z), Vector3(5.0, 0.08, width_z * 0.85))
+
+	# Second storey: glass window band + metal sill/header strips on
+	# the front and both side faces (rear stays a plain service wall).
+	if two_storey:
+		var band_faces: Array = [
+			[Vector3(qpos.x - sx * (depth_x * 0.5 + 0.06), base_y, qpos.z), 90.0 if sx < 0.0 else -90.0, clampf(width_z - 3.0, 6.0, 20.0)],
+			[Vector3(qpos.x, base_y, qpos.z - sz * (width_z * 0.5 + 0.06)), 0.0 if sz < 0.0 else 180.0, clampf(depth_x - 3.0, 6.0, 16.0)],
+			[Vector3(qpos.x, base_y, qpos.z + sz * (width_z * 0.5 + 0.06)), 180.0 if sz < 0.0 else 0.0, clampf(depth_x - 3.0, 6.0, 16.0)],
+		]
+		for f in band_faces:
+			var f_pos: Vector3 = f[0]
+			var f_rot: float = f[1]
+			var f_w: float = f[2]
+			var f_xf := Transform3D(Basis(Vector3.UP, deg_to_rad(f_rot)), f_pos)
+			_add_vertical_wall_quad_uv(st_bglass, f_xf, Vector3(0.0, 7.9, 0.0), f_w, 2.3, Rect2(0.0, 0.0, 1.0, 1.0))
+			_add_box_xf(st_m, f_xf, Vector3(0.0, 9.18, 0.02), Vector3(f_w, 0.22, 0.18))
+			_add_box_xf(st_m, f_xf, Vector3(0.0, 6.62, 0.02), Vector3(f_w, 0.22, 0.18))
+
+	# Flat roof: cap slab + parapet rim on all four sides.
+	var roof_y := base_y + wall_h
+	_add_box_xf(st_c, Transform3D.IDENTITY, Vector3(qpos.x, roof_y + 0.08, qpos.z), Vector3(depth_x + 0.4, 0.16, width_z + 0.4))
+	_add_box_xf(st_c, Transform3D.IDENTITY, Vector3(qpos.x - (depth_x * 0.5 + 0.17), roof_y + 0.38, qpos.z), Vector3(0.35, 0.6, width_z + 0.7))
+	_add_box_xf(st_c, Transform3D.IDENTITY, Vector3(qpos.x + (depth_x * 0.5 + 0.17), roof_y + 0.38, qpos.z), Vector3(0.35, 0.6, width_z + 0.7))
+	_add_box_xf(st_c, Transform3D.IDENTITY, Vector3(qpos.x, roof_y + 0.38, qpos.z - (width_z * 0.5 + 0.17)), Vector3(depth_x + 0.7, 0.6, 0.35))
+	_add_box_xf(st_c, Transform3D.IDENTITY, Vector3(qpos.x, roof_y + 0.38, qpos.z + (width_z * 0.5 + 0.17)), Vector3(depth_x + 0.7, 0.6, 0.35))
+
+	# Shared rooftop equipment (chiller, bulkhead, mast; solar panels
+	# on hash-selected shops), seated on the roof slab.
+	_append_rooftop_equipment(st_roof, st_m, qpos, 0.0, false, has_solar, roof_y + 0.16)
+
+	# One broadleaf at the lot's back corner, as on residential lots.
+	_append_broadleaf_tree(st_c, st_bark, st_leaf, Vector3(qpos.x + sx * 16.5, 0.22, qpos.z + sz * 16.0), 0.95, false)
+
+# ==============================================================================
 # DISTRICT 5: SUBURBS & COASTAL PARK (Hotels, Apartments, Villas, Palms)
 # ==============================================================================
 
@@ -1264,11 +1893,37 @@ func _populate_suburbs_coastal_quadrants(root: Node3D, cell: CityGridData.CellDa
 					else:
 						_add_box_collider(root, Vector3(qpos.x, 14.22, qpos.z), _bldg_col_shape)
 
-					# Coastal Cafe / Dining Terrace on ground floor with Ocean Blue awning
-					var store_pos := Vector3(qpos.x - sx * 13.6, 0.22, qpos.z)
-					var store_rot := 90.0 if sx < 0.0 else -90.0
-					var shop_idx := 0 if is_interactive_cafe else (1 if is_interactive_rest else 0)
-					_append_commercial_storefront(st_store, st_awn, st_m, store_pos, store_rot, 16.0, shop_idx, is_interactive)
+					if cell.road_mask != 0:
+						# B2 (Plan B, Phase 2): road-fronting resort hotels
+						# get the fitted ground-floor treatment proven in
+						# Financial (B1) — open-doorway entrance on the
+						# inner-x face, glazed frontage + signage on the
+						# remaining faces — sized from the variant's
+						# ground-floor main mass (see
+						# _get_or_build_coastal_hotel): v0 27x27 @ centre,
+						# v1 28x22 @ (0,-2), v2 28x28 @ centre. The plan
+						# offset rotates with the hotel; x/z swap on odd
+						# 90-degree rotations, as B1 did for GLB towers.
+						var h_variant := (cell.gx + cell.gz + i) % 3
+						var h_size := Vector3(27.0, 34.8, 27.0)
+						var h_off := Vector3.ZERO
+						if h_variant == 1:
+							h_size = Vector3(28.0, 31.2, 22.0)
+							h_off = Vector3(0.0, 0.0, -2.0)
+						elif h_variant == 2:
+							h_size = Vector3(28.0, 37.8, 28.0)
+						var h_off_world := Basis(Vector3.UP, deg_to_rad(rot_y)) * h_off
+						var h_size_world := h_size
+						if int(absf(rot_y)) % 180 == 90:
+							h_size_world = Vector3(h_size.z, h_size.y, h_size.x)
+						_fin_pilot_ground_floor(st_store, st_awn, st_m, st_c, st_led, cell, i, qpos, h_size_world, h_off_world)
+					else:
+						# Roadless coastal lots keep the original
+						# single-face Coastal Cafe / Dining Terrace.
+						var store_pos := Vector3(qpos.x - sx * 13.6, 0.22, qpos.z)
+						var store_rot := 90.0 if sx < 0.0 else -90.0
+						var shop_idx := 0 if is_interactive_cafe else (1 if is_interactive_rest else 0)
+						_append_commercial_storefront(st_store, st_awn, st_m, store_pos, store_rot, 16.0, shop_idx, is_interactive)
 
 					# Wrap-around oceanfront glass railings
 					_append_glass_balconies(st_bglass, st_m, qpos + Vector3(0.0, 0.0, 12.8), rot_y, 4, 22.0, 2.2)
@@ -1315,6 +1970,12 @@ func _populate_suburbs_coastal_quadrants(root: Node3D, cell: CityGridData.CellDa
 				_append_palm_tree(st_bark, st_palm, Vector3(qpos.x + 8.5, 0.22, qpos.z - 8.5), rng.randf_range(0.85, 1.1))
 				_append_broadleaf_tree(st_c, st_bark, st_leaf, Vector3(qpos.x + 8.0, 0.22, qpos.z + 8.0), rng.randf_range(0.9, 1.25), false)
 				_append_broadleaf_tree(st_c, st_bark, st_leaf, Vector3(qpos.x - 8.0, 0.22, qpos.z + 8.0), rng.randf_range(0.8, 1.1), false)
+			elif cell.road_mask != 0 and _suburb_retail_selected(grid_data, cell.gx, cell.gz, i):
+				# B3 (Plan B, Phase 3): a deterministic sparse minority
+				# of inland road-fronting residential quadrants host
+				# the new neighbourhood retail block instead of a
+				# house (see the B3 section above the populate).
+				_append_suburb_retail_shop(root, st_store, st_awn, st_m, st_c, st_led, st_roof, st_bglass, st_bark, st_leaf, cell, i, qpos)
 			else:
 				var res := MeshInstance3D.new()
 				var v_var := (cell.gx * 3 + cell.gz * 2 + i) % 7
