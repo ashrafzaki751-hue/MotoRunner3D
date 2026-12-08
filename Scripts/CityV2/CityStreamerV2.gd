@@ -16,6 +16,42 @@ var total_loaded_events: int = 0
 var total_unloaded_events: int = 0
 var duplicate_blocked: int = 0
 
+# Stutter fix: velocity-aware look-ahead. The load window is centred up to
+# LOOKAHEAD_MAX_M ahead of the focus in its direction of travel, so frontier
+# cells in the travel direction start building ~2 s earlier. Unload decisions
+# keep using the TRUE focus position (hysteresis unchanged), and the load
+# radius itself is unchanged — no view distance or content is reduced.
+const LOOKAHEAD_SECONDS: float = 2.0
+const LOOKAHEAD_MAX_M: float = 90.0
+const LOOKAHEAD_MIN_SPEED: float = 3.0
+var _prev_focus_pos: Vector3 = Vector3.ZERO
+var _focus_vel: Vector3 = Vector3.ZERO
+var _last_update_msec: int = -1
+
+func _track_focus_velocity(world_pos: Vector3) -> void:
+	var now := Time.get_ticks_msec()
+	if _last_update_msec >= 0:
+		var dt := float(now - _last_update_msec) / 1000.0
+		if dt > 0.001 and dt < 1.0:
+			var inst := (world_pos - _prev_focus_pos) / dt
+			inst.y = 0.0
+			if inst.length() > 120.0:
+				_focus_vel = Vector3.ZERO # teleport / discontinuity: no look-ahead
+			else:
+				_focus_vel = _focus_vel.lerp(inst, 0.3)
+		elif dt >= 1.0:
+			_focus_vel = Vector3.ZERO
+	_prev_focus_pos = world_pos
+	_last_update_msec = now
+
+func _lookahead_center(world_pos: Vector3) -> Vector2i:
+	if _focus_vel.length() >= LOOKAHEAD_MIN_SPEED:
+		var shift := _focus_vel * LOOKAHEAD_SECONDS
+		if shift.length() > LOOKAHEAD_MAX_M:
+			shift = shift.normalized() * LOOKAHEAD_MAX_M
+		return grid_data.world_to_cell(world_pos + shift)
+	return grid_data.world_to_cell(world_pos)
+
 func initialize(p_grid: CityGridData = null, p_builder: CityCellBuilder = null) -> void:
 	grid_data = p_grid if p_grid != null else CityGridData.new()
 	cell_builder = p_builder if p_builder != null else CityCellBuilder.new()
@@ -25,10 +61,12 @@ func update_streaming(world_pos: Vector3, build_budget: int = -1) -> void:
 	if grid_data == null or cell_builder == null:
 		initialize()
 
+	_track_focus_velocity(world_pos)
 	var center := grid_data.world_to_cell(world_pos)
+	var load_center := _lookahead_center(world_pos)
 	var budget := max_builds_per_frame if build_budget < 0 else build_budget
 
-	# 1. Unload cells outside unload_radius
+	# 1. Unload cells outside unload_radius (TRUE centre: hysteresis unchanged)
 	var to_unload: Array[Vector2i] = []
 	for key in active_cells.keys():
 		var k: Vector2i = key
@@ -43,12 +81,13 @@ func update_streaming(world_pos: Vector3, build_budget: int = -1) -> void:
 			node.queue_free()
 		total_unloaded_events += 1
 
-	# 2. Gather missing cells inside load_radius, sorted closest-first
+	# 2. Gather missing cells inside load_radius around the LOOK-AHEAD centre,
+	# sorted closest-first
 	var missing: Array = []
 	for dx in range(-load_radius, load_radius + 1):
 		for dz in range(-load_radius, load_radius + 1):
-			var gx := center.x + dx
-			var gz := center.y + dz
+			var gx := load_center.x + dx
+			var gz := load_center.y + dz
 			if gx < 0 or gx >= CityGridData.GRID_SIZE or gz < 0 or gz >= CityGridData.GRID_SIZE:
 				continue
 			var key := Vector2i(gx, gz)
