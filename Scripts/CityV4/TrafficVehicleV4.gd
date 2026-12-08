@@ -264,6 +264,16 @@ func cycle_headlights() -> int:
 	_apply_headlight_visuals()
 	return headlight_mode
 
+## Stutter/headlight fix: explicit setter for the automatic night sync in
+## CoastalTestRoot (mirrors the bike's auto headlight). Sets the mode and
+## re-applies visuals; safe before the cockpit exists (ensure_cockpit_built
+## re-applies visuals when it builds). Manual L cycling still uses
+## cycle_headlights(); the root keeps a manual-override latch.
+func set_headlight_mode(m: int) -> int:
+	headlight_mode = clampi(m, 0, 2)
+	_apply_headlight_visuals()
+	return headlight_mode
+
 func _apply_headlight_visuals() -> void:
 	if _cockpit.is_empty():
 		return
