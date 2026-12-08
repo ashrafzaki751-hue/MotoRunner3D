@@ -36,7 +36,7 @@ const CAR_SPECS: Dictionary = {
 	},
 	"supercar": {
 		"name": "V12 Grand Tourer Supercar", "glb": "res://Assets/Vehicles/Cars/vinish_supercar_gt.glb",
-		"variants": ["res://Assets/Vehicles/Cars/supercar_centenario.glb"],
+		# Hotfix 2026-12-08: Centenario variant removed (~38 MB textures — heaviest in fleet; VRAM)
 		"role": 0, "len": 4.78, "max_spd": 43.0, "accel": 22.5, "brake": 37.0, "turn": 2.45, "cam": 5.2,
 		"col": Vector3(2.08, 1.32, 4.78), "seat": Vector3(-0.32, 0.46, 0.05), "door": Vector3(-1.35, 0.0, 0.10),
 		"yaw": 180.0, "tintable": false
@@ -104,7 +104,7 @@ const CAR_SPECS: Dictionary = {
 const BIKE_SPECS: Dictionary = {
 	"sport": {
 		"name": "Sport Bike", "glb": "res://Assets/Vehicles/Bikes/vinish_sport_bike.glb",
-		"variants": ["res://Assets/Vehicles/Bikes/sport_honda_nr750.glb"],
+		# Hotfix 2026-12-08: Honda NR750 variant removed (~25 MB textures — 2nd heaviest; VRAM)
 		"len": 2.05, "max_spd": 35.0, "accel": 17.5, "turn": 2.20, "lean": 26.0
 	},
 	"street": {
@@ -163,7 +163,7 @@ static var _plate_mesh_cache: BoxMesh = null
 static var _plate_mats_cache: Array[StandardMaterial3D] = []
 static var _lightbar_mesh_cache: BoxMesh = null
 static var _lightbar_mats_cache: Dictionary = {}
-const MAX_CACHED_GLBS: int = 24 # Phase 6: widened from 8 so per-category model variants can stay resident
+const MAX_CACHED_GLBS: int = 12 # Hotfix 2026-12-08: 24 (Phase 6) starved VRAM on Vulkan; 12 keeps variants reachable at ~half the residency growth
 const MAX_CACHED_PAINT_MATS: int = 48
 
 static func get_car_spec(cat: String) -> Dictionary:
