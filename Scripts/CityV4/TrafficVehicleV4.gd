@@ -60,6 +60,7 @@ var _last_grounded_y: float = 0.0
 
 # Interior Cockpit & Interactive Vehicle Functions
 var _cockpit: Dictionary = {}
+var _interior_cam_active: bool = false # round 7: gates the cabin dome light
 var _cockpit_cat: String = ""
 var engine_on: bool = true
 var headlight_mode: int = 0 # 0=OFF, 1=LOW, 2=HIGH
@@ -282,9 +283,20 @@ func get_cockpit_cam_world_transform() -> Transform3D:
 	return Transform3D(Basis.looking_at(look_pt - eye_world, Vector3.UP), eye_world)
 
 func set_interior_cam_active(active: bool) -> void:
+	_interior_cam_active = active
 	for sb in _cockpit.get("seat_backs", []):
 		if is_instance_valid(sb):
 			sb.visible = not active
+	_update_cabin_dome()
+
+## Round 7 (P1): cabin dome light — on while the player drives in chase
+## view (off in interior cam, where the camera sits at the driver's eyes,
+## and off whenever nobody is driving) so the seated driver is visible
+## through the glass at night/dusk without washing out the day cabin.
+func _update_cabin_dome() -> void:
+	var dome: OmniLight3D = _cockpit.get("dome_light", null)
+	if dome and is_instance_valid(dome):
+		dome.light_energy = 0.75 if (is_player_controlled and not _interior_cam_active) else 0.0
 
 func toggle_engine() -> bool:
 	engine_on = not engine_on
@@ -321,8 +333,14 @@ func _apply_headlight_visuals() -> void:
 	var spot: SpotLight3D = _cockpit.get("hl_spot", null)
 	if spot and is_instance_valid(spot):
 		spot.visible = (headlight_mode > 0)
-		spot.light_energy = 2.2 if headlight_mode == 1 else (5.0 if headlight_mode == 2 else 0.0)
-		spot.spot_range = 28.0 if headlight_mode == 1 else 48.0
+		# Round 7 (P2): the old LOW 2.2 / HIGH 5.0 at attenuation 1.0 never
+		# produced a visible pool on the road (playtest: 60 screenshots, no
+		# pool in any). Raised energy + longer range + gentler attenuation;
+		# tuned against night screenshots so LOW pools reach ~20 m and HIGH
+		# reaches further without blowing out the near field.
+		spot.light_energy = 16.0 if headlight_mode == 1 else (36.0 if headlight_mode == 2 else 0.0)
+		spot.spot_range = 38.0 if headlight_mode == 1 else 60.0
+		spot.spot_attenuation = 0.45 if headlight_mode == 1 else 0.4
 
 func toggle_blinker(dir: int) -> int:
 	blinker_mode = 0 if blinker_mode == dir else dir
@@ -404,6 +422,7 @@ func enter_player_control() -> void:
 			model_root.position.y = _model_y_before_player + 0.05
 	_last_grounded_y = global_position.y
 	ensure_cockpit_built()
+	_update_cabin_dome()
 	set_door_open_amount(0.0)
 
 func exit_player_control() -> void:
@@ -427,6 +446,7 @@ func exit_player_control() -> void:
 	touch_brake = false
 	current_speed = 0.0
 	velocity = Vector3.ZERO
+	_update_cabin_dome()
 	if _radio_player:
 		_radio_player.stop()
 
