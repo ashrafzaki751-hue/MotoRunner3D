@@ -82,7 +82,6 @@ const BIKE_CAM_PITCH_MAX: float = 0.35
 const BIKE_CAM_DIST: float = 3.9
 
 func _ready() -> void:
-	add_child(preload("res://Scripts/CityV2/CarDiagLogger.gd").new()) # CAR_DIAG_HOOK (round 4, temporary): delete this line + CarDiagLogger.gd to remove the diagnostic
 	if sun:
 		sun.shadow_enabled = true
 		sun.directional_shadow_max_distance = 110.0
