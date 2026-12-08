@@ -79,7 +79,12 @@ func get_weather_name() -> String:
 		_: return "Clear"
 
 func is_night() -> bool:
-	return time_of_day < 6.0 or time_of_day >= 18.5
+	# Headlight auto-sync is the ONLY consumer of is_night() (verified by
+	# grep 2026-12-08). Dusk threshold lowered 18.5 -> 17.9: the sun hits
+	# the horizon at 18:00, so 18:00-18:30 was a dead window where the
+	# world was already dark but headlights stayed off (Ashraf's 18:11
+	# screenshot). Lights now come on just before sunset.
+	return time_of_day < 6.0 or time_of_day >= 17.9
 
 func _apply_atmosphere(_delta: float) -> void:
 	# Sun elevation: noon (12:00) = +70 deg, 6:00/18:00 = 0 deg, midnight = -50 deg

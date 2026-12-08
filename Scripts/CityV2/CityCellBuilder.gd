@@ -72,6 +72,8 @@ var _bldg_upper_col_shape: BoxShape3D
 var _tall_col_shape: BoxShape3D
 var _low_col_shape: BoxShape3D
 var _pad_col_shape: BoxShape3D
+var _pad_col_shape_a: BoxShape3D
+var _pad_col_shape_b: BoxShape3D
 
 # Cached architectural meshes (shared across all cells)
 var _building_meshes: Dictionary = {}
@@ -385,6 +387,14 @@ func _init_shared_meshes() -> void:
 	_pad_col_shape = BoxShape3D.new()
 	_pad_col_shape.size = Vector3(42.0, 0.24, 42.0)
 
+	# Round 7 (P4): L-shaped pad collider pair — together they cover the
+	# 42x42 pad except the 10x10 corner nearest the cell centre, so the
+	# junction corner arc is collision-free (see build_cell).
+	_pad_col_shape_a = BoxShape3D.new()
+	_pad_col_shape_a.size = Vector3(32.0, 0.24, 42.0)
+	_pad_col_shape_b = BoxShape3D.new()
+	_pad_col_shape_b.size = Vector3(10.0, 0.24, 32.0)
+
 ## Pre-warm all 14 Downtown building mesh variants (7 styles x 2 variants) into _building_meshes cache
 func prewarm_downtown_meshes() -> int:
 	ensure_initialized()
@@ -471,10 +481,25 @@ func build_cell(cell: CityGridData.CellData, world_center: Vector3, grid_data: C
 
 			var pad_body := StaticBody3D.new()
 			pad_body.name = "SidewalkPadCol"
-			var p_col := CollisionShape3D.new()
-			p_col.shape = _pad_col_shape
 			pad_body.position = qpos
-			pad_body.add_child(p_col)
+			# Round 7 (P4): two-box L instead of the full 42x42 square —
+			# the 10x10 corner of the pad nearest the cell centre (the
+			# junction corner arc, where the corner planter tree stands)
+			# carries NO collision, so a vehicle that clips the corner
+			# rolls over the pad lip instead of wedging nose-first
+			# against it (playtest traps at (9,0) and (9,11)). The
+			# visual pad is unchanged; the rest of the sidewalk keeps
+			# its collision for on-foot use.
+			var psx := 1.0 if qpos.x > 0.0 else -1.0
+			var psz := 1.0 if qpos.z > 0.0 else -1.0
+			var p_col_a := CollisionShape3D.new()
+			p_col_a.shape = _pad_col_shape_a
+			p_col_a.position = Vector3(psx * 5.0, 0.0, 0.0)
+			pad_body.add_child(p_col_a)
+			var p_col_b := CollisionShape3D.new()
+			p_col_b.shape = _pad_col_shape_b
+			p_col_b.position = Vector3(-psx * 16.0, 0.0, psz * 5.0)
+			pad_body.add_child(p_col_b)
 			root.add_child(pad_body)
 	else:
 		# Highway grass/gravel shoulders outside the 16m expressway

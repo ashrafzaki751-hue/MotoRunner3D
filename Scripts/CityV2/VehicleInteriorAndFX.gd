@@ -172,9 +172,28 @@ static func build_car_cockpit(car: Node3D, spec: Dictionary) -> Dictionary:
 	hl_spot.light_energy = 0.0
 	hl_spot.spot_range = 32.0
 	hl_spot.spot_angle = 42.0
+	# Round 7 (P2): slight downward tilt so the beam's pool lands on the
+	# asphalt ahead instead of flying level over it; gentler attenuation
+	# so the pool survives to ~20 m (per-mode values are applied by
+	# TrafficVehicleV4._apply_headlight_visuals).
+	hl_spot.rotation_degrees.x = -3.5
+	hl_spot.spot_attenuation = 0.6
 	hl_spot.shadow_enabled = false
 	hl_spot.visible = false
 	rig.add_child(hl_spot)
+
+	# Cabin dome light (round 7, P1): OFF by default (energy 0).
+	# TrafficVehicleV4 raises it while the player drives in chase view so
+	# the seated driver reads through the dark glass at night/dusk.
+	var dome := OmniLight3D.new()
+	dome.name = "CabinDomeLight"
+	dome.position = Vector3(seat.x, seat.y + 0.72, seat.z + 0.05)
+	dome.light_color = Color(1.0, 0.93, 0.80)
+	dome.light_energy = 0.0
+	dome.omni_range = 1.25
+	dome.omni_attenuation = 1.2
+	dome.shadow_enabled = false
+	rig.add_child(dome)
 
 	var left_blinkers: Array[MeshInstance3D] = []
 	var right_blinkers: Array[MeshInstance3D] = []
@@ -191,6 +210,7 @@ static func build_car_cockpit(car: Node3D, spec: Dictionary) -> Dictionary:
 		"door_pivot": door_pivot,
 		"hl_meshes": hl_meshes,
 		"hl_spot": hl_spot,
+		"dome_light": dome,
 		"left_blinkers": left_blinkers,
 		"right_blinkers": right_blinkers,
 		"seat_backs": seat_backs

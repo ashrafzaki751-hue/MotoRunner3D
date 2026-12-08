@@ -446,7 +446,16 @@ func _process(_delta: float) -> void:
 
 	if hud_label and hero and bike and hero_state:
 		var gx_gz: Vector2i = streamer.grid_data.world_to_cell(focus_pos)
-		var spd_kmh: int = int(round(bike.get_speed_kmh())) if on_bike else int(round(Vector2(hero.velocity.x, hero.velocity.z).length() * 3.6))
+		# Round 7 (P7): ON_CAR branch — the seated hero's own velocity is
+		# ~0, so the top-left readout sat at 0 km/h for every car drive;
+		# mirror the bottom-right card and show the car's speed.
+		var spd_kmh: int = 0
+		if on_bike and bike:
+			spd_kmh = int(round(bike.get_speed_kmh()))
+		elif hero_state and hero_state.state == HeroStateControllerScript.HeroState.ON_CAR and is_instance_valid(hero_state.active_car):
+			spd_kmh = int(round(hero_state.active_car.get_speed_kmh()))
+		else:
+			spd_kmh = int(round(Vector2(hero.velocity.x, hero.velocity.z).length() * 3.6))
 		var sprint_tag: String = " [SPRINT]" if (not on_bike and Input.is_key_pressed(KEY_SHIFT) and spd_kmh > 13) else ""
 		var car_cnt: int = traffic_mgr._pool.size() if (traffic_mgr and "_pool" in traffic_mgr) else 0
 		var ped_cnt: int = ped_mgr.get_active_count() if (ped_mgr and ped_mgr.has_method("get_active_count")) else 0
