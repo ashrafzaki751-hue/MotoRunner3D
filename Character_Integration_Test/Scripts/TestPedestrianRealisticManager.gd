@@ -35,7 +35,22 @@ var total_spawns: int = 0
 var total_recycles: int = 0
 
 class RealisticPedAgent extends Node3D:
+	# Phase 6 (Life): per-agent outfit tints. Clothing surfaces are matched
+	# by material-name keywords from the CHR models; skin/face/hair and the
+	# single-material Nathan model (no keyword match) stay untouched.
+	const TOP_TINTS: Array[Color] = [
+		Color(1.0, 1.0, 1.0), Color(0.72, 0.78, 0.92), Color(0.92, 0.80, 0.66),
+		Color(0.66, 0.80, 0.70), Color(0.88, 0.66, 0.62), Color(0.78, 0.72, 0.88),
+	]
+	const BOTTOM_TINTS: Array[Color] = [
+		Color(1.0, 1.0, 1.0), Color(0.80, 0.74, 0.62), Color(0.62, 0.68, 0.80),
+		Color(0.72, 0.72, 0.72), Color(0.84, 0.78, 0.70), Color(0.58, 0.62, 0.58),
+	]
+	const TOP_KEYS: Array[String] = ["shirt", "uniform"]
+	const BOTTOM_KEYS: Array[String] = ["trousers", "shorts", "loafer", "horsebit", "shoes", "boot"]
+
 	var ped_id: int = 0
+	var height_scale: float = 1.0 # Phase 6: per-agent height variety (0.94–1.05)
 	var is_active: bool = false
 	var state: int = 0 # 0=IDLE, 1=WALK, 2=WAIT, 3=AVOID
 	var walk_speed: float = 1.45
@@ -76,6 +91,44 @@ class RealisticPedAgent extends Node3D:
 				if anim_player.has_animation(a):
 					anim_player.get_animation(a).loop_mode = Animation.LOOP_LINEAR
 		_configure_meshes(inst, opt_tex)
+		_apply_outfit_tint(inst)
+
+	## Phase 6: duplicate clothing materials per agent and multiply in a
+	## deterministic top/bottom tint pair, so identical models read as
+	## different people. Skin, eyes, hair and accessories keep stock colours.
+	func _apply_outfit_tint(root_node: Node) -> void:
+		var top: Color = TOP_TINTS[ped_id % TOP_TINTS.size()]
+		var bottom: Color = BOTTOM_TINTS[(ped_id / TOP_TINTS.size() + ped_id) % BOTTOM_TINTS.size()]
+		if top == Color(1, 1, 1) and bottom == Color(1, 1, 1):
+			return
+		var stack: Array[Node] = [root_node]
+		while not stack.is_empty():
+			var n: Node = stack.pop_back()
+			if n is MeshInstance3D:
+				var mi := n as MeshInstance3D
+				if mi.mesh != null:
+					for s in range(mi.mesh.get_surface_count()):
+						var mat := mi.mesh.surface_get_material(s)
+						if mat is StandardMaterial3D:
+							var mname := mat.resource_name.to_lower()
+							var tint := Color(1, 1, 1)
+							var matched := false
+							for k in TOP_KEYS:
+								if k in mname:
+									tint = top
+									matched = true
+							if not matched:
+								for k in BOTTOM_KEYS:
+									if k in mname:
+										tint = bottom
+										matched = true
+							if not matched or tint == Color(1, 1, 1):
+								continue
+							var dup := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+							dup.albedo_color = dup.albedo_color * tint
+							mi.set_surface_override_material(s, dup)
+			for ch in n.get_children():
+				stack.append(ch)
 
 	func _measure_local_aabb(root: Node3D) -> AABB:
 		var box := AABB()
@@ -137,7 +190,7 @@ class RealisticPedAgent extends Node3D:
 		walk_speed = p_speed
 		_is_crossing = false
 		_fade_in_timer = 0.40
-		scale = Vector3.ONE * 0.05
+		scale = Vector3.ONE * 0.05 * height_scale
 		if start_social:
 			state = 4
 			_state_timer = social_dur
@@ -165,7 +218,7 @@ class RealisticPedAgent extends Node3D:
 		if _fade_in_timer > 0.0:
 			_fade_in_timer = maxf(0.0, _fade_in_timer - delta)
 			var sc := lerpf(1.0, 0.05, _fade_in_timer / 0.40)
-			scale = Vector3.ONE * sc
+			scale = Vector3.ONE * sc * height_scale
 		if state == 0 or state == 2 or state == 4:
 			_play("Idle")
 			return
@@ -235,6 +288,15 @@ class RealisticPedAgent extends Node3D:
 					anim_player.play("Take 001", 0.16)
 					_current_anim = anim_name
 			return
+		# Phase 6: stride tempo follows the agent's own walk speed, so the
+		# crowd no longer marches in lockstep (same convention the Nathan
+		# "Take 001" branch above already used).
+		if anim_name == "Walk":
+			anim_player.speed_scale = walk_speed / 1.45
+		elif anim_name == "Run":
+			anim_player.speed_scale = (walk_speed / 1.45) * 1.5
+		elif anim_name == "Idle":
+			anim_player.speed_scale = 1.0
 		if _current_anim == anim_name:
 			return
 		if anim_player.has_animation(anim_name):
@@ -262,10 +324,15 @@ func _ready() -> void:
 	var c04_sc: PackedScene = load("res://Character_Integration_Test/Models/CHR-C04.glb")
 	var nathan_sc: PackedScene = load("res://Assets/CityV2_Rehab/Optimized/nathan_animated_003_opt.scn") if enable_nathan_pedestrian else null
 
+	# Phase 6: heights come from a dedicated rng so the shared spawn
+	# stream (_rng) is bit-identical to the pre-Phase-6 sequence.
+	var hs_rng := RandomNumberGenerator.new()
+	hs_rng.seed = 987654321
 	for i in range(MAX_REALISTIC_PEDS):
 		var ped := RealisticPedAgent.new()
 		ped.name = "RealisticPed_%d" % i
 		ped.ped_id = i
+		ped.height_scale = 0.94 + 0.11 * hs_rng.randf() # 0.94–1.05
 		add_child(ped)
 		if nathan_sc != null and (i % 3 == 2):
 			ped.setup_model(nathan_sc, optimize_textures, true)
