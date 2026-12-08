@@ -113,6 +113,7 @@ func _physics_process(delta: float) -> void:
 	elif state == HeroState.ON_CAR and hero != null and is_instance_valid(active_car):
 		hero.global_position = active_car.get_seat_world_pos()
 		hero.rotation.y = active_car.rotation.y
+		_update_car_camera(delta)
 	elif state == HeroState.ENTERING_CAR:
 		_step_hijack_sequence(delta)
 	elif state == HeroState.EXITING_CAR:
@@ -130,34 +131,13 @@ func _process(_delta: float) -> void:
 	elif state == HeroState.ON_BOAT and boat and "seat_anchor" in boat and boat.seat_anchor:
 		hero.global_transform = boat.seat_anchor.global_transform
 	elif state == HeroState.ON_CAR and is_instance_valid(active_car) and car_cam:
+		# Only the V-key camera toggle is polled at render rate. Camera
+		# POSITIONING moved to _update_car_camera(), driven from
+		# _physics_process — see the round-3 stutter note there.
 		var v_now := Input.is_key_pressed(KEY_V)
 		if v_now and not _v_was_pressed:
 			toggle_car_camera()
 		_v_was_pressed = v_now
-		if car_interior_cam:
-			var cock_xf: Transform3D = active_car.get_cockpit_cam_world_transform()
-			car_cam.global_transform = cock_xf
-			car_cam.fov = lerpf(car_cam.fov, 72.0, clampf(14.0 * _delta, 0.0, 1.0))
-		else:
-			var back_dir := active_car.global_transform.basis.z
-			back_dir.y = 0.0
-			back_dir = back_dir.normalized() if back_dir.length_squared() > 0.001 else Vector3.BACK
-			var pivot_world := active_car.global_position + Vector3(0.0, 1.35, 0.0)
-			var desired := active_car.global_position + back_dir * active_car.cam_distance + Vector3(0.0, 2.35, 0.0)
-			var space := active_car.get_world_3d().direct_space_state if active_car.get_world_3d() else null
-			if space != null:
-				var q := PhysicsRayQueryParameters3D.create(pivot_world, desired, 1)
-				q.exclude = [active_car.get_rid(), hero.get_rid()]
-				var hit := space.intersect_ray(q)
-				if not hit.is_empty():
-					var hit_pos: Vector3 = hit["position"]
-					var safe_vec := hit_pos - pivot_world
-					var dist := maxf(safe_vec.length() - 0.35, 1.6)
-					desired = pivot_world + safe_vec.normalized() * dist
-			desired.y = maxf(desired.y, active_car.global_position.y + 0.85)
-			car_cam.global_position = car_cam.global_position.lerp(desired, clampf(12.0 * _delta, 0.0, 1.0))
-			car_cam.look_at(active_car.global_position + Vector3(0.0, 1.1, 0.0), Vector3.UP)
-			car_cam.fov = lerpf(car_cam.fov, 64.0, clampf(10.0 * _delta, 0.0, 1.0))
 
 	var f_now := Input.is_key_pressed(KEY_F)
 	if f_now and not _f_was_pressed:
@@ -169,6 +149,48 @@ func _process(_delta: float) -> void:
 		if state in [HeroState.ON_BIKE, HeroState.ON_SCOOTER, HeroState.ON_CAR, HeroState.ON_BOAT] or get_nearest_interact_prompt() != "":
 			try_toggle_mount()
 	_e_was_pressed = e_now
+
+## Car camera follow — runs at PHYSICS rate (called from _physics_process),
+## NOT render rate. Stutter round-3 fix: the car body advances only on physics
+## steps, while this camera is a plain Camera3D child of this controller (not
+## parented to the car, not a physics body). When it lerped toward the body's
+## stepped position from _process, it closed a variable fraction per rendered
+## frame whenever render rate != physics rate (e.g. ~40 fps vs 60 Hz), so the
+## car juddered relative to the camera. With physics interpolation ON it was
+## worse: the body then RENDERS smoothly interpolated while script reads in
+## _process still return the stepped physics transform, so the camera chased
+## steps around a smooth car — perceived as hard shaking. Advancing the
+## camera inside the physics callback puts camera and body on one timebase —
+## the same coupling the bike gets for free because its chase camera is a
+## child of the bike body. Identical math to the old _process version; only
+## the callback (and therefore the delta) changed.
+func _update_car_camera(delta: float) -> void:
+	if car_cam == null or not is_instance_valid(active_car) or hero == null:
+		return
+	if car_interior_cam:
+		var cock_xf: Transform3D = active_car.get_cockpit_cam_world_transform()
+		car_cam.global_transform = cock_xf
+		car_cam.fov = lerpf(car_cam.fov, 72.0, clampf(14.0 * delta, 0.0, 1.0))
+	else:
+		var back_dir := active_car.global_transform.basis.z
+		back_dir.y = 0.0
+		back_dir = back_dir.normalized() if back_dir.length_squared() > 0.001 else Vector3.BACK
+		var pivot_world := active_car.global_position + Vector3(0.0, 1.35, 0.0)
+		var desired := active_car.global_position + back_dir * active_car.cam_distance + Vector3(0.0, 2.35, 0.0)
+		var space := active_car.get_world_3d().direct_space_state if active_car.get_world_3d() else null
+		if space != null:
+			var q := PhysicsRayQueryParameters3D.create(pivot_world, desired, 1)
+			q.exclude = [active_car.get_rid(), hero.get_rid()]
+			var hit := space.intersect_ray(q)
+			if not hit.is_empty():
+				var hit_pos: Vector3 = hit["position"]
+				var safe_vec := hit_pos - pivot_world
+				var dist := maxf(safe_vec.length() - 0.35, 1.6)
+				desired = pivot_world + safe_vec.normalized() * dist
+		desired.y = maxf(desired.y, active_car.global_position.y + 0.85)
+		car_cam.global_position = car_cam.global_position.lerp(desired, clampf(12.0 * delta, 0.0, 1.0))
+		car_cam.look_at(active_car.global_position + Vector3(0.0, 1.1, 0.0), Vector3.UP)
+		car_cam.fov = lerpf(car_cam.fov, 64.0, clampf(10.0 * delta, 0.0, 1.0))
 
 func try_toggle_mount() -> bool:
 	if state == HeroState.ON_FOOT:
