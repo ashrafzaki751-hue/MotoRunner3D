@@ -224,6 +224,8 @@ func eject_npc_driver() -> String:
 	return reaction
 
 func ensure_cockpit_built() -> void:
+	# COCKPIT_TEST_BUILD: cockpit disabled to bisect Ashraf's car-only stutter on HD 620. Revert after the test.
+	return
 	if is_motorcycle:
 		return
 	if not _cockpit.is_empty() and _cockpit_cat == vehicle_category and is_instance_valid(_cockpit.get("rig")):
