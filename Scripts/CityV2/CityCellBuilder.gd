@@ -396,6 +396,30 @@ func prewarm_downtown_meshes() -> int:
 	BuildingLib.prewarm_downtown_pilot()
 	return _building_meshes.size()
 
+## Stutter fix: build every grid cell once, detached, and free it, so ALL
+## first-use costs (procedural mesh variants, texture/material generation,
+## BuildingAssetLibrary GLB loads) are paid during startup instead of
+## hitching mid-drive on the streaming thread. Placement in this builder is
+## coordinate-hash deterministic (no RNG state), so a prewarm build produces
+## exactly the content the later real build will produce; the warmed caches
+## (per-instance mesh caches + the library's static cache) are what carry
+## over. Returns the number of cells pre-built.
+func prewarm_all_cells(grid_data: CityGridData) -> int:
+	ensure_initialized()
+	if grid_data == null:
+		return 0
+	var built := 0
+	for gx in range(CityGridData.GRID_SIZE):
+		for gz in range(CityGridData.GRID_SIZE):
+			var c := grid_data.get_cell(gx, gz)
+			if c == null:
+				continue
+			var node := build_cell(c, grid_data.cell_to_world_center(gx, gz), grid_data)
+			if node != null:
+				node.free()
+				built += 1
+	return built
+
 ## Backward-compatible entry point for DowntownTestRoot.gd
 func build_downtown_cell(cell: CityGridData.CellData, world_center: Vector3) -> Node3D:
 	return build_cell(cell, world_center, null)
