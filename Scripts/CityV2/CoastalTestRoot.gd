@@ -63,6 +63,14 @@ var _scooter: DriveableScooterScript = null
 var _rmb_held: bool = false
 var _last_streamer_loaded_events: int = -1
 var _last_rain_state: int = -1
+# Car headlight auto-sync state (mirrors the bike): which car is being
+# synced, whether the player overrode it with L this night/day, the previous
+# L key state (to detect a fresh press), and the last night flag (a flip
+# re-arms the auto-sync).
+var _car_headlight_car: Node = null
+var _car_headlight_manual := false
+var _car_l_pressed_prev := false
+var _car_headlight_last_night := false
 var _hud_prompt_timer: float = 0.0
 var _minimap_marker_timer: float = 0.0
 var _bike_cam_yaw: float = 0.0
@@ -123,6 +131,10 @@ func _ready() -> void:
 	var t_pw := Time.get_ticks_usec()
 	if streamer and streamer.cell_builder and streamer.cell_builder.has_method("prewarm_downtown_meshes"):
 		streamer.cell_builder.prewarm_downtown_meshes()
+	# Stutter fix: warm every cell's lazy assets at startup (all districts),
+	# not just Downtown, so first builds during driving stay cheap.
+	if streamer and streamer.cell_builder and streamer.cell_builder.has_method("prewarm_all_cells"):
+		streamer.cell_builder.prewarm_all_cells(streamer.grid_data)
 	prewarm_ms = float(Time.get_ticks_usec() - t_pw) / 1000.0
 	if hero and hero.camera:
 		hero.camera.far = 1400.0
@@ -361,6 +373,28 @@ func _process(_delta: float) -> void:
 		if bike and bike.has_method("set_headlight_enabled"):
 			if bike.headlight_on != night_now and not Input.is_key_pressed(KEY_L):
 				bike.set_headlight_enabled(night_now)
+		# Car headlight auto-sync (mirrors the bike): the player's active car
+		# gets LOW beam at night and OFF at dawn. A fresh L press latches a
+		# manual override for this night/day; the latch clears when the
+		# active car changes or night/day flips, so the auto-sync re-arms.
+		var _active_car: Node = null
+		if hero_state and hero_state.state == HeroStateControllerScript.HeroState.ON_CAR and is_instance_valid(hero_state.active_car):
+			_active_car = hero_state.active_car
+		if _active_car != _car_headlight_car:
+			_car_headlight_car = _active_car
+			_car_headlight_manual = false
+		if _active_car != null and _active_car.has_method("set_headlight_mode"):
+			var _l_now := Input.is_key_pressed(KEY_L)
+			if _l_now and not _car_l_pressed_prev:
+				_car_headlight_manual = true
+			_car_l_pressed_prev = _l_now
+			if not _car_headlight_manual:
+				var _want := 1 if night_now else 0
+				if int(_active_car.get("headlight_mode")) != _want:
+					_active_car.call("set_headlight_mode", _want)
+		if night_now != _car_headlight_last_night:
+			_car_headlight_last_night = night_now
+			_car_headlight_manual = false
 		var rain_int: int = 1 if rain_now else 0
 		if rain_int != _last_rain_state:
 			_last_rain_state = rain_int
