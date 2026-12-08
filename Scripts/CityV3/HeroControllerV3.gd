@@ -20,6 +20,19 @@ enum JumpPhase {
 @export var gravity: float = 20.0
 @export var turn_speed: float = 10.0
 
+# Locomotion sync (Phase 6): measured native ground speeds of the in-place
+# Mixamo clips (hero_audit.md §2.3 — Walk ≈1.70 m/s, Run ≈2.27 m/s).
+# Playback scale = actual horizontal speed / native clip speed, so the
+# feet track the ground instead of skating. Gameplay speeds are unchanged.
+const WALK_CLIP_NATIVE_SPEED := 1.70
+const RUN_CLIP_NATIVE_SPEED := 2.27
+const WALK_SCALE_MIN := 0.60
+const WALK_SCALE_MAX := 2.05 # full sync at the 3.4 m/s walk speed (2.00)
+const RUN_SCALE_MIN := 0.60
+const RUN_SCALE_MAX := 2.60 # capped: full sync at 7.4 m/s would need 3.26x
+							# (~8.9 steps/s on this clip — mechanically absurd);
+							# residual slide at top speed ≈20% (was ≈68%)
+
 var model_root: Node3D
 var camera_pivot: Node3D
 var spring_arm: SpringArm3D
@@ -274,13 +287,13 @@ func _update_locomotion_and_jump_pose(delta: float) -> void:
 	if horiz_spd > walk_speed + 1.1:
 		target_anim = "Run"
 		if _anim_player:
-			_anim_player.speed_scale = clampf(horiz_spd / 7.2, 0.82, 1.35)
+			_anim_player.speed_scale = clampf(horiz_spd / RUN_CLIP_NATIVE_SPEED, RUN_SCALE_MIN, RUN_SCALE_MAX)
 		if model_root:
 			model_root.rotation.z = lerpf(model_root.rotation.z, 0.0, clampf(8.0 * delta, 0.0, 1.0))
 	elif horiz_spd > 0.35:
 		target_anim = "Walk"
 		if _anim_player:
-			_anim_player.speed_scale = clampf(horiz_spd / 3.3, 0.78, 1.30)
+			_anim_player.speed_scale = clampf(horiz_spd / WALK_CLIP_NATIVE_SPEED, WALK_SCALE_MIN, WALK_SCALE_MAX)
 		if model_root:
 			model_root.rotation.z = lerpf(model_root.rotation.z, 0.0, clampf(8.0 * delta, 0.0, 1.0))
 	else:
