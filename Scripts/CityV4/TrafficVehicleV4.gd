@@ -224,8 +224,6 @@ func eject_npc_driver() -> String:
 	return reaction
 
 func ensure_cockpit_built() -> void:
-	# COCKPIT_TEST_BUILD: cockpit disabled to bisect Ashraf's car-only stutter on HD 620. Revert after the test.
-	return
 	if is_motorcycle:
 		return
 	if not _cockpit.is_empty() and _cockpit_cat == vehicle_category and is_instance_valid(_cockpit.get("rig")):
@@ -823,6 +821,9 @@ func _physics_process_player(delta: float) -> void:
 	else:
 		if global_position.y <= 0.02:
 			global_position.y = 0.02
+			# Direct transform write on a physics body: declare the teleport so
+			# physics interpolation (if ever enabled) does not smear/shake.
+			reset_physics_interpolation()
 			velocity.y = maxf(velocity.y, 0.0)
 		else:
 			velocity.y -= 20.0 * delta
@@ -833,6 +834,7 @@ func _physics_process_player(delta: float) -> void:
 	move_and_slide()
 	if global_position.y < 0.0:
 		global_position.y = 0.0
+		reset_physics_interpolation() # teleport guard, as above
 	if is_on_wall() and absf(current_speed) > 3.0:
 		current_speed *= 0.40
 	_spin_wheels(delta)
