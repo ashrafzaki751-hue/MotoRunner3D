@@ -496,6 +496,14 @@ func build_cell(cell: CityGridData.CellData, world_center: Vector3, grid_data: C
 	var st_red := _begin_st()
 	var st_bark := _begin_st()
 	var st_leaf := _begin_st()
+	# Prime the foliage batch with a vertex colour BEFORE its first vertex.
+	# Phase-5 species tint via set_color() mid-build, but SurfaceTool locks
+	# the vertex format from the first vertex added: if a species-0 card (or
+	# a shrub tuft) lands first, the format has no ARRAY_FORMAT_COLOR and
+	# every later set_color() errors out and is dropped, so species 1-3 lose
+	# their tint. White is exactly the no-colour-array shader default, so
+	# species 0 renders bit-identically and the tints now apply everywhere.
+	st_leaf.set_color(Color.WHITE)
 	var st_palm := _begin_st()
 	var st_wood := _begin_st()
 	var st_c_red := _begin_st()
@@ -3198,8 +3206,18 @@ func _add_box_xf(st: SurfaceTool, xf: Transform3D, local_center: Vector3, size: 
 		var p1: Vector3 = xf * (local_center + f[2])
 		var p2: Vector3 = xf * (local_center + f[3])
 		var p3: Vector3 = xf * (local_center + f[4])
-		st.add_vertex(p0); st.add_vertex(p2); st.add_vertex(p1)
-		st.add_vertex(p0); st.add_vertex(p3); st.add_vertex(p2)
+		# Dummy UVs on every vertex: this helper shares batch SurfaceTools
+		# with the textured helpers, and SurfaceTool locks the vertex format
+		# from the first vertex — a UV-less first vertex makes every later
+		# set_uv() fail (ARRAY_FORMAT_TEX_UV) and strips the committed
+		# surface's whole UV array. (0,0) is the same texel a UV-less
+		# surface samples by default, so untextured batches render as before.
+		st.set_uv(Vector2.ZERO); st.add_vertex(p0)
+		st.set_uv(Vector2.ZERO); st.add_vertex(p2)
+		st.set_uv(Vector2.ZERO); st.add_vertex(p1)
+		st.set_uv(Vector2.ZERO); st.add_vertex(p0)
+		st.set_uv(Vector2.ZERO); st.add_vertex(p3)
+		st.set_uv(Vector2.ZERO); st.add_vertex(p2)
 
 func _add_textured_box_xf(st: SurfaceTool, xf: Transform3D, local_center: Vector3, size: Vector3) -> void:
 	var hx := size.x * 0.5; var hy := size.y * 0.5; var hz := size.z * 0.5
@@ -3241,12 +3259,15 @@ func _add_tapered_cylinder(st: SurfaceTool, base_pos: Vector3, r_bot: float, r_t
 			st.set_uv(Vector2(float(i) / float(sides), 0.0)); st.add_vertex(t0)
 			st.set_uv(Vector2(float(i + 1) / float(sides), 0.0)); st.add_vertex(t1)
 		else:
-			st.add_vertex(b0)
-			st.add_vertex(t1)
-			st.add_vertex(b1)
-			st.add_vertex(b0)
-			st.add_vertex(t0)
-			st.add_vertex(t1)
+			# Dummy UVs for the same shared-SurfaceTool format reason as
+			# _add_box_xf: with_uv=false must not lock the batch format
+			# without ARRAY_FORMAT_TEX_UV for later textured helpers.
+			st.set_uv(Vector2.ZERO); st.add_vertex(b0)
+			st.set_uv(Vector2.ZERO); st.add_vertex(t1)
+			st.set_uv(Vector2.ZERO); st.add_vertex(b1)
+			st.set_uv(Vector2.ZERO); st.add_vertex(b0)
+			st.set_uv(Vector2.ZERO); st.add_vertex(t0)
+			st.set_uv(Vector2.ZERO); st.add_vertex(t1)
 
 func _add_textured_flat_quad(st: SurfaceTool, center: Vector3, w: float, l: float, rot_y: float) -> void:
 	var b := Basis(Vector3.UP, deg_to_rad(rot_y))
@@ -3285,8 +3306,13 @@ func _add_flat_quad(st: SurfaceTool, center: Vector3, w: float, l: float, rot_y:
 	var p2 := center + b * Vector3(hw, 0.0, -hl)
 	var p3 := center + b * Vector3(-hw, 0.0, -hl)
 	st.set_normal(Vector3.UP)
-	st.add_vertex(p0); st.add_vertex(p2); st.add_vertex(p1)
-	st.add_vertex(p0); st.add_vertex(p3); st.add_vertex(p2)
+	# Dummy UVs for the same shared-SurfaceTool format reason as _add_box_xf.
+	st.set_uv(Vector2.ZERO); st.add_vertex(p0)
+	st.set_uv(Vector2.ZERO); st.add_vertex(p2)
+	st.set_uv(Vector2.ZERO); st.add_vertex(p1)
+	st.set_uv(Vector2.ZERO); st.add_vertex(p0)
+	st.set_uv(Vector2.ZERO); st.add_vertex(p3)
+	st.set_uv(Vector2.ZERO); st.add_vertex(p2)
 
 func _add_textured_flat_quad_uv(st: SurfaceTool, xf: Transform3D, local_center: Vector3, size: Vector2, uv_rect: Rect2, normal: Vector3 = Vector3.UP) -> void:
 	var hw := size.x * 0.5; var hh := size.y * 0.5
