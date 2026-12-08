@@ -51,6 +51,12 @@ var auto_throttle: float = 0.0
 var auto_steer: float = 0.0
 var auto_brake: bool = false
 
+# Round 5 (bike-identical grounding): pre-hijack ground state, saved on
+# enter_player_control() and restored on exit_player_control().
+var _snap_len_before_player: float = -1.0 # -1 = not currently saved
+var _model_y_before_player: float = 0.0
+var _last_grounded_y: float = 0.0
+
 # Interior Cockpit & Interactive Vehicle Functions
 var _cockpit: Dictionary = {}
 var _cockpit_cat: String = ""
@@ -348,6 +354,25 @@ func enter_player_control() -> void:
 	engine_on = true
 	current_speed = 0.0
 	velocity = Vector3.ZERO
+	# Round 5: ground the player-driven car exactly like the bike
+	# (BikeControllerV2 sets floor_snap_length = 0.35 in _ready). The
+	# engine-default 0.1 never registered is_on_floor() under the old
+	# floor-ray spring (round 4 measured on_floor = 0.000 for a whole
+	# drive). Guarded by the sentinel so a re-enter without an exit
+	# cannot stack the model offset twice.
+	if _snap_len_before_player < 0.0:
+		_snap_len_before_player = floor_snap_length
+		floor_snap_length = 0.35
+		if model_root:
+			# The collider's bottom edge floats +0.05 above the body
+			# origin (shape centre = col_h/2 + 0.05), so grounded rest
+			# settles the origin ~0.05 lower than the old hover pose.
+			# Lift the visual model by the same offset: the exterior
+			# (wheels) keeps its exact pre-change world height while
+			# the physics origin carries the settle.
+			_model_y_before_player = model_root.position.y
+			model_root.position.y = _model_y_before_player + 0.05
+	_last_grounded_y = global_position.y
 	ensure_cockpit_built()
 	set_door_open_amount(0.0)
 
@@ -355,6 +380,14 @@ func exit_player_control() -> void:
 	is_player_controlled = false
 	is_parked_empty = true
 	has_npc_driver = false
+	# Round 5: restore pre-hijack ground state (see enter_player_control).
+	# Note: the traffic manager never recycles a parked_empty vehicle
+	# back into AI traffic, so this is hygiene for re-hijack cycles.
+	if _snap_len_before_player >= 0.0:
+		floor_snap_length = _snap_len_before_player
+		_snap_len_before_player = -1.0
+		if model_root:
+			model_root.position.y = _model_y_before_player
 	use_auto_input = false
 	auto_throttle = 0.0
 	auto_steer = 0.0
@@ -815,25 +848,34 @@ func _physics_process_player(delta: float) -> void:
 	var fwd := -global_transform.basis.z
 	velocity.x = fwd.x * current_speed
 	velocity.z = fwd.z * current_speed
-	if floor_ray and floor_ray.is_colliding():
-		var hit_y := floor_ray.get_collision_point().y
-		velocity.y = (hit_y - global_position.y) * 12.0
+	# Round 5: bike-identical ground model (BikeControllerV2) — gravity
+	# while airborne, a small constant -0.1 while on the floor, with
+	# floor_snap_length = 0.35 set in enter_player_control(). This
+	# replaces the floor-ray spring (velocity.y = (hit_y - y) * 12.0):
+	# the spring never produced floor contact (round 4: is_on_floor =
+	# 0.000 over a full drive, body hovering at y = 0), so every floor
+	# query saw the driven car as permanently airborne. The ray is no
+	# longer used in the player branch at all — no ramp case needs it:
+	# move_and_slide + snap handles slopes up to floor_max_angle (45°)
+	# exactly as it does for the bike in the same world. The AI branch
+	# keeps its own ray following for waypoint heights (ramps/bridges)
+	# and is untouched.
+	if not is_on_floor():
+		velocity.y -= 20.0 * delta
 	else:
-		if global_position.y <= 0.02:
-			global_position.y = 0.02
-			# Direct transform write on a physics body: declare the teleport so
-			# physics interpolation (if ever enabled) does not smear/shake.
-			reset_physics_interpolation()
-			velocity.y = maxf(velocity.y, 0.0)
-		else:
-			velocity.y -= 20.0 * delta
+		velocity.y = -0.1
+		_last_grounded_y = global_position.y
 
 	if _brake_lights and is_instance_valid(_brake_lights):
 		_brake_lights.visible = braking or (throttle < -0.1 and current_speed > 0.5)
 
 	move_and_slide()
-	if global_position.y < 0.0:
-		global_position.y = 0.0
+	# Round 5: fall-through safety ONLY (void / missing floor). The old
+	# post-move clamp (y < 0 -> y = 0) would fight the grounded rest
+	# pose, whose origin now sits at ~-0.05 on flat ground.
+	if global_position.y < -5.0:
+		global_position.y = _last_grounded_y
+		velocity.y = 0.0
 		reset_physics_interpolation() # teleport guard, as above
 	if is_on_wall() and absf(current_speed) > 3.0:
 		current_speed *= 0.40
