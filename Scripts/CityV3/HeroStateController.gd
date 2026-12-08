@@ -35,6 +35,7 @@ var seat_anchor: Marker3D
 var mount_area: Area3D
 var active_car: TrafficVehicleV4 = null
 var car_cam: Camera3D = null
+var car_seat_anchor: Marker3D = null
 var _hijack_car: TrafficVehicleV4 = null
 var _hijack_timer: float = 0.0
 var _hijack_ejected: bool = false
@@ -71,6 +72,13 @@ func _ready() -> void:
 	car_cam.name = "CarChaseCamera"
 	car_cam.far = 1400.0
 	add_child(car_cam)
+
+	# Round 6: anchor used to seat the (now visible) driver in a car —
+	# set_seated_mode(true, anchor) is the path that pauses the hero's
+	# AnimationPlayer and applies a seated bone pose.
+	car_seat_anchor = Marker3D.new()
+	car_seat_anchor.name = "CarSeatAnchor"
+	add_child(car_seat_anchor)
 
 	_setup_bike_anchors()
 	_apply_state(HeroState.ON_FOOT)
@@ -111,7 +119,7 @@ func _physics_process(delta: float) -> void:
 	elif state == HeroState.ON_BOAT and hero != null and boat != null and "seat_anchor" in boat and boat.seat_anchor != null:
 		hero.global_transform = boat.seat_anchor.global_transform
 	elif state == HeroState.ON_CAR and hero != null and is_instance_valid(active_car):
-		hero.global_position = active_car.get_seat_world_pos()
+		hero.global_position = active_car.get_driver_pose_world_pos()
 		hero.rotation.y = active_car.rotation.y
 		_update_car_camera(delta)
 	elif state == HeroState.ENTERING_CAR:
@@ -131,6 +139,15 @@ func _process(_delta: float) -> void:
 	elif state == HeroState.ON_BOAT and boat and "seat_anchor" in boat and boat.seat_anchor:
 		hero.global_transform = boat.seat_anchor.global_transform
 	elif state == HeroState.ON_CAR and is_instance_valid(active_car) and car_cam:
+		# Round 6: pin the visible driver to the seat at RENDER rate
+		# as well (same glue pattern as bike/scooter/boat above). The
+		# physics-rate glue in _physics_process runs before the car's
+		# own physics step, so at speed the driver would trail the
+		# seat by one physics tick of travel (~0.55 m at 33 m/s); this
+		# pass runs after the tick and pins him exactly.
+		if hero != null:
+			hero.global_position = active_car.get_driver_pose_world_pos()
+			hero.rotation.y = active_car.rotation.y
 		# Only the V-key camera toggle is polled at render rate. Camera
 		# POSITIONING moved to _update_car_camera(), driven from
 		# _physics_process — see the round-3 stutter note there.
@@ -294,6 +311,12 @@ func try_begin_car_enter() -> bool:
 	_hijack_car = car
 	_hijack_timer = 0.0
 	_hijack_ejected = false
+	# Round 6: reserve the car for the whole enter sequence. Until
+	# enter_player_control() runs (~0.74 s), is_player_controlled is
+	# still false and the traffic manager could recycle/despawn this
+	# exact car mid-sequence (its lifecycle now skips reserved cars,
+	# and the car itself holds still instead of driving its route).
+	car.is_hijack_reserved = true
 	car.current_speed = 0.0
 	hero.control_enabled = false
 	state = HeroState.ENTERING_CAR
@@ -301,6 +324,8 @@ func try_begin_car_enter() -> bool:
 
 func _step_hijack_sequence(delta: float) -> void:
 	if not is_instance_valid(_hijack_car) or hero == null:
+		if is_instance_valid(_hijack_car):
+			_hijack_car.is_hijack_reserved = false
 		_hijack_car = null
 		_apply_state(HeroState.ON_FOOT)
 		return
@@ -340,8 +365,11 @@ func _step_hijack_sequence(delta: float) -> void:
 		return
 
 	if _hijack_timer < 0.74:
-		# Phase 3: Swing door shut & place hands on steering wheel
+		# Phase 3: Swing door shut & place hands on steering wheel.
+		# Round 6: ease the hero down from the standing seat point to
+		# the seated driver pose point (pelvis onto the cushion).
 		_hijack_car.set_door_open_amount(1.0 - (_hijack_timer - 0.56) / 0.18)
+		hero.global_position = hero.global_position.lerp(_hijack_car.get_driver_pose_world_pos(), clampf(10.0 * delta, 0.0, 1.0))
 		if hero.has_method("set_action_pose"):
 			hero.set_action_pose("driving", 0.25)
 		return
@@ -356,6 +384,10 @@ func _step_hijack_sequence(delta: float) -> void:
 
 func toggle_car_camera() -> bool:
 	car_interior_cam = not car_interior_cam
+	# Round 6: the driver is visible in chase view and hidden only in
+	# interior view (the camera sits at his eye point there).
+	if hero != null and state == HeroState.ON_CAR:
+		hero.visible = not car_interior_cam
 	if car_cam and is_instance_valid(active_car):
 		if active_car.has_method("set_interior_cam_active"):
 			active_car.set_interior_cam_active(car_interior_cam)
@@ -381,7 +413,7 @@ func try_exit_car() -> bool:
 	active_car.current_speed = 0.0
 	active_car.velocity = Vector3.ZERO
 	hero.visible = true
-	hero.global_position = active_car.get_seat_world_pos()
+	hero.global_position = active_car.get_driver_pose_world_pos()
 	state = HeroState.EXITING_CAR
 	return true
 
@@ -531,7 +563,23 @@ func _apply_state(new_state: int) -> void:
 		boat.enter_player_control()
 		if "chase_cam" in boat and boat.chase_cam: boat.chase_cam.current = true
 	elif state == HeroState.ON_CAR:
-		hero.visible = false; hero.control_enabled = false; hero.set_seated_mode(true)
+		# Round 6: the driver is VISIBLE in the car (he was hard-hidden
+		# here before — Ashraf: "why don't I see the driver inside the
+		# car"). He is seated via the anchor path (pauses his
+		# AnimationPlayer) plus the car-specific seated pose, glued to
+		# TrafficVehicleV4.get_driver_pose_world_pos() every physics
+		# tick so his pelvis rests on the cushion and his head clears
+		# the roof. Hidden ONLY in interior camera mode, where the
+		# camera sits at his eye point — see toggle_car_camera().
+		hero.visible = not car_interior_cam
+		hero.control_enabled = false
+		if car_seat_anchor != null and is_instance_valid(active_car):
+			car_seat_anchor.global_transform = Transform3D(Basis(Vector3.UP, active_car.rotation.y), active_car.get_driver_pose_world_pos())
+			hero.set_seated_mode(true, car_seat_anchor)
+			if hero.has_method("apply_car_seated_pose"):
+				hero.apply_car_seated_pose()
+		else:
+			hero.set_seated_mode(true)
 		if hero.camera: hero.camera.current = false
 		if car_cam and is_instance_valid(active_car):
 			if active_car.has_method("set_interior_cam_active"):

@@ -408,6 +408,38 @@ func _apply_seated_pose(seated: bool) -> void:
 	_rotate_bone_local("LeftForeArm", Vector3(0.38, 0.0, 0.0))
 	_rotate_bone_local("RightForeArm", Vector3(0.38, 0.0, 0.0))
 
+## Round 6: car-driver seated pose. The generic seated pose above is
+## a sport-bike crouch (knees splayed to straddle a tank) — wrong
+## inside a car. This variant: thighs forward together, shins down
+## toward the pedals, modest torso lean, hands forward to the steering
+## wheel. Applied once on car entry (after set_seated_mode(true,
+## anchor) pauses the AnimationPlayer); the bone poses persist for
+## the whole drive because hero physics is gated off while seated.
+## Torso lean is kept close to the bike pose so the head stays at
+## ~1.69 m above the hero origin — with the seat glue offset in
+## TrafficVehicleV4.get_driver_pose_world_pos() the driver's head
+## clears even the lowest roof (sports, 1.205 m) with margin.
+func apply_car_seated_pose() -> void:
+	if _skeleton == null:
+		return
+	_skeleton.reset_bone_poses()
+	_rotate_bone_local("Hips", Vector3(0.10, 0.0, 0.0))
+	_rotate_bone_local("Spine", Vector3(0.26, 0.0, 0.0))
+	_rotate_bone_local("Spine1", Vector3(0.18, 0.0, 0.0))
+	_rotate_bone_local("Head", Vector3(-0.30, 0.0, 0.0))
+	# Thighs forward together (no straddle), shins down to the pedals
+	_rotate_bone_local("LeftUpLeg", Vector3(1.02, 0.0, 0.06))
+	_rotate_bone_local("RightUpLeg", Vector3(1.02, 0.0, -0.06))
+	_rotate_bone_local("LeftLeg", Vector3(-1.12, 0.0, 0.0))
+	_rotate_bone_local("RightLeg", Vector3(-1.12, 0.0, 0.0))
+	_rotate_bone_local("LeftFoot", Vector3(0.20, 0.0, 0.0))
+	_rotate_bone_local("RightFoot", Vector3(0.20, 0.0, 0.0))
+	# Arms forward and slightly down to the steering wheel
+	_rotate_bone_local("LeftArm", Vector3(0.55, 0.30, 0.30))
+	_rotate_bone_local("RightArm", Vector3(0.55, -0.30, -0.30))
+	_rotate_bone_local("LeftForeArm", Vector3(0.38, 0.0, 0.0))
+	_rotate_bone_local("RightForeArm", Vector3(0.38, 0.0, 0.0))
+
 func _rotate_bone_local(bone_name: String, euler_rad: Vector3) -> void:
 	var idx := _skeleton.find_bone(bone_name)
 	if idx < 0:
