@@ -94,12 +94,12 @@ func set_rain_wetness(is_rain: bool) -> void:
 
 func _init_materials() -> void:
 	_asphalt_mat = StandardMaterial3D.new()
-	_asphalt_mat.albedo_texture = load("res://Assets/CityV2/Textures/city_asphalt_albedo.png")
+	_asphalt_mat.albedo_texture = load("res://Assets/City/Realistic/asphalt_albedo.png")
 	_asphalt_mat.albedo_color = Color(0.80, 0.82, 0.85)
 	_asphalt_mat.normal_enabled = true
-	_asphalt_mat.normal_texture = load("res://Assets/CityV2/Textures/city_asphalt_normal.png")
+	_asphalt_mat.normal_texture = load("res://Assets/City/Realistic/asphalt_normal.png")
 	_asphalt_mat.normal_scale = 0.85
-	_asphalt_mat.roughness_texture = load("res://Assets/CityV2/Textures/city_asphalt_roughness.png")
+	_asphalt_mat.roughness_texture = load("res://Assets/City/Realistic/asphalt_roughness.png")
 	_asphalt_mat.roughness = 0.88
 	_asphalt_mat.metallic_specular = 0.22
 	_asphalt_mat.uv1_scale = Vector3(14.0, 14.0, 1.0)
@@ -108,7 +108,7 @@ func _init_materials() -> void:
 	_sidewalk_mat.albedo_texture = load("res://Assets/CityV2/Textures/city_sidewalk_albedo.png")
 	_sidewalk_mat.albedo_color = Color(0.90, 0.90, 0.88)
 	_sidewalk_mat.normal_enabled = true
-	_sidewalk_mat.normal_texture = load("res://Assets/CityV2/Textures/city_sidewalk_normal.png")
+	_sidewalk_mat.normal_texture = load("res://Assets/City/Realistic/sidewalk_normal.png")
 	_sidewalk_mat.normal_scale = 0.80
 	_sidewalk_mat.roughness = 0.86
 	_sidewalk_mat.metallic_specular = 0.20
@@ -128,63 +128,63 @@ func _init_materials() -> void:
 
 	# --- Luxury Skyline Materials (Task 17.1 + 17.2.3 realistic daytime reflection) ---
 	_luxury_glass_mat = StandardMaterial3D.new()
-	_luxury_glass_mat.albedo_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_albedo.png")
+	_luxury_glass_mat.albedo_texture = load("res://Assets/City/Realistic/facade_atlas_albedo.png")
 	_luxury_glass_mat.albedo_color = Color(0.62, 0.80, 0.96)  # Crisp sapphire glass
 	_luxury_glass_mat.normal_enabled = true
-	_luxury_glass_mat.normal_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_normal.png")
+	_luxury_glass_mat.normal_texture = load("res://Assets/City/Realistic/facade_atlas_normal.png")
 	_luxury_glass_mat.normal_scale = 0.65
 	_luxury_glass_mat.metallic = 0.84
 	_luxury_glass_mat.roughness = 0.11
 	_luxury_glass_mat.emission_enabled = true
-	_luxury_glass_mat.emission_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_emission.png")
+	_luxury_glass_mat.emission_texture = load("res://Assets/City/Realistic/facade_atlas_emission.png")
 	_luxury_glass_mat.emission_energy_multiplier = 0.22
 
 	_glass_emerald_mat = StandardMaterial3D.new()
-	_glass_emerald_mat.albedo_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_albedo.png")
+	_glass_emerald_mat.albedo_texture = load("res://Assets/City/Realistic/facade_atlas_albedo.png")
 	_glass_emerald_mat.albedo_color = Color(0.56, 0.84, 0.78)  # Coastal emerald glass
 	_glass_emerald_mat.normal_enabled = true
-	_glass_emerald_mat.normal_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_normal.png")
+	_glass_emerald_mat.normal_texture = load("res://Assets/City/Realistic/facade_atlas_normal.png")
 	_glass_emerald_mat.normal_scale = 0.65
 	_glass_emerald_mat.metallic = 0.80
 	_glass_emerald_mat.roughness = 0.13
 	_glass_emerald_mat.emission_enabled = true
-	_glass_emerald_mat.emission_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_emission.png")
+	_glass_emerald_mat.emission_texture = load("res://Assets/City/Realistic/facade_atlas_emission.png")
 	_glass_emerald_mat.emission_energy_multiplier = 0.18
 
 	_stone_travertine_tower_mat = StandardMaterial3D.new()
-	_stone_travertine_tower_mat.albedo_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_albedo.png")
+	_stone_travertine_tower_mat.albedo_texture = load("res://Assets/City/Realistic/facade_atlas_albedo.png")
 	_stone_travertine_tower_mat.albedo_color = Color(0.96, 0.88, 0.74)  # Warm Egyptian limestone / travertine
 	_stone_travertine_tower_mat.normal_enabled = true
-	_stone_travertine_tower_mat.normal_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_normal.png")
+	_stone_travertine_tower_mat.normal_texture = load("res://Assets/City/Realistic/facade_atlas_normal.png")
 	_stone_travertine_tower_mat.normal_scale = 0.85
 	_stone_travertine_tower_mat.metallic = 0.16
 	_stone_travertine_tower_mat.roughness = 0.56
 	_stone_travertine_tower_mat.emission_enabled = true
-	_stone_travertine_tower_mat.emission_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_emission.png")
+	_stone_travertine_tower_mat.emission_texture = load("res://Assets/City/Realistic/facade_atlas_emission.png")
 	_stone_travertine_tower_mat.emission_energy_multiplier = 0.16
 
 	_platinum_silver_mat = StandardMaterial3D.new()
-	_platinum_silver_mat.albedo_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_albedo.png")
+	_platinum_silver_mat.albedo_texture = load("res://Assets/City/Realistic/facade_atlas_albedo.png")
 	_platinum_silver_mat.albedo_color = Color(0.86, 0.88, 0.92)  # Platinum silver curtain wall
 	_platinum_silver_mat.normal_enabled = true
-	_platinum_silver_mat.normal_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_normal.png")
+	_platinum_silver_mat.normal_texture = load("res://Assets/City/Realistic/facade_atlas_normal.png")
 	_platinum_silver_mat.normal_scale = 0.70
 	_platinum_silver_mat.metallic = 0.76
 	_platinum_silver_mat.roughness = 0.16
 	_platinum_silver_mat.emission_enabled = true
-	_platinum_silver_mat.emission_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_emission.png")
+	_platinum_silver_mat.emission_texture = load("res://Assets/City/Realistic/facade_atlas_emission.png")
 	_platinum_silver_mat.emission_energy_multiplier = 0.18
 
 	_warm_terracotta_mat = StandardMaterial3D.new()
-	_warm_terracotta_mat.albedo_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_albedo.png")
+	_warm_terracotta_mat.albedo_texture = load("res://Assets/City/Realistic/facade_atlas_albedo.png")
 	_warm_terracotta_mat.albedo_color = Color(0.92, 0.78, 0.68)  # Mediterranean terracotta/sandstone
 	_warm_terracotta_mat.normal_enabled = true
-	_warm_terracotta_mat.normal_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_normal.png")
+	_warm_terracotta_mat.normal_texture = load("res://Assets/City/Realistic/facade_atlas_normal.png")
 	_warm_terracotta_mat.normal_scale = 0.90
 	_warm_terracotta_mat.metallic = 0.12
 	_warm_terracotta_mat.roughness = 0.66
 	_warm_terracotta_mat.emission_enabled = true
-	_warm_terracotta_mat.emission_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_emission.png")
+	_warm_terracotta_mat.emission_texture = load("res://Assets/City/Realistic/facade_atlas_emission.png")
 	_warm_terracotta_mat.emission_energy_multiplier = 0.15
 
 	_luxury_crown_mat = StandardMaterial3D.new()
@@ -212,7 +212,7 @@ func _init_materials() -> void:
 	_concrete_mat.albedo_texture = load("res://Assets/CityV2/Textures/city_sidewalk_albedo.png")
 	_concrete_mat.albedo_color = Color(0.86, 0.86, 0.84)
 	_concrete_mat.normal_enabled = true
-	_concrete_mat.normal_texture = load("res://Assets/CityV2/Textures/city_sidewalk_normal.png")
+	_concrete_mat.normal_texture = load("res://Assets/City/Realistic/sidewalk_normal.png")
 	_concrete_mat.normal_scale = 0.65
 	_concrete_mat.roughness = 0.88
 	_concrete_mat.metallic_specular = 0.18
@@ -223,26 +223,26 @@ func _init_materials() -> void:
 	_tunnel_dark_mat.roughness = 0.92
 
 	_facade_mat = StandardMaterial3D.new()
-	_facade_mat.albedo_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_albedo.png")
+	_facade_mat.albedo_texture = load("res://Assets/City/Realistic/facade_atlas_albedo.png")
 	_facade_mat.normal_enabled = true
-	_facade_mat.normal_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_normal.png")
+	_facade_mat.normal_texture = load("res://Assets/City/Realistic/facade_atlas_normal.png")
 	_facade_mat.normal_scale = 0.9
-	_facade_mat.roughness_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_roughness.png")
+	_facade_mat.roughness_texture = load("res://Assets/City/Realistic/facade_atlas_roughness.png")
 	_facade_mat.metallic = 0.24
 	_facade_mat.emission_enabled = true
-	_facade_mat.emission_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_emission.png")
+	_facade_mat.emission_texture = load("res://Assets/City/Realistic/facade_atlas_emission.png")
 	_facade_mat.emission_energy_multiplier = 0.45
 
 	_glass_tower_mat = StandardMaterial3D.new()
-	_glass_tower_mat.albedo_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_albedo.png")
+	_glass_tower_mat.albedo_texture = load("res://Assets/City/Realistic/facade_atlas_albedo.png")
 	_glass_tower_mat.albedo_color = Color(0.80, 0.90, 0.98)
 	_glass_tower_mat.normal_enabled = true
-	_glass_tower_mat.normal_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_normal.png")
+	_glass_tower_mat.normal_texture = load("res://Assets/City/Realistic/facade_atlas_normal.png")
 	_glass_tower_mat.normal_scale = 0.75
 	_glass_tower_mat.metallic = 0.76
 	_glass_tower_mat.roughness = 0.15
 	_glass_tower_mat.emission_enabled = true
-	_glass_tower_mat.emission_texture = load("res://Assets/CityV2/Textures/city_facade_atlas_emission.png")
+	_glass_tower_mat.emission_texture = load("res://Assets/City/Realistic/facade_atlas_emission.png")
 	_glass_tower_mat.emission_energy_multiplier = 0.20
 
 	_signage_mat = StandardMaterial3D.new()
@@ -310,7 +310,7 @@ void vertex() {
 void fragment() {
 	vec4 tex = texture(albedo_tex, UV);
 	if (tex.a < 0.42) discard;
-	ALBEDO = tex.rgb * vec3(0.95, 1.05, 0.90);
+	ALBEDO = tex.rgb * COLOR.rgb * vec3(0.95, 1.05, 0.90);
 	ROUGHNESS = 0.78;
 }
 """
@@ -494,6 +494,11 @@ func build_cell(cell: CityGridData.CellData, world_center: Vector3, grid_data: C
 	if cell.road_mask != 0:
 		_batch_road_markings(cell, st_yellow, st_white, st_metal, st_concrete, st_green, st_red, st_curb, st_tactile, st_signs, st_manhole, st_hazard)
 
+	# Phase 4 (Streets System): pad-level groundworks — cross-band infill
+	# ending the asphalt "dip" between the quadrant pads, plus street-edge
+	# sidewalks for Suburbs_Coastal road cells (see _p4_street_groundworks).
+	_p4_street_groundworks(root, cell, st_concrete)
+
 	# Special Road Features: Bridges, Ramps, Tunnels, Roundabouts
 	match cell.feature:
 		CityGridData.RoadFeature.BRIDGE:
@@ -512,7 +517,7 @@ func build_cell(cell: CityGridData.CellData, world_center: Vector3, grid_data: C
 		CityGridData.District.FINANCIAL:
 			_populate_financial_quadrants(root, cell, quad_centers, st_metal, st_concrete, st_led, st_bark, st_leaf, st_roof_equip, st_luxury_crown, st_luxury_accent, st_luxury_spire, st_white, st_storefront, st_awning)
 		CityGridData.District.INDUSTRIAL:
-			_populate_industrial_quadrants(root, cell, quad_centers, st_metal, st_concrete, st_led, st_c_red, st_c_blue, st_c_green, st_roof_equip, st_wall_ac)
+			_populate_industrial_quadrants(root, cell, quad_centers, st_metal, st_concrete, st_led, st_c_red, st_c_blue, st_c_green, st_roof_equip, st_wall_ac, st_bark, st_leaf)
 		CityGridData.District.HIGHWAY:
 			_populate_highway_corridor(root, cell, st_concrete, st_metal, st_led, st_bark, st_leaf)
 		CityGridData.District.SUBURBS_COASTAL:
@@ -603,6 +608,33 @@ func _batch_road_markings(cell: CityGridData.CellData, st_y: SurfaceTool, st_w: 
 	if has_s: _append_arm_road_enhanced(st_y, st_w, st_manhole, Vector3(0.0, 0.015, arm_mid), 0.0, is_junc, cell.district)
 	if has_e: _append_arm_road_enhanced(st_y, st_w, st_manhole, Vector3(arm_mid, 0.015, 0.0), 90.0, is_junc, cell.district)
 	if has_w: _append_arm_road_enhanced(st_y, st_w, st_manhole, Vector3(-arm_mid, 0.015, 0.0), 90.0, is_junc, cell.district)
+
+	# Phase 4: centre-line continuity across the cell-centre band. The
+	# arm renderer covers |coord| 8..50 only, so through roads broke
+	# their double-yellow centre line (and the 10 m lane-dash pattern)
+	# at every cell centre, and corner centrelines stopped short of
+	# the bend. Fill the centre band for through pairs — STRAIGHT
+	# cells and the through direction of T-junctions (crossroads keep
+	# the standard open junction box) — and connect corner bends.
+	if cell.feature == CityGridData.RoadFeature.STRAIGHT or cell.feature == CityGridData.RoadFeature.T_JUNCTION:
+		if has_e and has_w:
+			for dx in [-0.18, 0.18]:
+				_add_flat_quad(st_y, Vector3(0.0, 0.015, dx), 0.15, 16.0, 90.0)
+			for cx in [-4.0, 4.0]:
+				for lx in [-3.65, 3.65]:
+					_add_flat_quad(st_w, Vector3(cx, 0.015, lx), 0.15, 3.5, 90.0)
+		if has_n and has_s:
+			for dx in [-0.18, 0.18]:
+				_add_flat_quad(st_y, Vector3(dx, 0.015, 0.0), 0.15, 16.0, 0.0)
+			for cz in [-4.0, 4.0]:
+				for lz in [-3.65, 3.65]:
+					_add_flat_quad(st_w, Vector3(lz, 0.015, cz), 0.15, 3.5, 0.0)
+	elif cell.feature == CityGridData.RoadFeature.CORNER:
+		var sn := -1.0 if has_n else 1.0
+		var se := 1.0 if has_e else -1.0
+		for o in [-0.18, 0.18]:
+			_add_flat_quad(st_y, Vector3(o, 0.015, sn * 4.0), 0.15, 8.0, 0.0)
+			_add_flat_quad(st_y, Vector3(se * 4.0, 0.015, o), 0.15, 8.0, 90.0)
 
 	# 2. 3D Beveled Curbs, Pedestrian Ramps & Hazard Corners
 	_batch_cell_curbs_and_ramps(cell, st_curb, st_tactile, st_hazard, is_junc)
@@ -754,6 +786,203 @@ func _add_sign_quad(st: SurfaceTool, xf: Transform3D, w: float, h: float, uv_rec
 
 func _is_ew_road(cell: CityGridData.CellData) -> bool:
 	return (cell.road_mask & (CityGridData.DIR_E | CityGridData.DIR_W)) != 0 and (cell.road_mask & (CityGridData.DIR_N | CityGridData.DIR_S)) == 0
+
+# ==============================================================================
+# PHASE 4 (STREETS SYSTEM) — GROUNDWORKS: cross-band infill + suburb sidewalks
+# ==============================================================================
+
+var _p4_grass_strip_mesh: ArrayMesh = null
+var _p4_infill_shapes: Dictionary = {}
+
+## Shared collider shape for one infill/sidewalk segment (cached per
+## size; shapes are shared across all cells, like the pad shapes).
+func _p4_get_infill_shape(size: Vector3) -> BoxShape3D:
+	var key := "%d,%d,%d" % [int(size.x * 10.0), int(size.y * 10.0), int(size.z * 10.0)]
+	if _p4_infill_shapes.has(key):
+		return _p4_infill_shapes[key]
+	var shp := BoxShape3D.new()
+	shp.size = size
+	_p4_infill_shapes[key] = shp
+	return shp
+
+## Emits a five-face box (no bottom — same winding/UV pattern as
+## _add_textured_box_xf) into a batch, with the TOP face's UVs
+## world-scaled for _concrete_mat (uv1_scale 6): one texture repeat
+## per 5.25 m, the density the quadrant pads show through
+## _sidewalk_mat (uv1_scale 8 over 0..1 BoxMesh UVs across 42 m).
+func _p4_append_paved_box(st: SurfaceTool, center: Vector3, size: Vector3) -> void:
+	var hx := size.x * 0.5; var hy := size.y * 0.5; var hz := size.z * 0.5
+	var u_span := size.x / 31.5
+	var v_span := size.z / 31.5
+	var faces := [
+		[Vector3(0,0,1),  Vector3(-hx,-hy, hz), Vector3( hx,-hy, hz), Vector3( hx, hy, hz), Vector3(-hx, hy, hz)],
+		[Vector3(0,0,-1), Vector3( hx,-hy,-hz), Vector3(-hx,-hy,-hz), Vector3(-hx, hy,-hz), Vector3( hx, hy,-hz)],
+		[Vector3(1,0,0),  Vector3( hx,-hy, hz), Vector3( hx,-hy,-hz), Vector3( hx, hy,-hz), Vector3( hx, hy, hz)],
+		[Vector3(-1,0,0), Vector3(-hx,-hy,-hz), Vector3(-hx,-hy, hz), Vector3(-hx, hy, hz), Vector3(-hx, hy,-hz)],
+		[Vector3(0,1,0),  Vector3(-hx, hy, hz), Vector3( hx, hy, hz), Vector3( hx, hy,-hz), Vector3(-hx, hy,-hz)]
+	]
+	for fi in range(faces.size()):
+		var f: Array = faces[fi]
+		st.set_normal(f[0])
+		var p0: Vector3 = center + f[1]
+		var p1: Vector3 = center + f[2]
+		var p2: Vector3 = center + f[3]
+		var p3: Vector3 = center + f[4]
+		if fi == 4:
+			st.set_uv(Vector2(0.0, v_span)); st.add_vertex(p0)
+			st.set_uv(Vector2(u_span, 0.0)); st.add_vertex(p2)
+			st.set_uv(Vector2(u_span, v_span)); st.add_vertex(p1)
+			st.set_uv(Vector2(0.0, v_span)); st.add_vertex(p0)
+			st.set_uv(Vector2(0.0, 0.0)); st.add_vertex(p3)
+			st.set_uv(Vector2(u_span, 0.0)); st.add_vertex(p2)
+		else:
+			st.set_uv(Vector2(0, 1)); st.add_vertex(p0)
+			st.set_uv(Vector2(1, 0)); st.add_vertex(p2)
+			st.set_uv(Vector2(1, 1)); st.add_vertex(p1)
+			st.set_uv(Vector2(0, 1)); st.add_vertex(p0)
+			st.set_uv(Vector2(0, 0)); st.add_vertex(p3)
+			st.set_uv(Vector2(1, 0)); st.add_vertex(p2)
+
+## Grass twin of the One-Street sidewalk strip mesh (42 x 0.22 x 16 m,
+## grass-pad height), built with the same face helper and UV
+## convention (0..1 across 42 m — the density the grass pads show
+## through _grass_mat). Fills the asphalt trench bands of
+## Suburbs_Coastal road cells so the lawns read at one level.
+func _p4_get_grass_strip_mesh() -> ArrayMesh:
+	if _p4_grass_strip_mesh != null:
+		return _p4_grass_strip_mesh
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var hx := 21.0
+	var hy := 0.11
+	var hz := 8.0
+	_fin_strip_face(st, Vector3.UP,
+		Vector3(-hx, hy, hz), Vector3(hx, hy, hz), Vector3(hx, hy, -hz), Vector3(-hx, hy, -hz),
+		Vector2(0.0, 0.0), Vector2(1.0, 0.0), Vector2(1.0, -16.0 / 42.0), Vector2(0.0, -16.0 / 42.0))
+	_fin_strip_face(st, Vector3(0, 0, 1),
+		Vector3(-hx, -hy, hz), Vector3(hx, -hy, hz), Vector3(hx, hy, hz), Vector3(-hx, hy, hz),
+		Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0))
+	_fin_strip_face(st, Vector3(0, 0, -1),
+		Vector3(hx, -hy, -hz), Vector3(-hx, -hy, -hz), Vector3(-hx, hy, -hz), Vector3(hx, hy, -hz),
+		Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0))
+	_fin_strip_face(st, Vector3(1, 0, 0),
+		Vector3(hx, -hy, hz), Vector3(hx, -hy, -hz), Vector3(hx, hy, -hz), Vector3(hx, hy, hz),
+		Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0))
+	_fin_strip_face(st, Vector3(-1, 0, 0),
+		Vector3(-hx, -hy, -hz), Vector3(-hx, -hy, hz), Vector3(-hx, hy, hz), Vector3(-hx, hy, -hz),
+		Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0))
+	_p4_grass_strip_mesh = st.commit()
+	return _p4_grass_strip_mesh
+
+## Phase 4 groundworks, called once per standard cell from build_cell:
+##  1. Cross-band infill. The four quadrant pads leave the cell-centre
+##     cross bands (16 m wide, between the pads) at base-asphalt
+##     height — the "dip" the One-Street pilot fixed for its two
+##     avenue cells. Every band whose direction carries NO road arm
+##     is raised to pad height: concrete (batched, zero extra draw
+##     calls) in the urban districts, grass strips in Suburbs_Coastal
+##     road cells (off-road suburb cells are grass throughout and
+##     have no dip). The One-Street pilot cells keep their own
+##     strips — their E/W bands are skipped here, never doubled.
+##  2. Suburbs street-edge sidewalks: a 3.1 m concrete strip along
+##     every road frontage of a Suburbs_Coastal road cell (quadrant
+##     segments + a centre segment where no perpendicular road
+##     crosses), so houses, shops and hotels front a sidewalk
+##     instead of the carriageway.
+## Highway cells (grass shoulders by design) and the special-feature
+## cells (bridge/ramp/tunnel/roundabout own their centre bands) are
+## excluded. Coastal-edge suburb cells skip the seaward side — the
+## promenade strip owns it (CoastalCellBuilder promenade pass).
+func _p4_street_groundworks(root: Node3D, cell: CityGridData.CellData, st_c: SurfaceTool) -> void:
+	if cell.district == CityGridData.District.HIGHWAY:
+		return
+	match cell.feature:
+		CityGridData.RoadFeature.BRIDGE, CityGridData.RoadFeature.RAMP_ENTRY, CityGridData.RoadFeature.TUNNEL, CityGridData.RoadFeature.ROUNDABOUT:
+			return
+	var has_n := (cell.road_mask & CityGridData.DIR_N) != 0
+	var has_s := (cell.road_mask & CityGridData.DIR_S) != 0
+	var has_e := (cell.road_mask & CityGridData.DIR_E) != 0
+	var has_w := (cell.road_mask & CityGridData.DIR_W) != 0
+	var is_suburb := cell.district == CityGridData.District.SUBURBS_COASTAL
+	var col_specs: Array = [] # entries: [position, shape size, rotate 90°]
+
+	# ---- 1. Cross-band infill (bands: 0=N, 1=S, 2=E, 3=W) ----
+	var band_missing := [not has_n, not has_s, not has_e, not has_w]
+	var band_pos := [Vector3(0.0, 0.12, -29.0), Vector3(0.0, 0.12, 29.0), Vector3(29.0, 0.12, 0.0), Vector3(-29.0, 0.12, 0.0)]
+	var band_ns := [true, true, false, false] # long axis runs along Z
+	for b in range(4):
+		if not band_missing[b]:
+			continue
+		if cell.gx == 15 and (cell.gz == 7 or cell.gz == 8) and b >= 2:
+			continue # One-Street pilot strips already fill these bands
+		if is_suburb and ((b == 0 and cell.gz == 0) or (b == 2 and cell.gx == 19)):
+			continue # seaward band belongs to the promenade/beach build
+		var pos: Vector3 = band_pos[b]
+		if is_suburb:
+			if cell.road_mask == 0:
+				continue # grass base throughout — no trench to fill
+			var strip := MeshInstance3D.new()
+			strip.name = "LawnInfillStrip"
+			strip.mesh = _p4_get_grass_strip_mesh()
+			strip.material_override = _grass_mat
+			strip.position = pos
+			if band_ns[b]:
+				strip.rotation_degrees.y = 90.0
+			root.add_child(strip)
+			col_specs.append([pos, Vector3(42.0, 0.22, 16.0), band_ns[b]])
+		else:
+			var size := Vector3(16.0, 0.24, 42.0) if band_ns[b] else Vector3(42.0, 0.24, 16.0)
+			_p4_append_paved_box(st_c, pos, size)
+			col_specs.append([pos, Vector3(42.0, 0.24, 16.0), band_ns[b]])
+
+	# ---- 2. Suburbs street-edge sidewalks ----
+	if is_suburb and cell.road_mask != 0:
+		if has_e or has_w:
+			for sz in [-1.0, 1.0]:
+				if sz < 0.0 and cell.gz == 0:
+					continue # promenade side
+				_p4_append_paved_box(st_c, Vector3(-29.0, 0.25, sz * 9.55), Vector3(42.0, 0.08, 3.1))
+				_p4_append_paved_box(st_c, Vector3(29.0, 0.25, sz * 9.55), Vector3(42.0, 0.08, 3.1))
+				if not has_n and not has_s:
+					_p4_append_paved_box(st_c, Vector3(0.0, 0.25, sz * 9.55), Vector3(16.0, 0.08, 3.1))
+					col_specs.append([Vector3(0.0, 0.24, sz * 9.55), Vector3(16.0, 0.10, 3.1), false])
+		if has_n or has_s:
+			var both := has_e or has_w
+			for sx in [-1.0, 1.0]:
+				if sx > 0.0 and cell.gx == 19:
+					continue # promenade side
+				if both:
+					# The E/W strips already cover the corner squares.
+					_p4_append_paved_box(st_c, Vector3(sx * 9.55, 0.25, -30.55), Vector3(3.1, 0.08, 38.9))
+					_p4_append_paved_box(st_c, Vector3(sx * 9.55, 0.25, 30.55), Vector3(3.1, 0.08, 38.9))
+				else:
+					_p4_append_paved_box(st_c, Vector3(sx * 9.55, 0.25, -29.0), Vector3(3.1, 0.08, 42.0))
+					_p4_append_paved_box(st_c, Vector3(sx * 9.55, 0.25, 29.0), Vector3(3.1, 0.08, 42.0))
+					_p4_append_paved_box(st_c, Vector3(sx * 9.55, 0.25, 0.0), Vector3(3.1, 0.08, 16.0))
+					col_specs.append([Vector3(sx * 9.55, 0.24, 0.0), Vector3(3.1, 0.10, 16.0), false])
+
+	# ---- Colliders: one pad-style body per cell ----
+	if not col_specs.is_empty():
+		var body := StaticBody3D.new()
+		body.name = "StreetInfillCol"
+		for spec in col_specs:
+			var col := CollisionShape3D.new()
+			col.shape = _p4_get_infill_shape(spec[1])
+			col.position = spec[0]
+			if bool(spec[2]):
+				col.rotation_degrees.y = 90.0
+			body.add_child(col)
+		root.add_child(body)
+
+## Phase 4: the road-side lot fence of a street-addressed suburb
+## house, emitted in the house frame (local +Z = street side) at the
+## legacy fence height, in three segments leaving openings where the
+## front walkway (local x 0, 4.2 m wide) and the garage driveway
+## (local x 7.2, 5.6 m wide) cross it.
+func _p4_front_fence(st_wd: SurfaceTool, v_xf: Transform3D) -> void:
+	_add_box_xf(st_wd, v_xf, Vector3(-10.65, 0.40, 17.5), Vector3(16.7, 0.85, 0.28))
+	_add_box_xf(st_wd, v_xf, Vector3(3.25, 0.40, 17.5), Vector3(1.9, 0.85, 0.28))
+	_add_box_xf(st_wd, v_xf, Vector3(14.6, 0.40, 17.5), Vector3(8.8, 0.85, 0.28))
 
 func _build_bridge_feature(root: Node3D, cell: CityGridData.CellData, st_c: SurfaceTool, st_m: SurfaceTool, st_y: SurfaceTool, st_w: SurfaceTool) -> void:
 	var rot_y := 90.0 if _is_ew_road(cell) else 0.0
@@ -1007,7 +1236,8 @@ func _populate_downtown_quadrants(root: Node3D, cell: CityGridData.CellData, qua
 		_append_streetlight(st_m, st_led, lamp_pos, lamp_rot, 7.5)
 
 		var tree_pos := Vector3(sx * (11.0 + rng.randf_range(-0.6, 0.6)), 0.24, sz * (15.5 + rng.randf_range(-1.5, 1.5)))
-		_append_broadleaf_tree(st_c, st_bark, st_leaf, tree_pos, rng.randf_range(0.9, 1.25), true)
+		# Phase 5: species variety per quadrant (hash pick, no rng draw).
+		_append_broadleaf_tree(st_c, st_bark, st_leaf, tree_pos, rng.randf_range(0.9, 1.25), true, _p5_species_pick(cell.gx, cell.gz, i, 501, [0, 1, 2, 3]))
 
 		if i % 2 == 0:
 			_append_bench(st_wd, st_m, Vector3(sx * 11.4, 0.24, sz * 21.5), 0.0 if sx < 0.0 else 180.0)
@@ -1140,13 +1370,14 @@ func _populate_financial_quadrants(root: Node3D, cell: CityGridData.CellData, qu
 
 		var lamp_pos := Vector3(sx * 9.4, 0.24, sz * 25.0)
 		_append_streetlight(st_m, st_led, lamp_pos, 0.0 if sx < 0.0 else 180.0, 9.0)
-		_append_broadleaf_tree(st_c, st_bark, st_leaf, Vector3(sx * 11.2, 0.24, sz * 14.0), 1.0, true)
+		# Phase 5: species + hash scale jitter at the same fixed position.
+		_append_broadleaf_tree(st_c, st_bark, st_leaf, Vector3(sx * 11.2, 0.24, sz * 14.0), 1.0 * _p5_scale_jitter(cell.gx, cell.gz, i, 602, 0.15), true, _p5_species_pick(cell.gx, cell.gz, i, 502, [0, 1, 3]))
 		if i % 2 == 0:
 			_append_bench(st_c, st_m, Vector3(sx * 11.4, 0.24, sz * 21.0), 0.0 if sx < 0.0 else 180.0)
 
 		# Luxury upgrade: add palm trees and planters near luxury towers + outer corner parking stops
 		if style_id >= 4:
-			_append_broadleaf_tree(st_c, st_bark, st_leaf, Vector3(sx * 20.0, 0.24, sz * 20.0), 0.8, true)
+			_append_broadleaf_tree(st_c, st_bark, st_leaf, Vector3(sx * 20.0, 0.24, sz * 20.0), 0.8 * _p5_scale_jitter(cell.gx, cell.gz, i, 603, 0.15), true, _p5_species_pick(cell.gx, cell.gz, i, 503, [0, 1, 3]))
 		var fin_park := Vector3(qpos.x + sx * 15.8, 0.24, qpos.z + sz * 15.8)
 		for fb in [-2.4, 2.4]:
 			_add_box_xf(st_c, Transform3D.IDENTITY, fin_park + Vector3(fb, 0.09, 0.0), Vector3(1.9, 0.14, 0.30))
@@ -1318,7 +1549,8 @@ func _fin_pilot_streetscape(st_w: SurfaceTool, st_m: SurfaceTool, st_c: SurfaceT
 	for bz in [-13.5, -4.5, 4.5, 13.5]:
 		_add_box_xf(st_m, Transform3D.IDENTITY, Vector3(qpos.x - sx * 20.6, 0.66, qpos.z + bz), Vector3(0.22, 0.84, 0.22))
 
-	_append_broadleaf_tree(st_c, st_bark, st_leaf, Vector3(qpos.x + sx * 17.5, 0.24, qpos.z - sz * 17.5), 0.9, true)
+	# Phase 5: species + small hash scale jitter; position unchanged.
+	_append_broadleaf_tree(st_c, st_bark, st_leaf, Vector3(qpos.x + sx * 17.5, 0.24, qpos.z - sz * 17.5), 0.9 * _p5_scale_jitter(cell.gx, cell.gz, i, 604, 0.12), true, _p5_species_pick(cell.gx, cell.gz, i, 504, [0, 1, 3]))
 
 	# One-street phase (avenue cells gx==15 only): an even ~25 m
 	# planter-tree rhythm along the avenue — the shared populate plants
@@ -1329,7 +1561,10 @@ func _fin_pilot_streetscape(st_w: SurfaceTool, st_m: SurfaceTool, st_c: SurfaceT
 	# B1: this block stays pilot-only — it composes the one-street
 	# showcase stretch and is not part of the generalised treatment.
 	if cell.gx == 15 and _fin_is_pilot_cell(cell.gx, cell.gz):
-		_append_broadleaf_tree(st_c, st_bark, st_leaf, Vector3(sx * 11.2, 0.24, sz * 39.0), 1.0, true)
+		# Phase 5: the ~25 m rhythm positions are untouched; species
+		# alternate round/legacy and scale breathes only ±10% so the
+		# avenue's even cadence survives.
+		_append_broadleaf_tree(st_c, st_bark, st_leaf, Vector3(sx * 11.2, 0.24, sz * 39.0), 1.0 * _p5_scale_jitter(cell.gx, cell.gz, i, 605, 0.10), true, _p5_species_pick(cell.gx, cell.gz, i, 505, [0, 1]))
 		if i % 2 == 1:
 			_append_bench(st_c, st_m, Vector3(sx * 11.4, 0.24, sz * 21.0), 0.0 if sx < 0.0 else 180.0)
 
@@ -1525,14 +1760,14 @@ static func _fin_xf_aabb(xf: Transform3D, aabb: AABB) -> AABB:
 # DISTRICT 3: INDUSTRIAL ZONE (Factories, Warehouses, Containers, Silos)
 # ==============================================================================
 
-func _populate_industrial_quadrants(root: Node3D, cell: CityGridData.CellData, quad_centers: Array, st_m: SurfaceTool, st_c: SurfaceTool, st_led: SurfaceTool, st_cr: SurfaceTool, st_cb: SurfaceTool, st_cg: SurfaceTool, st_roof: SurfaceTool, st_ac: SurfaceTool) -> void:
+func _populate_industrial_quadrants(root: Node3D, cell: CityGridData.CellData, quad_centers: Array, st_m: SurfaceTool, st_c: SurfaceTool, st_led: SurfaceTool, st_cr: SurfaceTool, st_cb: SurfaceTool, st_cg: SurfaceTool, st_roof: SurfaceTool, st_ac: SurfaceTool, st_bark: SurfaceTool, st_leaf: SurfaceTool) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = cell.seed_val + 144
 
 	for i in range(quad_centers.size()):
 		var qpos: Vector3 = quad_centers[i]
 		var style_id := (cell.gx + cell.gz * 2 + i) % 5
-		var variant := rng.randi() % 2
+		var variant := rng.randi() % 4 # Phase 3: 4 atlas variants (was 2)
 		var rot_y := float((i + cell.gz) % 4) * 90.0
 
 		if (cell.gx + cell.gz + i) % 5 == 4:
@@ -1549,15 +1784,29 @@ func _populate_industrial_quadrants(root: Node3D, cell: CityGridData.CellData, q
 		else:
 			var ind := MeshInstance3D.new()
 			ind.mesh = _get_or_build_industrial(style_id, variant)
-			ind.material_override = _facade_mat
+			# Phase 3: per-style materials from the existing facade family
+			# (every warehouse shared _facade_mat before): the brick
+			# factory reads warm terracotta, logistics reads platinum
+			# metal panel, distribution reads stone, cold storage reads
+			# glassy blue-white; the silo plant keeps the base facade.
+			match style_id:
+				0: ind.material_override = _warm_terracotta_mat
+				1: ind.material_override = _platinum_silver_mat
+				3: ind.material_override = _stone_travertine_tower_mat
+				4: ind.material_override = _glass_tower_mat
+				_: ind.material_override = _facade_mat
 			ind.position = Vector3(qpos.x, 0.24, qpos.z)
 			ind.rotation_degrees.y = rot_y
 			ind.visibility_range_end = 450.0
 			root.add_child(ind)
 			_add_box_collider(root, Vector3(qpos.x, 14.24, qpos.z), _bldg_col_shape)
 
-			# Industrial Rooftop Ventilators
-			_append_rooftop_equipment(st_roof, st_m, qpos, rot_y, false, false, 9.5 if style_id == 0 else 8.8)
+			# Industrial Rooftop Ventilators — Phase 3: seated on each
+			# style's real roof height (style 4's kit was buried inside
+			# its 10 m hall at the old shared 8.8) + solar arrays on a
+			# deterministic third of warehouses.
+			var roof_top := 9.5 if style_id == 0 else (11.0 if style_id == 4 else 8.8)
+			_append_rooftop_equipment(st_roof, st_m, qpos, rot_y, false, (cell.gx + cell.gz + i) % 3 == 0, roof_top)
 
 		var sx := -1.0 if qpos.x < 0.0 else 1.0
 		var sz := -1.0 if qpos.z < 0.0 else 1.0
@@ -1566,6 +1815,34 @@ func _populate_industrial_quadrants(root: Node3D, cell: CityGridData.CellData, q
 		# Industrial perimeter fence rails on outer lot edges
 		_add_box_xf(st_m, Transform3D.IDENTITY, Vector3(qpos.x, 1.05, qpos.z + sz * 19.5), Vector3(34.0, 0.14, 0.14))
 		_add_box_xf(st_m, Transform3D.IDENTITY, Vector3(qpos.x + sx * 19.5, 1.05, qpos.z), Vector3(0.14, 0.14, 34.0))
+
+		# Phase 4: street-edge rhythm on industrial roads — a bollard
+		# row along the road-facing lot edge (the Financial streetscape
+		# vocabulary) and a planter tree on a deterministic third of
+		# warehouse lots, softening the freight streets. Batched only.
+		if cell.road_mask != 0:
+			var is_yard := (cell.gx + cell.gz + i) % 5 == 4
+			if (cell.road_mask & (CityGridData.DIR_E | CityGridData.DIR_W)) != 0:
+				for bz in [-13.5, -4.5, 4.5, 13.5]:
+					_add_box_xf(st_m, Transform3D.IDENTITY, Vector3(qpos.x + bz, 0.66, qpos.z - sz * 20.6), Vector3(0.22, 0.84, 0.22))
+				if not is_yard and (cell.gx + cell.gz + i) % 3 == 0:
+					# Phase 5: species + hash scale jitter on the planter tree.
+					_append_broadleaf_tree(st_c, st_bark, st_leaf, Vector3(qpos.x - sx * 12.0, 0.24, qpos.z - sz * 16.0), 0.95 * _p5_scale_jitter(cell.gx, cell.gz, i, 606, 0.15), true, _p5_species_pick(cell.gx, cell.gz, i, 506, [0, 1, 3]))
+				else:
+					# Phase 5: shrub tufts along the lot edge where no
+					# planter tree stands (yards included) — the freight
+					# streets' bare aprons get a green edge, batched into
+					# the existing foliage batch only.
+					_append_shrub_tuft(st_leaf, Vector3(qpos.x - sx * 12.0, 0.24, qpos.z - sz * 17.6), 0.85)
+					_append_shrub_tuft(st_leaf, Vector3(qpos.x + sx * 5.0, 0.24, qpos.z - sz * 17.6), 0.7)
+			elif (cell.road_mask & (CityGridData.DIR_N | CityGridData.DIR_S)) != 0:
+				for bz in [-13.5, -4.5, 4.5, 13.5]:
+					_add_box_xf(st_m, Transform3D.IDENTITY, Vector3(qpos.x - sx * 20.6, 0.66, qpos.z + bz), Vector3(0.22, 0.84, 0.22))
+				if not is_yard and (cell.gx + cell.gz + i) % 3 == 0:
+					_append_broadleaf_tree(st_c, st_bark, st_leaf, Vector3(qpos.x - sx * 16.0, 0.24, qpos.z - sz * 12.0), 0.95 * _p5_scale_jitter(cell.gx, cell.gz, i, 606, 0.15), true, _p5_species_pick(cell.gx, cell.gz, i, 506, [0, 1, 3]))
+				else:
+					_append_shrub_tuft(st_leaf, Vector3(qpos.x - sx * 17.6, 0.24, qpos.z - sz * 12.0), 0.85)
+					_append_shrub_tuft(st_leaf, Vector3(qpos.x - sx * 17.6, 0.24, qpos.z + sz * 5.0), 0.7)
 
 # ==============================================================================
 # DISTRICT 4: HIGHWAY CORRIDOR (Jersey Barriers, Gantries, High-Mast Lamps)
@@ -1612,9 +1889,16 @@ func _populate_highway_corridor(root: Node3D, cell: CityGridData.CellData, st_c:
 			hw_b.visibility_range_end = 380.0
 			root.add_child(hw_b)
 			_add_box_collider(root, b_pos + Vector3(0.0, 6.0, 0.0), _low_col_shape)
+	# Phase 5: species mix on the verge trees (same rng draw order/count —
+	# the species pick and tuft scale are hash-based) plus a shrub tuft
+	# beside each tree so the verges read as scrub, not lone stamps.
+	var hw_k := 0
 	for sx in [-28.0, 28.0]:
 		for sz in [-26.0, 26.0]:
-			_append_broadleaf_tree(st_c, st_bark, st_leaf, Vector3(sx + rng.randf_range(-3.0, 3.0), 0.1, sz + rng.randf_range(-3.0, 3.0)), rng.randf_range(0.95, 1.35), false)
+			var hw_pos := Vector3(sx + rng.randf_range(-3.0, 3.0), 0.1, sz + rng.randf_range(-3.0, 3.0))
+			_append_broadleaf_tree(st_c, st_bark, st_leaf, hw_pos, rng.randf_range(0.95, 1.35), false, _p5_species_pick(cell.gx, cell.gz, hw_k, 507, [0, 1, 2, 3]))
+			_append_shrub_tuft(st_leaf, hw_pos + Vector3(3.4, 0.02, 2.4), 0.7 + 0.3 * _p5_hash01(cell.gx, cell.gz, hw_k, 607))
+			hw_k += 1
 
 # ==============================================================================
 # B3 (Plan B, Phase 3): NEIGHBOURHOOD RETAIL (محلات أحياء) for inland
@@ -1833,7 +2117,9 @@ func _append_suburb_retail_shop(root: Node3D, st_store: SurfaceTool, st_awn: Sur
 	_append_rooftop_equipment(st_roof, st_m, qpos, 0.0, false, has_solar, roof_y + 0.16)
 
 	# One broadleaf at the lot's back corner, as on residential lots.
-	_append_broadleaf_tree(st_c, st_bark, st_leaf, Vector3(qpos.x + sx * 16.5, 0.22, qpos.z + sz * 16.0), 0.95, false)
+	# Phase 5: species + small hash scale jitter (consumes no rng, so the
+	# B3 bit-identity argument for neighbouring quadrants still holds).
+	_append_broadleaf_tree(st_c, st_bark, st_leaf, Vector3(qpos.x + sx * 16.5, 0.22, qpos.z + sz * 16.0), 0.95 * _p5_scale_jitter(cell.gx, cell.gz, i, 608, 0.10), false, _p5_species_pick(cell.gx, cell.gz, i, 508, [0, 1]))
 
 # ==============================================================================
 # DISTRICT 5: SUBURBS & COASTAL PARK (Hotels, Apartments, Villas, Palms)
@@ -1874,7 +2160,7 @@ func _populate_suburbs_coastal_quadrants(root: Node3D, cell: CityGridData.CellDa
 					_append_bench(st_wd, st_m, Vector3(qpos.x - 4.0, 0.26, qpos.z + 2.6), 90.0)
 					_append_palm_tree(st_bark, st_palm, Vector3(qpos.x - 10.0, 0.22, qpos.z - 10.0), rng.randf_range(0.95, 1.25))
 					_append_palm_tree(st_bark, st_palm, Vector3(qpos.x + 10.0, 0.22, qpos.z + 10.0), rng.randf_range(0.90, 1.20))
-					_append_broadleaf_tree(st_c, st_bark, st_leaf, Vector3(qpos.x + 9.0, 0.22, qpos.z - 9.0), rng.randf_range(0.9, 1.2), false)
+					_append_broadleaf_tree(st_c, st_bark, st_leaf, Vector3(qpos.x + 9.0, 0.22, qpos.z - 9.0), rng.randf_range(0.9, 1.2), false, _p5_species_pick(cell.gx, cell.gz, i, 509, [0, 1, 3]))
 
 				1: # Luxury Beachfront Resort Hotel (3 distinct resort silhouettes + contrasting materials)
 					var hotel := MeshInstance3D.new()
@@ -1934,7 +2220,14 @@ func _populate_suburbs_coastal_quadrants(root: Node3D, cell: CityGridData.CellDa
 
 				2: # Modern Coastal Terrace Apartments (Staggered balconies, solar panels, grocery store)
 					var apt := MeshInstance3D.new()
-					apt.mesh = _get_or_build_modern_apartments(i % 2)
+					# Phase 3: variant keyed on the cell as well as the
+					# quadrant (was i % 2 — the identical twin repeated
+					# in every cell at the same quadrant index) and a
+					# third height (5 floors) joins the set; the formula
+					# shifts by +2/+1/+1 across east/south/in-cell
+					# neighbours, so no two edge-neighbours match.
+					var apt_variant := (cell.gx * 2 + cell.gz + i) % 3
+					apt.mesh = _get_or_build_modern_apartments(apt_variant)
 					apt.material_override = _facade_mat
 					apt.position = Vector3(qpos.x, 0.22, qpos.z)
 					apt.rotation_degrees.y = rot_y
@@ -1947,8 +2240,11 @@ func _populate_suburbs_coastal_quadrants(root: Node3D, cell: CityGridData.CellDa
 					var store_rot := 90.0 if sx < 0.0 else -90.0
 					_append_commercial_storefront(st_store, st_awn, st_m, store_pos, store_rot, 14.0, 2)
 
-					# Solar panels on roof
-					_append_rooftop_equipment(st_roof, st_m, qpos, rot_y, false, true, 22.0)
+					# Solar panels on roof — Phase 3: kit seated on the
+					# variant's real roof (local top = 5.6 + floors*5.6);
+					# at the old fixed 22.0 the taller variants' chiller
+					# and solar array were buried inside the top floor.
+					_append_rooftop_equipment(st_roof, st_m, qpos, rot_y, false, true, 5.6 + float(3 + apt_variant) * 5.6)
 					_append_glass_balconies(st_bglass, st_m, qpos + Vector3(0.0, 0.0, 11.8), rot_y, 3, 16.0, 1.8)
 					_append_palm_tree(st_bark, st_palm, Vector3(qpos.x + sx * 12.5, 0.22, qpos.z - sz * 12.5), 1.05)
 
@@ -1968,8 +2264,8 @@ func _populate_suburbs_coastal_quadrants(root: Node3D, cell: CityGridData.CellDa
 				_append_bench(st_wd, st_m, Vector3(qpos.x + 4.2, 0.26, qpos.z - 2.2), -90.0)
 				_append_palm_tree(st_bark, st_palm, Vector3(qpos.x - 8.5, 0.22, qpos.z - 8.5), rng.randf_range(0.9, 1.2))
 				_append_palm_tree(st_bark, st_palm, Vector3(qpos.x + 8.5, 0.22, qpos.z - 8.5), rng.randf_range(0.85, 1.1))
-				_append_broadleaf_tree(st_c, st_bark, st_leaf, Vector3(qpos.x + 8.0, 0.22, qpos.z + 8.0), rng.randf_range(0.9, 1.25), false)
-				_append_broadleaf_tree(st_c, st_bark, st_leaf, Vector3(qpos.x - 8.0, 0.22, qpos.z + 8.0), rng.randf_range(0.8, 1.1), false)
+				_append_broadleaf_tree(st_c, st_bark, st_leaf, Vector3(qpos.x + 8.0, 0.22, qpos.z + 8.0), rng.randf_range(0.9, 1.25), false, _p5_species_pick(cell.gx, cell.gz, i, 510, [0, 1, 3]))
+				_append_broadleaf_tree(st_c, st_bark, st_leaf, Vector3(qpos.x - 8.0, 0.22, qpos.z + 8.0), rng.randf_range(0.8, 1.1), false, _p5_species_pick(cell.gx, cell.gz, i, 511, [1, 0, 3]))
 			elif cell.road_mask != 0 and _suburb_retail_selected(grid_data, cell.gx, cell.gz, i):
 				# B3 (Plan B, Phase 3): a deterministic sparse minority
 				# of inland road-fronting residential quadrants host
@@ -1977,25 +2273,67 @@ func _populate_suburbs_coastal_quadrants(root: Node3D, cell: CityGridData.CellDa
 				# house (see the B3 section above the populate).
 				_append_suburb_retail_shop(root, st_store, st_awn, st_m, st_c, st_led, st_roof, st_bglass, st_bark, st_leaf, cell, i, qpos)
 			else:
+				# Phase 4: on road cells the house is addressed to its
+				# street — its front (the walkway/driveway side, local
+				# +Z) turns to face the road instead of a random
+				# compass point. Off-road lots keep the legacy rotation.
+				var house_rot := rot_y
+				var fronts_ew := (cell.road_mask & (CityGridData.DIR_E | CityGridData.DIR_W)) != 0
+				if cell.road_mask != 0:
+					if fronts_ew:
+						house_rot = 0.0 if sz < 0.0 else 180.0
+					else:
+						house_rot = 90.0 if sx < 0.0 else -90.0
 				var res := MeshInstance3D.new()
 				var v_var := (cell.gx * 3 + cell.gz * 2 + i) % 7
 				res.mesh = _get_or_build_suburb_building(v_var)
 				var v_pal := (cell.gx + cell.gz + i) % 4
 				res.material_override = _stone_travertine_tower_mat if v_pal == 0 else (_warm_terracotta_mat if v_pal == 1 else (_platinum_silver_mat if v_pal == 2 else _facade_mat))
 				res.position = Vector3(qpos.x, 0.22, qpos.z)
-				res.rotation_degrees.y = rot_y
+				res.rotation_degrees.y = house_rot
 				res.visibility_range_end = 400.0
 				root.add_child(res)
 				_add_box_collider(root, Vector3(qpos.x, 6.22, qpos.z), _low_col_shape)
 
+				# Phase 3: roof life for the flat-roofed house variants
+				# (twin-volume townhouse v3, condo v6) on a deterministic
+				# half of lots — the shared rooftop kit (chiller /
+				# bulkhead / mast; solar on a hash third) seated on each
+				# variant's real cap height. Pitched, pergola and
+				# portico roofs (v0/v1/v2/v4/v5) keep their silhouettes.
+				if (v_var == 3 or v_var == 6) and (cell.gx + cell.gz + i) % 2 == 0:
+					var house_top := 10.1 if v_var == 3 else 14.4
+					_append_rooftop_equipment(st_roof, st_m, qpos, house_rot, false, (cell.gx * 3 + cell.gz + i) % 3 == 0, house_top)
+
 				# Residential lot enclosure: driveway, wooden yard fence, porch lamp & garden trees
-				var v_xf := Transform3D(Basis(Vector3.UP, deg_to_rad(rot_y)), Vector3(qpos.x, 0.22, qpos.z))
+				var v_xf := Transform3D(Basis(Vector3.UP, deg_to_rad(house_rot)), Vector3(qpos.x, 0.22, qpos.z))
 				_add_textured_box_xf(st_c, v_xf, Vector3(0.0, 0.04, 13.5), Vector3(4.2, 0.08, 10.5)) # Front walkway
 				_add_textured_box_xf(st_c, v_xf, Vector3(7.2, 0.04, 11.5), Vector3(5.6, 0.08, 12.0)) # Garage driveway
-				_add_box_xf(st_wd, Transform3D.IDENTITY, Vector3(qpos.x, 0.62, qpos.z - sz * 19.5), Vector3(38.0, 0.85, 0.28))
-				_add_box_xf(st_wd, Transform3D.IDENTITY, Vector3(qpos.x - sx * 19.5, 0.62, qpos.z), Vector3(0.28, 0.85, 38.0))
+				if cell.road_mask != 0:
+					# Phase 4: walkway + driveway apron extended across
+					# the street-edge sidewalk to the curb, and the
+					# road-side fence rebuilt in the house frame with
+					# openings at the walkway and driveway. The
+					# perpendicular fence keeps its legacy placement.
+					_add_textured_box_xf(st_c, v_xf, Vector3(0.0, 0.04, 19.9), Vector3(4.2, 0.08, 2.4)) # Walkway to sidewalk
+					_add_textured_box_xf(st_c, v_xf, Vector3(7.2, 0.04, 19.3), Vector3(5.6, 0.08, 3.8)) # Driveway apron
+					if fronts_ew:
+						_add_box_xf(st_wd, Transform3D.IDENTITY, Vector3(qpos.x - sx * 19.5, 0.62, qpos.z), Vector3(0.28, 0.85, 38.0))
+					else:
+						_add_box_xf(st_wd, Transform3D.IDENTITY, Vector3(qpos.x, 0.62, qpos.z - sz * 19.5), Vector3(38.0, 0.85, 0.28))
+					_p4_front_fence(st_wd, v_xf)
+				else:
+					_add_box_xf(st_wd, Transform3D.IDENTITY, Vector3(qpos.x, 0.62, qpos.z - sz * 19.5), Vector3(38.0, 0.85, 0.28))
+					_add_box_xf(st_wd, Transform3D.IDENTITY, Vector3(qpos.x - sx * 19.5, 0.62, qpos.z), Vector3(0.28, 0.85, 38.0))
 				_append_palm_tree(st_bark, st_palm, Vector3(qpos.x - sx * 13.0, 0.22, qpos.z - sz * 13.0), 1.05)
-				_append_broadleaf_tree(st_c, st_bark, st_leaf, Vector3(qpos.x + sx * 12.5, 0.22, qpos.z + sz * 12.0), rng.randf_range(0.85, 1.15), false)
+				_append_broadleaf_tree(st_c, st_bark, st_leaf, Vector3(qpos.x + sx * 12.5, 0.22, qpos.z + sz * 12.0), rng.randf_range(0.85, 1.15), false, _p5_species_pick(cell.gx, cell.gz, i, 512, [0, 1, 3]))
+				# Phase 4 furniture rhythm: a front-yard planter tree
+				# on a deterministic half of road-fronting houses, set
+				# in the house frame clear of walkway and driveway.
+				if cell.road_mask != 0 and (cell.gx + cell.gz + i) % 2 == 1:
+					# Phase 5: species + small hash scale jitter; the
+					# Phase 4 position and planter are untouched.
+					_append_broadleaf_tree(st_c, st_bark, st_leaf, v_xf * Vector3(-13.5, 0.01, 14.5), 0.95 * _p5_scale_jitter(cell.gx, cell.gz, i, 613, 0.10), true, _p5_species_pick(cell.gx, cell.gz, i, 513, [0, 1]))
 				for ti in range(3):
 					var t_off := Vector3(rng.randf_range(-14.0, 14.0), 0.22, rng.randf_range(-14.0, 14.0))
 					if t_off.length() > 10.5:
@@ -2003,6 +2341,15 @@ func _populate_suburbs_coastal_quadrants(root: Node3D, cell: CityGridData.CellDa
 
 		if cell.road_mask != 0:
 			_append_streetlight(st_m, st_led, Vector3(sx * 9.5, 0.22, sz * 22.0), 0.0 if sx < 0.0 else 180.0, 6.8)
+
+			# Phase 4 furniture rhythm: a bench on the street-edge
+			# sidewalk on a deterministic half of inland quadrants,
+			# facing the carriageway (the Financial bench convention).
+			if not near_water and (cell.gx + cell.gz + i) % 2 == 0:
+				if (cell.road_mask & (CityGridData.DIR_E | CityGridData.DIR_W)) != 0:
+					_append_bench(st_wd, st_m, Vector3(qpos.x - sx * 10.0, 0.29, qpos.z - sz * 19.1), sz * 90.0)
+				elif (cell.road_mask & (CityGridData.DIR_N | CityGridData.DIR_S)) != 0:
+					_append_bench(st_wd, st_m, Vector3(qpos.x - sx * 19.1, 0.29, qpos.z - sz * 10.0), 0.0 if sx < 0.0 else 180.0)
 
 # ==============================================================================
 # ORGANIC ALPHA-CUTOUT TREES & PALMS (NO BLOCKY CUBES)
@@ -2014,7 +2361,10 @@ func _append_shrub_tuft(st_leaf: SurfaceTool, pos: Vector3, sc: float) -> void:
 		var ang := seed_rot + float(k) * 45.0
 		_add_textured_quad_xf(st_leaf, Transform3D(Basis(Vector3.UP, deg_to_rad(ang)), pos + Vector3(0.0, 0.50 * sc, 0.0)), 1.45 * sc, 1.05 * sc)
 
-func _append_broadleaf_tree(st_c: SurfaceTool, st_bark: SurfaceTool, st_leaf: SurfaceTool, pos: Vector3, sc: float, with_planter: bool) -> void:
+func _append_broadleaf_tree(st_c: SurfaceTool, st_bark: SurfaceTool, st_leaf: SurfaceTool, pos: Vector3, sc: float, with_planter: bool, species: int = 0) -> void:
+	if species != 0:
+		_append_tree_species(st_c, st_bark, st_leaf, pos, sc, with_planter, species)
+		return
 	var xf := Transform3D.IDENTITY.translated(pos)
 	if with_planter:
 		_add_box_xf(st_c, xf, Vector3(0.0, 0.16, 0.0), Vector3(2.5, 0.34, 2.5))
@@ -2032,6 +2382,98 @@ func _append_broadleaf_tree(st_c: SurfaceTool, st_bark: SurfaceTool, st_leaf: Su
 		var w := (4.1 - float(k % 2) * 0.65) * sc
 		var h := (3.7 - float(k % 2) * 0.45) * sc
 		_add_textured_quad_xf(st_leaf, Transform3D(Basis(Vector3.UP, deg_to_rad(ang)), pos + Vector3(0.0, y_off, 0.0)), w, h)
+
+# ==============================================================================
+# PHASE 5 (VEGETATION) — DETERMINISTIC TREE SPECIES
+# Until now every broadleaf in the city was the single 9-card tree above,
+# so streets read as cloned stamps. Phase 5 adds three sibling species
+# built from the same builder vocabulary (tapered-cylinder trunks into the
+# bark batch, branch boxes, crossed alpha-cutout cards into the foliage
+# batch, the same planter box) plus a per-species foliage tint carried in
+# vertex colours — the wind shader multiplies COLOR, and geometry that
+# never sets a colour defaults to white, so species 0 (the legacy tree,
+# the default at every call site this phase does not touch) renders
+# bit-identically. Species choice and scale jitter are pure functions of
+# (gx, gz, quadrant, salt): NO rng draws are added anywhere, so every
+# existing rng stream (building variants, B3 selection, vehicle pools)
+# is provably unshifted. Trees stay visual-only, exactly as before — no
+# tree gains or loses a collider in this phase.
+#   species 1 — round canopy: shorter trunk, 3 branches, two card rings
+#   species 2 — poplar: tall thin trunk, narrow stacked card column
+#   species 3 — spreading shade tree: wide flat umbrella card arrangement
+# ==============================================================================
+
+static func _p5_hash01(a: int, b: int, c: int, salt: int) -> float:
+	var h := a * 374761393 + b * 668265263 + c * 1442695041 + salt * 2246822519
+	h = (h ^ (h >> 13)) * 1274126177
+	h = h ^ (h >> 16)
+	var r := h % 100003
+	if r < 0:
+		r += 100003
+	return float(r) / 100003.0
+
+static func _p5_species_pick(gx: int, gz: int, i: int, salt: int, pool: Array) -> int:
+	var idx := int(_p5_hash01(gx, gz, i, salt) * float(pool.size())) % pool.size()
+	return int(pool[idx])
+
+static func _p5_scale_jitter(gx: int, gz: int, i: int, salt: int, amt: float) -> float:
+	return 1.0 + (_p5_hash01(gx, gz, i, salt) * 2.0 - 1.0) * amt
+
+func _append_tree_species(st_c: SurfaceTool, st_bark: SurfaceTool, st_leaf: SurfaceTool, pos: Vector3, sc: float, with_planter: bool, species: int) -> void:
+	var xf := Transform3D.IDENTITY.translated(pos)
+	if with_planter:
+		_add_box_xf(st_c, xf, Vector3(0.0, 0.16, 0.0), Vector3(2.5, 0.34, 2.5))
+	# Per-instance yaw + tint brightness from the position hash (the same
+	# style the legacy tree uses for its branch rotation).
+	var rot := fmod(absf(pos.x * 13.7 + pos.z * 7.3), 180.0) + float(species) * 47.0
+	var bright := 0.94 + fmod(absf(pos.x * 7.9 + pos.z * 3.1), 1.0) * 0.12
+	var tint := Color.WHITE
+	match species:
+		1: # Round canopy
+			tint = Color(0.94, 1.07, 0.88)
+			_add_tapered_cylinder(st_bark, pos, 0.26 * sc, 0.14 * sc, 2.7 * sc, 6)
+			for bi in range(3):
+				var br_basis := Basis(Vector3.UP, deg_to_rad(rot + float(bi) * 120.0)) * Basis(Vector3.FORWARD, deg_to_rad(32.0))
+				var br_xf := Transform3D(br_basis, pos + Vector3(0.0, 2.0 * sc, 0.0))
+				_add_box_xf(st_bark, br_xf, Vector3(0.0, 0.65 * sc, 0.0), Vector3(0.13 * sc, 1.3 * sc, 0.13 * sc))
+			st_leaf.set_color(tint * bright)
+			for k in range(10):
+				var ang := rot + float(k) * 36.0
+				var upper := k >= 5
+				var y_off := (4.15 if upper else 3.05) * sc
+				var w := (3.4 if upper else 4.3) * sc
+				var h := (2.9 if upper else 3.4) * sc
+				_add_textured_quad_xf(st_leaf, Transform3D(Basis(Vector3.UP, deg_to_rad(ang)), pos + Vector3(0.0, y_off, 0.0)), w, h)
+			st_leaf.set_color(Color.WHITE)
+		2: # Poplar — tall columnar street tree
+			tint = Color(0.80, 0.96, 0.82)
+			_add_tapered_cylinder(st_bark, pos, 0.20 * sc, 0.10 * sc, 4.4 * sc, 6)
+			for br in [-1.0, 1.0]:
+				var br_basis2 := Basis(Vector3.UP, deg_to_rad(rot)) * Basis(Vector3.FORWARD, deg_to_rad(16.0 * br))
+				var br_xf2 := Transform3D(br_basis2, pos + Vector3(0.0, 3.4 * sc, 0.0))
+				_add_box_xf(st_bark, br_xf2, Vector3(0.0, 0.55 * sc, 0.0), Vector3(0.11 * sc, 1.1 * sc, 0.11 * sc))
+			st_leaf.set_color(tint * bright)
+			for k in range(8):
+				var ang := rot + float(k) * 22.5
+				var y_off := (3.6 + float(k % 4) * 0.75) * sc
+				_add_textured_quad_xf(st_leaf, Transform3D(Basis(Vector3.UP, deg_to_rad(ang)), pos + Vector3(0.0, y_off, 0.0)), 2.0 * sc, 4.6 * sc)
+			st_leaf.set_color(Color.WHITE)
+		3: # Spreading shade tree — wide flat umbrella canopy
+			tint = Color(0.90, 1.02, 0.90)
+			_add_tapered_cylinder(st_bark, pos, 0.30 * sc, 0.17 * sc, 2.5 * sc, 6)
+			for bi in range(3):
+				var br_basis3 := Basis(Vector3.UP, deg_to_rad(rot + float(bi) * 120.0)) * Basis(Vector3.FORWARD, deg_to_rad(42.0))
+				var br_xf3 := Transform3D(br_basis3, pos + Vector3(0.0, 1.9 * sc, 0.0))
+				_add_box_xf(st_bark, br_xf3, Vector3(0.0, 0.85 * sc, 0.0), Vector3(0.14 * sc, 1.7 * sc, 0.14 * sc))
+			st_leaf.set_color(tint * bright)
+			for k in range(10):
+				var ang := rot + float(k) * 36.0
+				var upper := k >= 5
+				var y_off := (3.75 if upper else 3.0) * sc
+				var w := (4.4 if upper else 5.2) * sc
+				var h := (2.2 if upper else 2.6) * sc
+				_add_textured_quad_xf(st_leaf, Transform3D(Basis(Vector3.UP, deg_to_rad(ang)), pos + Vector3(0.0, y_off, 0.0)), w, h)
+			st_leaf.set_color(Color.WHITE)
 
 func _append_palm_tree(st_bark: SurfaceTool, st_palm: SurfaceTool, pos: Vector3, sc: float) -> void:
 	# Varied natural curve & height per palm position
@@ -2437,39 +2879,56 @@ func _get_or_build_industrial(style_id: int, variant: int) -> ArrayMesh:
 		return _building_meshes[key]
 
 	var st := _begin_st()
+	# Phase 3 (Building Detail): the variant now steers the facade-atlas
+	# region of nearly every box (previously only styles 0/3 used it, so
+	# most warehouses repeated one window grid), and every style carries
+	# loading-bay doors on a working face — bays were style 1/3 only,
+	# the rest read as blank tinted sheds.
 	match style_id:
 		0: # Brick Factory with Sawtooth Roof + Smokestack
 			_add_uv_box(st, Vector3(0, 4.5, 0), Vector3(28.0, 9.0, 24.0), 2, variant % 4)
 			for sx in [-8.0, 0.0, 8.0]:
-				_add_uv_box(st, Vector3(sx, 10.5, 0), Vector3(6.5, 3.0, 23.0), 3, 0)
+				_add_uv_box(st, Vector3(sx, 10.5, 0), Vector3(6.5, 3.0, 23.0), 3, variant % 4)
 			# Tall industrial smokestack
 			_add_uv_box(st, Vector3(11.0, 13.0, -9.0), Vector3(2.6, 26.0, 2.6), 3, 3)
+			# Loading bays on the +z working face
+			for bx in [-8.0, 0.0, 8.0]:
+				_add_uv_box(st, Vector3(bx, 2.1, 12.2), Vector3(5.2, 4.2, 0.5), 3, 3)
 
 		1: # Corrugated Logistics Warehouse with Loading Bays
-			_add_uv_box(st, Vector3(0, 4.0, 0), Vector3(30.0, 8.0, 26.0), 3, 0)
+			_add_uv_box(st, Vector3(0, 4.0, 0), Vector3(30.0, 8.0, 26.0), 3, variant % 4)
 			for bx in [-9.0, 0.0, 9.0]:
 				_add_uv_box(st, Vector3(bx, 2.2, 13.2), Vector3(5.2, 4.2, 0.5), 3, 3)
-			_add_uv_box(st, Vector3(0, 8.5, 0), Vector3(30.8, 1.0, 26.8), 3, 2)
+			_add_uv_box(st, Vector3(0, 8.5, 0), Vector3(30.8, 1.0, 26.8), 3, (variant + 2) % 4)
+			# Canopy strip sheltering the loading bays
+			_add_uv_box(st, Vector3(0, 4.6, 13.9), Vector3(30.0, 0.35, 2.4), 3, 2)
 
 		2: # Silo & Processing Plant
-			_add_uv_box(st, Vector3(-5.0, 4.5, 0), Vector3(16.0, 9.0, 22.0), 2, 2)
+			_add_uv_box(st, Vector3(-5.0, 4.5, 0), Vector3(16.0, 9.0, 22.0), 2, variant % 4)
 			for sz in [-6.5, 0.0, 6.5]:
-				_add_uv_box(st, Vector3(8.0, 8.5, sz), Vector3(5.6, 17.0, 5.6), 3, 0)
+				_add_uv_box(st, Vector3(8.0, 8.5, sz), Vector3(5.6, 17.0, 5.6), 3, variant % 4)
 			_add_uv_box(st, Vector3(8.0, 17.4, 0), Vector3(4.5, 0.8, 18.0), 3, 3)
+			# Parapet cap on the process hall + loading bays on its +z face
+			_add_uv_box(st, Vector3(-5.0, 9.25, 0), Vector3(16.8, 0.5, 22.8), 3, 2)
+			for bx in [-9.5, -0.5]:
+				_add_uv_box(st, Vector3(bx, 2.1, 11.2), Vector3(5.2, 4.2, 0.5), 3, 3)
 
 		3: # Twin-Bay Distribution Warehouse with Pitched Roof & Office Wing
-			_add_uv_box(st, Vector3(-2.0, 4.2, 0), Vector3(24.0, 8.4, 26.0), 3, variant % 2)
+			_add_uv_box(st, Vector3(-2.0, 4.2, 0), Vector3(24.0, 8.4, 26.0), 3, variant % 4)
 			_add_uv_gable_roof(st, Vector3(-2.0, 8.4, 0), Vector3(25.2, 3.2, 26.8), 3, 2)
-			_add_uv_box(st, Vector3(11.5, 3.0, 5.0), Vector3(6.5, 6.0, 12.0), 1, 2) # Attached 2-story office
+			_add_uv_box(st, Vector3(11.5, 3.0, 5.0), Vector3(6.5, 6.0, 12.0), 1, (variant + 1) % 4) # Attached 2-story office
 			for bz in [-7.5, -2.5, 2.5, 7.5]:
 				_add_uv_box(st, Vector3(-14.2, 2.1, bz), Vector3(0.5, 4.0, 3.6), 3, 3) # Loading docks
 
 		4: # Modern Manufacturing / Cold-Storage Facility with Pipe Racks
-			_add_uv_box(st, Vector3(0, 5.0, -2.0), Vector3(28.0, 10.0, 20.0), 3, 1)
-			_add_uv_box(st, Vector3(0, 10.5, -2.0), Vector3(28.8, 1.0, 20.8), 3, 2)
+			_add_uv_box(st, Vector3(0, 5.0, -2.0), Vector3(28.0, 10.0, 20.0), 3, variant % 4)
+			_add_uv_box(st, Vector3(0, 10.5, -2.0), Vector3(28.8, 1.0, 20.8), 3, (variant + 1) % 4)
 			_add_uv_box(st, Vector3(-6.0, 3.0, 10.5), Vector3(14.0, 6.0, 6.0), 0, 2)
 			for sx in [-7.0, 0.0, 7.0]:
 				_add_uv_box(st, Vector3(sx, 12.5, -2.0), Vector3(2.2, 3.6, 2.2), 3, 3)
+			# Loading bays on the +z face, clear of the front annex (x -13..1)
+			for bx in [5.5, 11.0]:
+				_add_uv_box(st, Vector3(bx, 2.1, 8.2), Vector3(5.2, 4.2, 0.5), 3, 3)
 
 	st.generate_normals()
 	st.generate_tangents()

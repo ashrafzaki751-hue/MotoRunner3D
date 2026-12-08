@@ -29,30 +29,35 @@ const CAR_SPECS: Dictionary = {
 	},
 	"sports": {
 		"name": "Mid-Engine Sports Coupe", "glb": "res://Assets/Vehicles/Cars/vinish_sports_coupe.glb",
+		"variants": ["res://Assets/Vehicles/Cars/sports_bmw_m4.glb"],
 		"role": 0, "len": 4.50, "max_spd": 38.0, "accel": 19.5, "brake": 34.0, "turn": 2.35, "cam": 5.2,
 		"col": Vector3(2.14, 1.18, 4.50), "seat": Vector3(-0.32, 0.46, 0.05), "door": Vector3(-1.34, 0.0, 0.12),
 		"yaw": 180.0, "tintable": false
 	},
 	"supercar": {
 		"name": "V12 Grand Tourer Supercar", "glb": "res://Assets/Vehicles/Cars/vinish_supercar_gt.glb",
+		"variants": ["res://Assets/Vehicles/Cars/supercar_centenario.glb"],
 		"role": 0, "len": 4.78, "max_spd": 43.0, "accel": 22.5, "brake": 37.0, "turn": 2.45, "cam": 5.2,
 		"col": Vector3(2.08, 1.32, 4.78), "seat": Vector3(-0.32, 0.46, 0.05), "door": Vector3(-1.35, 0.0, 0.10),
 		"yaw": 180.0, "tintable": false
 	},
 	"suv": {
 		"name": "Rugged Urban SUV", "glb": "res://Assets/Vehicles/Cars/vinish_suv_rugged.glb",
+		"variants": ["res://Assets/Vehicles/Cars/suv_evoque.glb"],
 		"role": 0, "len": 4.90, "max_spd": 28.0, "accel": 13.5, "brake": 26.5, "turn": 1.85, "cam": 5.8,
 		"col": Vector3(2.30, 1.98, 4.90), "seat": Vector3(-0.38, 0.72, 0.05), "door": Vector3(-1.46, 0.0, 0.15),
 		"yaw": 180.0, "tintable": false
 	},
 	"pickup": {
 		"name": "Crew Cab Pickup", "glb": "res://Assets/Vehicles/Cars/vinish_pickup_crew.glb",
+		"variants": ["res://Assets/Vehicles/Cars/pickup_cybertruck.glb"],
 		"role": 0, "len": 5.45, "max_spd": 28.5, "accel": 14.0, "brake": 25.0, "turn": 1.75, "cam": 6.2,
 		"col": Vector3(2.26, 1.90, 5.45), "seat": Vector3(-0.38, 0.74, 0.25), "door": Vector3(-1.46, 0.0, 0.25),
 		"yaw": 180.0, "tintable": false
 	},
 	"offroad": {
 		"name": "Boxy 4x4 Off-Roader", "glb": "res://Assets/Vehicles/Cars/vinish_offroad_4x4.glb",
+		"variants": ["res://Assets/Vehicles/Cars/offroad_defender.glb"],
 		"role": 0, "len": 4.80, "max_spd": 26.5, "accel": 13.0, "brake": 25.0, "turn": 1.80, "cam": 6.0,
 		"col": Vector3(2.26, 2.15, 4.80), "seat": Vector3(-0.38, 0.78, 0.05), "door": Vector3(-1.46, 0.0, 0.15),
 		"yaw": 180.0, "tintable": false
@@ -71,6 +76,7 @@ const CAR_SPECS: Dictionary = {
 	},
 	"ambulance": {
 		"name": "Ambulance", "glb": "res://Assets/Vehicles/Cars/vinish_ambulance.glb",
+		"variants": ["res://Assets/Vehicles/Cars/ambulance_unit.glb"],
 		"role": 2, "len": 6.20, "max_spd": 28.0, "accel": 12.0, "brake": 24.5, "turn": 1.70, "cam": 6.8,
 		"col": Vector3(2.55, 2.85, 6.20), "seat": Vector3(-0.42, 0.92, 0.95), "door": Vector3(-1.58, 0.0, 0.95),
 		"yaw": 180.0, "tintable": false
@@ -98,6 +104,7 @@ const CAR_SPECS: Dictionary = {
 const BIKE_SPECS: Dictionary = {
 	"sport": {
 		"name": "Sport Bike", "glb": "res://Assets/Vehicles/Bikes/vinish_sport_bike.glb",
+		"variants": ["res://Assets/Vehicles/Bikes/sport_honda_nr750.glb"],
 		"len": 2.05, "max_spd": 35.0, "accel": 17.5, "turn": 2.20, "lean": 26.0
 	},
 	"street": {
@@ -122,6 +129,7 @@ const BIKE_SPECS: Dictionary = {
 	},
 	"police_bike": {
 		"name": "Police Interceptor Bike", "glb": "res://Assets/Vehicles/Bikes/vinish_police_bike.glb",
+		"variants": ["res://Assets/Vehicles/Bikes/police_bmw_rt.glb"],
 		"len": 2.30, "max_spd": 34.0, "accel": 17.0, "turn": 2.25, "lean": 24.0
 	}
 }
@@ -155,7 +163,7 @@ static var _plate_mesh_cache: BoxMesh = null
 static var _plate_mats_cache: Array[StandardMaterial3D] = []
 static var _lightbar_mesh_cache: BoxMesh = null
 static var _lightbar_mats_cache: Dictionary = {}
-const MAX_CACHED_GLBS: int = 8
+const MAX_CACHED_GLBS: int = 24 # Phase 6: widened from 8 so per-category model variants can stay resident
 const MAX_CACHED_PAINT_MATS: int = 48
 
 static func get_car_spec(cat: String) -> Dictionary:
@@ -175,6 +183,47 @@ static func get_all_bike_categories() -> Array[String]:
 	for k in BIKE_SPECS.keys():
 		out.append(str(k))
 	return out
+
+static var _last_glb_by_cat: Dictionary = {}
+
+## Phase 6 (Life): every model file a category can wear — the primary
+## "glb" plus its same-class "variants" (previously unused GLBs from
+## Assets/Vehicles). Physics/livery still come from the category spec.
+static func get_model_paths(cat: String, is_bike: bool) -> Array[String]:
+	var spec: Dictionary = get_bike_spec(cat) if is_bike else get_car_spec(cat)
+	var out: Array[String] = [str(spec["glb"])]
+	if spec.has("variants"):
+		for v in spec["variants"]:
+			out.append(str(v))
+	return out
+
+static func category_has_cached_model(cat: String, is_bike: bool) -> bool:
+	for p in get_model_paths(cat, is_bike):
+		if _packed_cache.has(p):
+			return true
+	return false
+
+static func _pick_model_path(cat: String, is_bike: bool, rng: RandomNumberGenerator) -> String:
+	var paths := get_model_paths(cat, is_bike)
+	if paths.size() <= 1:
+		return paths[0]
+	var pool: Array[String] = paths
+	# Prefer already-cached models (no main-thread load hitch), but roll
+	# against the full list ~35% of the time so variants actually enter
+	# the cache and join the rotation.
+	if rng.randf() >= 0.35:
+		var cached: Array[String] = []
+		for p in paths:
+			if _packed_cache.has(p):
+				cached.append(p)
+		if not cached.is_empty():
+			pool = cached
+	var pick: String = pool[rng.randi_range(0, pool.size() - 1)]
+	# Anti-repeat: never build the same model twice in a row per category.
+	if pick == str(_last_glb_by_cat.get(cat, "")) and pool.size() > 1:
+		pick = pool[rng.randi_range(0, pool.size() - 1)]
+	_last_glb_by_cat[cat] = pick
+	return pick
 
 static func load_cached_scene(glb_path: String) -> PackedScene:
 	if _packed_cache.has(glb_path):
@@ -222,7 +271,7 @@ static func pick_category_for_district(district: int, rng: RandomNumberGenerator
 ## applies PBR paint / Forward Mobile LOD visibility_range, and attaches non-trademarked plate.
 static func build_normalized_vehicle(cat: String, is_bike: bool, rng: RandomNumberGenerator, apply_livery: bool = true) -> Node3D:
 	var spec: Dictionary = get_bike_spec(cat) if is_bike else get_car_spec(cat)
-	var sc: PackedScene = load_cached_scene(str(spec["glb"]))
+	var sc: PackedScene = load_cached_scene(_pick_model_path(cat, is_bike, rng))
 	var holder := Node3D.new()
 	holder.name = "VehicleVisual_" + cat
 	if sc == null:

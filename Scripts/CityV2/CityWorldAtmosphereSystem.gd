@@ -8,7 +8,7 @@ extends Node3D
 
 enum WeatherState { CLEAR, COASTAL_MIST, LIGHT_RAIN }
 
-@export var day_duration_seconds: float = 240.0 # 4-minute full 24h cycle
+@export var day_duration_seconds: float = 600.0 # 10-minute full 24h cycle (was 240s: night hit every ~2 min)
 @export var start_hour: float = 10.5
 
 var time_of_day: float = 10.5 # 0.0 .. 24.0
@@ -99,7 +99,11 @@ func _apply_atmosphere(_delta: float) -> void:
 			_sun.light_energy = lerpf(0.25, 0.85, (sun_angle + 0.05) / 0.30)
 		else:
 			_sun.light_color = Color(0.55, 0.70, 0.96) # Crisp Moonlight
-			_sun.light_energy = 0.48
+			_sun.light_energy = 0.85 # Lit-night pilot: roads/markings must read at night (was 0.48)
+			# Lit-night pilot: the sun-arc math leaves the night light below
+			# the horizon (rotation.x > 0), so it can never strike the road
+			# plane. Give the moon a fixed above-horizon elevation, same yaw.
+			_sun.rotation_degrees = Vector3(-38.0, -32.0 + time_of_day * 4.0, 0.0)
 
 	if _sky_mat:
 		if sun_angle > 0.2:
@@ -109,25 +113,25 @@ func _apply_atmosphere(_delta: float) -> void:
 			_sky_mat.sky_top_color = Color(0.16, 0.26, 0.48)
 			_sky_mat.sky_horizon_color = Color(0.88, 0.56, 0.42)
 		else:
-			_sky_mat.sky_top_color = Color(0.03, 0.06, 0.14)
-			_sky_mat.sky_horizon_color = Color(0.08, 0.14, 0.24)
+			_sky_mat.sky_top_color = Color(0.07, 0.12, 0.26)
+			_sky_mat.sky_horizon_color = Color(0.16, 0.24, 0.40)
 
 	if _env:
-		var base_amb := 0.56 if is_day else 0.52
+		var base_amb := 0.56 if is_day else 0.85
 		_env.ambient_light_color = Color(0.75, 0.82, 0.90) if is_day else Color(0.26, 0.36, 0.54)
-		_env.ambient_light_energy = 0.08 if is_day else 0.85
+		_env.ambient_light_energy = 0.08 if is_day else 2.0
 		if weather == WeatherState.LIGHT_RAIN:
 			_env.ambient_light_sky_contribution = base_amb * 0.78
 			_env.fog_density = 0.0028
-			_env.fog_light_color = Color(0.56, 0.64, 0.72) if is_day else Color(0.08, 0.12, 0.18)
+			_env.fog_light_color = Color(0.56, 0.64, 0.72) if is_day else Color(0.13, 0.19, 0.29)
 		elif weather == WeatherState.COASTAL_MIST:
 			_env.ambient_light_sky_contribution = base_amb * 0.90
 			_env.fog_density = 0.0022
-			_env.fog_light_color = Color(0.74, 0.82, 0.88) if is_day else Color(0.10, 0.15, 0.22)
+			_env.fog_light_color = Color(0.74, 0.82, 0.88) if is_day else Color(0.15, 0.22, 0.33)
 		else:
 			_env.ambient_light_sky_contribution = base_amb
 			_env.fog_density = 0.0012
-			_env.fog_light_color = Color(0.74, 0.83, 0.90) if is_day else Color(0.08, 0.13, 0.22)
+			_env.fog_light_color = Color(0.74, 0.83, 0.90) if is_day else Color(0.14, 0.21, 0.34)
 
 	if _rain_particles:
 		_rain_particles.emitting = (weather == WeatherState.LIGHT_RAIN)

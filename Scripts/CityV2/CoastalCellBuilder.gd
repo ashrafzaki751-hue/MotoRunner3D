@@ -38,6 +38,7 @@ func _init_coastal_materials() -> void:
 			var g := clampf(0.78 + (n - 0.5) * 0.09 + ripple, 0.0, 1.0)
 			var b := clampf(0.60 + (n - 0.5) * 0.08 + ripple * 0.8, 0.0, 1.0)
 			img.set_pixel(x, y, Color(r, g, b))
+	img.generate_mipmaps()
 	var sand_tex := ImageTexture.create_from_image(img)
 
 	_sand_mat = StandardMaterial3D.new()
@@ -74,6 +75,7 @@ func _init_coastal_materials() -> void:
 			var g := clampf(0.41 + shade * 0.85, 0.0, 1.0)
 			var b := clampf(0.28 + shade * 0.70, 0.0, 1.0)
 			w_img.set_pixel(x, y, Color(r, g, b))
+	w_img.generate_mipmaps()
 	var wood_tex := ImageTexture.create_from_image(w_img)
 
 	_boardwalk_mat = StandardMaterial3D.new()
@@ -441,6 +443,10 @@ func _build_reachable_beach_cell(cell: CityGridData.CellData, world_center: Vect
 	var st_umb := _begin_st()
 	for px in [-32.0, 28.0]:
 		_append_palm_tree(st_bark, st_palm, xf * Vector3(px, 0.12, 36.0), 1.05)
+	# Phase 5: two more palms stepping down the sand toward the water,
+	# so a beach cell reads as a grove (4 palms) instead of a pair.
+	for px in [-8.0, 14.0]:
+		_append_palm_tree(st_bark, st_palm, xf * Vector3(px, 0.05, 29.0), 1.0)
 	for ux in [-16.0, 12.0]:
 		_add_box_xf(st_m, xf, Vector3(ux, 1.15, 24.0), Vector3(0.10, 2.2, 0.10))
 		_add_box_xf(st_umb, xf, Vector3(ux, 2.25, 24.0), Vector3(2.4, 0.25, 2.4))
@@ -499,6 +505,15 @@ func _add_coastal_promenade_strip(root: Node3D, cell: CityGridData.CellData) -> 
 		# Coastal palms, beach umbrellas & wooden sun loungers for continuous resort beach feel
 		for px in [-34.0, 34.0]:
 			_append_palm_tree(st_bark, st_palm, Vector3(px, 0.10, -24.0), 1.05)
+		# Phase 5 (Vegetation): two boardwalk palms in wooden planters on
+		# the promenade itself, at x=±20 — clear of the benches (±14),
+		# lanterns (±28) and pergola (±3.2) — so the corniche's landward
+		# edge carries the palm rhythm too, not only the sand. Planters
+		# ride the wood batch like the marina's quay planters ride
+		# concrete; palms stay visual-only as everywhere.
+		for px in [-20.0, 20.0]:
+			_add_box_xf(st_wd, Transform3D.IDENTITY, Vector3(px, 0.50, -13.8), Vector3(2.6, 0.44, 2.6))
+			_append_palm_tree(st_bark, st_palm, Vector3(px, 0.66, -13.8), 1.0)
 		for ux in [-18.0, 18.0]:
 			_add_box_xf(st_m, Transform3D.IDENTITY, Vector3(ux, 0.95, -31.0), Vector3(0.10, 2.1, 0.10))
 			_add_box_xf(st_umb, Transform3D.IDENTITY, Vector3(ux, 2.00, -31.0), Vector3(2.6, 0.22, 2.6))
@@ -534,6 +549,11 @@ func _add_coastal_promenade_strip(root: Node3D, cell: CityGridData.CellData) -> 
 			_append_bench(st_wd, st_m, Vector3(14.2, 0.28, bz), 90.0)
 		for pz in [-34.0, 34.0]:
 			_append_palm_tree(st_bark, st_palm, Vector3(24.0, 0.10, pz), 1.05)
+		# Phase 5: east-promenade twin of the north boardwalk planters
+		# (z=±20 — clear of benches at ±14 and lanterns at ±28).
+		for pz in [-20.0, 20.0]:
+			_add_box_xf(st_wd, Transform3D.IDENTITY, Vector3(13.8, 0.50, pz), Vector3(2.6, 0.44, 2.6))
+			_append_palm_tree(st_bark, st_palm, Vector3(13.8, 0.66, pz), 1.0)
 
 		_add_oriented_col(root, Vector3(15.0, -0.20, 0.0), 0.0, Vector3(12.0, 0.96, 100.0), "PromenadeColE")
 		_add_oriented_col(root, Vector3(35.5, -0.32, 0.0), 0.0, Vector3(29.0, 0.80, 100.0), "BeachColE")
