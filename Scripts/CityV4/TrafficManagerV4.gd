@@ -63,6 +63,26 @@ var recycle_count: int = 0
 var route_advances: int = 0
 var density_scale_events: int = 0
 
+## Round 6: vehicles reserved by an in-progress hijack, player-driven,
+## or parked after being driven are OUT of the pool economy. EVERY
+## lifecycle path in this manager (recycle, route advance, placement,
+## FPS density scaling, static-car promotion) consults this guard.
+## Before round 6 the density scaler worked the pool purely by index:
+## on a low-FPS machine it deactivated the player's car mid-drive
+## (vanish to (0,-60,0)), and on a high-FPS machine it teleported the
+## player's promoted car to a random spawn via _place_vehicle_near.
+## Both reproduced in test_teleport6_drive.gd.
+func _is_protected(v) -> bool:
+	if not is_instance_valid(v):
+		return false
+	if "is_player_controlled" in v and v.is_player_controlled:
+		return true
+	if "is_parked_empty" in v and v.is_parked_empty:
+		return true
+	if "is_hijack_reserved" in v and v.is_hijack_reserved:
+		return true
+	return false
+
 func _ready() -> void:
 	_rng.seed = 202611274
 	_active_target = clampi(initial_active_cars, 1, pool_capacity)
@@ -136,7 +156,7 @@ func _physics_process(delta: float) -> void:
 	for v in _pool:
 		if not is_instance_valid(v) or not v.is_active:
 			continue
-		if ("is_player_controlled" in v and v.is_player_controlled) or ("is_parked_empty" in v and v.is_parked_empty):
+		if _is_protected(v):
 			continue
 		var d := Vector2(v.global_position.x - bpos.x, v.global_position.z - bpos.z).length()
 		if d > RECYCLE_RADIUS or v.waypoints.is_empty():
@@ -155,18 +175,38 @@ func _update_gradual_density(delta: float) -> void:
 	var fps := Engine.get_frames_per_second()
 	var bpos := _bike.global_position if is_instance_valid(_bike) else Vector3(-150.0, 0.0, -150.0)
 	if fps >= 26.0 and _active_target < clampi(target_active_cars, 1, pool_capacity):
-		var v: TrafficVehicleV4 = _pool[_active_target]
-		v.set_active_in_pool(true)
-		_place_vehicle_near(v, bpos)
-		_active_target += 1
-		density_scale_events += 1
+		# Round 6: skip slots that are already active or protected —
+		# a promoted static car sits exactly at index _active_target
+		# and the player's hijacked car can sit inside the active
+		# range. Count past them; NEVER re-place them (the old code
+		# teleported the player's car to a random spawn here).
+		var i := _active_target
+		while i < pool_capacity and (_is_protected(_pool[i]) or _pool[i].is_active):
+			i += 1
+		_active_target = i
+		if i < clampi(target_active_cars, 1, pool_capacity) and i < pool_capacity:
+			var v: TrafficVehicleV4 = _pool[i]
+			v.set_active_in_pool(true)
+			_place_vehicle_near(v, bpos)
+			_active_target = i + 1
+			density_scale_events += 1
 	elif fps > 0.0 and fps < 22.0 and _active_target > 4:
-		_active_target -= 1
-		_pool[_active_target].set_active_in_pool(false)
-		density_scale_events += 1
+		# Round 6: deactivate the highest-index ACTIVE AI vehicle at
+		# or below the boundary — never a protected vehicle (the old
+		# code deactivated whatever sat at the boundary index,
+		# including the player's car: vanish + teleport to (0,-60,0)).
+		var i := _active_target - 1
+		while i >= 4 and (_is_protected(_pool[i]) or not _pool[i].is_active):
+			i -= 1
+		if i >= 4:
+			_pool[i].set_active_in_pool(false)
+			_active_target = i
+			density_scale_events += 1
 
 func advance_vehicle_route(v: CharacterBody3D) -> void:
 	if not is_instance_valid(v) or _grid == null:
+		return
+	if _is_protected(v):
 		return
 	route_advances += 1
 	var nxt_cell := _step_cell(v.current_cell, v.travel_dir)
@@ -191,9 +231,7 @@ func advance_vehicle_route(v: CharacterBody3D) -> void:
 	v.assign_route(nxt_cell, entry_dir, exit_dir, wps)
 
 func _recycle_vehicle(v: CharacterBody3D) -> void:
-	if "is_player_controlled" in v and v.is_player_controlled:
-		return
-	if "is_parked_empty" in v and v.is_parked_empty:
+	if _is_protected(v):
 		return
 	var ref_pos := _bike.global_position if is_instance_valid(_bike) else Vector3(-150.0, 0.0, -150.0)
 	_place_vehicle_near(v, ref_pos)
@@ -219,14 +257,14 @@ func promote_static_car_to_driveable(static_car: StaticBody3D) -> TrafficVehicle
 	var target_xf: Transform3D = static_car.global_transform
 	var chosen: TrafficVehicleV4 = null
 	for v in _pool:
-		if is_instance_valid(v) and not v.is_active and not v.is_player_controlled:
+		if is_instance_valid(v) and not v.is_active and not v.is_player_controlled and not v.is_hijack_reserved:
 			chosen = v
 			break
 	if chosen == null:
 		var best_dist := -1.0
 		var ref_pos := target_xf.origin
 		for v in _pool:
-			if is_instance_valid(v) and not v.is_player_controlled and not v.is_parked_empty:
+			if is_instance_valid(v) and not v.is_player_controlled and not v.is_parked_empty and not v.is_hijack_reserved:
 				var d: float = (v as Node3D).global_position.distance_squared_to(ref_pos)
 				if d > best_dist:
 					best_dist = d
@@ -259,6 +297,11 @@ func get_police_vehicles() -> Array[TrafficVehicleV4]:
 
 func _place_vehicle_near(v: CharacterBody3D, ref_pos: Vector3) -> void:
 	if not is_instance_valid(v) or _grid == null:
+		return
+	# Round 6: authoritative entry guard — placement clears the route
+	# and teleports the vehicle to a spawn point; never on a
+	# protected vehicle, regardless of which caller asks.
+	if _is_protected(v):
 		return
 	if v.has_method("clear_route"):
 		v.clear_route()

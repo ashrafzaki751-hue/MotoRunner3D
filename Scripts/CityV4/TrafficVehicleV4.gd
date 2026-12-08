@@ -36,6 +36,7 @@ var is_motorcycle: bool = false
 var has_npc_driver: bool = true
 var is_player_controlled: bool = false
 var is_parked_empty: bool = false
+var is_hijack_reserved: bool = false
 var player_max_speed: float = 28.0
 var player_accel: float = 14.0
 var player_brake: float = 28.0
@@ -103,6 +104,20 @@ func set_category_from_path(glb_path: String) -> void:
 
 func is_occupied_by_npc() -> bool:
 	return has_npc_driver and not is_player_controlled
+
+## Round 6: a vehicle is OUT of the traffic-pool economy while it is
+## reserved by an in-progress hijack, player-driven, or parked after
+## being driven. The TrafficManagerV4 lifecycle (recycle, despawn,
+## route assignment, visual rebuild, FPS density scaling) must never
+## touch it. Root cause of Ashraf's "car disappears and reappears in
+## random places": _update_gradual_density worked the pool by index
+## with no player check — scale-down called set_active_in_pool(false)
+## on the player's car mid-drive (invisible, physics off, position
+## (0,-60,0)) and scale-up teleported it to a random spawn via
+## _place_vehicle_near/assign_route. Both reproduced in
+## test_teleport6_drive.gd (results in v1_pilot/teleport/results).
+func is_protected_from_pool() -> bool:
+	return is_player_controlled or is_parked_empty or is_hijack_reserved
 
 func get_driver_door_world_pos() -> Vector3:
 	return global_transform * driver_door_offset
@@ -217,6 +232,20 @@ func _attach_ai_rider(parent_node: Node3D, cat: String, rng: RandomNumberGenerat
 
 func get_seat_world_pos() -> Vector3:
 	return global_transform * _seat_local_offset
+
+## Round 6 (visible driver): world position for the hero's ORIGIN while
+## seated in this car. get_seat_world_pos() is the cushion point, but
+## the hero rig's Hips bone rides 1.0094 m above its origin (measured
+## in test_teleport6_drive.gd probe, model_scale 1.0), so the origin
+## must sit this far BELOW the cushion point for the pelvis to rest on
+## the seat (pelvis bone ends ~0.02 m above the seat point). Measured
+## head clearance with this offset (probe, car seated pose): sedan
+## +0.12 m, sports +0.03 m (worst case, roof 1.206 m), SUV +0.61 m,
+## truck +0.69 m — the driver never pokes through the roof.
+const DRIVER_ORIGIN_BELOW_SEAT := 0.99
+
+func get_driver_pose_world_pos() -> Vector3:
+	return global_transform * (_seat_local_offset + Vector3(0.0, -DRIVER_ORIGIN_BELOW_SEAT, 0.0))
 
 func eject_npc_driver() -> String:
 	var reaction := "FLEE"
@@ -348,6 +377,7 @@ func get_interactive_hud_text() -> String:
 
 func enter_player_control() -> void:
 	is_player_controlled = true
+	is_hijack_reserved = false
 	is_parked_empty = false
 	has_npc_driver = false
 	_cached_must_yield = false
@@ -452,6 +482,11 @@ func _collect_wheel_nodes(node: Node) -> void:
 		_collect_wheel_nodes(ch)
 
 func set_active_in_pool(active: bool) -> void:
+	# Round 6: never despawn a protected vehicle (see
+	# is_protected_from_pool) — this call is the vanish actuator
+	# (visible=false + physics off + position (0,-60,0)).
+	if not active and is_protected_from_pool():
+		return
 	is_active = active
 	visible = active
 	set_physics_process(active)
@@ -462,7 +497,7 @@ func set_active_in_pool(active: bool) -> void:
 
 ## Overrides V3 AI slice with proportional headway, yellow-light decision, and roundabout safety.
 func evaluate_ai_slice(grid: CityGridData, signals: TrafficLightController, peds: Array, all_vehicles: Array, bike_pos: Vector3) -> void:
-	if not is_active or is_player_controlled or is_parked_empty or waypoints.is_empty() or grid == null:
+	if not is_active or is_player_controlled or is_parked_empty or is_hijack_reserved or waypoints.is_empty() or grid == null:
 		_cached_must_yield = false
 		_desired_speed_limit = -1.0
 		return
@@ -633,6 +668,10 @@ func evaluate_ai_slice(grid: CityGridData, signals: TrafficLightController, peds
 	_desired_speed_limit = speed_cap
 
 func assign_route(p_cell: Vector2i, p_entry_dir: int, p_travel_dir: int, p_waypoints: Array[Vector3]) -> void:
+	# Round 6: route assignment teleports the body to waypoints[0]
+	# (V3 assign_route) — never on a protected vehicle.
+	if is_protected_from_pool():
+		return
 	super.assign_route(p_cell, p_entry_dir, p_travel_dir, p_waypoints)
 	_spawn_age = 0.0
 	if waypoints.is_empty():
@@ -656,7 +695,10 @@ func _physics_process(delta: float) -> void:
 	if is_player_controlled:
 		_physics_process_player(delta)
 		return
-	if is_parked_empty:
+	if is_parked_empty or is_hijack_reserved:
+		# Parked after driving — or reserved by an in-progress hijack:
+		# hold still. (Before round 6 a car being hijacked kept driving
+		# its AI route through the whole enter sequence.)
 		current_speed = move_toward(current_speed, 0.0, player_brake * delta)
 		velocity = Vector3.ZERO
 		if _brake_lights and is_instance_valid(_brake_lights):
