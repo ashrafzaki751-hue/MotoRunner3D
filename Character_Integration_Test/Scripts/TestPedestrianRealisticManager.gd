@@ -49,9 +49,24 @@ class RealisticPedAgent extends Node3D:
 	const TOP_KEYS: Array[String] = ["shirt", "uniform"]
 	const BOTTOM_KEYS: Array[String] = ["trousers", "shorts", "loafer", "horsebit", "shoes", "boot"]
 
+	# Round-10 Fix 4: the coastal district (reserved cells gx 4..7, gz 0..1)
+	# has no grid sidewalks at all, so grid-based spawning/waypoints never
+	# reach it and it stood empty (Peds:0 in the outskirts). District peds
+	# walk these world-space segments on the module's own ground instead:
+	# the waterfront promenade, the hotel forecourt and the south-road
+	# sidewalk. Ground height there is the deck (~0.05), not SIDEWALK_Y.
+	const DISTRICT_RECT := Rect2(-600.0, -1010.0, 400.0, 220.0) # world XZ
+	const DISTRICT_GROUND_Y := 0.05
+	const DISTRICT_SEGS: Array = [
+		[Vector2(-585.0, -993.0), Vector2(-215.0, -993.0)], # promenade
+		[Vector2(-575.0, -872.0), Vector2(-445.0, -872.0)], # forecourt (west)
+		[Vector2(-575.0, -822.0), Vector2(-225.0, -822.0)], # south-road sidewalk
+	]
+
 	var ped_id: int = 0
 	var height_scale: float = 1.0 # Phase 6: per-agent height variety (0.94–1.05)
 	var is_active: bool = false
+	var on_district_ground: bool = false # Round-10 Fix 4
 	var state: int = 0 # 0=IDLE, 1=WALK, 2=WAIT, 3=AVOID
 	var walk_speed: float = 1.45
 	var target_pos: Vector3 = Vector3.ZERO
@@ -204,8 +219,43 @@ class RealisticPedAgent extends Node3D:
 			_state_timer = 0.0
 			_play("Walk")
 
+	# Round-10 Fix 4 helpers (coastal district walk segments).
+	func _in_district() -> bool:
+		return DISTRICT_RECT.has_point(Vector2(global_position.x, global_position.z))
+
+	func _district_next_target(rng: RandomNumberGenerator) -> Vector3:
+		# Nearest segment: head to its far end. A segment the ped is not on
+		# yet: head to its nearest point first.
+		var best: Array = DISTRICT_SEGS[0]
+		var best_d := 1.0e9
+		for seg in DISTRICT_SEGS:
+			var a: Vector2 = seg[0]
+			var b: Vector2 = seg[1]
+			var ab := b - a
+			var t := clampf((Vector2(global_position.x, global_position.z) - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
+			var d := (a + ab * t).distance_squared_to(Vector2(global_position.x, global_position.z))
+			if d < best_d:
+				best_d = d
+				best = seg
+		var a2: Vector2 = best[0]
+		var b2: Vector2 = best[1]
+		if best_d > 36.0: # not on this segment yet (>6 m away)
+			var ab2 := b2 - a2
+			var t2 := clampf((Vector2(global_position.x, global_position.z) - a2).dot(ab2) / ab2.length_squared(), 0.0, 1.0)
+			var np := a2 + ab2 * t2
+			return Vector3(np.x, DISTRICT_GROUND_Y, np.y)
+		if rng.randf() < 0.25: # occasionally stroll to another segment
+			var seg2: Array = DISTRICT_SEGS[rng.randi() % DISTRICT_SEGS.size()]
+			var p: Vector2 = seg2[0] if rng.randf() < 0.5 else seg2[1]
+			return Vector3(p.x, DISTRICT_GROUND_Y, p.y)
+		var da := Vector2(global_position.x, global_position.z).distance_squared_to(a2)
+		var db := Vector2(global_position.x, global_position.z).distance_squared_to(b2)
+		var far: Vector2 = b2 if da >= db else a2
+		return Vector3(far.x, DISTRICT_GROUND_Y, far.y)
+
 	func deactivate() -> void:
 		is_active = false
+		on_district_ground = false
 		visible = false
 		state = 0
 		position = Vector3(0.0, -50.0, 0.0)
@@ -230,7 +280,9 @@ class RealisticPedAgent extends Node3D:
 			move_dir = to_t / dist
 			var mv := move_dir * minf(spd * delta, dist)
 			global_position += mv
-			global_position.y = PedestrianNavigation.SIDEWALK_Y
+			# Round-10 Fix 4: district peds stand on the module deck, not on
+			# the grid sidewalk height.
+			global_position.y = DISTRICT_GROUND_Y if on_district_ground else PedestrianNavigation.SIDEWALK_Y
 			distance_walked += mv.length()
 			if global_position.distance_squared_to(global_position + move_dir) > 0.001:
 				look_at(global_position + move_dir, Vector3.UP)
@@ -261,6 +313,12 @@ class RealisticPedAgent extends Node3D:
 				if not nxt.is_empty():
 					target_pos = nxt["pos"]
 					_is_crossing = nxt["is_crossing"]
+				elif on_district_ground and _in_district():
+					# Round-10 Fix 4: no grid waypoints exist in the coastal
+					# district — keep strolling its own segments instead of
+					# idling forever.
+					target_pos = _district_next_target(rng)
+					state = 1
 			return
 		var flat_d2 := Vector2(target_pos.x - global_position.x, target_pos.z - global_position.z).length_squared()
 		if flat_d2 <= 0.35:
@@ -273,6 +331,10 @@ class RealisticPedAgent extends Node3D:
 				target_pos = nxt["pos"]
 				_is_crossing = nxt["is_crossing"]
 				state = 5 if _is_crossing else 1
+			elif on_district_ground and _in_district():
+				# Round-10 Fix 4: district segment stroll (see above).
+				target_pos = _district_next_target(rng)
+				state = 1
 
 	func _play(anim_name: String) -> void:
 		if anim_player == null:
@@ -392,9 +454,37 @@ func _process(delta: float) -> void:
 		_try_spawn_near(ppos)
 		_spawn_cooldown = 0.08
 
+## Round-10 Fix 4: spawn pedestrians inside the coastal district, whose
+## reserved cells have no grid sidewalks for the normal spawner. Active
+## while the player is in or near the district rectangle.
+func _try_spawn_district(player_pos: Vector3) -> bool:
+	if not Rect2(-640.0, -1050.0, 480.0, 300.0).has_point(Vector2(player_pos.x, player_pos.z)):
+		return false
+	for _a in range(10):
+		var seg: Array = RealisticPedAgent.DISTRICT_SEGS[_rng.randi() % RealisticPedAgent.DISTRICT_SEGS.size()]
+		var a: Vector2 = seg[0]
+		var b: Vector2 = seg[1]
+		var t := _rng.randf()
+		var sp := Vector3(lerpf(a.x, b.x, t), RealisticPedAgent.DISTRICT_GROUND_Y, lerpf(a.y, b.y, t))
+		var d2 := sp.distance_squared_to(player_pos)
+		if d2 < SPAWN_MIN_DIST * SPAWN_MIN_DIST or d2 > SPAWN_MAX_DIST * SPAWN_MAX_DIST:
+			continue
+		for ped in _pool.items:
+			if not ped.is_active:
+				var far: Vector2 = b if t < 0.5 else a
+				ped.on_district_ground = true
+				ped.activate(sp, Vector3(far.x, RealisticPedAgent.DISTRICT_GROUND_Y, far.y), _rng.randf_range(1.25, 1.65))
+				total_spawns += 1
+				return true
+	return false
+
 func _try_spawn_near(player_pos: Vector3) -> bool:
 	if not is_instance_valid(_grid):
 		return false
+	# Round-10 Fix 4: district first when the player is there — the grid
+	# spawner below can never place anyone on the district's sidewalks.
+	if _try_spawn_district(player_pos):
+		return true
 	var center := _grid.world_to_cell(player_pos)
 	var cells: Array[CityGridData.CellData] = []
 	for dx in range(-2, 3):
