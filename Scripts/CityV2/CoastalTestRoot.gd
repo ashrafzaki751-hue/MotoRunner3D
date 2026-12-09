@@ -82,6 +82,7 @@ const BIKE_CAM_PITCH_MAX: float = 0.35
 const BIKE_CAM_DIST: float = 3.9
 
 func _ready() -> void:
+	add_child(preload("res://Scripts/CityV2/HangDiagLogger.gd").new()) # HANG_DIAG_HOOK (automatic hang diagnostic, first in _ready so it survives partial init failures): delete this line + HangDiagLogger.gd to remove the diagnostic
 	if sun:
 		sun.shadow_enabled = true
 		sun.directional_shadow_max_distance = 110.0
