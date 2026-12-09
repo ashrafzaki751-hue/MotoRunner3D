@@ -1069,6 +1069,7 @@ func _build_bridge_feature(root: Node3D, cell: CityGridData.CellData, st_c: Surf
 	# Bridge deck collision
 	var b_body := StaticBody3D.new()
 	b_body.name = "BridgeDeckCol"
+	b_body.add_to_group("cam_passthrough") # chase cam must not clamp on it (selftest fix)
 	b_body.rotation_degrees.y = rot_y
 	var col := CollisionShape3D.new()
 	var shp := BoxShape3D.new()
@@ -1111,12 +1112,31 @@ func _build_ramp_feature(root: Node3D, cell: CityGridData.CellData, grid_data: C
 	# Smooth continuous sloped BoxShape3D collision
 	var r_body := StaticBody3D.new()
 	r_body.name = "RampDeckCol"
+	r_body.add_to_group("cam_passthrough") # chase cam must not clamp on it (selftest fix)
 	var col := CollisionShape3D.new()
 	var shp := BoxShape3D.new()
 	shp.size = Vector3(16.6, 0.6, sqrt(ramp_len * ramp_len + elev * elev))
 	col.shape = shp
 	r_body.transform = xf * Transform3D(Basis(Vector3.RIGHT, -slope_ang), Vector3(0.0, elev * 0.5 - 0.3, 0.0))
 	r_body.add_child(col)
+	# Selftest fix (2026-12-09): solid embankment under the sloped deck.
+	# The deck slab used to float with open air beneath it. A car that
+	# left the road axis could drive in under the slab's low edge and
+	# wedge there at full throttle — speedometer at max, zero movement,
+	# camera trapped against the slab (reproduced in a real play
+	# session at the (5,2) ramp). Fill the under-ramp space with a
+	# concrete embankment (visual + collision, top glued to the deck
+	# underside, bottom buried) so the ramp behaves as a solid
+	# earthwork from every side; the driving surface on top is
+	# unchanged.
+	var emb_len := sqrt(ramp_len * ramp_len + elev * elev)
+	_add_box_xf(st_c, xf * Transform3D(Basis(Vector3.RIGHT, -slope_ang), Vector3(0.0, elev * 0.5 - 0.3 - 3.8, 0.0)), Vector3.ZERO, Vector3(16.6, 7.1, emb_len))
+	var emb_col := CollisionShape3D.new()
+	var emb_shp := BoxShape3D.new()
+	emb_shp.size = Vector3(16.6, 7.1, emb_len)
+	emb_col.shape = emb_shp
+	emb_col.position = Vector3(0.0, -3.8, 0.0)
+	r_body.add_child(emb_col)
 	root.add_child(r_body)
 
 func _build_tunnel_feature(root: Node3D, cell: CityGridData.CellData, st_c: SurfaceTool, st_t: SurfaceTool, st_led: SurfaceTool) -> void:
