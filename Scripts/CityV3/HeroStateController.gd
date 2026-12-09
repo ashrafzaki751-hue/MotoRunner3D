@@ -124,6 +124,8 @@ func _physics_process(delta: float) -> void:
 		_update_car_camera(delta)
 	elif state == HeroState.ENTERING_CAR:
 		_step_hijack_sequence(delta)
+		if is_instance_valid(_hijack_car):
+			_frame_entry_camera(_hijack_car, delta)
 	elif state == HeroState.EXITING_CAR:
 		_step_exit_car_sequence(delta)
 
@@ -181,6 +183,28 @@ func _process(_delta: float) -> void:
 ## the same coupling the bike gets for free because its chase camera is a
 ## child of the bike body. Identical math to the old _process version; only
 ## the callback (and therefore the delta) changed.
+## Entry camera (selftest fix): during ENTERING_CAR, frame the car from
+## the driver-door side so the player watches the hero walk to the door,
+## open it and sit down — instead of the on-foot camera being dragged
+## inside his body. delta >= 1.0 snaps (used for the first frame).
+func _frame_entry_camera(car: TrafficVehicleV4, delta: float) -> void:
+	if car_cam == null or not is_instance_valid(car):
+		return
+	var door_pos := car.get_driver_door_world_pos()
+	var back_dir := car.global_transform.basis.z
+	back_dir.y = 0.0
+	back_dir = back_dir.normalized() if back_dir.length_squared() > 0.001 else Vector3.BACK
+	var side_dir := -car.global_transform.basis.x # driver-door side
+	side_dir.y = 0.0
+	side_dir = side_dir.normalized() if side_dir.length_squared() > 0.001 else Vector3.LEFT
+	var desired := door_pos + side_dir * 2.4 + back_dir * 2.8 + Vector3(0.0, 1.15, 0.0)
+	if delta >= 1.0:
+		car_cam.global_position = desired
+	else:
+		car_cam.global_position = car_cam.global_position.lerp(desired, clampf(6.0 * delta, 0.0, 1.0))
+	car_cam.look_at(car.global_position + Vector3(0.0, 1.0, 0.0), Vector3.UP)
+	car_cam.fov = lerpf(car_cam.fov, 58.0, clampf(8.0 * delta, 0.0, 1.0))
+
 func _update_car_camera(delta: float) -> void:
 	if car_cam == null or not is_instance_valid(active_car) or hero == null:
 		return
@@ -199,6 +223,20 @@ func _update_car_camera(delta: float) -> void:
 			var q := PhysicsRayQueryParameters3D.create(pivot_world, desired, 1)
 			q.exclude = [active_car.get_rid(), hero.get_rid()]
 			var hit := space.intersect_ray(q)
+			# Selftest fix: the bridge deck / ramp slabs (group
+			# "cam_passthrough") must not clamp the chase camera — the
+			# car legitimately drives UNDER the bridge and BESIDE the
+			# ramp, and the ray kept slamming the camera onto the car's
+			# roof for the whole underpass. Re-cast past them.
+			var _cam_guard := 0
+			while not hit.is_empty() and _cam_guard < 3:
+				var col_obj: Object = hit.get("collider")
+				if col_obj is Node and (col_obj as Node).is_in_group("cam_passthrough"):
+					q.exclude.append(hit["rid"])
+					hit = space.intersect_ray(q)
+					_cam_guard += 1
+				else:
+					break
 			if not hit.is_empty():
 				var hit_pos: Vector3 = hit["position"]
 				var safe_vec := hit_pos - pivot_world
@@ -320,6 +358,17 @@ func try_begin_car_enter() -> bool:
 	car.current_speed = 0.0
 	hero.control_enabled = false
 	state = HeroState.ENTERING_CAR
+	# Selftest fix (2026-12-09): hand the view to the car camera NOW,
+	# framed on the driver door. Previously the on-foot camera stayed
+	# current for the whole 0.74 s entry while the hero was lerped
+	# through the door, so it ended up inside his body / the door panel
+	# — a visible full-screen glitch at every single car entry, right
+	# at the moment the player reports the game "hanging".
+	if car_cam:
+		if hero.camera:
+			hero.camera.current = false
+		_frame_entry_camera(car, 1.0)
+		car_cam.current = true
 	return true
 
 func _step_hijack_sequence(delta: float) -> void:
