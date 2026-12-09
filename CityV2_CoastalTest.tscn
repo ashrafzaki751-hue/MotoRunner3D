@@ -117,7 +117,7 @@ pedestrian_manager_path = NodePath("../PedestrianManager")
 
 [node name="PedestrianManager" type="Node3D" parent="."]
 script = ExtResource("11_peds")
-active_ped_target = 22
+active_ped_target = 30
 optimize_textures = true
 streamer_path = NodePath("../CityStreamerV2")
 bike_path = NodePath("../PlayerFocusAnchor")
