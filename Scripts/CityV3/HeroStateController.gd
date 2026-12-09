@@ -72,6 +72,11 @@ func _ready() -> void:
 	car_cam.name = "CarChaseCamera"
 	car_cam.far = 1400.0
 	add_child(car_cam)
+	# Round-10 Fix 2: start the entry camera at the hero instead of the
+	# world origin, so its pre-first-use transform can never be a stray
+	# location (a stale first frame was seen frozen inside a storefront).
+	if hero:
+		car_cam.global_position = (hero as Node3D).global_position + Vector3(0.0, 1.4, 0.0)
 
 	# Round 6: anchor used to seat the (now visible) driver in a car —
 	# set_seated_mode(true, anchor) is the path that pauses the hero's
@@ -190,6 +195,10 @@ func _process(_delta: float) -> void:
 func _frame_entry_camera(car: TrafficVehicleV4, delta: float) -> void:
 	if car_cam == null or not is_instance_valid(car):
 		return
+	# Round-10 Fix 2: never lose the entry view to another camera, whatever
+	# else touches `current` during the entry frames.
+	if not car_cam.current:
+		car_cam.current = true
 	var door_pos := car.get_driver_door_world_pos()
 	var back_dir := car.global_transform.basis.z
 	back_dir.y = 0.0
@@ -198,12 +207,48 @@ func _frame_entry_camera(car: TrafficVehicleV4, delta: float) -> void:
 	side_dir.y = 0.0
 	side_dir = side_dir.normalized() if side_dir.length_squared() > 0.001 else Vector3.LEFT
 	var desired := door_pos + side_dir * 2.4 + back_dir * 2.8 + Vector3(0.0, 1.15, 0.0)
+	# Door height only — never up at the roofline.
+	desired.y = car.global_position.y + 1.25
 	if delta >= 1.0:
-		car_cam.global_position = desired
+		car_cam.global_position = _clamp_entry_cam_pos(car, desired)
 	else:
-		car_cam.global_position = car_cam.global_position.lerp(desired, clampf(6.0 * delta, 0.0, 1.0))
+		# Round-10 Fix 2: move in CAR-LOCAL space, clamped to the door side
+		# at door height. The old world-space lerp cut straight across the
+		# car when the hero approached from behind, swinging the view over
+		# the hood/roof; a local-space path can never leave the door flank.
+		var inv := car.global_transform.affine_inverse()
+		var local := inv * car_cam.global_position
+		var target_local := inv * desired
+		local = local.lerp(target_local, clampf(6.0 * delta, 0.0, 1.0))
+		local.x = minf(local.x, -1.15) # stay on the driver-door side
+		local.y = clampf(local.y, 0.75, 1.45) # stay at door height
+		car_cam.global_position = _clamp_entry_cam_pos(car, car.global_transform * local)
 	car_cam.look_at(car.global_position + Vector3(0.0, 1.0, 0.0), Vector3.UP)
 	car_cam.fov = lerpf(car_cam.fov, 58.0, clampf(8.0 * delta, 0.0, 1.0))
+
+## Round-10 Fix 2: keep the entry camera out of solid geometry — cast from
+## the car toward the wanted position on the static layer and pull the
+## camera in front of the first obstruction (a building face, a deck slab),
+## so the entry view can never end up inside a wall or storefront.
+func _clamp_entry_cam_pos(car: TrafficVehicleV4, pos: Vector3) -> Vector3:
+	var world := car.get_world_3d()
+	if world == null:
+		return pos
+	var from := car.global_position + Vector3(0.0, 1.1, 0.0)
+	var to := pos
+	if from.distance_squared_to(to) < 0.04:
+		return pos
+	var q := PhysicsRayQueryParameters3D.create(from, to, 1)
+	q.exclude = [car.get_rid()]
+	if hero:
+		q.exclude.append(hero.get_rid())
+	var hit := world.direct_space_state.intersect_ray(q)
+	if not hit.is_empty():
+		var hp: Vector3 = hit["position"]
+		var dir := (to - from).normalized()
+		var d := maxf(from.distance_to(hp) - 0.30, 1.1)
+		return from + dir * d
+	return pos
 
 func _update_car_camera(delta: float) -> void:
 	if car_cam == null or not is_instance_valid(active_car) or hero == null:
