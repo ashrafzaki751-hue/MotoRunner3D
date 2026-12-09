@@ -71,4 +71,8 @@ func _spawn_moving_vessels() -> void:
 
 func _enhance_traffic_and_peds(_traffic_mgr: Node, ped_mgr: Node) -> void:
 	if ped_mgr and "active_ped_target" in ped_mgr:
-		ped_mgr.active_ped_target = 16
+		# City Program 2 / Phase C: 16 -> 22 (+37.5%) — this assignment is
+		# the live pedestrian density knob (it overrides the scene export
+		# at runtime). The manager's pool grew 22 -> 30 in the same phase,
+		# so the higher target has headroom for pair/district spawns.
+		ped_mgr.active_ped_target = 22

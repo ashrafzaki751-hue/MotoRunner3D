@@ -206,6 +206,10 @@ func _build_grand_marina_cell(cell: CityGridData.CellData, world_center: Vector3
 	var st_deck := _begin_st()
 	var st_m := _begin_st()
 	var st_led := _begin_st()
+	# Phase A: prime the LED batch with a vertex colour (SurfaceTool
+	# format lock — see CityCellBuilder.build_cell); lantern pools mark
+	# their vertices dark for the shared LED night shader.
+	st_led.set_color(Color.WHITE)
 	var st_wd := _begin_st()
 	var st_bark := _begin_st()
 	var st_palm := _begin_st()
@@ -497,6 +501,8 @@ func _add_coastal_promenade_strip(root: Node3D, cell: CityGridData.CellData) -> 
 	var st_wet := _begin_st()
 	var st_m := _begin_st()
 	var st_led := _begin_st()
+	# Phase A: prime the LED batch with a vertex colour (see marina note).
+	st_led.set_color(Color.WHITE)
 	var st_wd := _begin_st()
 	var st_bark := _begin_st()
 	var st_palm := _begin_st()

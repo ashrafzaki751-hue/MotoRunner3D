@@ -31,6 +31,11 @@ var _lp2: float = 0.0
 func setup(p_sun: DirectionalLight3D, p_world_env: WorldEnvironment) -> void:
 	_sun = p_sun
 	_world_env = p_world_env
+	# City Program 2 / Phase A: global shader parameter carrying the
+	# night factor to the GLB-tower and streetlight shaders (declared
+	# there as `global uniform float night_factor;`).
+	if not RenderingServer.global_shader_parameter_get_list().has("night_factor"):
+		RenderingServer.global_shader_parameter_add("night_factor", RenderingServer.GLOBAL_VAR_TYPE_FLOAT, 0.0)
 	time_of_day = start_hour
 	if _world_env and _world_env.environment:
 		_env = _world_env.environment
@@ -86,6 +91,19 @@ func is_night() -> bool:
 	# screenshot). Lights now come on just before sunset.
 	return time_of_day < 6.0 or time_of_day >= 17.9
 
+func get_night_factor() -> float:
+	# City Program 2 / Phase A: continuous 0..1 night factor driving all
+	# lit-night emissives (procedural facades via CityCellBuilder's
+	# registry; GLB towers + streetlights via the global shader param).
+	# Dusk ramp 17.3 -> 18.4 (the 17.9 headlight threshold sits mid-ramp,
+	# so windows/signs fade in alongside the headlights); dawn ramp
+	# 5.3 -> 6.3. Zero all day, one all deep night.
+	if time_of_day >= 17.3:
+		return smoothstep(17.3, 18.4, time_of_day)
+	if time_of_day <= 6.3:
+		return 1.0 - smoothstep(5.3, 6.3, time_of_day)
+	return 0.0
+
 func _apply_atmosphere(_delta: float) -> void:
 	# Sun elevation: noon (12:00) = +70 deg, 6:00/18:00 = 0 deg, midnight = -50 deg
 	var day_frac := (time_of_day - 6.0) / 12.0 # 0 at 6am, 1 at 6pm
@@ -140,6 +158,13 @@ func _apply_atmosphere(_delta: float) -> void:
 
 	if _rain_particles:
 		_rain_particles.emitting = (weather == WeatherState.LIGHT_RAIN)
+
+	# City Program 2 / Phase A: publish the night factor. Runs inside
+	# _apply_atmosphere so it also applies when time is set directly
+	# (debug keys, test harnesses) — no new lights, no post-processing.
+	var nf := get_night_factor()
+	RenderingServer.global_shader_parameter_set("night_factor", nf)
+	CityCellBuilder.apply_night_factor(nf)
 
 func _setup_rain_particles() -> void:
 	_rain_particles = GPUParticles3D.new()

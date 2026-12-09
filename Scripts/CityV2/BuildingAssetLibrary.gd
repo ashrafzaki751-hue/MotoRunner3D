@@ -286,6 +286,69 @@ static func _transform_aabb(xf: Transform3D, aabb: AABB) -> AABB:
 					out = out.expand(pt)
 	return out
 
+# ============================================================
+# City Program 2 / Phase A — GLB tower night windows.
+# Every Kenney GLB in this library has exactly ONE surface whose
+# material is the shared colormap texture (verified by probe: 1
+# MeshInstance, 1 surface, material "colormap", roughness 1.0). The
+# shader below reproduces that material exactly by day (same texture,
+# same roughness/metallic/specular defaults through the standard
+# lighting pipeline) and, after dark, adds emissive lit windows: a
+# colour mask isolates the blue glass texels of the palette, and a
+# world-space hash lights a stable random ~50% subset of window
+# cells, warm or cool. Driven by the global `night_factor` shader
+# parameter published by CityWorldAtmosphereSystem. No new textures,
+# no new lights, no post-processing.
+# ============================================================
+const GLB_NIGHT_SHADER_CODE := """
+shader_type spatial;
+
+uniform sampler2D colormap_tex : source_color, filter_linear_mipmap;
+global uniform float night_factor;
+
+varying vec3 world_pos;
+
+void vertex() {
+	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+float hash13(vec3 p) {
+	p = fract(p * 0.3183099 + vec3(0.1, 0.17, 0.13));
+	p *= 17.0;
+	return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+
+void fragment() {
+	vec3 tex = texture(colormap_tex, UV).rgb;
+	ALBEDO = tex;
+	ROUGHNESS = 1.0;
+	METALLIC = 0.0;
+	float blueness = tex.b - tex.r;
+	float greenness = tex.g - tex.r;
+	float glass = smoothstep(0.13, 0.20, blueness) * smoothstep(0.05, 0.10, greenness) * smoothstep(0.55, 0.70, tex.b);
+	vec3 cell = floor(world_pos / vec3(1.45, 2.90, 1.45));
+	float h1 = hash13(cell);
+	float h2 = hash13(cell + vec3(7.7, 3.1, 5.3));
+	float lit = step(h1, 0.50);
+	vec3 win_col = mix(vec3(1.0, 0.76, 0.42), vec3(0.72, 0.83, 1.0), step(0.80, h2));
+	float bright = 0.75 + 0.65 * h2;
+	EMISSION = win_col * (glass * lit * bright * night_factor * 1.5);
+}
+"""
+
+static var _glb_night_mat: ShaderMaterial = null
+
+static func get_glb_night_material() -> ShaderMaterial:
+	if _glb_night_mat != null:
+		return _glb_night_mat
+	var sh := Shader.new()
+	sh.code = GLB_NIGHT_SHADER_CODE
+	_glb_night_mat = ShaderMaterial.new()
+	_glb_night_mat.shader = sh
+	var tex: Texture2D = load("res://Assets/City/Textures/colormap.png")
+	_glb_night_mat.set_shader_parameter("colormap_tex", tex)
+	return _glb_night_mat
+
 static func build_building_node(key: String, vis_end: float = 460.0) -> Dictionary:
 	var data := _ensure_cached(key)
 	if data.is_empty():
@@ -299,6 +362,12 @@ static func build_building_node(key: String, vis_end: float = 460.0) -> Dictiona
 		mi.transform = item["xform"]
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.visibility_range_end = vis_end
+		# Phase A: night-window shader as a surface override (the cached
+		# meshes themselves stay untouched; day output is the colormap
+		# material reproduced 1:1 — verified by the day screenshot pair).
+		var night_mat := get_glb_night_material()
+		for s in range(mi.mesh.get_surface_count()):
+			mi.set_surface_override_material(s, night_mat)
 		root.add_child(mi)
 
 	return {"node": root, "size": data["size"]}

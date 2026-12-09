@@ -29,6 +29,7 @@ const CAR_SPECS: Dictionary = {
 	},
 	"sports": {
 		"name": "Mid-Engine Sports Coupe", "glb": "res://Assets/Vehicles/Cars/vinish_sports_coupe.glb",
+		"variants": ["res://Assets/Vehicles/Cars/sports_bmw_m4.glb"],
 		"role": 0, "len": 4.50, "max_spd": 38.0, "accel": 19.5, "brake": 34.0, "turn": 2.35, "cam": 5.2,
 		"col": Vector3(2.14, 1.18, 4.50), "seat": Vector3(-0.32, 0.46, 0.05), "door": Vector3(-1.34, 0.0, 0.12),
 		"yaw": 180.0, "tintable": false
@@ -41,12 +42,14 @@ const CAR_SPECS: Dictionary = {
 	},
 	"suv": {
 		"name": "Rugged Urban SUV", "glb": "res://Assets/Vehicles/Cars/vinish_suv_rugged.glb",
+		"variants": ["res://Assets/Vehicles/Cars/suv_evoque.glb", "res://Assets/Vehicles/Cars/offroad_defender.glb"],
 		"role": 0, "len": 4.90, "max_spd": 28.0, "accel": 13.5, "brake": 26.5, "turn": 1.85, "cam": 5.8,
 		"col": Vector3(2.30, 1.98, 4.90), "seat": Vector3(-0.38, 0.72, 0.05), "door": Vector3(-1.46, 0.0, 0.15),
 		"yaw": 180.0, "tintable": false
 	},
 	"pickup": {
 		"name": "Crew Cab Pickup", "glb": "res://Assets/Vehicles/Cars/vinish_pickup_crew.glb",
+		"variants": ["res://Assets/Vehicles/Cars/pickup_cybertruck.glb"],
 		"role": 0, "len": 5.45, "max_spd": 28.5, "accel": 14.0, "brake": 25.0, "turn": 1.75, "cam": 6.2,
 		"col": Vector3(2.26, 1.90, 5.45), "seat": Vector3(-0.38, 0.74, 0.25), "door": Vector3(-1.46, 0.0, 0.25),
 		"yaw": 180.0, "tintable": false
@@ -77,6 +80,7 @@ const CAR_SPECS: Dictionary = {
 	},
 	"delivery": {
 		"name": "Delivery Van", "glb": "res://Assets/Vehicles/Cars/delivery_van.glb",
+		"variants": ["res://Assets/Vehicles/Cars/ambulance_unit.glb"],
 		"role": 1, "len": 5.20, "max_spd": 25.0, "accel": 11.0, "brake": 24.0, "turn": 1.75, "cam": 6.2,
 		"col": Vector3(2.15, 2.24, 5.20), "seat": Vector3(-0.40, 0.82, 0.65), "door": Vector3(-1.48, 0.0, 0.65),
 		"yaw": 180.0, "tintable": true
@@ -122,6 +126,7 @@ const BIKE_SPECS: Dictionary = {
 	},
 	"police_bike": {
 		"name": "Police Interceptor Bike", "glb": "res://Assets/Vehicles/Bikes/vinish_police_bike.glb",
+		"variants": ["res://Assets/Vehicles/Bikes/police_bmw_rt.glb"],
 		"len": 2.30, "max_spd": 34.0, "accel": 17.0, "turn": 2.25, "lean": 24.0
 	}
 }
@@ -149,12 +154,29 @@ const DISTRICT_WEIGHTS: Dictionary = {
 
 static var _packed_cache: Dictionary = {}
 static var _cache_order: Array[String] = []
+static var _last_model_for_cat: Dictionary = {}
 static var _recent_categories: Array[String] = []
 static var _paint_mat_cache: Dictionary = {} # key -> StandardMaterial3D (bounded)
 static var _plate_mesh_cache: BoxMesh = null
 static var _plate_mats_cache: Array[StandardMaterial3D] = []
 static var _lightbar_mesh_cache: BoxMesh = null
 static var _lightbar_mats_cache: Dictionary = {}
+## City Program 2 / Phase C — VRAM budget (measured per-GLB texture
+## footprints, see ~/workspace/v1_pilot/city2/variety_report.md): residency
+## is bounded by this cache, so the worst case is the 8 heaviest models of
+## the rotation. 27-model rotation (21 primaries + 6 light variants):
+## ~191.8 MB decoded vs ~176.5 MB for the old 21-model rotation = +8.7%,
+## inside the +15% cap that keeps Ashraf's HD 620-class iGPU clear of the
+## Phase-6 vmaCreateImage OOM. The fleet's two heaviest models
+## (supercar_centenario ~50.3 MB, sport_honda_nr750 ~35.3 MB decoded) are
+## deliberately NOT in any "variants" list — the same two Hotfix 1 removed.
+## Variant homes are chosen among categories that actually circulate in
+## live traffic: the Defender rides as a second "suv" variant and the
+## ambulance unit as a "delivery" variant, because the "offroad" and
+## "ambulance" categories themselves are unreachable in live traffic today
+## (pre-existing: no build path — initial pool, parked pools or the
+## cache-guarded district swap — ever selects them first). The models keep
+## their own look; only the physics/AI spec family is shared.
 const MAX_CACHED_GLBS: int = 8
 const MAX_CACHED_PAINT_MATS: int = 48
 
@@ -178,6 +200,12 @@ static func get_all_bike_categories() -> Array[String]:
 
 static func load_cached_scene(glb_path: String) -> PackedScene:
 	if _packed_cache.has(glb_path):
+		# Phase C: true LRU — a hit refreshes recency, so eviction removes
+		# the least-recently-USED model, not the least-recently-loaded one.
+		# Actively used models stay resident; idle ones cycle out, which is
+		# what lets the enlarged rotation actually rotate within the cap.
+		_cache_order.erase(glb_path)
+		_cache_order.append(glb_path)
 		return _packed_cache[glb_path]
 	if _cache_order.size() >= MAX_CACHED_GLBS:
 		var evict: String = _cache_order.pop_front()
@@ -187,6 +215,54 @@ static func load_cached_scene(glb_path: String) -> PackedScene:
 		_packed_cache[glb_path] = sc
 		_cache_order.append(glb_path)
 	return sc
+
+## Phase C: all models a category can wear (primary first, then variants).
+static func get_model_paths(cat: String, is_bike: bool) -> Array[String]:
+	var spec: Dictionary = get_bike_spec(cat) if is_bike else get_car_spec(cat)
+	var out: Array[String] = [str(spec["glb"])]
+	if spec.has("variants"):
+		for p in spec["variants"]:
+			out.append(str(p))
+	return out
+
+## Phase C: true when ANY of the category's models is already resident —
+## the traffic manager's anti-spike swap guard uses this, so a category
+## unlocked by a parked car or an earlier spawn stays swappable when only
+## its variant happens to be cached.
+static func category_has_cached_model(cat: String, is_bike: bool) -> bool:
+	for p in get_model_paths(cat, is_bike):
+		if _packed_cache.has(p):
+			return true
+	return false
+
+## Phase C: model choice per build. Variety comes from ROTATION, not
+## residency: ~65% of builds reuse a model of the category that is already
+## cached (zero new loads in steady state); the rest roll the category's
+## full model list, so an uncached variant enters by evicting the LRU
+## cached GLB. The resident set stays bounded by MAX_CACHED_GLBS either
+## way. A category never repeats its previous model when it has a choice.
+static func _pick_model_path(cat: String, is_bike: bool, rng: RandomNumberGenerator) -> String:
+	var paths := get_model_paths(cat, is_bike)
+	if paths.size() == 1:
+		return paths[0]
+	var key := ("bike:" if is_bike else "car:") + cat
+	var last := str(_last_model_for_cat.get(key, ""))
+	var cached: Array[String] = []
+	for p in paths:
+		if _packed_cache.has(p):
+			cached.append(p)
+	var choices: Array[String] = paths
+	if not cached.is_empty() and rng.randf() < 0.65:
+		choices = cached
+	var options: Array[String] = []
+	for p in choices:
+		if p != last:
+			options.append(p)
+	if options.is_empty():
+		options = choices
+	var chosen: String = options[rng.randi() % options.size()]
+	_last_model_for_cat[key] = chosen
+	return chosen
 
 static func pick_category_for_district(district: int, rng: RandomNumberGenerator) -> String:
 	var weights: Dictionary = DISTRICT_WEIGHTS.get(district, DISTRICT_WEIGHTS[0])
@@ -222,7 +298,7 @@ static func pick_category_for_district(district: int, rng: RandomNumberGenerator
 ## applies PBR paint / Forward Mobile LOD visibility_range, and attaches non-trademarked plate.
 static func build_normalized_vehicle(cat: String, is_bike: bool, rng: RandomNumberGenerator, apply_livery: bool = true) -> Node3D:
 	var spec: Dictionary = get_bike_spec(cat) if is_bike else get_car_spec(cat)
-	var sc: PackedScene = load_cached_scene(str(spec["glb"]))
+	var sc: PackedScene = load_cached_scene(_pick_model_path(cat, is_bike, rng))
 	var holder := Node3D.new()
 	holder.name = "VehicleVisual_" + cat
 	if sc == null:

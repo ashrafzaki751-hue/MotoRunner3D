@@ -71,10 +71,17 @@ func _build_module() -> void:
 	add_child(props)
 
 	# 3. 3 Instanced Building 12 blocks (balanced for HD 620 alongside TrafficV4 + Pedestrians)
+	# City Program 2 / Phase D: the three blocks now form a coherent
+	# Corniche hotel row — two blocks flank the marina tower on the west
+	# and one closes the row as an east end-cap, all sharing one front
+	# line (module-local z = -30, facing the sea/promenade) instead of
+	# the old scattered spots (one sat far south of the district).
+	# Positions below are relative to bldg_grp (city_off); module-local
+	# centres: (-175, -20.6), (-118, -20.6), (128, -7.85).
 	var b12_placements := [
-		{"pos": Vector3(-42.0, 0.0, -32.0), "rot_y": 0.0, "scale": Vector3(1.0, 1.0, 1.0)},
-		{"pos": Vector3(38.0, 0.0, -34.0), "rot_y": 90.0, "scale": Vector3(1.04, 1.10, 1.04)},
-		{"pos": Vector3(0.0, 0.0, 32.0), "rot_y": 180.0, "scale": Vector3(0.96, 0.94, 0.96)}
+		{"pos": Vector3(-155.2, 0.0, -95.6), "rot_y": 0.0, "scale": Vector3(1.0, 1.0, 1.0)},
+		{"pos": Vector3(-98.2, 0.0, -95.6), "rot_y": 0.0, "scale": Vector3(1.04, 1.10, 1.04)},
+		{"pos": Vector3(147.8, 0.0, -82.85), "rot_y": 90.0, "scale": Vector3(0.96, 0.94, 0.96)}
 	]
 	var bldg_grp := Node3D.new()
 	bldg_grp.name = "UrbanBuildings"
@@ -96,8 +103,69 @@ func _build_module() -> void:
 					(ch as MeshInstance3D).visibility_range_end = 85.0
 		bldg_grp.add_child(b_inst)
 
+	# 3b. City Program 2 / Phase D — SIGNATURE TOWER: one instance of
+	# the tallest tower in BuildingAssetLibrary (sky_d, ~102 m
+	# normalised — taller than the marina pack's ~86 m tower), placed
+	# at the hotel row's west anchor. NOT Atlanta (a Rehab-pack .scn
+	# placed by CityCellBuilder) and not a Financial signature. The
+	# library node already carries the Phase A night-window shader.
+	var tower_data: Dictionary = BuildingAssetLibrary.build_building_node("sky_d")
+	if not tower_data.is_empty():
+		var tower := tower_data["node"] as Node3D
+		tower.name = "WaterfrontSignatureTower"
+		tower.position = Vector3(-228.0, 0.0, -20.0)
+		add_child(tower)
+
 	# 4. Seamless Drivable Ground, Road Bridge & Waterfront Promenade (flush Y = 0.0)
 	_build_drivable_ground_and_promenade(road_b, city_off)
+
+	# 4b. City Program 2 / Phase D — hotel-row frontage dressing
+	# (terraces, entrance canopies, planters, palms, benches) and the
+	# marina fleet (batched moored vessels + two GLB yachts).
+	_build_hotel_row()
+	_build_marina_vessels()
+
+	# 5. Phase A: register the staged buildings' glass materials for
+	# the night blend (see _register_district_glass).
+	_register_district_glass()
+
+# City Program 2 / Phase A: the staged district scenes (marina,
+# building_12, road base) are merged-batch assets whose materials have
+# opaque names; the marina pack's glass is "CTECLO" (transliterated
+# "steklo"). Any StandardMaterial3D whose name clearly denotes glass /
+# windows gets a warm night emission through CityCellBuilder's registry
+# with day energy = its current effective emission (0 when emission was
+# disabled), so day appearance is unchanged and the glass curtain of
+# the marina tower + building_12 blocks lights up after dark. No new
+# textures, no new lights.
+func _register_district_glass() -> void:
+	var seen := {}
+	var matched: Array[String] = []
+	var stack: Array[Node] = [self]
+	while stack.size() > 0:
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		if n is MeshInstance3D:
+			var mi := n as MeshInstance3D
+			if mi.mesh == null:
+				continue
+			for s in range(mi.mesh.get_surface_count()):
+				var m := mi.mesh.surface_get_material(s) as StandardMaterial3D
+				if m == null or seen.has(m):
+					continue
+				seen[m] = true
+				var nm := m.resource_name.to_lower()
+				if nm.contains("cteclo") or nm.contains("steklo") or nm.contains("glass") or nm.contains("window"):
+					var day_e := 0.0
+					if m.emission_enabled:
+						day_e = m.emission_energy_multiplier
+					else:
+						m.emission_enabled = true
+						m.emission = Color(1.0, 0.82, 0.55)
+					CityCellBuilder.register_night_material(m, day_e, 0.9)
+					matched.append(m.resource_name)
+	print("CoastalDistrictModule PhaseA: registered glass materials: ", matched)
 
 func _sanitize_marina_colliders(marina: Node3D) -> void:
 	# Remove broad AABB box colliders in Marina that sit at or below street level (y <= 1.5),
@@ -211,11 +279,6 @@ func _dress_promenade_and_forecourt() -> void:
 	metal.albedo_color = Color(0.16, 0.17, 0.19)
 	metal.roughness = 0.55
 	metal.metallic = 0.60
-	var led := StandardMaterial3D.new()
-	led.albedo_color = Color(1.0, 0.95, 0.80)
-	led.emission_enabled = true
-	led.emission = Color(1.0, 0.93, 0.75)
-	led.emission_energy_multiplier = 1.2
 	var bark := StandardMaterial3D.new()
 	bark.albedo_color = Color(0.32, 0.24, 0.17)
 	bark.roughness = 0.90
@@ -230,6 +293,10 @@ func _dress_promenade_and_forecourt() -> void:
 
 	var st_m := _dst_begin()
 	var st_led := _dst_begin()
+	# Phase A: prime the LED batch with a vertex colour (SurfaceTool
+	# format lock) — lamp pools mark their vertices dark for the shared
+	# LED night shader, exactly as in CityCellBuilder.
+	st_led.set_color(Color.WHITE)
 	var st_bark := _dst_begin()
 	var st_palm := _dst_begin()
 	var st_wd := _dst_begin()
@@ -245,7 +312,13 @@ func _dress_promenade_and_forecourt() -> void:
 	while px <= 135.1:
 		_dst_palm(st_bark, st_palm, Vector3(px, 0.10, -110.5), 1.05)
 		px += 46.0
-	for bx in [-200.0, -80.0, 40.0]:
+	# Phase D: interleave a second palm rank (+23 m offset) so the
+	# Corniche palm rhythm doubles (~23 m spacing) — same batches.
+	var px2 := -212.0
+	while px2 <= 112.1:
+		_dst_palm(st_bark, st_palm, Vector3(px2, 0.10, -110.5), 0.95)
+		px2 += 46.0
+	for bx in [-200.0, -140.0, -80.0, 40.0, 100.0]:
 		_dst_bench(st_wd, st_m, Vector3(bx, 0.10, -106.0), 90.0)
 	# Forecourt palms west of the hotel row + palms along the south road.
 	var fx := -230.0
@@ -263,7 +336,10 @@ func _dress_promenade_and_forecourt() -> void:
 	_dst_box(st_band, Transform3D.IDENTITY, Vector3(-50.0, 0.03, 60.0), Vector3(380.0, 0.06, 5.0))
 
 	_dst_commit(st_m, metal, "Dressing_LampPosts", 320.0)
-	_dst_commit(st_led, led, "Dressing_LampHeads", 320.0)
+	# Phase A: the promenade lamp heads use the city's shared LED night
+	# shader (was a local always-on emissive at 1.2; the shader's day
+	# mode is the same warm head look, and pools fade in at night).
+	_dst_commit(st_led, CityCellBuilder.get_shared_led_material(), "Dressing_LampHeads", 320.0)
 	_dst_commit(st_bark, bark, "Dressing_PalmBark", 300.0)
 	_dst_commit(st_palm, frond, "Dressing_PalmFronds", 300.0)
 	_dst_commit(st_wd, wood, "Dressing_Benches", 260.0)
@@ -370,6 +446,38 @@ func _dst_streetlight(st_m: SurfaceTool, st_led: SurfaceTool, pos: Vector3, rot_
 	_dst_box(st_led, lxf, Vector3(2.15, height - 0.17, 0.0), Vector3(0.85, 0.04, 0.30))
 	_dst_box(st_m, lxf, Vector3(-0.55, height * 0.52, 0.0), Vector3(0.95, 0.08, 0.08))
 	_dst_box(st_led, lxf, Vector3(-0.95, height * 0.52 - 0.06, 0.0), Vector3(0.35, 0.04, 0.22))
+	# Phase A: warm pools under both heads (same LED batch, no extra
+	# draw call) — mirrors CityCellBuilder._append_streetlight.
+	var pool_scale := clampf(height / 8.0, 0.7, 1.4)
+	_dst_light_pool(st_led, lxf * Vector3(2.15, 0.035, 0.0), rot_y, Vector2(3.4, 4.6) * pool_scale)
+	_dst_light_pool(st_led, lxf * Vector3(-0.95, 0.035, 0.0), rot_y, Vector2(1.9, 2.4) * pool_scale)
+
+# Phase A: local copy of CityCellBuilder._append_light_pool (the module
+# keeps its append helpers local by design).
+func _dst_light_pool(st_led: SurfaceTool, centre: Vector3, rot_y: float, extents: Vector2) -> void:
+	var b := Basis(Vector3.UP, deg_to_rad(rot_y))
+	var hx := extents.x
+	var hz := extents.y
+	var p0 := centre + b * Vector3(-hx, 0.0, -hz)
+	var p1 := centre + b * Vector3(hx, 0.0, -hz)
+	var p2 := centre + b * Vector3(hx, 0.0, hz)
+	var p3 := centre + b * Vector3(-hx, 0.0, hz)
+	st_led.set_color(CityCellBuilder.POOL_MARKER_COLOR)
+	st_led.set_normal(Vector3.UP)
+	# Winding (p0,p1,p2)/(p0,p2,p3): faces +Y (see CityCellBuilder note).
+	st_led.set_uv(Vector2(0.0, 1.0))
+	st_led.add_vertex(p0)
+	st_led.set_uv(Vector2(1.0, 1.0))
+	st_led.add_vertex(p1)
+	st_led.set_uv(Vector2(1.0, 0.0))
+	st_led.add_vertex(p2)
+	st_led.set_uv(Vector2(0.0, 1.0))
+	st_led.add_vertex(p0)
+	st_led.set_uv(Vector2(1.0, 0.0))
+	st_led.add_vertex(p2)
+	st_led.set_uv(Vector2(0.0, 0.0))
+	st_led.add_vertex(p3)
+	st_led.set_color(Color.WHITE)
 
 func _dst_bench(st_wd: SurfaceTool, st_m: SurfaceTool, pos: Vector3, rot_y: float) -> void:
 	var b_xf := Transform3D(Basis(Vector3.UP, deg_to_rad(rot_y)), pos)
@@ -381,6 +489,230 @@ func _dst_bench(st_wd: SurfaceTool, st_m: SurfaceTool, pos: Vector3, rot_y: floa
 		_dst_box(st_m, b_xf, Vector3(0.0, 0.23, end_z), Vector3(0.65, 0.46, 0.08))
 		_dst_box(st_m, b_xf, Vector3(-0.36, 0.55, end_z), Vector3(0.08, 0.55, 0.08))
 		_dst_box(st_m, b_xf, Vector3(-0.05, 0.62, end_z), Vector3(0.55, 0.06, 0.08))
+
+## City Program 2 / Phase D — hotel-row frontage dressing: stone
+## terrace bands along the row's shared front line (z = -36..-27,
+## skipping the marina frontage, which keeps its own plaza), entrance
+## canopies with LED strips + Phase A light pools, stone planters,
+## a palm rank and sea-facing benches. Same batched-helper language
+## as the round-10 promenade dressing; all geometry rides six batch
+## meshes south of the promenade.
+func _build_hotel_row() -> void:
+	var stone := StandardMaterial3D.new()
+	stone.albedo_color = Color(0.79, 0.74, 0.70)
+	stone.roughness = 0.80
+	var metal := StandardMaterial3D.new()
+	metal.albedo_color = Color(0.16, 0.17, 0.19)
+	metal.roughness = 0.55
+	metal.metallic = 0.60
+	var wood := StandardMaterial3D.new()
+	wood.albedo_color = Color(0.42, 0.30, 0.18)
+	wood.roughness = 0.80
+	var bark := StandardMaterial3D.new()
+	bark.albedo_color = Color(0.32, 0.24, 0.17)
+	bark.roughness = 0.90
+	var frond := StandardMaterial3D.new()
+	frond.albedo_texture = load("res://Assets/CityV2/Textures/city_palm_frond_albedo.png")
+	frond.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	frond.alpha_scissor_threshold = 0.45
+	frond.roughness = 0.85
+
+	var st_stone := _dst_begin()
+	var st_metal := _dst_begin()
+	var st_wood := _dst_begin()
+	var st_led := _dst_begin()
+	st_led.set_color(Color.WHITE)
+	var st_bark := _dst_begin()
+	var st_frond := _dst_begin()
+
+	# Terrace bands (west + east segments; marina frontage untouched).
+	_dst_box(st_stone, Transform3D.IDENTITY, Vector3(-168.5, 0.03, -31.5), Vector3(153.0, 0.06, 9.0))
+	_dst_box(st_stone, Transform3D.IDENTITY, Vector3(126.0, 0.03, -31.5), Vector3(38.0, 0.06, 9.0))
+
+	# Entrance canopies on the shared front line (z = -30): signature
+	# tower (wider slab), the two west hotels, the east end-cap hotel.
+	_hotel_canopy(st_stone, st_metal, st_led, -228.0, 11.0)
+	_hotel_canopy(st_stone, st_metal, st_led, -175.0, 10.0)
+	_hotel_canopy(st_stone, st_metal, st_led, -118.0, 10.0)
+	_hotel_canopy(st_stone, st_metal, st_led, 128.0, 10.0)
+
+	# Palm rank seaward of the terrace + sea-facing terrace benches.
+	for pxr in [-205.0, -148.0, -62.0, -8.0, 46.0, 100.0]:
+		_dst_palm(st_bark, st_frond, Vector3(pxr, 0.02, -38.5), 1.0)
+	for bxr in [-160.0, -95.0, 115.0]:
+		_dst_bench(st_wood, st_metal, Vector3(bxr, 0.06, -33.3), 90.0)
+
+	_dst_commit(st_stone, stone, "Row_Terrace", 380.0)
+	_dst_commit(st_metal, metal, "Row_CanopyMetal", 320.0)
+	_dst_commit(st_wood, wood, "Row_Benches", 260.0)
+	_dst_commit(st_led, CityCellBuilder.get_shared_led_material(), "Row_CanopyLED", 320.0)
+	_dst_commit(st_bark, bark, "Row_PalmBark", 300.0)
+	_dst_commit(st_frond, frond, "Row_PalmFronds", 300.0)
+
+func _hotel_canopy(st_stone: SurfaceTool, st_metal: SurfaceTool, st_led: SurfaceTool, cx: float, w: float) -> void:
+	# Stone slab over the entrance (front line z = -30), four posts,
+	# an LED strip under the seaward edge with its Phase A pool, and
+	# stone planters flanking the door.
+	_dst_box(st_stone, Transform3D.IDENTITY, Vector3(cx, 3.60, -32.2), Vector3(w, 0.25, 4.6))
+	for ox in [-w * 0.5 + 0.5, w * 0.5 - 0.5]:
+		for oz in [-34.0, -30.4]:
+			_dst_box(st_metal, Transform3D.IDENTITY, Vector3(cx + ox, 1.80, oz), Vector3(0.18, 3.60, 0.18))
+	_dst_box(st_led, Transform3D.IDENTITY, Vector3(cx, 3.44, -33.6), Vector3(w - 1.0, 0.05, 0.40))
+	_dst_light_pool(st_led, Vector3(cx, 0.045, -32.2), 0.0, Vector2(w * 0.55, 3.2))
+	for ox in [-w * 0.5 - 1.6, w * 0.5 + 1.6]:
+		_dst_box(st_stone, Transform3D.IDENTITY, Vector3(cx + ox, 0.28, -31.5), Vector3(1.8, 0.55, 0.9))
+
+# City Program 2 / Phase D — the district marina fleet. The moored
+# vessels reuse the Grand Marina's vessel geometry (CoastalCellBuilder
+# ._append_moored_vessel: motor yacht / sailboat / tourist cruiser)
+# and its GPU wave-bobbing boat shader, merged into ONE vertex-colour
+# batch moored along the sea wall, north of the promenade and clear
+# of the wall (wall face at local z = -116.2; nearest hull edge is
+# ~9 m further north). Two instances of the project's GLB yacht
+# (Frickie's, the same asset Task17_24 moors at the Grand Marina)
+# anchor off the west end of the frontage.
+const VESSEL_SHADER_CODE := """
+shader_type spatial;
+render_mode cull_back, specular_schlick_ggx;
+uniform float metallic_val = 0.20;
+uniform float rough_val = 0.22;
+void vertex() {
+	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float heave = sin(wp.x * 0.085 + wp.z * 0.042 + TIME * 0.95) * 0.040
+				+ cos(wp.z * 0.095 - wp.x * 0.035 + TIME * 0.80) * 0.035;
+	VERTEX.y += heave;
+}
+void fragment() {
+	ALBEDO = COLOR.rgb;
+	METALLIC = metallic_val;
+	ROUGHNESS = rough_val;
+}
+"""
+const YACHT_PATH := "res://Assets/CityV2_Rehab/Experimental/frickies_yacht_opt.scn"
+const VSL_HULL := Color(0.95, 0.96, 0.98)
+const VSL_TRIM := Color(0.10, 0.22, 0.36)
+const VSL_ACCENT := Color(0.85, 0.62, 0.22)
+const VSL_SAIL := Color(0.98, 0.95, 0.88)
+
+func _build_marina_vessels() -> void:
+	var st := _dst_begin()
+	st.set_color(Color.WHITE)
+	_dst_vessel(st, Vector3(-95.0, -0.35, -128.0), 90.0, 0)
+	_dst_vessel(st, Vector3(-45.0, -0.35, -131.0), -90.0, 1)
+	_dst_vessel(st, Vector3(5.0, -0.35, -127.0), 90.0, 0)
+	_dst_vessel(st, Vector3(55.0, -0.35, -132.0), -90.0, 1)
+	_dst_vessel(st, Vector3(108.0, -0.35, -130.0), 90.0, 2)
+	var vmat := ShaderMaterial.new()
+	var vsh := Shader.new()
+	vsh.code = VESSEL_SHADER_CODE
+	vmat.shader = vsh
+	_dst_commit(st, vmat, "WaterfrontVessels", 420.0)
+
+	var yacht_ps: PackedScene = load(YACHT_PATH)
+	if yacht_ps == null:
+		push_error("CoastalDistrictModule: Frickie yacht failed to load.")
+		return
+	var cfgs := [
+		{"pos": Vector3(-195.0, 0.0, -160.0), "yaw": 18.0},
+		{"pos": Vector3(-230.0, 0.0, -190.0), "yaw": -12.0},
+	]
+	for i in range(cfgs.size()):
+		var cfg: Dictionary = cfgs[i]
+		var holder := Node3D.new()
+		holder.name = "WaterfrontYacht_%02d" % (i + 1)
+		holder.position = cfg["pos"]
+		holder.rotation_degrees.y = cfg["yaw"]
+		add_child(holder)
+		var inst := yacht_ps.instantiate() as Node3D
+		holder.add_child(inst)
+		# Same normalisation as Task17_24's Grand Marina yacht:
+		# uniform scale to 11.5 m overall height, centred on the
+		# mooring point, then sunk 1.35 m so the hull sits in the
+		# water (water plane at y = -0.42).
+		var ab := _yacht_true_aabb(inst)
+		if ab.size.y > 0.001:
+			inst.scale = Vector3.ONE * (11.5 / ab.size.y)
+			ab = _yacht_true_aabb(inst)
+			inst.position = Vector3(-ab.get_center().x, -ab.position.y - 1.35, -ab.get_center().z)
+		var stack: Array[Node] = [inst]
+		while stack.size() > 0:
+			var n: Node = stack.pop_back()
+			for c in n.get_children():
+				stack.append(c)
+			if n is MeshInstance3D:
+				(n as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				(n as MeshInstance3D).visibility_range_end = 210.0
+
+func _vsl_box(st: SurfaceTool, col: Color, xf: Transform3D, center: Vector3, size: Vector3) -> void:
+	st.set_color(col)
+	_dst_box(st, xf, center, size)
+
+## Module-local copy of CoastalCellBuilder._append_moored_vessel
+## (0 = Luxury Motor Yacht, 1 = Sailing Yacht, 2 = Tourist Cruiser),
+## with the hull/trim/accent batches folded into one vertex-colour
+## batch (colours match the Grand Marina's hull/trim shader values).
+func _dst_vessel(st: SurfaceTool, pos: Vector3, yaw_deg: float, v_type: int) -> void:
+	var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(yaw_deg)), pos)
+	match v_type:
+		0: # Sculpted Luxury Motor Yacht (~15m)
+			_vsl_box(st, VSL_HULL, xf, Vector3(0.0, 0.55, 0.4), Vector3(3.8, 1.1, 10.2))
+			_vsl_box(st, VSL_HULL, xf, Vector3(0.0, 0.25, 5.9), Vector3(3.4, 0.4, 1.4))
+			_vsl_box(st, VSL_HULL, xf, Vector3(0.0, 0.65, -5.8), Vector3(2.8, 1.1, 2.6))
+			_vsl_box(st, VSL_HULL, xf, Vector3(0.0, 0.74, -7.8), Vector3(1.5, 1.0, 1.8))
+			_vsl_box(st, VSL_TRIM, xf, Vector3(0.0, 1.38, 0.5), Vector3(3.0, 0.72, 6.2))
+			_vsl_box(st, VSL_TRIM, xf, Vector3(0.0, 1.32, -3.1), Vector3(2.2, 0.62, 1.5))
+			_vsl_box(st, VSL_HULL, xf, Vector3(0.0, 1.92, 1.0), Vector3(2.6, 0.36, 4.6))
+			_vsl_box(st, VSL_HULL, xf, Vector3(0.0, 2.55, 2.8), Vector3(2.4, 0.90, 0.35))
+			_vsl_box(st, VSL_ACCENT, xf, Vector3(0.0, 1.35, 5.5), Vector3(2.4, 0.20, 0.16))
+		1: # Sculpted Sailing Yacht (~13m) with mast, boom & triangular sails
+			_vsl_box(st, VSL_HULL, xf, Vector3(0.0, 0.48, 0.2), Vector3(3.2, 0.96, 8.8))
+			_vsl_box(st, VSL_HULL, xf, Vector3(0.0, 0.56, -4.9), Vector3(2.2, 0.92, 2.2))
+			_vsl_box(st, VSL_HULL, xf, Vector3(0.0, 0.64, -6.5), Vector3(1.1, 0.85, 1.4))
+			_vsl_box(st, VSL_TRIM, xf, Vector3(0.0, 1.15, 0.4), Vector3(2.2, 0.48, 3.8))
+			_vsl_box(st, VSL_TRIM, xf, Vector3(0.0, 5.9, -0.4), Vector3(0.16, 10.0, 0.16))
+			_vsl_box(st, VSL_TRIM, xf, Vector3(0.0, 2.1, 1.6), Vector3(0.12, 0.12, 4.0))
+			var m0 := xf * Vector3(0.0, 2.2, -0.3)
+			var m1 := xf * Vector3(0.0, 10.6, -0.3)
+			var m2 := xf * Vector3(0.0, 2.2, 3.4)
+			st.set_color(VSL_SAIL)
+			st.set_normal((xf.basis * Vector3(1, 0, 0)).normalized())
+			st.add_vertex(m0); st.add_vertex(m1); st.add_vertex(m2)
+			st.set_normal((xf.basis * Vector3(-1, 0, 0)).normalized())
+			st.add_vertex(m0); st.add_vertex(m2); st.add_vertex(m1)
+		2: # Multi-Deck Tourist Passenger Cruiser (~25m)
+			_vsl_box(st, VSL_HULL, xf, Vector3(0.0, 0.9, 0.0), Vector3(6.4, 1.8, 18.0))
+			_vsl_box(st, VSL_HULL, xf, Vector3(0.0, 1.0, -10.4), Vector3(4.2, 1.7, 3.8))
+			_vsl_box(st, VSL_HULL, xf, Vector3(0.0, 1.08, -12.8), Vector3(2.0, 1.5, 2.0))
+			_vsl_box(st, VSL_TRIM, xf, Vector3(0.0, 2.35, 0.5), Vector3(5.4, 1.25, 13.0))
+			_vsl_box(st, VSL_HULL, xf, Vector3(0.0, 3.15, 0.5), Vector3(5.8, 0.35, 13.8))
+			_vsl_box(st, VSL_TRIM, xf, Vector3(0.0, 3.85, -2.5), Vector3(4.2, 1.1, 4.8))
+			_vsl_box(st, VSL_ACCENT, xf, Vector3(0.0, 3.38, 4.5), Vector3(4.8, 0.18, 6.2))
+
+## Vertex-exact AABB of a staged scene in its parent's space (same
+## method as Task17_24_ExperimentalRehab._true_world_aabb).
+func _yacht_true_aabb(root_node: Node3D) -> AABB:
+	var box := AABB()
+	var first := true
+	var stack: Array[Dictionary] = [{"node": root_node, "xf": root_node.transform}]
+	while not stack.is_empty():
+		var item: Dictionary = stack.pop_back()
+		var n: Node = item["node"]
+		var xf: Transform3D = item["xf"]
+		for c in n.get_children():
+			var cxf := xf * (c as Node3D).transform if c is Node3D else xf
+			stack.append({"node": c, "xf": cxf})
+		if n is MeshInstance3D and (n as MeshInstance3D).mesh != null:
+			var mi := n as MeshInstance3D
+			for s in range(mi.mesh.get_surface_count()):
+				var arr := mi.mesh.surface_get_arrays(s)
+				var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+				for v in verts:
+					var wv := xf * v
+					if first:
+						box = AABB(wv, Vector3.ZERO); first = false
+					else:
+						box = box.expand(wv)
+	return box
 
 func _compute_local_aabb(root: Node3D) -> AABB:
 	var box := AABB()

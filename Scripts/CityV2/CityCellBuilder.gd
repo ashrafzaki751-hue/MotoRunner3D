@@ -24,7 +24,7 @@ var _metal_mat: StandardMaterial3D
 var _wood_mat: StandardMaterial3D
 var _yellow_line_mat: StandardMaterial3D
 var _white_line_mat: StandardMaterial3D
-var _lamp_led_mat: StandardMaterial3D
+var _lamp_led_mat: Material
 var _sig_green_mat: StandardMaterial3D
 var _sig_red_mat: StandardMaterial3D
 var _bark_mat: StandardMaterial3D
@@ -78,6 +78,84 @@ var _pad_col_shape_b: BoxShape3D
 # Cached architectural meshes (shared across all cells)
 var _building_meshes: Dictionary = {}
 var _sign_quads: Dictionary = {}
+
+# ============================================================
+# City Program 2 / Phase A — Lit Night (emissive only, no new
+# textures, no new real lights, glow stays OFF).
+#
+# Two mechanisms, both driven by CityWorldAtmosphereSystem's night
+# factor (dusk ramp 17.3->18.4, dawn 5.3->6.3):
+#  1. A static registry of shared StandardMaterial3Ds whose emission
+#     energy lerps day->night. The facade materials already carry the
+#     facade-atlas EMISSION MAP (a sparse warm/cool lit-window pattern),
+#     so raising energy after dark lights a believable random subset of
+#     windows with zero new textures. Day energies equal the values the
+#     materials were created with, so day appearance is unchanged.
+#  2. One shared ShaderMaterial for every LED batch (streetlight heads,
+#     V1.5 sign bands, tunnel strips, coastal lanterns): heads keep
+#     their exact day albedo/emission at night_factor 0 and brighten at
+#     night, and flat "light pool" quads appended into the SAME batch
+#     (marked with a dark vertex colour) fade in only after dark.
+#     One material for the whole batch => zero extra draw calls.
+# ============================================================
+const LED_SHADER_CODE := """
+shader_type spatial;
+render_mode blend_mix, depth_draw_never;
+
+global uniform float night_factor;
+
+varying float pool_flag;
+
+void vertex() {
+	pool_flag = 1.0 - step(0.5, COLOR.r);
+}
+
+void fragment() {
+	if (pool_flag > 0.5) {
+		vec2 c = UV - vec2(0.5);
+		float d = length(c) * 2.0;
+		float fall = pow(clamp(1.0 - d, 0.0, 1.0), 1.7);
+		ALBEDO = vec3(1.0, 0.78, 0.50);
+		EMISSION = vec3(1.0, 0.76, 0.46) * (fall * 1.6);
+		ALPHA = fall * night_factor * 0.85;
+		ROUGHNESS = 1.0;
+		SPECULAR = 0.0;
+	} else {
+		ALBEDO = vec3(1.0, 0.94, 0.82);
+		EMISSION = vec3(1.0, 0.90, 0.72) * (2.0 + 1.6 * night_factor);
+		ROUGHNESS = 0.6;
+		SPECULAR = 0.25;
+	}
+}
+"""
+
+const POOL_MARKER_COLOR := Color(0.25, 0.25, 0.25)
+
+static var _night_mats: Array = []
+static var _shared_led_mat: ShaderMaterial = null
+
+static func register_night_material(mat: Material, day_e: float, night_e: float) -> void:
+	if mat == null:
+		return
+	for e in _night_mats:
+		if e["mat"] == mat:
+			return
+	_night_mats.append({"mat": mat, "day": day_e, "night": night_e})
+
+static func apply_night_factor(f: float) -> void:
+	for e in _night_mats:
+		var m := e["mat"] as StandardMaterial3D
+		if m != null and is_instance_valid(m):
+			m.emission_energy_multiplier = lerpf(float(e["day"]), float(e["night"]), f)
+
+static func get_shared_led_material() -> ShaderMaterial:
+	if _shared_led_mat != null:
+		return _shared_led_mat
+	var sh := Shader.new()
+	sh.code = LED_SHADER_CODE
+	_shared_led_mat = ShaderMaterial.new()
+	_shared_led_mat.shader = sh
+	return _shared_led_mat
 
 func ensure_initialized() -> void:
 	if _initialized:
@@ -271,11 +349,11 @@ func _init_materials() -> void:
 	_white_line_mat.albedo_color = Color(0.90, 0.92, 0.94)
 	_white_line_mat.roughness = 0.65
 
-	_lamp_led_mat = StandardMaterial3D.new()
-	_lamp_led_mat.albedo_color = Color(1.0, 0.94, 0.82)
-	_lamp_led_mat.emission_enabled = true
-	_lamp_led_mat.emission = Color(1.0, 0.90, 0.72)
-	_lamp_led_mat.emission_energy_multiplier = 2.0
+	# Phase A: shared night shader for the whole LED batch (see the
+	# Phase-A block above). At night_factor 0 the head mode reproduces
+	# this material's previous day look exactly (albedo (1,0.94,0.82),
+	# emission (1,0.90,0.72) x 2.0).
+	_lamp_led_mat = get_shared_led_material()
 
 	_sig_green_mat = StandardMaterial3D.new()
 	_sig_green_mat.albedo_color = Color(0.15, 0.95, 0.35)
@@ -355,6 +433,21 @@ void fragment() {
 	_container_green_mat.albedo_color = Color(0.16, 0.38, 0.24)
 	_container_green_mat.metallic = 0.38
 	_container_green_mat.roughness = 0.56
+
+	# Phase A: register the emissive facade / signage / storefront
+	# materials for the night blend. Day energies are the values set
+	# above (day appearance unchanged by construction); night energies
+	# raise the EXISTING emission maps (facade-atlas lit windows,
+	# signage art, storefront interiors) to believable lit levels.
+	register_night_material(_facade_mat, 0.45, 1.70)
+	register_night_material(_glass_tower_mat, 0.20, 1.15)
+	register_night_material(_luxury_glass_mat, 0.22, 1.25)
+	register_night_material(_glass_emerald_mat, 0.18, 1.05)
+	register_night_material(_stone_travertine_tower_mat, 0.16, 0.95)
+	register_night_material(_platinum_silver_mat, 0.18, 1.05)
+	register_night_material(_warm_terracotta_mat, 0.15, 0.90)
+	register_night_material(_signage_mat, 1.10, 2.60)
+	register_night_material(_storefront_mat, 0.22, 1.35)
 
 func _init_shared_meshes() -> void:
 	_asphalt_plane_mesh = BoxMesh.new()
@@ -517,6 +610,11 @@ func build_cell(cell: CityGridData.CellData, world_center: Vector3, grid_data: C
 	var st_concrete := _begin_st()
 	var st_tunnel := _begin_st()
 	var st_led := _begin_st()
+	# Prime the LED batch with a vertex colour BEFORE its first vertex
+	# (same SurfaceTool format lock as the foliage batch below): Phase-A
+	# light pools mark their vertices with POOL_MARKER_COLOR and the LED
+	# shader keys on COLOR. White = head mode = the no-colour default.
+	st_led.set_color(Color.WHITE)
 	var st_green := _begin_st()
 	var st_red := _begin_st()
 	var st_bark := _begin_st()
@@ -798,6 +896,8 @@ func _append_coastal_lantern(st_m: SurfaceTool, st_led: SurfaceTool, pos: Vector
 	_add_box_xf(st_m, xf, Vector3(1.30, 5.85, 0.0), Vector3(0.48, 0.12, 0.48))
 	_add_box_xf(st_m, xf, Vector3(1.30, 5.35, 0.0), Vector3(0.36, 0.10, 0.36))
 	_add_box_xf(st_led, xf, Vector3(1.30, 5.58, 0.0), Vector3(0.32, 0.42, 0.32))
+	# Phase A: small warm pool under the lantern head (same LED batch).
+	_append_light_pool(st_led, xf * Vector3(1.30, 0.035, 0.0), rot_y, Vector2(2.6, 3.2))
 
 func _append_fire_hydrant(st_hazard: SurfaceTool, st_m: SurfaceTool, pos: Vector3) -> void:
 	var xf := Transform3D.IDENTITY.translated(pos)
@@ -2574,6 +2674,39 @@ func _append_palm_tree(st_bark: SurfaceTool, st_palm: SurfaceTool, pos: Vector3,
 		var frond_xf := Transform3D(b, crown + b * Vector3(0.0, 1.35 * sc, 0.0))
 		_add_textured_quad_xf(st_palm, frond_xf, 1.65 * sc, 3.1 * sc)
 
+# Phase A: fake light pool — a flat quad appended into the SAME LED
+# batch as the lamp heads (no extra draw call). Vertices carry
+# POOL_MARKER_COLOR; the LED shader renders the quad as a warm radial
+# pool whose alpha is the night factor (invisible by day). UVs span the
+# full 0..1 range (unlike _add_flat_quad's dummy UVs) because the
+# falloff is computed from UV.
+func _append_light_pool(st_led: SurfaceTool, centre: Vector3, rot_y: float, extents: Vector2) -> void:
+	var b := Basis(Vector3.UP, deg_to_rad(rot_y))
+	var hx := extents.x
+	var hz := extents.y
+	var p0 := centre + b * Vector3(-hx, 0.0, -hz)
+	var p1 := centre + b * Vector3(hx, 0.0, -hz)
+	var p2 := centre + b * Vector3(hx, 0.0, hz)
+	var p3 := centre + b * Vector3(-hx, 0.0, hz)
+	st_led.set_color(POOL_MARKER_COLOR)
+	st_led.set_normal(Vector3.UP)
+	# Winding (p0,p1,p2)/(p0,p2,p3): faces +Y. Verified empirically —
+	# the (p0,p2,p1) order faces DOWN and the pools were backface-culled
+	# from street level (isolated shader test, 2026-12-09).
+	st_led.set_uv(Vector2(0.0, 1.0))
+	st_led.add_vertex(p0)
+	st_led.set_uv(Vector2(1.0, 1.0))
+	st_led.add_vertex(p1)
+	st_led.set_uv(Vector2(1.0, 0.0))
+	st_led.add_vertex(p2)
+	st_led.set_uv(Vector2(0.0, 1.0))
+	st_led.add_vertex(p0)
+	st_led.set_uv(Vector2(1.0, 0.0))
+	st_led.add_vertex(p2)
+	st_led.set_uv(Vector2(0.0, 0.0))
+	st_led.add_vertex(p3)
+	st_led.set_color(Color.WHITE)
+
 func _append_streetlight(st_m: SurfaceTool, st_led: SurfaceTool, pos: Vector3, rot_y: float, height: float) -> void:
 	var lxf := Transform3D(Basis(Vector3.UP, deg_to_rad(rot_y)), pos)
 	# Base mounting pedestal
@@ -2589,6 +2722,11 @@ func _append_streetlight(st_m: SurfaceTool, st_led: SurfaceTool, pos: Vector3, r
 	# Pedestrian sidewalk luminaire arm (lower height facing backwards)
 	_add_box_xf(st_m, lxf, Vector3(-0.55, height * 0.52, 0.0), Vector3(0.95, 0.08, 0.08))
 	_add_box_xf(st_led, lxf, Vector3(-0.95, height * 0.52 - 0.06, 0.0), Vector3(0.35, 0.04, 0.22))
+	# Phase A: warm pools under both heads (road head + pedestrian head),
+	# sized loosely by pole height. Same LED batch => no extra draw call.
+	var pool_scale := clampf(height / 8.0, 0.7, 1.4)
+	_append_light_pool(st_led, lxf * Vector3(2.15, 0.035, 0.0), rot_y, Vector2(3.4, 4.6) * pool_scale)
+	_append_light_pool(st_led, lxf * Vector3(-0.95, 0.035, 0.0), rot_y, Vector2(1.9, 2.4) * pool_scale)
 
 func _append_bench(st_wd: SurfaceTool, st_m: SurfaceTool, pos: Vector3, rot_y: float) -> void:
 	var b_xf := Transform3D(Basis(Vector3.UP, deg_to_rad(rot_y)), pos)
