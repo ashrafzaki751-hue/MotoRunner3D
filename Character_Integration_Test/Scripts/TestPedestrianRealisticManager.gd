@@ -7,9 +7,13 @@ const SPAWN_MIN_DIST: float = 22.0
 const SPAWN_MAX_DIST: float = 98.0
 const RECYCLE_RADIUS: float = 108.0
 const AI_SLICE_GROUPS: int = 3
-const MAX_REALISTIC_PEDS: int = 22
+## City Program 2 / Phase C: pool 22 -> 30 (+36%) for a modest density
+## lift in the core districts. All 30 agents instance the same 3 shared
+## models, so no new textures are loaded; the peripheral-district cap and
+## the FPS-protective caps below keep their existing philosophy.
+const MAX_REALISTIC_PEDS: int = 30
 
-@export var active_ped_target: int = 22
+@export var active_ped_target: int = 30
 @export var optimize_textures: bool = false
 @export var enable_nathan_pedestrian: bool = true
 @export var streamer_path: NodePath = NodePath("../CityStreamerV2")
@@ -444,7 +448,9 @@ func _process(delta: float) -> void:
 		var cdata := _grid.get_cell(center_cell.x, center_cell.y)
 		if cdata != null:
 			if cdata.district == CityGridData.District.INDUSTRIAL or cdata.district == CityGridData.District.SUBURBS_COASTAL:
-				dist_cap = 14
+				# Phase C: 14 -> 18, keeping the peripheral cap at ~60% of
+				# the core target (was 14/22 = 64%, now 18/30 = 60%).
+				dist_cap = 18
 	var eff_target := mini(active_ped_target, dist_cap)
 	if fps > 0.0 and fps < 14.0:
 		eff_target = mini(eff_target, 10)
