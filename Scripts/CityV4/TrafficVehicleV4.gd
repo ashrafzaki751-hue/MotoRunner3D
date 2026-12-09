@@ -41,6 +41,13 @@ var player_max_speed: float = 28.0
 var player_accel: float = 14.0
 var player_brake: float = 28.0
 var player_turn_rate: float = 2.0
+# Round 8: the remaining slots of the bike's movement formulas, so
+# the player core below is BikeControllerV2's code with the car's
+# values in the bike's slots (see _physics_process_player).
+var player_coast_decel: float = 6.5    # bike: coast_decel
+var player_reverse_speed: float = 8.5  # bike: max_reverse_speed (the car's long-standing reverse cap value)
+var player_gravity: float = 24.0       # bike: gravity (was a hard-coded 20.0 in the player branch)
+var last_wall_impact_speed: float = 0.0 # bike parity: recorded on wall impact (the bike exposes it for impact consumers)
 var cam_distance: float = 5.4
 var driver_door_offset: Vector3 = Vector3(-1.35, 0.0, 0.15)
 var _seat_local_offset: Vector3 = Vector3(-0.34, 0.52, 0.05)
@@ -844,6 +851,20 @@ func _spin_wheels(delta: float) -> void:
 			w.rotation.x = fmod(w.rotation.x + spin_delta, TAU)
 
 func _physics_process_player(delta: float) -> void:
+	# ==================================================================
+	# Round 8: MOVEMENT CORE — structurally identical to
+	# BikeControllerV2._physics_process, per Ashraf's instruction
+	# ("the same code as the bike — apply it to the cars"). Same order:
+	# input -> speed -> steer -> velocity -> gravity/snap ->
+	# move_and_slide -> wall. The bike's formulas are used verbatim;
+	# the car's per-category values (player_max_speed / player_accel /
+	# player_brake / player_turn_rate) occupy the same slots the bike's
+	# exports occupy. Car-only systems (engine gate; and after the
+	# core: key toggles, horn/blinker timers, brake-light visual,
+	# wheel spin, cockpit animation) are layered around the core
+	# exactly as the bike layers its taillight/lean/FOV extras after
+	# its own core — they never alter the core's math.
+	# ==================================================================
 	var throttle := 0.0
 	var steer := 0.0
 	var braking := false
@@ -866,6 +887,82 @@ func _physics_process_player(delta: float) -> void:
 		if absf(touch_steer) > 0.01:
 			steer = clampf(steer + touch_steer, -1.0, 1.0)
 
+	# Car extra (input gate, pre-core): engine off = no throttle.
+	if not engine_on:
+		throttle = 0.0
+
+	# Longitudinal acceleration / braking / reverse (bike formulas)
+	if braking:
+		current_speed = move_toward(current_speed, 0.0, player_brake * delta)
+	elif throttle > 0.0:
+		if current_speed < 0.0:
+			current_speed = move_toward(current_speed, 0.0, player_brake * delta)
+		else:
+			current_speed = move_toward(current_speed, player_max_speed, player_accel * delta)
+	elif throttle < 0.0:
+		if current_speed > 0.5:
+			current_speed = move_toward(current_speed, 0.0, player_brake * delta)
+		else:
+			current_speed = move_toward(current_speed, -player_reverse_speed, player_accel * 0.7 * delta)
+	else:
+		current_speed = move_toward(current_speed, 0.0, player_coast_decel * delta)
+
+	# Speed-dependent steering (bike formula: / 4.0 ramp)
+	var speed_abs := absf(current_speed)
+	var steer_factor := clampf(speed_abs / 4.0, 0.0, 1.0)
+	var dir_sign := 1.0 if current_speed >= 0.0 else -1.0
+	if speed_abs > 0.2:
+		rotation.y += steer * player_turn_rate * steer_factor * dir_sign * delta
+
+	# Horizontal velocity along the car's forward (-Z), composed
+	# AFTER the steering rotation — same order as the bike.
+	var forward_dir := -global_transform.basis.z
+	velocity.x = forward_dir.x * current_speed
+	velocity.z = forward_dir.z * current_speed
+
+	# Gravity / floor — the bike's ground model (round 5): gravity
+	# while airborne, a small constant -0.1 while on the floor, with
+	# floor_snap_length = 0.35 set in enter_player_control(). This
+	# replaced the floor-ray spring (velocity.y = (hit_y - y) * 12.0):
+	# the spring never produced floor contact (round 4: is_on_floor =
+	# 0.000 over a full drive, body hovering at y = 0), so every floor
+	# query saw the driven car as permanently airborne. The ray is not
+	# used in the player branch at all — move_and_slide + snap handles
+	# slopes up to floor_max_angle (45°) exactly as it does for the
+	# bike in the same world. The AI branch keeps its own ray
+	# following for waypoint heights (ramps/bridges) and is untouched.
+	# Round 8 unified the gravity constant to the bike's 24.0
+	# (player_gravity); it was a hard-coded 20.0 here before.
+	if not is_on_floor():
+		velocity.y -= player_gravity * delta
+	else:
+		velocity.y = -0.1
+		_last_grounded_y = global_position.y
+
+	move_and_slide()
+
+	# Round 5: fall-through safety ONLY (void / missing floor). The old
+	# post-move clamp (y < 0 -> y = 0) would fight the grounded rest
+	# pose, whose origin now sits at ~-0.05 on flat ground.
+	if global_position.y < -5.0:
+		global_position.y = _last_grounded_y
+		velocity.y = 0.0
+		reset_physics_interpolation() # teleport guard, as above
+
+	# Damp speed on wall/building collision & record impact (bike:
+	# threshold 4.0, factor 0.35)
+	if is_on_wall() and absf(current_speed) > 4.0:
+		last_wall_impact_speed = absf(current_speed)
+		current_speed *= 0.35
+
+	# ---- non-movement extras, layered after the core (as the bike
+	# layers its taillight / lean / FOV extras after move_and_slide).
+	# Key toggles therefore take effect from the next tick — the same
+	# relationship the bike's KEY_L headlight (via _unhandled_input)
+	# has to its physics step.
+	if _brake_lights and is_instance_valid(_brake_lights):
+		_brake_lights.visible = braking or (throttle < -0.1 and current_speed > 0.5)
+
 	if not use_auto_input:
 		if _just_pressed(KEY_K): toggle_engine()
 		if _just_pressed(KEY_L): cycle_headlights()
@@ -883,64 +980,6 @@ func _physics_process_player(delta: float) -> void:
 			_blinker_lit = not _blinker_lit
 			_apply_blinker_visuals()
 
-	if not engine_on:
-		throttle = 0.0
-
-	if braking:
-		current_speed = move_toward(current_speed, 0.0, player_brake * delta)
-	elif throttle > 0.0:
-		if current_speed < -0.5:
-			current_speed = move_toward(current_speed, 0.0, player_brake * delta)
-		else:
-			current_speed = move_toward(current_speed, player_max_speed, player_accel * delta)
-	elif throttle < 0.0:
-		if current_speed > 0.5:
-			current_speed = move_toward(current_speed, 0.0, player_brake * delta)
-		else:
-			current_speed = move_toward(current_speed, -8.5, player_accel * 0.65 * delta)
-	else:
-		current_speed = move_toward(current_speed, 0.0, 5.5 * delta)
-
-	var spd_abs := absf(current_speed)
-	var steer_factor := clampf(spd_abs / 3.5, 0.0, 1.0)
-	var dir_sign := 1.0 if current_speed >= 0.0 else -1.0
-	if spd_abs > 0.2:
-		rotation.y += steer * player_turn_rate * steer_factor * dir_sign * delta
-
-	var fwd := -global_transform.basis.z
-	velocity.x = fwd.x * current_speed
-	velocity.z = fwd.z * current_speed
-	# Round 5: bike-identical ground model (BikeControllerV2) — gravity
-	# while airborne, a small constant -0.1 while on the floor, with
-	# floor_snap_length = 0.35 set in enter_player_control(). This
-	# replaces the floor-ray spring (velocity.y = (hit_y - y) * 12.0):
-	# the spring never produced floor contact (round 4: is_on_floor =
-	# 0.000 over a full drive, body hovering at y = 0), so every floor
-	# query saw the driven car as permanently airborne. The ray is no
-	# longer used in the player branch at all — no ramp case needs it:
-	# move_and_slide + snap handles slopes up to floor_max_angle (45°)
-	# exactly as it does for the bike in the same world. The AI branch
-	# keeps its own ray following for waypoint heights (ramps/bridges)
-	# and is untouched.
-	if not is_on_floor():
-		velocity.y -= 20.0 * delta
-	else:
-		velocity.y = -0.1
-		_last_grounded_y = global_position.y
-
-	if _brake_lights and is_instance_valid(_brake_lights):
-		_brake_lights.visible = braking or (throttle < -0.1 and current_speed > 0.5)
-
-	move_and_slide()
-	# Round 5: fall-through safety ONLY (void / missing floor). The old
-	# post-move clamp (y < 0 -> y = 0) would fight the grounded rest
-	# pose, whose origin now sits at ~-0.05 on flat ground.
-	if global_position.y < -5.0:
-		global_position.y = _last_grounded_y
-		velocity.y = 0.0
-		reset_physics_interpolation() # teleport guard, as above
-	if is_on_wall() and absf(current_speed) > 3.0:
-		current_speed *= 0.40
 	_spin_wheels(delta)
 	_animate_cockpit(steer, throttle, delta)
 
