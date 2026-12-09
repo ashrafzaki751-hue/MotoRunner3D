@@ -132,12 +132,16 @@ func _build_drivable_ground_and_promenade(road_b: AABB, city_off: Vector3) -> vo
 	stone.roughness = 0.80
 
 	# Continuous drivable asphalt slab spanning all reserved cells (gx=4..7, gz=0..1)
+	# Round-10 Fix 1: centred at local x = -50 so the slab spans world
+	# x[-600,-200] EXACTLY like the reserved cells. It previously sat 50 m
+	# too far east, leaving a 50 m strip at the district's west edge where
+	# cars floated on an invisible collider over the open sea plane.
 	var deck := MeshInstance3D.new()
 	deck.name = "DistrictAsphaltDeck"
 	var d_box := BoxMesh.new()
 	d_box.size = Vector3(400.0, 0.5, 200.0)
 	deck.mesh = d_box
-	deck.position = Vector3(0.0, -0.24, -15.0)
+	deck.position = Vector3(-50.0, -0.24, -15.0)
 	deck.material_override = asphalt
 	add_child(deck)
 
@@ -147,20 +151,236 @@ func _build_drivable_ground_and_promenade(road_b: AABB, city_off: Vector3) -> vo
 	var p_box := BoxMesh.new()
 	p_box.size = Vector3(400.0, 0.6, 14.0)
 	prom.mesh = p_box
-	prom.position = Vector3(0.0, -0.20, -108.0)
+	prom.position = Vector3(-50.0, -0.20, -108.0)
 	prom.material_override = stone
 	add_child(prom)
 
 	# Solid drivable StaticBody3D collider flush at Y = 0.01 (layer 1 for HeroV3, BikeV2, TrafficV4)
+	# Round-10 Fix 1: depth trimmed 220 -> 200 so the collider ends flush
+	# with the deck/promenade north edge (world z = -1000). It previously
+	# reached 10 m past the edge over open water, letting cars drive out
+	# onto the sea on an invisible floor.
 	var sb := StaticBody3D.new()
 	sb.name = "DistrictGroundCollider"
 	var col := CollisionShape3D.new()
 	var cs := BoxShape3D.new()
-	cs.size = Vector3(400.0, 1.0, 220.0)
+	cs.size = Vector3(400.0, 1.0, 200.0)
 	col.shape = cs
-	col.position = Vector3(0.0, -0.49, -15.0)
+	col.position = Vector3(-50.0, -0.49, -15.0)
 	sb.add_child(col)
 	add_child(sb)
+
+	# Round-10 Fix 1: sea wall along the promenade's north edge (world
+	# z = -1000.6), so vehicles stop at the waterfront with a normal wall
+	# response instead of driving onto the water. Collision layers offer no
+	# vehicle-only split here (the hero's mask covers the vehicle mask), so
+	# the wall is on layer 1 like every other DeepWaterEdge barrier in the
+	# project and also stops the hero on foot at the waterline.
+	var wall := StaticBody3D.new()
+	wall.name = "DistrictSeaWall"
+	var wcol := CollisionShape3D.new()
+	var wcs := BoxShape3D.new()
+	wcs.size = Vector3(400.0, 1.2, 1.2)
+	wcol.shape = wcs
+	wcol.position = Vector3(-50.0, 0.6, -115.6)
+	wall.add_child(wcol)
+	add_child(wall)
+	# Visible stone curb so the stop reads as a sea wall, not a phantom wall.
+	var curb := MeshInstance3D.new()
+	curb.name = "DistrictSeaWallCurb"
+	var c_box := BoxMesh.new()
+	c_box.size = Vector3(400.0, 0.55, 0.7)
+	curb.mesh = c_box
+	curb.position = Vector3(-50.0, 0.28, -115.4)
+	curb.material_override = stone
+	add_child(curb)
+
+	_dress_promenade_and_forecourt()
+
+## Round-10 Fix 4: modest dressing for the coastal district's open ground,
+## built ONLY from the world's existing Phase 4/5 batched-geometry patterns
+## (streetlights, palms, benches, stone bands — same helper shapes and
+## palette as CityCellBuilder) so the reserved-cell outskirts stop reading
+## as blank planes. Everything is committed as a handful of batched meshes
+## (one draw call each) to stay inside the draw-call budget.
+func _dress_promenade_and_forecourt() -> void:
+	var stone := StandardMaterial3D.new()
+	stone.albedo_color = Color(0.79, 0.74, 0.70)
+	stone.roughness = 0.80
+	var metal := StandardMaterial3D.new()
+	metal.albedo_color = Color(0.16, 0.17, 0.19)
+	metal.roughness = 0.55
+	metal.metallic = 0.60
+	var led := StandardMaterial3D.new()
+	led.albedo_color = Color(1.0, 0.95, 0.80)
+	led.emission_enabled = true
+	led.emission = Color(1.0, 0.93, 0.75)
+	led.emission_energy_multiplier = 1.2
+	var bark := StandardMaterial3D.new()
+	bark.albedo_color = Color(0.32, 0.24, 0.17)
+	bark.roughness = 0.90
+	var frond := StandardMaterial3D.new()
+	frond.albedo_texture = load("res://Assets/CityV2/Textures/city_palm_frond_albedo.png")
+	frond.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	frond.alpha_scissor_threshold = 0.45
+	frond.roughness = 0.85
+	var wood := StandardMaterial3D.new()
+	wood.albedo_color = Color(0.42, 0.30, 0.18)
+	wood.roughness = 0.80
+
+	var st_m := _dst_begin()
+	var st_led := _dst_begin()
+	var st_bark := _dst_begin()
+	var st_palm := _dst_begin()
+	var st_wd := _dst_begin()
+	var st_band := _dst_begin()
+
+	# Promenade streetlights (landward edge) + palms (seaward edge) +
+	# benches facing the sea, along the full district frontage.
+	var lx := -225.0
+	while lx <= 125.1:
+		_dst_streetlight(st_m, st_led, Vector3(lx, 0.10, -104.0), 90.0, 6.4)
+		lx += 35.0
+	var px := -235.0
+	while px <= 135.1:
+		_dst_palm(st_bark, st_palm, Vector3(px, 0.10, -110.5), 1.05)
+		px += 46.0
+	for bx in [-200.0, -80.0, 40.0]:
+		_dst_bench(st_wd, st_m, Vector3(bx, 0.10, -106.0), 90.0)
+	# Forecourt palms west of the hotel row + palms along the south road.
+	var fx := -230.0
+	while fx <= -99.9:
+		_dst_palm(st_bark, st_palm, Vector3(fx, 0.02, 6.0), 0.95)
+		fx += 32.0
+	var sx := -225.0
+	while sx <= 125.1:
+		_dst_palm(st_bark, st_palm, Vector3(sx, 0.02, 60.0), 1.0)
+		sx += 50.0
+	# Stone ground bands: building forecourt + south-road sidewalk edge, so
+	# the big deck planes gain the same ground treatment as the core's
+	# sidewalks instead of reading as one blank slab.
+	_dst_box(st_band, Transform3D.IDENTITY, Vector3(-165.0, 0.03, 13.0), Vector3(140.0, 0.06, 10.0))
+	_dst_box(st_band, Transform3D.IDENTITY, Vector3(-50.0, 0.03, 60.0), Vector3(380.0, 0.06, 5.0))
+
+	_dst_commit(st_m, metal, "Dressing_LampPosts", 320.0)
+	_dst_commit(st_led, led, "Dressing_LampHeads", 320.0)
+	_dst_commit(st_bark, bark, "Dressing_PalmBark", 300.0)
+	_dst_commit(st_palm, frond, "Dressing_PalmFronds", 300.0)
+	_dst_commit(st_wd, wood, "Dressing_Benches", 260.0)
+	_dst_commit(st_band, stone, "Dressing_StoneBands", 380.0)
+
+func _dst_begin() -> SurfaceTool:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	return st
+
+func _dst_commit(st: SurfaceTool, mat: Material, node_name: String, vis_end: float) -> void:
+	var mesh := st.commit()
+	if mesh != null and mesh.get_surface_count() > 0:
+		var mi := MeshInstance3D.new()
+		mi.name = node_name
+		mi.mesh = mesh
+		mi.material_override = mat
+		mi.visibility_range_end = vis_end
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+
+# Same box/cylinder/quad appends CityCellBuilder uses for its Phase 4/5
+# batches (kept local so the module stays self-contained).
+func _dst_box(st: SurfaceTool, xf: Transform3D, local_center: Vector3, size: Vector3) -> void:
+	var hx := size.x * 0.5; var hy := size.y * 0.5; var hz := size.z * 0.5
+	var faces := [
+		[Vector3(0,0,1),  Vector3(-hx,-hy, hz), Vector3( hx,-hy, hz), Vector3( hx, hy, hz), Vector3(-hx, hy, hz)],
+		[Vector3(0,0,-1), Vector3( hx,-hy,-hz), Vector3(-hx,-hy,-hz), Vector3(-hx, hy,-hz), Vector3( hx, hy,-hz)],
+		[Vector3(1,0,0),  Vector3( hx,-hy, hz), Vector3( hx,-hy,-hz), Vector3( hx, hy,-hz), Vector3( hx, hy, hz)],
+		[Vector3(-1,0,0), Vector3(-hx,-hy,-hz), Vector3(-hx,-hy, hz), Vector3(-hx, hy, hz), Vector3(-hx, hy,-hz)],
+		[Vector3(0,1,0),  Vector3(-hx, hy, hz), Vector3( hx, hy, hz), Vector3( hx, hy,-hz), Vector3(-hx, hy,-hz)],
+		[Vector3(0,-1,0), Vector3(-hx,-hy,-hz), Vector3( hx,-hy,-hz), Vector3( hx,-hy, hz), Vector3(-hx,-hy, hz)],
+	]
+	for f in faces:
+		st.set_normal((xf.basis * f[0]).normalized())
+		var p0: Vector3 = xf * (local_center + f[1])
+		var p1: Vector3 = xf * (local_center + f[2])
+		var p2: Vector3 = xf * (local_center + f[3])
+		var p3: Vector3 = xf * (local_center + f[4])
+		st.set_uv(Vector2.ZERO); st.add_vertex(p0)
+		st.set_uv(Vector2.ZERO); st.add_vertex(p2)
+		st.set_uv(Vector2.ZERO); st.add_vertex(p1)
+		st.set_uv(Vector2.ZERO); st.add_vertex(p0)
+		st.set_uv(Vector2.ZERO); st.add_vertex(p3)
+		st.set_uv(Vector2.ZERO); st.add_vertex(p2)
+
+func _dst_cylinder(st: SurfaceTool, base_pos: Vector3, r_bot: float, r_top: float, height: float, sides: int) -> void:
+	for i in range(sides):
+		var a0 := float(i) * TAU / float(sides)
+		var a1 := float(i + 1) * TAU / float(sides)
+		var b0 := base_pos + Vector3(cos(a0) * r_bot, 0.0, sin(a0) * r_bot)
+		var b1 := base_pos + Vector3(cos(a1) * r_bot, 0.0, sin(a1) * r_bot)
+		var t0 := base_pos + Vector3(cos(a0) * r_top, height, sin(a0) * r_top)
+		var t1 := base_pos + Vector3(cos(a1) * r_top, height, sin(a1) * r_top)
+		var nrm := Vector3(cos((a0 + a1) * 0.5), 0.1, sin((a0 + a1) * 0.5)).normalized()
+		st.set_normal(nrm)
+		st.set_uv(Vector2.ZERO); st.add_vertex(b0)
+		st.set_uv(Vector2.ZERO); st.add_vertex(t1)
+		st.set_uv(Vector2.ZERO); st.add_vertex(b1)
+		st.set_uv(Vector2.ZERO); st.add_vertex(b0)
+		st.set_uv(Vector2.ZERO); st.add_vertex(t0)
+		st.set_uv(Vector2.ZERO); st.add_vertex(t1)
+
+func _dst_quad(st: SurfaceTool, xf: Transform3D, w: float, h: float) -> void:
+	var hw := w * 0.5; var hh := h * 0.5
+	var p0: Vector3 = xf * Vector3(-hw, -hh, 0.0)
+	var p1: Vector3 = xf * Vector3(hw, -hh, 0.0)
+	var p2: Vector3 = xf * Vector3(hw, hh, 0.0)
+	var p3: Vector3 = xf * Vector3(-hw, hh, 0.0)
+	st.set_normal((xf.basis * Vector3(0, 0, 1)).normalized())
+	st.set_uv(Vector2(0, 1)); st.add_vertex(p0)
+	st.set_uv(Vector2(1, 0)); st.add_vertex(p2)
+	st.set_uv(Vector2(1, 1)); st.add_vertex(p1)
+	st.set_uv(Vector2(0, 1)); st.add_vertex(p0)
+	st.set_uv(Vector2(0, 0)); st.add_vertex(p3)
+	st.set_uv(Vector2(1, 0)); st.add_vertex(p2)
+
+func _dst_palm(st_bark: SurfaceTool, st_palm: SurfaceTool, pos: Vector3, sc: float) -> void:
+	var seed_hash := fmod(absf(pos.x * 0.37 + pos.z * 0.53), 1.0)
+	var varied_sc := sc * (0.85 + seed_hash * 0.35)
+	var lean_ang := seed_hash * TAU
+	var lean_dir := Vector3(cos(lean_ang), 0.0, sin(lean_ang))
+	var seg_h := 2.4 * varied_sc
+	var p0 := pos
+	var p1 := pos + Vector3(0.0, seg_h, 0.0) + lean_dir * (0.28 * varied_sc)
+	var p2 := pos + Vector3(0.0, seg_h * 2.0, 0.0) + lean_dir * (0.72 * varied_sc)
+	_dst_cylinder(st_bark, p0, 0.24 * varied_sc, 0.19 * varied_sc, seg_h, 6)
+	_dst_cylinder(st_bark, p1, 0.19 * varied_sc, 0.15 * varied_sc, seg_h, 6)
+	_dst_cylinder(st_bark, p2, 0.15 * varied_sc, 0.11 * varied_sc, seg_h * 0.8, 6)
+	var crown := p2 + Vector3(0.0, seg_h * 0.8, 0.0)
+	for k in range(7):
+		var yaw := float(k) * (360.0 / 7.0)
+		var b := Basis(Vector3.UP, deg_to_rad(yaw)) * Basis(Vector3.RIGHT, deg_to_rad(56.0))
+		var frond_xf := Transform3D(b, crown + b * Vector3(0.0, 1.35 * sc, 0.0))
+		_dst_quad(st_palm, frond_xf, 1.65 * sc, 3.1 * sc)
+
+func _dst_streetlight(st_m: SurfaceTool, st_led: SurfaceTool, pos: Vector3, rot_y: float, height: float) -> void:
+	var lxf := Transform3D(Basis(Vector3.UP, deg_to_rad(rot_y)), pos)
+	_dst_box(st_m, lxf, Vector3(0.0, 0.25, 0.0), Vector3(0.42, 0.50, 0.42))
+	_dst_cylinder(st_m, pos + Vector3(0.0, 0.50, 0.0), 0.16, 0.10, height - 0.50, 6)
+	_dst_box(st_m, lxf, Vector3(1.15, height - 0.12, 0.0), Vector3(2.3, 0.12, 0.12))
+	_dst_box(st_m, lxf, Vector3(0.70, height - 0.35, 0.0), Vector3(1.1, 0.08, 0.08))
+	_dst_box(st_m, lxf, Vector3(2.15, height - 0.10, 0.0), Vector3(0.95, 0.12, 0.38))
+	_dst_box(st_led, lxf, Vector3(2.15, height - 0.17, 0.0), Vector3(0.85, 0.04, 0.30))
+	_dst_box(st_m, lxf, Vector3(-0.55, height * 0.52, 0.0), Vector3(0.95, 0.08, 0.08))
+	_dst_box(st_led, lxf, Vector3(-0.95, height * 0.52 - 0.06, 0.0), Vector3(0.35, 0.04, 0.22))
+
+func _dst_bench(st_wd: SurfaceTool, st_m: SurfaceTool, pos: Vector3, rot_y: float) -> void:
+	var b_xf := Transform3D(Basis(Vector3.UP, deg_to_rad(rot_y)), pos)
+	for s in range(4):
+		_dst_box(st_wd, b_xf, Vector3(-0.24 + float(s) * 0.16, 0.46, 0.0), Vector3(0.12, 0.04, 2.3))
+	for b in range(3):
+		_dst_box(st_wd, b_xf, Vector3(-0.36, 0.62 + float(b) * 0.15, 0.0), Vector3(0.04, 0.11, 2.3))
+	for end_z in [-0.95, 0.95]:
+		_dst_box(st_m, b_xf, Vector3(0.0, 0.23, end_z), Vector3(0.65, 0.46, 0.08))
+		_dst_box(st_m, b_xf, Vector3(-0.36, 0.55, end_z), Vector3(0.08, 0.55, 0.08))
+		_dst_box(st_m, b_xf, Vector3(-0.05, 0.62, end_z), Vector3(0.55, 0.06, 0.08))
 
 func _compute_local_aabb(root: Node3D) -> AABB:
 	var box := AABB()

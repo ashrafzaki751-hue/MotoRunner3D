@@ -78,6 +78,82 @@ static func _ensure_mats() -> void:
 	_mat_blinker_on.emission = Color(1.0, 0.58, 0.05)
 	_mat_blinker_on.emission_energy_multiplier = 3.2
 
+static var _mat_glass: StandardMaterial3D = null
+static var _paint_cache: Dictionary = {}
+
+## Round-10 Fix 2: the driver door used to be a single box in the near-black
+## dash material on every face, so the opened door read as a plain black
+## slab. The door is now built as a small assembly (body-colour outer skin,
+## dark trim inside, framed tinted window) and the paint is sampled from the
+## car's own body so the door matches whatever car it belongs to.
+static func _body_paint_material(car: Node3D) -> Material:
+	# The fleet's GLBs name their body-paint material "Paint_*" (e.g.
+	# Paint_Racing_Blue) — trust that first. A per-mesh AABB heuristic is
+	# useless here: the whole body is ONE mesh whose 50 surfaces share the
+	# same AABB, and an area race picks near-black trim (Arch) instead.
+	# Fallback: the largest-vertex-count surface with a saturated colour
+	# (paint is vivid; chrome/trim/glass are grey, black or transparent).
+	var rig := car.get_node_or_null("CockpitRig")
+	var named_col := Color(0, 0, 0, 0)
+	var best_col := Color(0.35, 0.42, 0.55) # steel blue-grey fallback
+	var best_score := 0.0
+	var stack: Array[Node] = [car]
+	while stack.size() > 0:
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		if n is MeshInstance3D:
+			var mi := n as MeshInstance3D
+			if mi.mesh == null:
+				continue
+			if rig != null and rig.is_ancestor_of(mi):
+				continue
+			for s in range(mi.mesh.get_surface_count()):
+				var m := mi.get_active_material(s)
+				if not (m is StandardMaterial3D):
+					continue
+				var sm := m as StandardMaterial3D
+				var col := sm.albedo_color
+				if "paint" in sm.resource_name.to_lower():
+					named_col = col if col.a >= 0.9 else Color(0, 0, 0, 0)
+					if named_col.a > 0.0:
+						break
+				if col.a < 0.9 or sm.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+					continue
+				var mx := maxf(col.r, maxf(col.g, col.b))
+				var mn := minf(col.r, minf(col.g, col.b))
+				var sat := 0.0 if mx <= 0.001 else (mx - mn) / mx
+				if sat < 0.18 or col.get_luminance() < 0.04:
+					continue
+				var verts := 0
+				var arrays := mi.mesh.surface_get_arrays(s)
+				if arrays.size() > Mesh.ARRAY_VERTEX and arrays[Mesh.ARRAY_VERTEX] is PackedVector3Array:
+					verts = (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+				var score := float(verts) * (0.25 + sat)
+				if score > best_score:
+					best_score = score
+					best_col = col
+	if named_col.a > 0.0:
+		best_col = named_col
+	var key := best_col.to_html()
+	if _paint_cache.has(key):
+		return _paint_cache[key]
+	var paint := StandardMaterial3D.new()
+	paint.albedo_color = best_col
+	paint.metallic = 0.35
+	paint.roughness = 0.32
+	_paint_cache[key] = paint
+	return paint
+
+static func _glass_material() -> Material:
+	if _mat_glass == null:
+		_mat_glass = StandardMaterial3D.new()
+		_mat_glass.albedo_color = Color(0.55, 0.72, 0.82, 0.45)
+		_mat_glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_mat_glass.metallic = 0.10
+		_mat_glass.roughness = 0.08
+	return _mat_glass
+
 static func _add_box(parent: Node3D, nm: String, sz: Vector3, pos: Vector3, mat: Material, rot_deg: Vector3 = Vector3.ZERO) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.name = nm
@@ -155,12 +231,22 @@ static func build_car_cockpit(car: Node3D, spec: Dictionary) -> Dictionary:
 	_add_box(rig, "PedalGas", Vector3(0.06, 0.11, 0.02), Vector3(seat.x + 0.09, seat.y - 0.19, dash_z + 0.08), _mat_metal, Vector3(-28.0, 0.0, 0.0))
 
 	# 6. Animated Driver Door Pivot (hinged at front A-pillar)
+	# Round-10 Fix 2: a real door assembly instead of one black box — body-
+	# colour outer skin, dark trim panel inside, body-colour window frame
+	# with a tinted glass pane, and the handle on the outer skin. All parts
+	# stay children of the same pivot, so the swing animation is unchanged.
 	var door_pivot := Node3D.new()
 	door_pivot.name = "DriverDoorPivot"
 	door_pivot.position = Vector3(-half_w + 0.04, seat.y + 0.18, seat.z - 0.45)
 	rig.add_child(door_pivot)
-	_add_box(door_pivot, "DoorPanel", Vector3(0.06, 0.56, 0.92), Vector3(0.0, 0.0, 0.46), _mat_dash)
-	_add_box(door_pivot, "DoorHandle", Vector3(0.04, 0.04, 0.14), Vector3(-0.04, 0.16, 0.72), _mat_metal)
+	var paint := _body_paint_material(car)
+	_add_box(door_pivot, "DoorOuterSkin", Vector3(0.03, 0.56, 0.92), Vector3(-0.035, 0.0, 0.46), paint)
+	_add_box(door_pivot, "DoorPanel", Vector3(0.03, 0.50, 0.88), Vector3(0.03, 0.0, 0.46), _mat_dash)
+	_add_box(door_pivot, "DoorWindowGlass", Vector3(0.02, 0.30, 0.80), Vector3(0.0, 0.44, 0.46), _glass_material())
+	_add_box(door_pivot, "DoorWindowFrameTop", Vector3(0.045, 0.05, 0.92), Vector3(0.0, 0.615, 0.46), paint)
+	_add_box(door_pivot, "DoorWindowFrameRear", Vector3(0.045, 0.34, 0.05), Vector3(0.0, 0.44, 0.895), paint)
+	_add_box(door_pivot, "DoorWindowFrameFront", Vector3(0.045, 0.34, 0.05), Vector3(0.0, 0.44, 0.03), paint)
+	_add_box(door_pivot, "DoorHandle", Vector3(0.04, 0.04, 0.14), Vector3(-0.065, 0.16, 0.72), _mat_metal)
 
 	# 7. Front Headlights & Left/Right Blinker Pods
 	var hl_meshes: Array[MeshInstance3D] = []

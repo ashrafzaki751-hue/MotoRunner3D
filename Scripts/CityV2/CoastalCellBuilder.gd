@@ -341,8 +341,11 @@ func _build_grand_marina_cell(cell: CityGridData.CellData, world_center: Vector3
 	_commit_batch(root, st_trim, _yacht_trim_mat, "Batch_MarinaYachtTrim", 360.0)
 	_commit_batch(root, st_crown, _luxury_crown_mat, "Batch_MarinaAccents", 360.0)
 
-	# Deep water safety boundary past pier tips (local z = -22m) so hero can walk to all pier ends
-	_add_oriented_col(root, xf * Vector3(0.0, 0.8, -22.0), yaw, Vector3(100.0, 2.6, 2.0), "DeepWaterEdgeCol")
+	# Deep water safety boundary just past the main pier tip (local
+	# z = -17.5m; the pier deck ends at -16.5m). It previously sat at -22m,
+	# leaving a gap where a car could drive off the pier end into the sea
+	# before reaching the barrier. The hero can still walk to all pier ends.
+	_add_oriented_col(root, xf * Vector3(0.0, 0.8, -17.5), yaw, Vector3(100.0, 2.6, 2.0), "DeepWaterEdgeCol")
 	return root
 
 ## Appends a moored procedural vessel (0 = Luxury Motor Yacht, 1 = Sailing Yacht, 2 = Tourist Cruiser)
@@ -412,7 +415,14 @@ func _build_reachable_beach_cell(cell: CityGridData.CellData, world_center: Vect
 
 	# 2. Sloped sandy beach from boardwalk (z=+40, y=+0.22) into shallow water (z=-12, y=-0.65)
 	var beach_len := 54.0
-	var slope_rad := atan2(0.87, beach_len) # gentle ~0.9 deg slope
+	# Round-10 Fix 1: the slope sign was INVERTED — with a positive angle the
+	# sand surface rose toward the sea (+0.30 at the water edge), so the
+	# water plane flooded a trough behind the boardwalk and the deep-water
+	# barrier stood on a dry ridge past the shore. Negated, the surface
+	# descends from the boardwalk (+0.22) to below the water plane, and the
+	# waterline lands at local z ~= +1.7 as designed. The same variable
+	# drives the sand mesh and BeachFloorCol, so both stay matched.
+	var slope_rad := -atan2(0.87, beach_len) # gentle ~0.9 deg slope, descending seaward
 	var beach_mi := MeshInstance3D.new()
 	beach_mi.name = "SandyBeach"
 	beach_mi.mesh = _sand_mesh
@@ -454,8 +464,12 @@ func _build_reachable_beach_cell(cell: CityGridData.CellData, world_center: Vect
 	_commit_batch(root, st_palm, _palm_frond_mat, "Batch_BeachPalmsFrond", 260.0)
 	_commit_batch(root, st_umb, _umbrella_mat, "Batch_BeachUmbrellas", 220.0)
 
-	# 4. Water-edge boundary ONLY in deep water (local z = -14m, far past shoreline at z ≈ -2m)
-	_add_oriented_col(root, xf * Vector3(0.0, 0.8, -14.0), yaw, Vector3(100.0, 2.6, 2.0), "DeepWaterEdgeCol")
+	# 4. Water-edge boundary AT the waterline (local z = +1.5m, where the
+	# corrected slope crosses the water plane at z ~= +1.7): vehicles stop
+	# with their nose at the wet-sand edge instead of driving into the sea.
+	# It previously sat at z = -14 on the dry ridge left by the inverted
+	# slope, ~16 m past the real waterline.
+	_add_oriented_col(root, xf * Vector3(0.0, 0.8, 1.5), yaw, Vector3(100.0, 2.6, 2.0), "DeepWaterEdgeCol")
 
 	return root
 

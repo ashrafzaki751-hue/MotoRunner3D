@@ -422,15 +422,28 @@ func _process(_delta: float) -> void:
 			_hud_veh_prompt_lbl.text = vp_txt
 			_hud_veh_prompt_lbl.visible = (vp_txt != "")
 
+	# Round-10 Fix 3: ONE speed value for both HUD readouts. The card and
+	# the top-left status line used to compute the speed in two separate
+	# blocks; they now share this single computation, so the two can never
+	# disagree. In ON_CAR the value comes from the driven car (the seated
+	# hero's own velocity is ~0), with a defensive fallback to the car
+	# body's physics velocity if the car's speed bookkeeping reads 0
+	# while the body is actually moving.
+	var spd_now: int = 0
+	if on_bike and bike:
+		spd_now = int(round(bike.get_speed_kmh()))
+	elif hero_state and hero_state.state == HeroStateControllerScript.HeroState.ON_CAR and is_instance_valid(hero_state.active_car):
+		spd_now = int(round(hero_state.active_car.get_speed_kmh()))
+		if spd_now == 0:
+			var cv := Vector2(hero_state.active_car.velocity.x, hero_state.active_car.velocity.z).length() * 3.6
+			spd_now = int(round(cv))
+	elif hero:
+		spd_now = int(round(Vector2(hero.velocity.x, hero.velocity.z).length() * 3.6))
+
 	if _hud_speed_lbl and _services_missions:
-		var spd_kmh_card: int = 0
-		if on_bike and bike:
-			spd_kmh_card = int(round(bike.get_speed_kmh()))
-		elif hero_state and hero_state.state == HeroStateControllerScript.HeroState.ON_CAR and is_instance_valid(hero_state.active_car):
-			spd_kmh_card = int(round(hero_state.active_car.get_speed_kmh()))
+		var spd_kmh_card: int = spd_now
+		if hero_state and hero_state.state == HeroStateControllerScript.HeroState.ON_CAR and is_instance_valid(hero_state.active_car):
 			_hud_mission_lbl.text = hero_state.active_car.get_interactive_hud_text()
-		elif hero:
-			spd_kmh_card = int(round(Vector2(hero.velocity.x, hero.velocity.z).length() * 3.6))
 		_hud_speed_lbl.text = "%d km/h  [%s]" % [spd_kmh_card, hero_state.get_state_name() if hero_state else "FOOT"]
 		_hud_cash_lbl.text = "%d CR" % _services_missions.get_cash()
 		_hud_fuel_bar.value = _services_missions.get_fuel_pct()
@@ -446,16 +459,11 @@ func _process(_delta: float) -> void:
 
 	if hud_label and hero and bike and hero_state:
 		var gx_gz: Vector2i = streamer.grid_data.world_to_cell(focus_pos)
-		# Round 7 (P7): ON_CAR branch — the seated hero's own velocity is
-		# ~0, so the top-left readout sat at 0 km/h for every car drive;
-		# mirror the bottom-right card and show the car's speed.
-		var spd_kmh: int = 0
-		if on_bike and bike:
-			spd_kmh = int(round(bike.get_speed_kmh()))
-		elif hero_state and hero_state.state == HeroStateControllerScript.HeroState.ON_CAR and is_instance_valid(hero_state.active_car):
-			spd_kmh = int(round(hero_state.active_car.get_speed_kmh()))
-		else:
-			spd_kmh = int(round(Vector2(hero.velocity.x, hero.velocity.z).length() * 3.6))
+		# Round 7 (P7) + Round-10 Fix 3: show the shared spd_now computed
+		# above (the driven vehicle's speed in ON_CAR / ON_BIKE, the hero's
+		# on foot) — the seated hero's own velocity is ~0, which is why this
+		# line used to sit at 0 km/h for every car drive.
+		var spd_kmh: int = spd_now
 		var sprint_tag: String = " [SPRINT]" if (not on_bike and Input.is_key_pressed(KEY_SHIFT) and spd_kmh > 13) else ""
 		var car_cnt: int = traffic_mgr._pool.size() if (traffic_mgr and "_pool" in traffic_mgr) else 0
 		var ped_cnt: int = ped_mgr.get_active_count() if (ped_mgr and ped_mgr.has_method("get_active_count")) else 0
