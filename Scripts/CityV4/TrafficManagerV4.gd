@@ -106,7 +106,11 @@ func _ready() -> void:
 func _init_pool() -> void:
 	# Pool mixes realistic cars + 3 AI motorcycles (i % 4 == 3) for authentic urban traffic
 	var initial_cats: Array[String] = ["sedan", "suv", "taxi", "police", "delivery", "economy", "luxury", "sports"]
-	var bike_cats: Array[String] = ["sport", "street", "cruiser", "scooter", "police_bike"]
+	# Phase C: police_bike moved into the first three — only 3 bike slots
+	# exist (i % 4 == 3) and bikes are never re-categorised on placement,
+	# so the third slot is the only way its new BMW RT variant can ever
+	# spawn. The cruiser keeps its registry slot (and parked spawns).
+	var bike_cats: Array[String] = ["sport", "street", "police_bike", "cruiser", "scooter"]
 	var bike_idx := 0
 	for i in range(pool_capacity):
 		var v: TrafficVehicleV4 = VehicleV4Script.new()
@@ -359,9 +363,9 @@ func _place_vehicle_near(v: CharacterBody3D, ref_pos: Vector3) -> void:
 			continue
 		if v is TrafficVehicleV4 and not v.is_player_controlled and not v.is_parked_empty and not v.is_motorcycle:
 			var dist_cat: String = FleetRegistry.pick_category_for_district(chosen.district, _rng)
-			# Only swap visual model from already-cached GLBs to avoid main-thread frame spikes during driving
-			var glb_p := str(FleetRegistry.get_car_spec(dist_cat)["glb"])
-			if v.vehicle_category != dist_cat and FleetRegistry._packed_cache.has(glb_p):
+			# Only swap visual model from already-cached GLBs to avoid main-thread frame spikes during driving.
+			# Phase C: any cached model of the category (primary or variant) unlocks the swap.
+			if v.vehicle_category != dist_cat and FleetRegistry.category_has_cached_model(dist_cat, false):
 				v.apply_fleet_category(dist_cat, _rng)
 		v.assign_route(Vector2i(chosen.gx, chosen.gz), entry_dir, exit_dir, wps)
 		return
