@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dtxqbkj83bf1a"
-path="res://.godot/imported/pickup_cybertruck_3.jpg-dc16ecbc0abc925b7a0d658c0e85407d.ctex"
+path.bptc="res://.godot/imported/pickup_cybertruck_3.jpg-dc16ecbc0abc925b7a0d658c0e85407d.bptc.ctex"
+path.astc="res://.godot/imported/pickup_cybertruck_3.jpg-dc16ecbc0abc925b7a0d658c0e85407d.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "0e604b4c0038ae092a77b6f0f1cb454a"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Cars/pickup_cybertruck_3.jpg"
-dest_files=["res://.godot/imported/pickup_cybertruck_3.jpg-dc16ecbc0abc925b7a0d658c0e85407d.ctex"]
+dest_files=["res://.godot/imported/pickup_cybertruck_3.jpg-dc16ecbc0abc925b7a0d658c0e85407d.bptc.ctex", "res://.godot/imported/pickup_cybertruck_3.jpg-dc16ecbc0abc925b7a0d658c0e85407d.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

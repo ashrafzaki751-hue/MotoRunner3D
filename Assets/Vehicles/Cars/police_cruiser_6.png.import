@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bg02wok1xntq8"
-path="res://.godot/imported/police_cruiser_6.png-e9bc39394d898c54a9ab3c966a2e4291.ctex"
+path.bptc="res://.godot/imported/police_cruiser_6.png-e9bc39394d898c54a9ab3c966a2e4291.bptc.ctex"
+path.astc="res://.godot/imported/police_cruiser_6.png-e9bc39394d898c54a9ab3c966a2e4291.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "d5daf960673576f38df7d0589e1814dc"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Cars/police_cruiser_6.png"
-dest_files=["res://.godot/imported/police_cruiser_6.png-e9bc39394d898c54a9ab3c966a2e4291.ctex"]
+dest_files=["res://.godot/imported/police_cruiser_6.png-e9bc39394d898c54a9ab3c966a2e4291.bptc.ctex", "res://.godot/imported/police_cruiser_6.png-e9bc39394d898c54a9ab3c966a2e4291.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

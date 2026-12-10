@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bc5wtlj6gf5wr"
-path="res://.godot/imported/offroad_defender_3.png-ab54b103312ab0ffaecc918a974ffa05.ctex"
+path.bptc="res://.godot/imported/offroad_defender_3.png-ab54b103312ab0ffaecc918a974ffa05.bptc.ctex"
+path.astc="res://.godot/imported/offroad_defender_3.png-ab54b103312ab0ffaecc918a974ffa05.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "5103e140eb49828753584e0958be9877"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Cars/offroad_defender_3.png"
-dest_files=["res://.godot/imported/offroad_defender_3.png-ab54b103312ab0ffaecc918a974ffa05.ctex"]
+dest_files=["res://.godot/imported/offroad_defender_3.png-ab54b103312ab0ffaecc918a974ffa05.bptc.ctex", "res://.godot/imported/offroad_defender_3.png-ab54b103312ab0ffaecc918a974ffa05.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

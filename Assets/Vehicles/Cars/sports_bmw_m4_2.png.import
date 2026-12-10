@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cdl3p80gjtnn4"
-path="res://.godot/imported/sports_bmw_m4_2.png-2e3c4d4743722dad3d28edfb0a0e51fe.ctex"
+path.bptc="res://.godot/imported/sports_bmw_m4_2.png-2e3c4d4743722dad3d28edfb0a0e51fe.bptc.ctex"
+path.astc="res://.godot/imported/sports_bmw_m4_2.png-2e3c4d4743722dad3d28edfb0a0e51fe.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "e0ba8a6937aedcb33444f49b79b7f2bb"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Cars/sports_bmw_m4_2.png"
-dest_files=["res://.godot/imported/sports_bmw_m4_2.png-2e3c4d4743722dad3d28edfb0a0e51fe.ctex"]
+dest_files=["res://.godot/imported/sports_bmw_m4_2.png-2e3c4d4743722dad3d28edfb0a0e51fe.bptc.ctex", "res://.godot/imported/sports_bmw_m4_2.png-2e3c4d4743722dad3d28edfb0a0e51fe.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
