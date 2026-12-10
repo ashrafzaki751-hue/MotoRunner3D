@@ -153,7 +153,7 @@ func _ready() -> void:
 
 	_scooter = DriveableScooterScript.new()
 	_scooter.name = "CoastalDriveableScooter"
-	_scooter.position = Vector3(-392.0, 0.25, -830.0)
+	_scooter.position = Vector3(560.5, 0.25, -166.0)
 	add_child(_scooter)
 
 	if hero_state:
