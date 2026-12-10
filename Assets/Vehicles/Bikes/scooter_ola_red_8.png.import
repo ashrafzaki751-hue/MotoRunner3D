@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c7pyergw8oncm"
-path="res://.godot/imported/scooter_ola_red_8.png-626996f090020309b5e269e79bf46d3b.ctex"
+path.bptc="res://.godot/imported/scooter_ola_red_8.png-626996f090020309b5e269e79bf46d3b.bptc.ctex"
+path.astc="res://.godot/imported/scooter_ola_red_8.png-626996f090020309b5e269e79bf46d3b.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "9fd082fc8aa511ddca41d8187a0f1cd1"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Bikes/scooter_ola_red_8.png"
-dest_files=["res://.godot/imported/scooter_ola_red_8.png-626996f090020309b5e269e79bf46d3b.ctex"]
+dest_files=["res://.godot/imported/scooter_ola_red_8.png-626996f090020309b5e269e79bf46d3b.bptc.ctex", "res://.godot/imported/scooter_ola_red_8.png-626996f090020309b5e269e79bf46d3b.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

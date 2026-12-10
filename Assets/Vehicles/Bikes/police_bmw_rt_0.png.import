@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bxpf67fduxw7t"
-path="res://.godot/imported/police_bmw_rt_0.png-923c3740b5c00e1cf00ffcef5f4299e4.ctex"
+path.bptc="res://.godot/imported/police_bmw_rt_0.png-923c3740b5c00e1cf00ffcef5f4299e4.bptc.ctex"
+path.astc="res://.godot/imported/police_bmw_rt_0.png-923c3740b5c00e1cf00ffcef5f4299e4.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "853b6d975c27cc006d138e4f5421de55"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Bikes/police_bmw_rt_0.png"
-dest_files=["res://.godot/imported/police_bmw_rt_0.png-923c3740b5c00e1cf00ffcef5f4299e4.ctex"]
+dest_files=["res://.godot/imported/police_bmw_rt_0.png-923c3740b5c00e1cf00ffcef5f4299e4.bptc.ctex", "res://.godot/imported/police_bmw_rt_0.png-923c3740b5c00e1cf00ffcef5f4299e4.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

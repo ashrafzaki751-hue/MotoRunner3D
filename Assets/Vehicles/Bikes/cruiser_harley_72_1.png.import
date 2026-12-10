@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bhqk27bg1bsgq"
-path="res://.godot/imported/cruiser_harley_72_1.png-59d1b5ceb5f69cf1cd7ebf5cb9105d5f.ctex"
+path.bptc="res://.godot/imported/cruiser_harley_72_1.png-59d1b5ceb5f69cf1cd7ebf5cb9105d5f.bptc.ctex"
+path.astc="res://.godot/imported/cruiser_harley_72_1.png-59d1b5ceb5f69cf1cd7ebf5cb9105d5f.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "bd44f6e388b503d3e4acf442e90ba43e"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Bikes/cruiser_harley_72_1.png"
-dest_files=["res://.godot/imported/cruiser_harley_72_1.png-59d1b5ceb5f69cf1cd7ebf5cb9105d5f.ctex"]
+dest_files=["res://.godot/imported/cruiser_harley_72_1.png-59d1b5ceb5f69cf1cd7ebf5cb9105d5f.bptc.ctex", "res://.godot/imported/cruiser_harley_72_1.png-59d1b5ceb5f69cf1cd7ebf5cb9105d5f.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

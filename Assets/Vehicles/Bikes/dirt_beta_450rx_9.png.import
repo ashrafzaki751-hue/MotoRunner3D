@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://6vgmj7cyq608"
-path="res://.godot/imported/dirt_beta_450rx_9.png-f575a144db7e7a12f3a2494c27634b90.ctex"
+path.bptc="res://.godot/imported/dirt_beta_450rx_9.png-f575a144db7e7a12f3a2494c27634b90.bptc.ctex"
+path.astc="res://.godot/imported/dirt_beta_450rx_9.png-f575a144db7e7a12f3a2494c27634b90.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "eec75367b9f1ebefaa2b0fc336cdba12"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Bikes/dirt_beta_450rx_9.png"
-dest_files=["res://.godot/imported/dirt_beta_450rx_9.png-f575a144db7e7a12f3a2494c27634b90.ctex"]
+dest_files=["res://.godot/imported/dirt_beta_450rx_9.png-f575a144db7e7a12f3a2494c27634b90.bptc.ctex", "res://.godot/imported/dirt_beta_450rx_9.png-f575a144db7e7a12f3a2494c27634b90.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
