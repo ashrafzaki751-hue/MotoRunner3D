@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bs2q12jbtxwoa"
-path="res://.godot/imported/taxi_crown_vic_5.png-c48881d8578f07ce7c6edfe01a3210b4.ctex"
+path.bptc="res://.godot/imported/taxi_crown_vic_5.png-c48881d8578f07ce7c6edfe01a3210b4.bptc.ctex"
+path.astc="res://.godot/imported/taxi_crown_vic_5.png-c48881d8578f07ce7c6edfe01a3210b4.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "ea282adab8e4a82354f5dc0e7f5b77ad"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Cars/taxi_crown_vic_5.png"
-dest_files=["res://.godot/imported/taxi_crown_vic_5.png-c48881d8578f07ce7c6edfe01a3210b4.ctex"]
+dest_files=["res://.godot/imported/taxi_crown_vic_5.png-c48881d8578f07ce7c6edfe01a3210b4.bptc.ctex", "res://.godot/imported/taxi_crown_vic_5.png-c48881d8578f07ce7c6edfe01a3210b4.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

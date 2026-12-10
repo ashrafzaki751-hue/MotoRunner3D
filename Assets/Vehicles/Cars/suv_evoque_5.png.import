@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://ce307t5jki5nr"
-path="res://.godot/imported/suv_evoque_5.png-91c4c6c98b595982200c69fc0c30673a.ctex"
+path.bptc="res://.godot/imported/suv_evoque_5.png-91c4c6c98b595982200c69fc0c30673a.bptc.ctex"
+path.astc="res://.godot/imported/suv_evoque_5.png-91c4c6c98b595982200c69fc0c30673a.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "86974a441b9654195d1d273c8eb0e6e9"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Cars/suv_evoque_5.png"
-dest_files=["res://.godot/imported/suv_evoque_5.png-91c4c6c98b595982200c69fc0c30673a.ctex"]
+dest_files=["res://.godot/imported/suv_evoque_5.png-91c4c6c98b595982200c69fc0c30673a.bptc.ctex", "res://.godot/imported/suv_evoque_5.png-91c4c6c98b595982200c69fc0c30673a.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
