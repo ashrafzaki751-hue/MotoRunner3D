@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://22ffw5xf77kc"
-path="res://.godot/imported/bus_coach_23.png-fd5f228a5d779110aa4777688d4fff71.ctex"
+path.bptc="res://.godot/imported/bus_coach_23.png-fd5f228a5d779110aa4777688d4fff71.bptc.ctex"
+path.astc="res://.godot/imported/bus_coach_23.png-fd5f228a5d779110aa4777688d4fff71.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "e9109314113d0ad4bf24b8ffb4669f09"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Cars/bus_coach_23.png"
-dest_files=["res://.godot/imported/bus_coach_23.png-fd5f228a5d779110aa4777688d4fff71.ctex"]
+dest_files=["res://.godot/imported/bus_coach_23.png-fd5f228a5d779110aa4777688d4fff71.bptc.ctex", "res://.godot/imported/bus_coach_23.png-fd5f228a5d779110aa4777688d4fff71.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://chw6vy8e54kn5"
-path="res://.godot/imported/ambulance_unit_4.png-647a96cc94dacfd8ed0a79f2dc422826.ctex"
+path.bptc="res://.godot/imported/ambulance_unit_4.png-647a96cc94dacfd8ed0a79f2dc422826.bptc.ctex"
+path.astc="res://.godot/imported/ambulance_unit_4.png-647a96cc94dacfd8ed0a79f2dc422826.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "77a72d90c59a2bfb640b75d04c861f1d"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Cars/ambulance_unit_4.png"
-dest_files=["res://.godot/imported/ambulance_unit_4.png-647a96cc94dacfd8ed0a79f2dc422826.ctex"]
+dest_files=["res://.godot/imported/ambulance_unit_4.png-647a96cc94dacfd8ed0a79f2dc422826.bptc.ctex", "res://.godot/imported/ambulance_unit_4.png-647a96cc94dacfd8ed0a79f2dc422826.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
