@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dupav0qw3w2ls"
-path="res://.godot/imported/vinish_suv_rugged_treadAT_normal.jpg-3950bc25ceaba6bd5cbca770f3dad6ec.ctex"
+path.bptc="res://.godot/imported/vinish_suv_rugged_treadAT_normal.jpg-3950bc25ceaba6bd5cbca770f3dad6ec.bptc.ctex"
+path.astc="res://.godot/imported/vinish_suv_rugged_treadAT_normal.jpg-3950bc25ceaba6bd5cbca770f3dad6ec.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "efd17cae3df1fb9c75dc5d53b9e59afb"
@@ -14,17 +16,17 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Cars/vinish_suv_rugged_treadAT_normal.jpg"
-dest_files=["res://.godot/imported/vinish_suv_rugged_treadAT_normal.jpg-3950bc25ceaba6bd5cbca770f3dad6ec.ctex"]
+dest_files=["res://.godot/imported/vinish_suv_rugged_treadAT_normal.jpg-3950bc25ceaba6bd5cbca770f3dad6ec.bptc.ctex", "res://.godot/imported/vinish_suv_rugged_treadAT_normal.jpg-3950bc25ceaba6bd5cbca770f3dad6ec.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
-compress/normal_map=0
+compress/normal_map=1
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1
