@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://ckiic0fp0theq"
-path="res://.godot/imported/GTA_Male_Hero_V3_tongue_tongue01.jpg-22b925b45d861db4a21bf99adda069d3.ctex"
+path.bptc="res://.godot/imported/GTA_Male_Hero_V3_tongue_tongue01.jpg-22b925b45d861db4a21bf99adda069d3.bptc.ctex"
+path.astc="res://.godot/imported/GTA_Male_Hero_V3_tongue_tongue01.jpg-22b925b45d861db4a21bf99adda069d3.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "f8a94bc83ec9123a72a154688331edb4"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Character_Integration_Test/Models/GTA_Male_Hero_V3_tongue_tongue01.jpg"
-dest_files=["res://.godot/imported/GTA_Male_Hero_V3_tongue_tongue01.jpg-22b925b45d861db4a21bf99adda069d3.ctex"]
+dest_files=["res://.godot/imported/GTA_Male_Hero_V3_tongue_tongue01.jpg-22b925b45d861db4a21bf99adda069d3.bptc.ctex", "res://.godot/imported/GTA_Male_Hero_V3_tongue_tongue01.jpg-22b925b45d861db4a21bf99adda069d3.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

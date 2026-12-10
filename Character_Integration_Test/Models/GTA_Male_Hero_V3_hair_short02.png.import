@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://nwn6nok1sbws"
-path="res://.godot/imported/GTA_Male_Hero_V3_hair_short02.png-d7080503e850b4826f44be7034788aaf.ctex"
+path.bptc="res://.godot/imported/GTA_Male_Hero_V3_hair_short02.png-d7080503e850b4826f44be7034788aaf.bptc.ctex"
+path.astc="res://.godot/imported/GTA_Male_Hero_V3_hair_short02.png-d7080503e850b4826f44be7034788aaf.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "dc6d0e8c74903694bcaf0c7bc90a0250"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Character_Integration_Test/Models/GTA_Male_Hero_V3_hair_short02.png"
-dest_files=["res://.godot/imported/GTA_Male_Hero_V3_hair_short02.png-d7080503e850b4826f44be7034788aaf.ctex"]
+dest_files=["res://.godot/imported/GTA_Male_Hero_V3_hair_short02.png-d7080503e850b4826f44be7034788aaf.bptc.ctex", "res://.godot/imported/GTA_Male_Hero_V3_hair_short02.png-d7080503e850b4826f44be7034788aaf.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

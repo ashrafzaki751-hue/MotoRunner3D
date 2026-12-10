@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://6t0si4hmvgmx"
-path="res://.godot/imported/CHR-M02_eyelashes_eyelashes01.png-700b9695305af0382e7d086415c82a5e.ctex"
+path.bptc="res://.godot/imported/CHR-M02_eyelashes_eyelashes01.png-700b9695305af0382e7d086415c82a5e.bptc.ctex"
+path.astc="res://.godot/imported/CHR-M02_eyelashes_eyelashes01.png-700b9695305af0382e7d086415c82a5e.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "c03caa5abcb645d8429683663e35f1b5"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Character_Integration_Test/Models/CHR-M02_eyelashes_eyelashes01.png"
-dest_files=["res://.godot/imported/CHR-M02_eyelashes_eyelashes01.png-700b9695305af0382e7d086415c82a5e.ctex"]
+dest_files=["res://.godot/imported/CHR-M02_eyelashes_eyelashes01.png-700b9695305af0382e7d086415c82a5e.bptc.ctex", "res://.godot/imported/CHR-M02_eyelashes_eyelashes01.png-700b9695305af0382e7d086415c82a5e.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

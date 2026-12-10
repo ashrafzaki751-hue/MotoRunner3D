@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://d2v6uqxtc1em3"
-path="res://.godot/imported/GTA_Male_Hero_V3_gen_1juq9f2_n.png-de2b592c2e9636022f292e3cc13dd82a.ctex"
+path.bptc="res://.godot/imported/GTA_Male_Hero_V3_gen_1juq9f2_n.png-de2b592c2e9636022f292e3cc13dd82a.bptc.ctex"
+path.astc="res://.godot/imported/GTA_Male_Hero_V3_gen_1juq9f2_n.png-de2b592c2e9636022f292e3cc13dd82a.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "2e620cec5d3a5ab6cabc965a6b34bb5a"
@@ -14,17 +16,17 @@ generator_parameters={
 [deps]
 
 source_file="res://Character_Integration_Test/Models/GTA_Male_Hero_V3_gen_1juq9f2_n.png"
-dest_files=["res://.godot/imported/GTA_Male_Hero_V3_gen_1juq9f2_n.png-de2b592c2e9636022f292e3cc13dd82a.ctex"]
+dest_files=["res://.godot/imported/GTA_Male_Hero_V3_gen_1juq9f2_n.png-de2b592c2e9636022f292e3cc13dd82a.bptc.ctex", "res://.godot/imported/GTA_Male_Hero_V3_gen_1juq9f2_n.png-de2b592c2e9636022f292e3cc13dd82a.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
-compress/normal_map=0
+compress/normal_map=1
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1

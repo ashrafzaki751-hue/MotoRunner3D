@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://byvkknqhfl5r"
-path="res://.godot/imported/CHR-C04_look_a7hjkn.png-4106027689ed815f397c5a93bc02e52f.ctex"
+path.bptc="res://.godot/imported/CHR-C04_look_a7hjkn.png-4106027689ed815f397c5a93bc02e52f.bptc.ctex"
+path.astc="res://.godot/imported/CHR-C04_look_a7hjkn.png-4106027689ed815f397c5a93bc02e52f.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "65522cb5414e8a23c3155e18f3acf3cc"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Character_Integration_Test/Models/CHR-C04_look_a7hjkn.png"
-dest_files=["res://.godot/imported/CHR-C04_look_a7hjkn.png-4106027689ed815f397c5a93bc02e52f.ctex"]
+dest_files=["res://.godot/imported/CHR-C04_look_a7hjkn.png-4106027689ed815f397c5a93bc02e52f.bptc.ctex", "res://.godot/imported/CHR-C04_look_a7hjkn.png-4106027689ed815f397c5a93bc02e52f.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

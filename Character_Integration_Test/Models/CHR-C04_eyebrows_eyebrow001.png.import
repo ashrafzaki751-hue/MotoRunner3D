@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dlljqlkop8l43"
-path="res://.godot/imported/CHR-C04_eyebrows_eyebrow001.png-dc28c248eb98d72156c708909d90f2da.ctex"
+path.bptc="res://.godot/imported/CHR-C04_eyebrows_eyebrow001.png-dc28c248eb98d72156c708909d90f2da.bptc.ctex"
+path.astc="res://.godot/imported/CHR-C04_eyebrows_eyebrow001.png-dc28c248eb98d72156c708909d90f2da.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "c36320a5a5fe35181a819621e23b7b1e"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Character_Integration_Test/Models/CHR-C04_eyebrows_eyebrow001.png"
-dest_files=["res://.godot/imported/CHR-C04_eyebrows_eyebrow001.png-dc28c248eb98d72156c708909d90f2da.ctex"]
+dest_files=["res://.godot/imported/CHR-C04_eyebrows_eyebrow001.png-dc28c248eb98d72156c708909d90f2da.bptc.ctex", "res://.godot/imported/CHR-C04_eyebrows_eyebrow001.png-dc28c248eb98d72156c708909d90f2da.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

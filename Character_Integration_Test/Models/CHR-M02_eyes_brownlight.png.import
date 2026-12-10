@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://b6421jjumxl2m"
-path="res://.godot/imported/CHR-M02_eyes_brownlight.png-d670239029dd146447be611996e528bc.ctex"
+path.bptc="res://.godot/imported/CHR-M02_eyes_brownlight.png-d670239029dd146447be611996e528bc.bptc.ctex"
+path.astc="res://.godot/imported/CHR-M02_eyes_brownlight.png-d670239029dd146447be611996e528bc.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "007b052580e4f2ee947128f92f2aa813"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Character_Integration_Test/Models/CHR-M02_eyes_brownlight.png"
-dest_files=["res://.godot/imported/CHR-M02_eyes_brownlight.png-d670239029dd146447be611996e528bc.ctex"]
+dest_files=["res://.godot/imported/CHR-M02_eyes_brownlight.png-d670239029dd146447be611996e528bc.bptc.ctex", "res://.godot/imported/CHR-M02_eyes_brownlight.png-d670239029dd146447be611996e528bc.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

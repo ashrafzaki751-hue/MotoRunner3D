@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cp33jhl74ladd"
-path="res://.godot/imported/CHR-C04_eyes_blackbrown.png-593e2386a536c2fc88759ac91a651ad1.ctex"
+path.bptc="res://.godot/imported/CHR-C04_eyes_blackbrown.png-593e2386a536c2fc88759ac91a651ad1.bptc.ctex"
+path.astc="res://.godot/imported/CHR-C04_eyes_blackbrown.png-593e2386a536c2fc88759ac91a651ad1.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "afd943099f0dc39025a72109d71b1cf0"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Character_Integration_Test/Models/CHR-C04_eyes_blackbrown.png"
-dest_files=["res://.godot/imported/CHR-C04_eyes_blackbrown.png-593e2386a536c2fc88759ac91a651ad1.ctex"]
+dest_files=["res://.godot/imported/CHR-C04_eyes_blackbrown.png-593e2386a536c2fc88759ac91a651ad1.bptc.ctex", "res://.godot/imported/CHR-C04_eyes_blackbrown.png-593e2386a536c2fc88759ac91a651ad1.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

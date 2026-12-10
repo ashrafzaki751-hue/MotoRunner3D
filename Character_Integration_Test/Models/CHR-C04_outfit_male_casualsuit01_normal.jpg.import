@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://doi7hfal7bove"
-path="res://.godot/imported/CHR-C04_outfit_male_casualsuit01_normal.jpg-58851e007efd2fe0e930dae4039ee2cb.ctex"
+path.bptc="res://.godot/imported/CHR-C04_outfit_male_casualsuit01_normal.jpg-58851e007efd2fe0e930dae4039ee2cb.bptc.ctex"
+path.astc="res://.godot/imported/CHR-C04_outfit_male_casualsuit01_normal.jpg-58851e007efd2fe0e930dae4039ee2cb.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "1d10d1d6f35c2bfb1bc1f2d91c4099a9"
@@ -14,17 +16,17 @@ generator_parameters={
 [deps]
 
 source_file="res://Character_Integration_Test/Models/CHR-C04_outfit_male_casualsuit01_normal.jpg"
-dest_files=["res://.godot/imported/CHR-C04_outfit_male_casualsuit01_normal.jpg-58851e007efd2fe0e930dae4039ee2cb.ctex"]
+dest_files=["res://.godot/imported/CHR-C04_outfit_male_casualsuit01_normal.jpg-58851e007efd2fe0e930dae4039ee2cb.bptc.ctex", "res://.godot/imported/CHR-C04_outfit_male_casualsuit01_normal.jpg-58851e007efd2fe0e930dae4039ee2cb.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
-compress/normal_map=0
+compress/normal_map=1
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1

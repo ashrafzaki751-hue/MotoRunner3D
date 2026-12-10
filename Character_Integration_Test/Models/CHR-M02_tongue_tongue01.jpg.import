@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c86c5solfr831"
-path="res://.godot/imported/CHR-M02_tongue_tongue01.jpg-4f583c114a1d5a475b8db3b9b493cefc.ctex"
+path.bptc="res://.godot/imported/CHR-M02_tongue_tongue01.jpg-4f583c114a1d5a475b8db3b9b493cefc.bptc.ctex"
+path.astc="res://.godot/imported/CHR-M02_tongue_tongue01.jpg-4f583c114a1d5a475b8db3b9b493cefc.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "f8a94bc83ec9123a72a154688331edb4"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Character_Integration_Test/Models/CHR-M02_tongue_tongue01.jpg"
-dest_files=["res://.godot/imported/CHR-M02_tongue_tongue01.jpg-4f583c114a1d5a475b8db3b9b493cefc.ctex"]
+dest_files=["res://.godot/imported/CHR-M02_tongue_tongue01.jpg-4f583c114a1d5a475b8db3b9b493cefc.bptc.ctex", "res://.godot/imported/CHR-M02_tongue_tongue01.jpg-4f583c114a1d5a475b8db3b9b493cefc.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
