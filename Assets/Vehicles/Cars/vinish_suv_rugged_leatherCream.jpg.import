@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://baoywv6a6o5c7"
-path="res://.godot/imported/vinish_suv_rugged_leatherCream.jpg-651db74aa4b613734f91e2b11d41e6c3.ctex"
+path.bptc="res://.godot/imported/vinish_suv_rugged_leatherCream.jpg-651db74aa4b613734f91e2b11d41e6c3.bptc.ctex"
+path.astc="res://.godot/imported/vinish_suv_rugged_leatherCream.jpg-651db74aa4b613734f91e2b11d41e6c3.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "0ead5e15a793d795dcb2918d5c506c12"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Cars/vinish_suv_rugged_leatherCream.jpg"
-dest_files=["res://.godot/imported/vinish_suv_rugged_leatherCream.jpg-651db74aa4b613734f91e2b11d41e6c3.ctex"]
+dest_files=["res://.godot/imported/vinish_suv_rugged_leatherCream.jpg-651db74aa4b613734f91e2b11d41e6c3.bptc.ctex", "res://.godot/imported/vinish_suv_rugged_leatherCream.jpg-651db74aa4b613734f91e2b11d41e6c3.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

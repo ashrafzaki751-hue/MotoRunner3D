@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://blv4vmyto0sb6"
-path="res://.godot/imported/vinish_supercar_gt_leatherCream.jpg-4dc68d70a1b8a926da92c38cf3d264b0.ctex"
+path.bptc="res://.godot/imported/vinish_supercar_gt_leatherCream.jpg-4dc68d70a1b8a926da92c38cf3d264b0.bptc.ctex"
+path.astc="res://.godot/imported/vinish_supercar_gt_leatherCream.jpg-4dc68d70a1b8a926da92c38cf3d264b0.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "0ead5e15a793d795dcb2918d5c506c12"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Cars/vinish_supercar_gt_leatherCream.jpg"
-dest_files=["res://.godot/imported/vinish_supercar_gt_leatherCream.jpg-4dc68d70a1b8a926da92c38cf3d264b0.ctex"]
+dest_files=["res://.godot/imported/vinish_supercar_gt_leatherCream.jpg-4dc68d70a1b8a926da92c38cf3d264b0.bptc.ctex", "res://.godot/imported/vinish_supercar_gt_leatherCream.jpg-4dc68d70a1b8a926da92c38cf3d264b0.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

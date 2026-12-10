@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://wicpkbdsmgil"
-path="res://.godot/imported/vinish_sports_coupe_plates.jpg-8d4f0941ba7023ff0eeec1aa9ac3df1f.ctex"
+path.bptc="res://.godot/imported/vinish_sports_coupe_plates.jpg-8d4f0941ba7023ff0eeec1aa9ac3df1f.bptc.ctex"
+path.astc="res://.godot/imported/vinish_sports_coupe_plates.jpg-8d4f0941ba7023ff0eeec1aa9ac3df1f.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "029b7ec568347eb4cd88dd907f0f9f20"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Cars/vinish_sports_coupe_plates.jpg"
-dest_files=["res://.godot/imported/vinish_sports_coupe_plates.jpg-8d4f0941ba7023ff0eeec1aa9ac3df1f.ctex"]
+dest_files=["res://.godot/imported/vinish_sports_coupe_plates.jpg-8d4f0941ba7023ff0eeec1aa9ac3df1f.bptc.ctex", "res://.godot/imported/vinish_sports_coupe_plates.jpg-8d4f0941ba7023ff0eeec1aa9ac3df1f.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

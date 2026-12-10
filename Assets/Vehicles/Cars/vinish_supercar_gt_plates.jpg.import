@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c6b16yod2ok1p"
-path="res://.godot/imported/vinish_supercar_gt_plates.jpg-7dfff4a7f4242c2bf8955f543202d724.ctex"
+path.bptc="res://.godot/imported/vinish_supercar_gt_plates.jpg-7dfff4a7f4242c2bf8955f543202d724.bptc.ctex"
+path.astc="res://.godot/imported/vinish_supercar_gt_plates.jpg-7dfff4a7f4242c2bf8955f543202d724.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "7b6851d799638bb47a530af868e1ecc3"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Cars/vinish_supercar_gt_plates.jpg"
-dest_files=["res://.godot/imported/vinish_supercar_gt_plates.jpg-7dfff4a7f4242c2bf8955f543202d724.ctex"]
+dest_files=["res://.godot/imported/vinish_supercar_gt_plates.jpg-7dfff4a7f4242c2bf8955f543202d724.bptc.ctex", "res://.godot/imported/vinish_supercar_gt_plates.jpg-7dfff4a7f4242c2bf8955f543202d724.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
