@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://crgwhjhg6fg84"
-path="res://.godot/imported/vinish_ambulance_emdecals.png-80cd9a0c2d737ccd362d06721290f5ee.ctex"
+path.bptc="res://.godot/imported/vinish_ambulance_emdecals.png-80cd9a0c2d737ccd362d06721290f5ee.bptc.ctex"
+path.astc="res://.godot/imported/vinish_ambulance_emdecals.png-80cd9a0c2d737ccd362d06721290f5ee.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "ccac88d1a8da9020aeb3189d53f8ed71"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Cars/vinish_ambulance_emdecals.png"
-dest_files=["res://.godot/imported/vinish_ambulance_emdecals.png-80cd9a0c2d737ccd362d06721290f5ee.ctex"]
+dest_files=["res://.godot/imported/vinish_ambulance_emdecals.png-80cd9a0c2d737ccd362d06721290f5ee.bptc.ctex", "res://.godot/imported/vinish_ambulance_emdecals.png-80cd9a0c2d737ccd362d06721290f5ee.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

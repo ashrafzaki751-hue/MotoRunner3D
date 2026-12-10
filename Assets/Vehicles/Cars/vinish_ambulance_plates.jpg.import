@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c2u7qk14e83y1"
-path="res://.godot/imported/vinish_ambulance_plates.jpg-df43f5b42fc6ce9fba6b88e3f8738899.ctex"
+path.bptc="res://.godot/imported/vinish_ambulance_plates.jpg-df43f5b42fc6ce9fba6b88e3f8738899.bptc.ctex"
+path.astc="res://.godot/imported/vinish_ambulance_plates.jpg-df43f5b42fc6ce9fba6b88e3f8738899.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "7313b0a1ff1cb660c9355c4dad28b59a"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Cars/vinish_ambulance_plates.jpg"
-dest_files=["res://.godot/imported/vinish_ambulance_plates.jpg-df43f5b42fc6ce9fba6b88e3f8738899.ctex"]
+dest_files=["res://.godot/imported/vinish_ambulance_plates.jpg-df43f5b42fc6ce9fba6b88e3f8738899.bptc.ctex", "res://.godot/imported/vinish_ambulance_plates.jpg-df43f5b42fc6ce9fba6b88e3f8738899.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

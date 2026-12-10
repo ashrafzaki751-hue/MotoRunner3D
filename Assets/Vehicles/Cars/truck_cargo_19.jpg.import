@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cl6k047oehqc3"
-path="res://.godot/imported/truck_cargo_19.jpg-e7c92192d0db0cf40a2f98b8e1aed59d.ctex"
+path.bptc="res://.godot/imported/truck_cargo_19.jpg-e7c92192d0db0cf40a2f98b8e1aed59d.bptc.ctex"
+path.astc="res://.godot/imported/truck_cargo_19.jpg-e7c92192d0db0cf40a2f98b8e1aed59d.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "5020432cb3b66c100c4b489100d3d350"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Cars/truck_cargo_19.jpg"
-dest_files=["res://.godot/imported/truck_cargo_19.jpg-e7c92192d0db0cf40a2f98b8e1aed59d.ctex"]
+dest_files=["res://.godot/imported/truck_cargo_19.jpg-e7c92192d0db0cf40a2f98b8e1aed59d.bptc.ctex", "res://.godot/imported/truck_cargo_19.jpg-e7c92192d0db0cf40a2f98b8e1aed59d.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

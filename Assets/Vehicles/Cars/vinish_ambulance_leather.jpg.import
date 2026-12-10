@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://b25r4mjgsdacu"
-path="res://.godot/imported/vinish_ambulance_leather.jpg-5dde6d651584f194ba0f782f06bfd3e8.ctex"
+path.bptc="res://.godot/imported/vinish_ambulance_leather.jpg-5dde6d651584f194ba0f782f06bfd3e8.bptc.ctex"
+path.astc="res://.godot/imported/vinish_ambulance_leather.jpg-5dde6d651584f194ba0f782f06bfd3e8.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "e7e85d4f58c626cb4a817cccda76ae87"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Cars/vinish_ambulance_leather.jpg"
-dest_files=["res://.godot/imported/vinish_ambulance_leather.jpg-5dde6d651584f194ba0f782f06bfd3e8.ctex"]
+dest_files=["res://.godot/imported/vinish_ambulance_leather.jpg-5dde6d651584f194ba0f782f06bfd3e8.bptc.ctex", "res://.godot/imported/vinish_ambulance_leather.jpg-5dde6d651584f194ba0f782f06bfd3e8.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

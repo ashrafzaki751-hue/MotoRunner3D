@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bi5437vcteewv"
-path="res://.godot/imported/vinish_ambulance_side_normal.jpg-0d3d018231640146182d296a8a97c6a0.ctex"
+path.bptc="res://.godot/imported/vinish_ambulance_side_normal.jpg-0d3d018231640146182d296a8a97c6a0.bptc.ctex"
+path.astc="res://.godot/imported/vinish_ambulance_side_normal.jpg-0d3d018231640146182d296a8a97c6a0.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "6c47a4230565855977722b76bda91ed8"
@@ -14,17 +16,17 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Cars/vinish_ambulance_side_normal.jpg"
-dest_files=["res://.godot/imported/vinish_ambulance_side_normal.jpg-0d3d018231640146182d296a8a97c6a0.ctex"]
+dest_files=["res://.godot/imported/vinish_ambulance_side_normal.jpg-0d3d018231640146182d296a8a97c6a0.bptc.ctex", "res://.godot/imported/vinish_ambulance_side_normal.jpg-0d3d018231640146182d296a8a97c6a0.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
-compress/normal_map=0
+compress/normal_map=1
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1

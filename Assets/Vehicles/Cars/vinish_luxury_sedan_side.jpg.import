@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://nmxrumspdcko"
-path="res://.godot/imported/vinish_luxury_sedan_side.jpg-cc543fcf45c39b4e577cf45d6a46f50f.ctex"
+path.bptc="res://.godot/imported/vinish_luxury_sedan_side.jpg-cc543fcf45c39b4e577cf45d6a46f50f.bptc.ctex"
+path.astc="res://.godot/imported/vinish_luxury_sedan_side.jpg-cc543fcf45c39b4e577cf45d6a46f50f.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "00e3d4755dc2afc603b92c8841a759d5"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Cars/vinish_luxury_sedan_side.jpg"
-dest_files=["res://.godot/imported/vinish_luxury_sedan_side.jpg-cc543fcf45c39b4e577cf45d6a46f50f.ctex"]
+dest_files=["res://.godot/imported/vinish_luxury_sedan_side.jpg-cc543fcf45c39b4e577cf45d6a46f50f.bptc.ctex", "res://.godot/imported/vinish_luxury_sedan_side.jpg-cc543fcf45c39b4e577cf45d6a46f50f.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
