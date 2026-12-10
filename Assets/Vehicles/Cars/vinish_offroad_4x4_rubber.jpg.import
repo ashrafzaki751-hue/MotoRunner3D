@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://xjardc7stn7b"
-path="res://.godot/imported/vinish_offroad_4x4_rubber.jpg-8d0dfcbb48e36d439639518ff988699b.ctex"
+path.bptc="res://.godot/imported/vinish_offroad_4x4_rubber.jpg-8d0dfcbb48e36d439639518ff988699b.bptc.ctex"
+path.astc="res://.godot/imported/vinish_offroad_4x4_rubber.jpg-8d0dfcbb48e36d439639518ff988699b.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "7f6fa152b26015c595cc04091f604316"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Cars/vinish_offroad_4x4_rubber.jpg"
-dest_files=["res://.godot/imported/vinish_offroad_4x4_rubber.jpg-8d0dfcbb48e36d439639518ff988699b.ctex"]
+dest_files=["res://.godot/imported/vinish_offroad_4x4_rubber.jpg-8d0dfcbb48e36d439639518ff988699b.bptc.ctex", "res://.godot/imported/vinish_offroad_4x4_rubber.jpg-8d0dfcbb48e36d439639518ff988699b.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

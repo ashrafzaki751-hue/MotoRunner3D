@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cmp0mw0qdkh2f"
-path="res://.godot/imported/vinish_pickup_crew_sq.png-a7c49b89276056c052ae9e07edf8ab3d.ctex"
+path.bptc="res://.godot/imported/vinish_pickup_crew_sq.png-a7c49b89276056c052ae9e07edf8ab3d.bptc.ctex"
+path.astc="res://.godot/imported/vinish_pickup_crew_sq.png-a7c49b89276056c052ae9e07edf8ab3d.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "e5eff5808e192b7fa70d234d5c7d4539"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Cars/vinish_pickup_crew_sq.png"
-dest_files=["res://.godot/imported/vinish_pickup_crew_sq.png-a7c49b89276056c052ae9e07edf8ab3d.ctex"]
+dest_files=["res://.godot/imported/vinish_pickup_crew_sq.png-a7c49b89276056c052ae9e07edf8ab3d.bptc.ctex", "res://.godot/imported/vinish_pickup_crew_sq.png-a7c49b89276056c052ae9e07edf8ab3d.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

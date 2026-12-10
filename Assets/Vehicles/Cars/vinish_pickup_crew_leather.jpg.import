@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c3odk5pc5kkbv"
-path="res://.godot/imported/vinish_pickup_crew_leather.jpg-973d227de5d5da91ef84d7005fc9cd1e.ctex"
+path.bptc="res://.godot/imported/vinish_pickup_crew_leather.jpg-973d227de5d5da91ef84d7005fc9cd1e.bptc.ctex"
+path.astc="res://.godot/imported/vinish_pickup_crew_leather.jpg-973d227de5d5da91ef84d7005fc9cd1e.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "d7bf136d32664d5e62113d26172bbe9c"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Cars/vinish_pickup_crew_leather.jpg"
-dest_files=["res://.godot/imported/vinish_pickup_crew_leather.jpg-973d227de5d5da91ef84d7005fc9cd1e.ctex"]
+dest_files=["res://.godot/imported/vinish_pickup_crew_leather.jpg-973d227de5d5da91ef84d7005fc9cd1e.bptc.ctex", "res://.godot/imported/vinish_pickup_crew_leather.jpg-973d227de5d5da91ef84d7005fc9cd1e.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
