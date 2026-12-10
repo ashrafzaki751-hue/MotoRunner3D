@@ -54,7 +54,6 @@ static func get_storefront_material() -> StandardMaterial3D:
 	# Quadrant 3: Boutique Fashion & Pharmacy (Bottom-Right, 256..512 x 256..512)
 	_draw_storefront_boutique(img, 256, 256)
 
-	img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
 
 	# Create subtle emission map for storefront interior lighting
@@ -64,7 +63,6 @@ static func get_storefront_material() -> StandardMaterial3D:
 	_draw_emission_rect(em_img, Rect2i(280, 76, 140, 140), Color(0.85, 0.88, 0.95) * 0.40) # Seafood interior light
 	_draw_emission_rect(em_img, Rect2i(24, 332, 144, 140), Color(0.95, 0.95, 0.92) * 0.55) # Supermarket bright light
 	_draw_emission_rect(em_img, Rect2i(280, 332, 144, 140), Color(0.98, 0.85, 0.60) * 0.50) # Boutique spotlight
-	em_img.generate_mipmaps()
 	var em_tex := ImageTexture.create_from_image(em_img)
 
 	var mat := StandardMaterial3D.new()
@@ -122,7 +120,6 @@ static func get_awning_material() -> StandardMaterial3D:
 			var noise := (float((x * 17 + y * 31) % 11) / 100.0) - 0.05
 			img.set_pixel(x, y, Color(c.r + noise, c.g + noise, c.b + noise, 1.0))
 
-	img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
 	var mat := StandardMaterial3D.new()
 	mat.albedo_texture = tex
@@ -196,7 +193,6 @@ static func get_roof_equipment_material() -> StandardMaterial3D:
 			else:
 				img.set_pixel(x, y, Color(0.08, 0.16, 0.32, 1.0)) # Blue silicon cell
 
-	img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
 	var mat := StandardMaterial3D.new()
 	mat.albedo_texture = tex
@@ -221,7 +217,6 @@ static func get_travertine_stone_material() -> StandardMaterial3D:
 			var col := Color(base_col.r + vein + speckle, base_col.g + vein + speckle, base_col.b + vein + speckle, 1.0)
 			img.set_pixel(x, y, col)
 
-	img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
 	var mat := StandardMaterial3D.new()
 	mat.albedo_texture = tex
@@ -280,7 +275,6 @@ static func get_wall_ac_material() -> StandardMaterial3D:
 	# Top brand logo badge
 	_draw_rect(img, Rect2i(14, 12, 28, 6), Color(0.15, 0.35, 0.65, 1.0))
 
-	img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
 	var mat := StandardMaterial3D.new()
 	mat.albedo_texture = tex

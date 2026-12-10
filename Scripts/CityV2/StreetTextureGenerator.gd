@@ -87,7 +87,6 @@ static func get_sign_material() -> StandardMaterial3D:
 					img.set_pixel(x, y, Color(0.06, 0.32, 0.42, 1.0)) # Coastal Teal
 	_draw_street_name_text(img, 280, 335, Color(0.98, 0.98, 0.98, 1.0))
 
-	img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
 	_cached_sign_mat = StandardMaterial3D.new()
 	_cached_sign_mat.albedo_texture = tex
@@ -121,7 +120,6 @@ static func get_manhole_material() -> StandardMaterial3D:
 				var asp := 0.18 + n * 0.5
 				img.set_pixel(x, y, Color(asp, asp, asp, 1.0))
 				
-	img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
 	_cached_manhole_mat = StandardMaterial3D.new()
 	_cached_manhole_mat.albedo_texture = tex
@@ -149,7 +147,6 @@ static func get_curb_material() -> StandardMaterial3D:
 				stone -= 0.12
 			img.set_pixel(x, y, Color(stone, stone * 0.98, stone * 0.95))
 			
-	img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
 	_cached_curb_mat = StandardMaterial3D.new()
 	_cached_curb_mat.albedo_texture = tex
@@ -175,7 +172,6 @@ static func get_tactile_material() -> StandardMaterial3D:
 							var h := (1.0 - d / 8.0) * 0.20
 							img.set_pixel(x, y, Color(0.96 + h, 0.82 + h, 0.18))
 							
-	img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
 	_cached_tactile_mat = StandardMaterial3D.new()
 	_cached_tactile_mat.albedo_texture = tex
@@ -196,7 +192,6 @@ static func get_hazard_curb_material() -> StandardMaterial3D:
 			else:
 				img.set_pixel(x, y, Color(0.92, 0.94, 0.95))
 				
-	img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
 	_cached_hazard_mat = StandardMaterial3D.new()
 	_cached_hazard_mat.albedo_texture = tex

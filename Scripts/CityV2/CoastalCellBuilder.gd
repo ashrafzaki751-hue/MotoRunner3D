@@ -38,7 +38,6 @@ func _init_coastal_materials() -> void:
 			var g := clampf(0.78 + (n - 0.5) * 0.09 + ripple, 0.0, 1.0)
 			var b := clampf(0.60 + (n - 0.5) * 0.08 + ripple * 0.8, 0.0, 1.0)
 			img.set_pixel(x, y, Color(r, g, b))
-	img.generate_mipmaps()
 	var sand_tex := ImageTexture.create_from_image(img)
 
 	_sand_mat = StandardMaterial3D.new()
@@ -75,7 +74,6 @@ func _init_coastal_materials() -> void:
 			var g := clampf(0.41 + shade * 0.85, 0.0, 1.0)
 			var b := clampf(0.28 + shade * 0.70, 0.0, 1.0)
 			w_img.set_pixel(x, y, Color(r, g, b))
-	w_img.generate_mipmaps()
 	var wood_tex := ImageTexture.create_from_image(w_img)
 
 	_boardwalk_mat = StandardMaterial3D.new()
