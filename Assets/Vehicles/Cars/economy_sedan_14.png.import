@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://b3g67koa1t6ty"
-path="res://.godot/imported/economy_sedan_14.png-2dd0c2260fbab59105258aee0b020a95.ctex"
+path.bptc="res://.godot/imported/economy_sedan_14.png-2dd0c2260fbab59105258aee0b020a95.bptc.ctex"
+path.astc="res://.godot/imported/economy_sedan_14.png-2dd0c2260fbab59105258aee0b020a95.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "aa188a3c08606b4b15fbe9226c8339c5"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Cars/economy_sedan_14.png"
-dest_files=["res://.godot/imported/economy_sedan_14.png-2dd0c2260fbab59105258aee0b020a95.ctex"]
+dest_files=["res://.godot/imported/economy_sedan_14.png-2dd0c2260fbab59105258aee0b020a95.bptc.ctex", "res://.godot/imported/economy_sedan_14.png-2dd0c2260fbab59105258aee0b020a95.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

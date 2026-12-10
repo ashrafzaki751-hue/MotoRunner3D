@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://duc7lyt27tsqa"
-path="res://.godot/imported/classic_sedan_8.png-377d543b698cb14b9dc0211dbb594482.ctex"
+path.bptc="res://.godot/imported/classic_sedan_8.png-377d543b698cb14b9dc0211dbb594482.bptc.ctex"
+path.astc="res://.godot/imported/classic_sedan_8.png-377d543b698cb14b9dc0211dbb594482.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "221fd46e1332c36e95cb92b01bf0c8c2"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Cars/classic_sedan_8.png"
-dest_files=["res://.godot/imported/classic_sedan_8.png-377d543b698cb14b9dc0211dbb594482.ctex"]
+dest_files=["res://.godot/imported/classic_sedan_8.png-377d543b698cb14b9dc0211dbb594482.bptc.ctex", "res://.godot/imported/classic_sedan_8.png-377d543b698cb14b9dc0211dbb594482.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

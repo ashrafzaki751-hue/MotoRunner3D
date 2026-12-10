@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cl1q4yi1wibf3"
-path="res://.godot/imported/delivery_van_5.png-681c93b009d4a2fc953f9a23aa58361f.ctex"
+path.bptc="res://.godot/imported/delivery_van_5.png-681c93b009d4a2fc953f9a23aa58361f.bptc.ctex"
+path.astc="res://.godot/imported/delivery_van_5.png-681c93b009d4a2fc953f9a23aa58361f.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "f3f13c899d9e932d8d0e29cd581bbe31"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Cars/delivery_van_5.png"
-dest_files=["res://.godot/imported/delivery_van_5.png-681c93b009d4a2fc953f9a23aa58361f.ctex"]
+dest_files=["res://.godot/imported/delivery_van_5.png-681c93b009d4a2fc953f9a23aa58361f.bptc.ctex", "res://.godot/imported/delivery_van_5.png-681c93b009d4a2fc953f9a23aa58361f.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
