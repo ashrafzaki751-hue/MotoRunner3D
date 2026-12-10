@@ -47,6 +47,7 @@ func setup(p_sun: DirectionalLight3D, p_world_env: WorldEnvironment) -> void:
 
 func _process(delta: float) -> void:
 	time_of_day = fmod(time_of_day + (24.0 / maxf(day_duration_seconds, 30.0)) * delta, 24.0)
+	_wrap_to_daytime()
 	_weather_timer += delta
 	if _weather_timer >= 75.0:
 		_weather_timer = 0.0
@@ -58,6 +59,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_T:
 			time_of_day = fmod(time_of_day + 3.0, 24.0)
+			_wrap_to_daytime()
 			_apply_atmosphere(0.0)
 		elif event.keycode == KEY_Y:
 			weather = (weather + 1) % 3
@@ -90,6 +92,27 @@ func is_night() -> bool:
 	# world was already dark but headlights stayed off (Ashraf's 18:11
 	# screenshot). Lights now come on just before sunset.
 	return time_of_day < 6.0 or time_of_day >= 17.9
+
+# Permanent daytime (Ashraf's decision, 2026-12-10 — night mode removed
+# from the game): the clock runs 07:00 -> 17:00 and wraps back to 07:00,
+# so dusk/night never occurs. 17:00 is just before the 17.3 dusk ramp,
+# and 07:00 is just after the 5.3-6.3 dawn ramp, so get_night_factor()
+# stays 0 at all times. The Phase A night system (night_factor, lit
+# windows, LED pools, headlight auto-on) is NOT removed — it simply
+# stays dormant, keeping this change small and reversible.
+const DAY_START_HOUR := 7.0
+const DAY_END_HOUR := 17.0
+
+func _wrap_to_daytime() -> void:
+	# Called after every clock advance (natural _process advance, the
+	# [T] debug step). Carries the overflow past 17:00 into the morning
+	# so a step landing at 19:30 arrives at 09:30, and pulls any
+	# externally-set out-of-window value (e.g. an old save's night hour
+	# restored by GameFlowUI) back into the morning on the next frame.
+	if time_of_day >= DAY_END_HOUR:
+		time_of_day = DAY_START_HOUR + (time_of_day - DAY_END_HOUR)
+	elif time_of_day < DAY_START_HOUR:
+		time_of_day = DAY_START_HOUR
 
 func get_night_factor() -> float:
 	# City Program 2 / Phase A: continuous 0..1 night factor driving all
