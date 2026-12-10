@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bvavcsck71ek2"
-path="res://.godot/imported/vinish_sport_bike_side.jpg-461dc8546a042179d2a1f78d8c8810b5.ctex"
+path.bptc="res://.godot/imported/vinish_sport_bike_side.jpg-461dc8546a042179d2a1f78d8c8810b5.bptc.ctex"
+path.astc="res://.godot/imported/vinish_sport_bike_side.jpg-461dc8546a042179d2a1f78d8c8810b5.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "3275b6ee29e866a2c498721d291b9c23"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Bikes/vinish_sport_bike_side.jpg"
-dest_files=["res://.godot/imported/vinish_sport_bike_side.jpg-461dc8546a042179d2a1f78d8c8810b5.ctex"]
+dest_files=["res://.godot/imported/vinish_sport_bike_side.jpg-461dc8546a042179d2a1f78d8c8810b5.bptc.ctex", "res://.godot/imported/vinish_sport_bike_side.jpg-461dc8546a042179d2a1f78d8c8810b5.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

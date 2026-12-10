@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cktfn2l1schmx"
-path="res://.godot/imported/vinish_police_bike_dials.jpg-ee99fe910852149a296f67987592e55c.ctex"
+path.bptc="res://.godot/imported/vinish_police_bike_dials.jpg-ee99fe910852149a296f67987592e55c.bptc.ctex"
+path.astc="res://.godot/imported/vinish_police_bike_dials.jpg-ee99fe910852149a296f67987592e55c.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "9e0ab1cdd5f0ff2a490d307a8413ef17"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Bikes/vinish_police_bike_dials.jpg"
-dest_files=["res://.godot/imported/vinish_police_bike_dials.jpg-ee99fe910852149a296f67987592e55c.ctex"]
+dest_files=["res://.godot/imported/vinish_police_bike_dials.jpg-ee99fe910852149a296f67987592e55c.bptc.ctex", "res://.godot/imported/vinish_police_bike_dials.jpg-ee99fe910852149a296f67987592e55c.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

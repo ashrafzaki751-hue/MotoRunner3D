@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bagjikvnqgfaq"
-path="res://.godot/imported/touring_bmw_f650gs_1.jpg-f5614aeec1d5fbed3d58385674538fa7.ctex"
+path.bptc="res://.godot/imported/touring_bmw_f650gs_1.jpg-f5614aeec1d5fbed3d58385674538fa7.bptc.ctex"
+path.astc="res://.godot/imported/touring_bmw_f650gs_1.jpg-f5614aeec1d5fbed3d58385674538fa7.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "0e83a124d0f20c526bc9509390c2b34a"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Bikes/touring_bmw_f650gs_1.jpg"
-dest_files=["res://.godot/imported/touring_bmw_f650gs_1.jpg-f5614aeec1d5fbed3d58385674538fa7.ctex"]
+dest_files=["res://.godot/imported/touring_bmw_f650gs_1.jpg-f5614aeec1d5fbed3d58385674538fa7.bptc.ctex", "res://.godot/imported/touring_bmw_f650gs_1.jpg-f5614aeec1d5fbed3d58385674538fa7.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

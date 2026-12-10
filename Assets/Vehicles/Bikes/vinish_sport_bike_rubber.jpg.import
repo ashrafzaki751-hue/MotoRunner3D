@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://chpvmr3wj5vvi"
-path="res://.godot/imported/vinish_sport_bike_rubber.jpg-8505221d2dda3715299f7526d8152260.ctex"
+path.bptc="res://.godot/imported/vinish_sport_bike_rubber.jpg-8505221d2dda3715299f7526d8152260.bptc.ctex"
+path.astc="res://.godot/imported/vinish_sport_bike_rubber.jpg-8505221d2dda3715299f7526d8152260.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "7f6fa152b26015c595cc04091f604316"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Bikes/vinish_sport_bike_rubber.jpg"
-dest_files=["res://.godot/imported/vinish_sport_bike_rubber.jpg-8505221d2dda3715299f7526d8152260.ctex"]
+dest_files=["res://.godot/imported/vinish_sport_bike_rubber.jpg-8505221d2dda3715299f7526d8152260.bptc.ctex", "res://.godot/imported/vinish_sport_bike_rubber.jpg-8505221d2dda3715299f7526d8152260.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

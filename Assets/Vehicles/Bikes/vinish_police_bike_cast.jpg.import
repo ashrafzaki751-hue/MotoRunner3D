@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bq6qmm4mkohw6"
-path="res://.godot/imported/vinish_police_bike_cast.jpg-313c30cae9252d87a9b9358b5bb7e7b5.ctex"
+path.bptc="res://.godot/imported/vinish_police_bike_cast.jpg-313c30cae9252d87a9b9358b5bb7e7b5.bptc.ctex"
+path.astc="res://.godot/imported/vinish_police_bike_cast.jpg-313c30cae9252d87a9b9358b5bb7e7b5.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "ae37e56f3f3b2244c39b2fec888848c9"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Bikes/vinish_police_bike_cast.jpg"
-dest_files=["res://.godot/imported/vinish_police_bike_cast.jpg-313c30cae9252d87a9b9358b5bb7e7b5.ctex"]
+dest_files=["res://.godot/imported/vinish_police_bike_cast.jpg-313c30cae9252d87a9b9358b5bb7e7b5.bptc.ctex", "res://.godot/imported/vinish_police_bike_cast.jpg-313c30cae9252d87a9b9358b5bb7e7b5.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

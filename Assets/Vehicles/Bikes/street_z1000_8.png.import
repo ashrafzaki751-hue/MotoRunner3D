@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dfliew34glann"
-path="res://.godot/imported/street_z1000_8.png-f5c7490ae47a891d4948a1a24838c9cf.ctex"
+path.bptc="res://.godot/imported/street_z1000_8.png-f5c7490ae47a891d4948a1a24838c9cf.bptc.ctex"
+path.astc="res://.godot/imported/street_z1000_8.png-f5c7490ae47a891d4948a1a24838c9cf.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "29325e0ff84bc5b114c8f9149d9f6bef"
@@ -14,12 +16,12 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Bikes/street_z1000_8.png"
-dest_files=["res://.godot/imported/street_z1000_8.png-f5c7490ae47a891d4948a1a24838c9cf.ctex"]
+dest_files=["res://.godot/imported/street_z1000_8.png-f5c7490ae47a891d4948a1a24838c9cf.bptc.ctex", "res://.godot/imported/street_z1000_8.png-f5c7490ae47a891d4948a1a24838c9cf.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
