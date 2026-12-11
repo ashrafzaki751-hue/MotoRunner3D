@@ -13,6 +13,11 @@ const InteriorFX := preload("res://Scripts/CityV2/VehicleInteriorAndFX.gd")
 const WHEEL_NAMES := ["wheel-front-left", "wheel-front-right", "wheel-back-left", "wheel-back-right"]
 
 var is_active: bool = true
+# VRAM round 3: pool slots above the initial active target defer their
+# model build until first activation — an inactive slot used to hold a
+# full GLB's textures+buffers resident from startup for nothing.
+var _pending_category: String = ""
+var _pending_is_bike: bool = false
 var wheel_radius: float = 0.34
 var _wheel_nodes: Array[Node3D] = []
 var wheel_spin_accum: float = 0.0
@@ -508,12 +513,37 @@ func _collect_wheel_nodes(node: Node) -> void:
 	for ch in node.get_children():
 		_collect_wheel_nodes(ch)
 
+## VRAM round 3: remember the category without building the model.
+func defer_category(cat: String, is_bike: bool) -> void:
+	_pending_category = cat
+	_pending_is_bike = is_bike
+	vehicle_category = cat
+	is_motorcycle = is_bike
+
+func clear_pending_category() -> void:
+	_pending_category = ""
+
+func _build_pending_category() -> void:
+	if _pending_category == "":
+		return
+	var cat := _pending_category
+	var is_bike := _pending_is_bike
+	_pending_category = ""
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 202611274 + vehicle_id * 7919
+	if is_bike:
+		apply_bike_category(cat, rng)
+	else:
+		apply_fleet_category(cat, rng)
+
 func set_active_in_pool(active: bool) -> void:
 	# Round 6: never despawn a protected vehicle (see
 	# is_protected_from_pool) — this call is the vanish actuator
 	# (visible=false + physics off + position (0,-60,0)).
 	if not active and is_protected_from_pool():
 		return
+	if active:
+		_build_pending_category()
 	is_active = active
 	visible = active
 	set_physics_process(active)

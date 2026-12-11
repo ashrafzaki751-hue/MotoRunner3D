@@ -120,13 +120,21 @@ func _init_pool() -> void:
 		v._ai_slice_group = i % AI_SLICE_GROUPS
 		add_child(v)
 
+		# VRAM round 3: slots above the initial active target defer their
+		# model build until the density scaler first activates them.
 		if i % 4 == 3:
 			var bcat: String = bike_cats[bike_idx % bike_cats.size()]
 			bike_idx += 1
-			v.apply_bike_category(bcat, _rng)
+			if i < _active_target:
+				v.apply_bike_category(bcat, _rng)
+			else:
+				v.defer_category(bcat, true)
 		else:
 			var init_cat: String = initial_cats[i % initial_cats.size()]
-			v.apply_fleet_category(init_cat, _rng)
+			if i < _active_target:
+				v.apply_fleet_category(init_cat, _rng)
+			else:
+				v.defer_category(init_cat, false)
 		v.set_active_in_pool(i < _active_target)
 		_pool.append(v)
 
@@ -275,6 +283,7 @@ func promote_static_car_to_driveable(static_car: StaticBody3D) -> TrafficVehicle
 					chosen = v
 	if chosen == null:
 		return null
+	chosen.clear_pending_category() # apply_fleet_category below builds it
 	chosen.set_active_in_pool(true)
 	chosen.waypoints.clear()
 	chosen.wp_index = 0
