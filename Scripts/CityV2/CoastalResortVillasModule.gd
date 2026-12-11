@@ -13,6 +13,8 @@ func _ready() -> void:
 	if get_viewport():
 		get_viewport().use_occlusion_culling = true
 	_build_resort_villas()
+	# VRAM round 3: S3TC-convert the villa's embedded textures in place.
+	CoastalDistrictModule.compress_embedded_textures(self)
 
 func update_distance_culling(focus_pos: Vector3) -> void:
 	var dist := Vector2(focus_pos.x - ZONE_WORLD_POS.x, focus_pos.z - ZONE_WORLD_POS.z).length()

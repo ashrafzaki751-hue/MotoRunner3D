@@ -20,6 +20,64 @@ const STREAM_VISIBILITY_DIST := 520.0
 func _ready() -> void:
 	position = DISTRICT_WORLD_POS
 	_build_module()
+	compress_embedded_textures(self)
+
+## VRAM round 3: the staged coastal .scn assets embed ~200 MB of
+## uncompressed RGB8/RGBA8 ImageTextures (building_12 alone 112 MB).
+## Convert each unique one in place to S3TC (BC1/BC3; BPTC encode was
+## measured 264x slower — 700 ms/texture — a multi-second freeze)
+## after build: same ImageTexture resource, ~1/3 the device memory,
+## sequential conversion so the transient is one texture at a time.
+## Shared by the resort villas module. NPOT / tiny / already-compressed
+## textures are skipped.
+static func compress_embedded_textures(root_node: Node) -> int:
+	var seen: Dictionary = {}
+	var converted := 0
+	var stack: Array[Node] = [root_node]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is MeshInstance3D:
+			var mi := n as MeshInstance3D
+			if mi.mesh != null:
+				for s in range(mi.mesh.get_surface_count()):
+					var mat: Material = mi.get_surface_override_material(s)
+					if mat == null:
+						mat = mi.mesh.surface_get_material(s)
+					if mat is StandardMaterial3D:
+						var sm := mat as StandardMaterial3D
+						converted += _compress_tex(sm.albedo_texture, false, seen)
+						converted += _compress_tex(sm.normal_texture, true, seen)
+						converted += _compress_tex(sm.roughness_texture, false, seen)
+						converted += _compress_tex(sm.metallic_texture, false, seen)
+						converted += _compress_tex(sm.emission_texture, false, seen)
+						converted += _compress_tex(sm.ao_texture, false, seen)
+		for ch in n.get_children():
+			stack.append(ch)
+	return converted
+
+static func _compress_tex(tex: Texture2D, is_normal: bool, seen: Dictionary) -> int:
+	if tex == null or not (tex is ImageTexture):
+		return 0
+	var id := tex.get_instance_id()
+	if seen.has(id):
+		return 0
+	seen[id] = true
+	var img := (tex as ImageTexture).get_image()
+	if img == null:
+		return 0
+	var fmt := img.get_format()
+	if fmt != Image.FORMAT_RGB8 and fmt != Image.FORMAT_RGBA8:
+		return 0
+	if img.get_width() % 4 != 0 or img.get_height() % 4 != 0:
+		return 0
+	if img.get_width() < 64 or img.get_height() < 64:
+		return 0
+	var work := img.duplicate() as Image
+	var src := Image.COMPRESS_SOURCE_NORMAL if is_normal else Image.COMPRESS_SOURCE_GENERIC
+	if work.compress(Image.COMPRESS_S3TC, src) != OK:
+		return 0
+	(tex as ImageTexture).set_image(work)
+	return 1
 
 func update_distance_culling(focus_pos: Vector3) -> void:
 	var dist := Vector2(focus_pos.x - DISTRICT_WORLD_POS.x, focus_pos.z - DISTRICT_WORLD_POS.z).length()

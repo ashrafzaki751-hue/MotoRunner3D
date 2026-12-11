@@ -43,6 +43,26 @@ const NO_CAST_DECOR_NAMES := [
 var _styled_cells: Dictionary = {}
 var _coastal_district: CoastalDistrictModuleScript = null
 var _resort_villas: CoastalResortVillasScript = null
+# VRAM round 3 coastal streaming state (see _update_coastal_streaming).
+const _DISTRICT_CENTRE := Vector2(-350.0, -885.0)
+const _DISTRICT_PRELOAD_DIST := 950.0
+const _DISTRICT_LOAD_DIST := 620.0
+const _DISTRICT_FREE_DIST := 900.0
+const _DISTRICT_PATHS: Array[String] = [
+	"res://Assets/CoastalDistrict/marina_optimized.tscn",
+	"res://Assets/CoastalDistrict/road_base_optimized.scn",
+	"res://Assets/CoastalDistrict/building_12_optimized.scn",
+	"res://Assets/CoastalDistrict/street_props_optimized.scn",
+	"res://Assets/CityV2_Rehab/Experimental/frickies_yacht_opt.scn",
+]
+const _VILLA_CENTRE := Vector2(100.0, -850.0)
+const _VILLA_PRELOAD_DIST := 800.0
+const _VILLA_LOAD_DIST := 430.0
+const _VILLA_FREE_DIST := 760.0
+const _VILLA_PATH := "res://Assets/CoastalDistrict/villa_optimized_17_24_2.scn"
+var _district_preload_requested := false
+var _villa_preload_requested := false
+var _coastal_stream_timer: float = 0.0
 var _atmosphere: AtmosphereSystemScript = null
 var _services_missions: ServicesMissionsScript = null
 var _life_enhancer: LifeEnhancerScript = null
@@ -97,14 +117,15 @@ func _ready() -> void:
 	streamer.update_streaming(hero.global_position, 25)
 	_apply_shadow_filter_to_new_cells()
 
-	# Task 17.15.2 + 17.16: Mount New Coastal District & Coastal Resort Villas additively
-	_coastal_district = CoastalDistrictModuleScript.new()
-	_coastal_district.name = "NewCoastalDistrict"
-	add_child(_coastal_district)
-
-	_resort_villas = CoastalResortVillasScript.new()
-	_resort_villas.name = "CoastalResortVillas"
-	add_child(_resort_villas)
+	# VRAM round 3: the coastal district + resort villas are distance-
+	# streamed, NOT built at startup. Together they were ~325 MB of
+	# texture+buffer residency (building_12 alone ~147 MB) loaded while
+	# the player spawns ~1.2 km away in Financial and cannot see them;
+	# that resident weight is what exhausted the iGPU's Vulkan allocator
+	# at the villa load. They now preload (threaded) on approach, build
+	# well before the player can reach their colliders/sea wall, and are
+	# freed again after leaving. See _update_coastal_streaming().
+	_update_coastal_streaming(hero.global_position)
 
 	# Task 17.17: Living World Systems (Day/Night, Weather, Audio, Services, Missions, Vessels)
 	_atmosphere = AtmosphereSystemScript.new()
@@ -127,15 +148,15 @@ func _ready() -> void:
 	_task17_24_rehab.name = "Task17_24_ExperimentalRehab"
 	add_child(_task17_24_rehab)
 
-	# Task 17.24.8: Controlled Downtown mesh pre-warm only (before gameplay)
-	var t_pw := Time.get_ticks_usec()
-	if streamer and streamer.cell_builder and streamer.cell_builder.has_method("prewarm_downtown_meshes"):
-		streamer.cell_builder.prewarm_downtown_meshes()
-	# Stutter fix: warm every cell's lazy assets at startup (all districts),
-	# not just Downtown, so first builds during driving stay cheap.
-	if streamer and streamer.cell_builder and streamer.cell_builder.has_method("prewarm_all_cells"):
-		streamer.cell_builder.prewarm_all_cells(streamer.grid_data)
-	prewarm_ms = float(Time.get_ticks_usec() - t_pw) / 1000.0
+	# VRAM round 3: startup prewarm REMOVED. Measured: after the spawn
+	# neighbourhood build the caches are already warm, so prewarm_all_cells
+	# retained only ~0.6 MB — but it churned 400 detached cell builds
+	# (thousands of transient buffer/texture allocations fragmenting the
+	# Vulkan allocator) and cost seconds of startup. First builds while
+	# driving are covered by the streamer's velocity look-ahead plus its
+	# per-frame build budget (1 cell / 10 ms). The builder functions stay
+	# available if a future spawn point needs them.
+	prewarm_ms = 0.0
 	if hero and hero.camera:
 		hero.camera.far = 1400.0
 	if minimap and minimap.has_method("setup"):
@@ -173,6 +194,57 @@ func _ready() -> void:
 		_touch_controls.setup(hero, bike, hero_state, _crime_sys, _game_ui)
 		var is_auto_test := get_parent() != get_tree().root
 		_game_ui.setup(hero, bike, hero_state, _services_missions, _crime_sys, _atmosphere, _touch_controls, is_auto_test)
+
+## VRAM round 3: distance-stream the two heavy coastal modules.
+## Preload (threaded) starts far out so the synchronous build inside each
+## module's _ready hits the resource cache; the build radius is still
+## hundreds of metres before any collider/sea-wall the player can touch.
+## Freeing returns their textures/buffers to the allocator (verified:
+## counters return to pre-load values), so the startup peak and the
+## coastal-arrival peak both stay far below the old always-resident peak.
+func _update_coastal_streaming(focus_pos: Vector3) -> void:
+	var fp := Vector2(focus_pos.x, focus_pos.z)
+	var d_district := fp.distance_to(_DISTRICT_CENTRE)
+	if _coastal_district == null:
+		if d_district <= _DISTRICT_PRELOAD_DIST and not _district_preload_requested:
+			_district_preload_requested = true
+			for p in _DISTRICT_PATHS:
+				ResourceLoader.load_threaded_request(p)
+		if d_district <= _DISTRICT_LOAD_DIST and _threaded_ready(_DISTRICT_PATHS, d_district, 420.0):
+			_coastal_district = CoastalDistrictModuleScript.new()
+			_coastal_district.name = "NewCoastalDistrict"
+			add_child(_coastal_district)
+	elif d_district > _DISTRICT_FREE_DIST:
+		remove_child(_coastal_district)
+		_coastal_district.queue_free()
+		_coastal_district = null
+		_district_preload_requested = false
+
+	var d_villa := fp.distance_to(_VILLA_CENTRE)
+	if _resort_villas == null:
+		if d_villa <= _VILLA_PRELOAD_DIST and not _villa_preload_requested:
+			_villa_preload_requested = true
+			ResourceLoader.load_threaded_request(_VILLA_PATH)
+		if d_villa <= _VILLA_LOAD_DIST and _threaded_ready([_VILLA_PATH], d_villa, 320.0):
+			_resort_villas = CoastalResortVillasScript.new()
+			_resort_villas.name = "CoastalResortVillas"
+			add_child(_resort_villas)
+	elif d_villa > _VILLA_FREE_DIST:
+		remove_child(_resort_villas)
+		_resort_villas.queue_free()
+		_resort_villas = null
+		_villa_preload_requested = false
+
+## True when every threaded load finished, or when the player is so close
+## that waiting is worse than a synchronous finish (teleport/fast approach).
+func _threaded_ready(paths: Array, dist: float, force_dist: float) -> bool:
+	if dist <= force_dist:
+		return true
+	for p in paths:
+		var st := ResourceLoader.load_threaded_get_status(p)
+		if st == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			return false
+	return true
 
 func _build_modern_hud() -> void:
 	var hud := get_node_or_null("HUD")
@@ -357,6 +429,10 @@ func _process(_delta: float) -> void:
 	if focus_anchor:
 		focus_anchor.global_position = focus_pos
 	streamer.update_streaming(focus_pos)
+	_coastal_stream_timer -= _delta
+	if _coastal_stream_timer <= 0.0:
+		_coastal_stream_timer = 0.25
+		_update_coastal_streaming(focus_pos)
 	if streamer.total_loaded_events != _last_streamer_loaded_events:
 		_last_streamer_loaded_events = streamer.total_loaded_events
 		_apply_shadow_filter_to_new_cells()
