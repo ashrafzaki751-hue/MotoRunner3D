@@ -33,6 +33,7 @@ func _ensure_audio_buses() -> void:
 
 func _ready():
 	_ensure_audio_buses()
+	_request_startup_preloads()
 	load_game()
 	
 	# Load sound effects
@@ -217,3 +218,54 @@ func _fix_materials(node: Node):
 						mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_OPAQUE_ONLY
 	for c in node.get_children():
 		_fix_materials(c)
+
+## Polish item 1 (slow start): threaded-preload the exact asset set the
+## spawn neighbourhood needs, from the autoload — i.e. BEFORE the main
+## scene's script-parse cascade runs on the main thread. The GLB/texture
+## decoding then overlaps that parse on the loader threads instead of
+## serialising inside Traffic/Pedestrian/Cell _ready. This is the same
+## set that becomes resident at spawn today (hero, initial traffic
+## fleet, ped models, cell-builder textures, Financial Atlanta), so
+## spawn residency is
+## unchanged; far content (coastal district, villas, rehab, gas
+## stations) is deliberately NOT here — it distance-streams later.
+## ORDER MATTERS: a main-thread load() of a queued threaded resource
+## waits for its turn in the loader queue, so the list is ordered by
+## first use (bike, hero, builder textures, then staged-boot fleet).
+const _STARTUP_PRELOADS: Array[String] = [
+	"res://Assets/Vehicles/Bikes/vinish_sport_bike.glb",
+	"res://Character_Integration_Test/Models/GTA_Male_Hero_V3.glb",
+	"res://Assets/City/Realistic/asphalt_albedo.png",
+	"res://Assets/City/Realistic/asphalt_normal.png",
+	"res://Assets/City/Realistic/asphalt_roughness.png",
+	"res://Assets/City/Realistic/facade_atlas_albedo.png",
+	"res://Assets/City/Realistic/facade_atlas_emission.png",
+	"res://Assets/City/Realistic/facade_atlas_normal.png",
+	"res://Assets/City/Realistic/facade_atlas_roughness.png",
+	"res://Assets/City/Realistic/sidewalk_normal.png",
+	"res://Assets/CityV2/Textures/city_bark_albedo.png",
+	"res://Assets/CityV2/Textures/city_bark_normal.png",
+	"res://Assets/CityV2/Textures/city_grass_albedo.png",
+	"res://Assets/CityV2/Textures/city_grass_normal.png",
+	"res://Assets/CityV2/Textures/city_leaf_cutout_albedo.png",
+	"res://Assets/CityV2/Textures/city_palm_frond_albedo.png",
+	"res://Assets/CityV2/Textures/city_sidewalk_albedo.png",
+	"res://Assets/CityV2/Textures/city_signage_albedo.png",
+	"res://Assets/CityV2/Textures/city_signage_emission.png",
+	"res://Assets/CityV2_Rehab/Optimized/atlanta_office_building_opt.scn",
+	"res://Assets/Vehicles/Cars/classic_sedan.glb",
+	"res://Assets/Vehicles/Cars/vinish_suv_rugged.glb",
+	"res://Assets/Vehicles/Cars/taxi_crown_vic.glb",
+	"res://Assets/Vehicles/Cars/delivery_van.glb",
+	"res://Assets/Vehicles/Cars/economy_sedan.glb",
+	"res://Assets/Vehicles/Cars/vinish_luxury_sedan.glb",
+	"res://Assets/Vehicles/Bikes/street_z1000.glb",
+	"res://Character_Integration_Test/Models/CHR-M02.glb",
+	"res://Character_Integration_Test/Models/CHR-C04.glb",
+	"res://Assets/CityV2_Rehab/Optimized/nathan_animated_003_opt.scn",
+]
+
+func _request_startup_preloads() -> void:
+	for path in _STARTUP_PRELOADS:
+		if ResourceLoader.exists(path):
+			ResourceLoader.load_threaded_request(path)
