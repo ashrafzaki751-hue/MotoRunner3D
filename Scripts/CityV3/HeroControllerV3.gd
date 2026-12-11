@@ -14,18 +14,22 @@ enum JumpPhase {
 
 @export var hero_scene_path: String = "res://Assets/Heroes/GTA_Male_Hero.glb"
 @export var model_scale: float = 0.90 # Scales ~2.04m GLB to ~1.84m realistic human height
-# Polish items 3+4 (measured, test_polish34_measure.gd): the old default
-# gait was a 3.4 m/s "walk" on the Walk clip at 2.00x playback — legs
-# churning, ground crawling (treadmill feel in a huge-scale city), and
-# sprint hid behind Shift. Now: true walk 2.5 (partial analog/touch
-# tilt), default full-input JOG 4.3 on the Run clip (GTA-style), sprint
-# 7.0. Jump was apex 1.21 m (superhuman); now ~0.57 m, ~0.65 s airtime.
-@export var walk_speed: float = 2.5
-@export var jog_speed: float = 4.3
-@export var run_speed: float = 7.0
-@export var jump_velocity: float = 3.16
-@export var gravity: float = 9.6 # rise gravity; fall is multiplied below
-@export var fall_gravity_mult: float = 1.35
+# Polish2 item1 (Ashraf: walk unrealistic, jump wrong, player slow).
+# Round 1 numbers were textbook but the FEEL was wrong, measured why:
+# jog 4.3 on the raw Run clip = 5.2 steps/s with a 0.83 m stride (legs
+# churning, ground crawling), sprint 7.8 steps/s, arm swing 0.26 m, no
+# forward lean. Fix is stride length, not just playback rate: runtime
+# stride-amplified clip variants (below) give a 1.22 m jog stride at
+# 4.8 steps/s. Gaits: walk 3.0 (partial tilt), default JOG 5.8,
+# sprint 8.8. Jump pose bone signs were INVERTED vs the measured
+# seated convention (thigh forward = +X, knee fold = -X) — legs kicked
+# backward with hyperextended knees; poses rebuilt + blended below.
+@export var walk_speed: float = 3.0
+@export var jog_speed: float = 5.8
+@export var run_speed: float = 8.8
+@export var jump_velocity: float = 3.88
+@export var gravity: float = 12.5 # rise gravity; fall multiplied below
+@export var fall_gravity_mult: float = 1.42
 @export var turn_speed: float = 18.0
 
 # Locomotion sync (Phase 6): measured native ground speeds of the in-place
@@ -34,20 +38,25 @@ enum JumpPhase {
 # feet track the ground instead of skating. Gameplay speeds are unchanged.
 const WALK_CLIP_NATIVE_SPEED := 1.70
 const RUN_CLIP_NATIVE_SPEED := 2.27
-const WALK_SCALE_MIN := 0.60
-const WALK_SCALE_MAX := 1.75 # full sync through the whole walk range
-							# (2.5 m/s walk = 1.47x; clip hands over to Run ~3.0)
-const RUN_SCALE_MIN := 0.60
-const RUN_SCALE_MAX := 2.85 # jog 4.3 syncs exactly (1.89x, 0% slide);
-							# sprint 7.0 would need 3.08x (~8.4 steps/s —
-							# cartoonish), cap leaves ≈7.6% slide (was 20.2%)
-const GROUND_ACCEL := 34.0 # full jog in ~0.12 s, crisp stops/reversals
+# Effective native speeds of the stride-amplified variants, from the
+# measured foot excursion (native = 2*excursion/clip_len, verified on
+# the raw clips: Walk 2*0.908/1.067=1.70, Run 2*0.848/0.733=2.31).
+# Filled from test_polish2_item1.gd probe output.
+const WALKFAST_NATIVE_SPEED := 2.13 # measured excursion 1.137 m
+const JOG_NATIVE_SPEED := 3.32 # measured excursion 1.217 m
+const SPRINT_NATIVE_SPEED := 3.74 # excursion ~1.37 m (amp 1.82; 1.92 read as splits)
+const WALK_SCALE_MIN := 0.65
+const WALK_SCALE_MAX := 1.70
+const RUN_SCALE_MIN := 0.65
+const RUN_SCALE_MAX := 2.25 # sprint cap: cadence <= ~6.1 steps/s, slide ~4%
+const GROUND_ACCEL := 46.0 # full jog in ~0.13 s, no sluggish ramp
+const GROUND_DECEL := 62.0 # crisp stop, no ice-skating
 const AIR_ACCEL := 10.0 # steerable in air, momentum mostly preserved
-const TERMINAL_FALL_SPEED := 24.0
+const TERMINAL_FALL_SPEED := 26.0
 const COYOTE_TIME := 0.09
 const JUMP_BUFFER_TIME := 0.12
-const JUMP_ANTICIPATION_TIME := 0.045
-const LANDING_TIME := 0.11 # crouch pose only; movement never blocked
+const JUMP_ANTICIPATION_TIME := 0.030
+const LANDING_TIME := 0.16 # dip pose only; movement never blocked
 
 var model_root: Node3D
 var camera_pivot: Node3D
@@ -67,6 +76,13 @@ var _jump_buffer_timer: float = 0.0
 var _jump_held_prev: bool = false
 var _base_fov: float = 62.0
 var _was_in_air: bool = false
+var _prev_jump_phase: int = JumpPhase.NONE
+var _pose_blend_t: float = 0.0
+var _land_strength: float = 0.5
+var _peak_fall_speed: float = 0.0
+var _prev_model_yaw: float = 0.0
+var _yaw_rate_smooth: float = 0.0
+var _base_spring_length: float = -1.0
 var _cam_yaw: float = 0.0
 var _cam_pitch: float = -0.22
 
@@ -149,7 +165,69 @@ func _load_hero_model(path: String) -> void:
 			if _anim_player.has_animation(a_name):
 				var anim := _anim_player.get_animation(a_name)
 				anim.loop_mode = Animation.LOOP_LINEAR
+		# Polish2 item1: only Idle/Walk/Run clips exist in the project
+		# (no jump/fall clip anywhere). Build stride-amplified variants
+		# at runtime so faster gaits lengthen the stride instead of
+		# only spinning the legs faster (the treadmill look).
+		_anim_player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_PHYSICS
+		_make_stride_variant("Walk", "WalkFast", 1.28, 1.15, 1.15)
+		_make_stride_variant("Run", "Jog", 1.55, 1.90, 1.30)
+		_make_stride_variant("Run", "Sprint", 1.82, 2.30, 1.45)
 		_play_anim("Idle")
+
+## Duplicate `base` amplifying limb-swing deviation from each track's
+## mean pose: longer stride + real arm swing, same clip timing/phase,
+## so gait crossfades stay phase-aligned. Knee/foot tracks untouched
+## (amplifying them hyperextends the stance leg).
+func _make_stride_variant(base: String, variant: String, leg_amp: float, arm_amp: float, hips_amp: float) -> void:
+	if _anim_player == null or not _anim_player.has_animation(base):
+		return
+	var lib := _anim_player.get_animation_library("")
+	if lib == null or lib.has_animation(variant):
+		return
+	var anim: Animation = _anim_player.get_animation(base).duplicate()
+	anim.loop_mode = Animation.LOOP_LINEAR
+	for ti in anim.get_track_count():
+		var path := anim.track_get_path(ti)
+		if path.get_subname_count() == 0:
+			continue
+		var bone := String(path.get_subname(0))
+		var amp := 1.0
+		if bone in ["LeftUpLeg", "RightUpLeg"]:
+			amp = leg_amp
+		elif bone in ["LeftArm", "RightArm"]:
+			amp = arm_amp
+		elif bone in ["Spine", "Spine1", "Chest"]:
+			amp = 1.0 + (leg_amp - 1.0) * 0.55
+		if anim.track_get_type(ti) == Animation.TYPE_ROTATION_3D and amp != 1.0:
+			var n := anim.track_get_key_count(ti)
+			if n == 0:
+				continue
+			var mean_q: Quaternion = anim.track_get_key_value(ti, 0)
+			var acc := Vector4(mean_q.x, mean_q.y, mean_q.z, mean_q.w)
+			for ki in range(1, n):
+				var q: Quaternion = anim.track_get_key_value(ti, ki)
+				if q.dot(mean_q) < 0.0:
+					q = -q
+				acc += Vector4(q.x, q.y, q.z, q.w)
+			mean_q = Quaternion(acc.x, acc.y, acc.z, acc.w).normalized()
+			for ki in n:
+				var q: Quaternion = anim.track_get_key_value(ti, ki)
+				anim.track_set_key_value(ti, ki, mean_q.slerp(q, amp).normalized())
+		elif anim.track_get_type(ti) == Animation.TYPE_POSITION_3D and bone == "Hips":
+			var n := anim.track_get_key_count(ti)
+			if n == 0:
+				continue
+			var mean_p := Vector3.ZERO
+			for ki in n:
+				mean_p += anim.track_get_key_value(ti, ki) as Vector3
+			mean_p /= float(n)
+			for ki in n:
+				var p: Vector3 = anim.track_get_key_value(ti, ki)
+				var d := p - mean_p
+				d.y *= hips_amp
+				anim.track_set_key_value(ti, ki, mean_p + d)
+	lib.add_animation(variant, anim)
 
 var _hero_cam_touch_idx: int = -1
 
@@ -188,6 +266,7 @@ func _physics_process(delta: float) -> void:
 		# Snappier fall than rise: no float at apex, believable arc.
 		var g := gravity * (fall_gravity_mult if velocity.y < 0.0 else 1.0)
 		velocity.y = maxf(velocity.y - g * delta, -TERMINAL_FALL_SPEED)
+		_peak_fall_speed = maxf(_peak_fall_speed, -velocity.y)
 		_was_in_air = true
 		_coyote_timer = maxf(_coyote_timer - delta, 0.0)
 		if jump_phase != JumpPhase.AIRBORNE:
@@ -202,7 +281,8 @@ func _physics_process(delta: float) -> void:
 		if _was_in_air:
 			_was_in_air = false
 			jump_phase = JumpPhase.LANDING
-			_jump_timer = LANDING_TIME
+			_land_strength = clampf(_peak_fall_speed / 6.5, 0.35, 1.0)
+			_jump_timer = LANDING_TIME * (0.65 + 0.55 * _land_strength)
 			landing_count += 1
 
 	var input_vec := Vector2.ZERO
@@ -275,31 +355,49 @@ func _physics_process(delta: float) -> void:
 		var cam_basis := Basis(Vector3.UP, _cam_yaw)
 		move_dir = (cam_basis * Vector3(input_vec.x, 0.0, input_vec.y)).normalized()
 
-	# Analog magnitude now matters (it was normalized away): partial
-	# stick/joystick tilt walks (2.5), full input jogs (4.3), Shift
-	# sprints (7.0). Keyboard W is full magnitude, so the default gait
-	# Ashraf actually uses got faster, not slower.
+	# Analog magnitude matters: partial tilt walks (3.0), full input
+	# jogs (5.8), Shift sprints (8.8). Keyboard W is full magnitude.
 	var gait_spd := run_speed if sprinting else lerpf(walk_speed, jog_speed, smoothstep(0.45, 0.95, input_mag))
 	var target_spd := gait_spd if move_dir.length_squared() > 0.01 else 0.0
-	var accel := AIR_ACCEL if not on_floor else GROUND_ACCEL
-	velocity.x = move_toward(velocity.x, move_dir.x * target_spd, accel * delta)
-	velocity.z = move_toward(velocity.z, move_dir.z * target_spd, accel * delta)
+	# Vector accel (per-axis move_toward skewed diagonals): snappy
+	# start, harder stop, reversals scrub speed instead of skating.
+	var hv := Vector2(velocity.x, velocity.z)
+	var target_hv := Vector2(move_dir.x, move_dir.z) * target_spd
+	var accel := AIR_ACCEL
+	if on_floor:
+		accel = GROUND_DECEL if target_hv.length() < hv.length() else GROUND_ACCEL
+	hv = hv.move_toward(target_hv, accel * delta)
+	velocity.x = hv.x
+	velocity.z = hv.y
 
 	var prev_pos := global_position
 	move_and_slide()
 	var moved := Vector2(global_position.x - prev_pos.x, global_position.z - prev_pos.z).length()
 	walk_distance += moved
 
-	# Subtle FOV widening with speed: in this huge-scale city a fixed
-	# FOV made even 3.4 m/s read as slow. +~1 deg at jog, +4 at sprint.
+	# Speed feel: FOV widens (+~3 deg jog, +7 sprint) and the camera
+	# eases back slightly at sprint — in this huge-scale city a fixed
+	# FOV/camera made even a jog read as slow.
+	var hspd_now := Vector2(velocity.x, velocity.z).length()
 	if camera:
-		var hspd := Vector2(velocity.x, velocity.z).length()
-		var target_fov := _base_fov + 4.0 * smoothstep(3.0, run_speed, hspd)
+		var target_fov := _base_fov + 7.0 * smoothstep(3.0, run_speed, hspd_now)
 		camera.fov = lerpf(camera.fov, target_fov, clampf(5.0 * delta, 0.0, 1.0))
+	if spring_arm:
+		if _base_spring_length < 0.0:
+			_base_spring_length = spring_arm.spring_length
+		var target_len := _base_spring_length + 0.55 * smoothstep(jog_speed, run_speed, hspd_now)
+		spring_arm.spring_length = lerpf(spring_arm.spring_length, target_len, clampf(4.0 * delta, 0.0, 1.0))
 
 	if move_dir.length_squared() > 0.01 and model_root:
 		var target_yaw := atan2(-move_dir.x, -move_dir.z)
-		model_root.rotation.y = lerp_angle(model_root.rotation.y, target_yaw, clampf(turn_speed * delta, 0.0, 1.0))
+		# Turn rate eases off with speed (sprint turns wider, GTA-like)
+		# but stays snappy at walk/jog.
+		var turn_rate := lerpf(turn_speed, turn_speed * 0.55, smoothstep(walk_speed, run_speed, hspd_now))
+		model_root.rotation.y = lerp_angle(model_root.rotation.y, target_yaw, clampf(turn_rate * delta, 0.0, 1.0))
+	if model_root and delta > 0.0:
+		var yaw_rate := angle_difference(_prev_model_yaw, model_root.rotation.y) / delta
+		_prev_model_yaw = model_root.rotation.y
+		_yaw_rate_smooth = lerpf(_yaw_rate_smooth, clampf(yaw_rate, -6.0, 6.0), clampf(10.0 * delta, 0.0, 1.0))
 
 	_update_locomotion_and_jump_pose(delta)
 	if action_pose_timer > 0.0:
@@ -310,63 +408,174 @@ func _physics_process(delta: float) -> void:
 			if _skeleton:
 				_skeleton.reset_bone_poses()
 
+## Jump poses (Polish2 item1). Sign convention MEASURED for the seated
+## poses: positive X swings thigh/arm FORWARD, knee fold is NEGATIVE X,
+## spine +X leans forward. The old crouch/airborne poses used the exact
+## opposite signs (thighs kicked back, knees hyperextended, arms behind)
+## — that was the "jump completely wrong" Ashraf saw. No jump/fall clip
+## exists in the project, so these blend from the live locomotion pose.
+const POSE_CROUCH := {
+	"Hips": Vector3(0.20, 0.0, 0.0), "Spine": Vector3(0.32, 0.0, 0.0),
+	"Spine1": Vector3(0.20, 0.0, 0.0), "Head": Vector3(-0.30, 0.0, 0.0),
+	"LeftUpLeg": Vector3(0.78, 0.0, 0.05), "RightUpLeg": Vector3(0.78, 0.0, -0.05),
+	"LeftLeg": Vector3(-1.18, 0.0, 0.0), "RightLeg": Vector3(-1.18, 0.0, 0.0),
+	"LeftFoot": Vector3(0.38, 0.0, 0.0), "RightFoot": Vector3(0.38, 0.0, 0.0),
+	"LeftArm": Vector3(-0.38, 0.0, 0.55), "RightArm": Vector3(-0.38, 0.0, -0.55),
+	"LeftForeArm": Vector3(0.15, 0.0, 0.0), "RightForeArm": Vector3(0.15, 0.0, 0.0),
+}
+const POSE_JUMP_RISE := {
+	"Hips": Vector3(0.10, 0.0, 0.0), "Spine": Vector3(0.14, 0.0, 0.0),
+	"Spine1": Vector3(0.10, 0.0, 0.0), "Head": Vector3(-0.16, 0.0, 0.0),
+	"LeftUpLeg": Vector3(0.88, 0.0, 0.05), "RightUpLeg": Vector3(-0.32, 0.0, -0.05),
+	"LeftLeg": Vector3(-1.08, 0.0, 0.0), "RightLeg": Vector3(-0.55, 0.0, 0.0),
+	"LeftFoot": Vector3(0.30, 0.0, 0.0), "RightFoot": Vector3(-0.25, 0.0, 0.0),
+	"LeftArm": Vector3(0.60, 0.0, 0.62), "RightArm": Vector3(0.60, 0.0, -0.62),
+	"LeftForeArm": Vector3(0.38, 0.0, 0.0), "RightForeArm": Vector3(0.38, 0.0, 0.0),
+}
+const POSE_JUMP_FALL := {
+	"Hips": Vector3(0.14, 0.0, 0.0), "Spine": Vector3(0.20, 0.0, 0.0),
+	"Spine1": Vector3(0.14, 0.0, 0.0), "Head": Vector3(-0.22, 0.0, 0.0),
+	"LeftUpLeg": Vector3(0.48, 0.0, 0.05), "RightUpLeg": Vector3(0.16, 0.0, -0.05),
+	"LeftLeg": Vector3(-0.38, 0.0, 0.0), "RightLeg": Vector3(-0.52, 0.0, 0.0),
+	"LeftFoot": Vector3(0.12, 0.0, 0.0), "RightFoot": Vector3(0.12, 0.0, 0.0),
+	"LeftArm": Vector3(0.30, 0.0, 0.78), "RightArm": Vector3(0.30, 0.0, -0.78),
+	"LeftForeArm": Vector3(0.22, 0.0, 0.0), "RightForeArm": Vector3(0.22, 0.0, 0.0),
+}
+const POSE_LAND := {
+	"Hips": Vector3(0.22, 0.0, 0.0), "Spine": Vector3(0.34, 0.0, 0.0),
+	"Spine1": Vector3(0.22, 0.0, 0.0), "Head": Vector3(-0.32, 0.0, 0.0),
+	"LeftUpLeg": Vector3(0.85, 0.0, 0.07), "RightUpLeg": Vector3(0.70, 0.0, -0.07),
+	"LeftLeg": Vector3(-1.25, 0.0, 0.0), "RightLeg": Vector3(-1.10, 0.0, 0.0),
+	"LeftFoot": Vector3(0.42, 0.0, 0.0), "RightFoot": Vector3(0.42, 0.0, 0.0),
+	"LeftArm": Vector3(0.45, 0.0, 0.58), "RightArm": Vector3(0.45, 0.0, -0.58),
+	"LeftForeArm": Vector3(0.30, 0.0, 0.0), "RightForeArm": Vector3(0.30, 0.0, 0.0),
+}
+
+func _lerp_pose(a: Dictionary, b: Dictionary, k: float) -> Dictionary:
+	var out := {}
+	for bone_name in b:
+		out[bone_name] = (a.get(bone_name, Vector3.ZERO) as Vector3).lerp(b[bone_name], k)
+	return out
+
+func _scale_pose(a: Dictionary, k: float) -> Dictionary:
+	var out := {}
+	for bone_name in a:
+		out[bone_name] = (a[bone_name] as Vector3) * k
+	return out
+
 func _update_locomotion_and_jump_pose(delta: float) -> void:
+	var horiz_spd := Vector2(velocity.x, velocity.z).length()
+	# Forward lean grows with speed (walk ~2 deg, jog ~6, sprint ~10);
+	# roll leans into turns. Model forward is -Z, so lean is -X.
+	if model_root:
+		var lean := -deg_to_rad(2.0 + 8.0 * smoothstep(walk_speed, run_speed, horiz_spd)) \
+				* smoothstep(0.3, 1.2, horiz_spd)
+		if jump_phase == JumpPhase.AIRBORNE:
+			lean -= deg_to_rad(2.0)
+		model_root.rotation.x = lerpf(model_root.rotation.x, lean, clampf(7.0 * delta, 0.0, 1.0))
+		var roll := clampf(_yaw_rate_smooth * horiz_spd * 0.010, -0.14, 0.14)
+		if jump_phase != JumpPhase.NONE:
+			roll *= 0.4
+		model_root.rotation.z = lerpf(model_root.rotation.z, roll, clampf(7.0 * delta, 0.0, 1.0))
+
 	if jump_phase != JumpPhase.NONE:
+		if jump_phase != _prev_jump_phase:
+			# Blend FROM the live pose (locomotion/crouch/air) — no snaps.
+			capture_pose_blend_start()
+			_pose_blend_t = 0.0
+			if jump_phase == JumpPhase.AIRBORNE:
+				_peak_fall_speed = 0.0
+		_prev_jump_phase = jump_phase
+		_pose_blend_t += delta
 		if _anim_player and _anim_player.is_playing():
 			_anim_player.pause()
-		if _skeleton:
-			_skeleton.reset_bone_poses()
 		if jump_phase == JumpPhase.ANTICIPATION:
-			_apply_crouch_pose(0.50)
+			var k := clampf(_pose_blend_t / maxf(JUMP_ANTICIPATION_TIME, 0.001), 0.0, 1.0)
+			apply_pose_blend(_scale_pose(POSE_CROUCH, 0.55), k * k)
+			if model_root:
+				model_root.position.y = -0.045 * k
 		elif jump_phase == JumpPhase.AIRBORNE:
-			if velocity.y > 0.5:
-				_apply_airborne_pose(true)
-			else:
-				_apply_airborne_pose(false)
+			# Distinct rise (tuck + arms up) vs fall (legs reach down,
+			# arms out) crossfaded by vertical velocity through apex.
+			var fall_k := smoothstep(1.4, -1.4, velocity.y)
+			var target := _lerp_pose(POSE_JUMP_RISE, POSE_JUMP_FALL, fall_k)
+			var k := clampf(_pose_blend_t / 0.16, 0.0, 1.0)
+			apply_pose_blend(target, 1.0 - (1.0 - k) * (1.0 - k))
+			if model_root:
+				model_root.position.y = 0.0
 		elif jump_phase == JumpPhase.LANDING:
-			_apply_crouch_pose(0.55)
-		if model_root:
-			model_root.position.y = 0.0 # Prevent feet from ever sinking below collision plane
+			# Dip depth/duration scale with impact speed; movement is
+			# never blocked, pose recovers into the locomotion clip.
+			var dur := LANDING_TIME * (0.65 + 0.55 * _land_strength)
+			var k := clampf(_pose_blend_t / maxf(dur, 0.001), 0.0, 1.0)
+			if k < 0.45:
+				apply_pose_blend(_scale_pose(POSE_LAND, _land_strength), smoothstep(0.0, 0.45, k))
+			else:
+				apply_pose_blend(POSE_STAND, smoothstep(0.45, 1.0, k))
+			if model_root:
+				model_root.position.y = -0.10 * _land_strength * sin(PI * k)
 		return
 
+	_prev_jump_phase = JumpPhase.NONE
 	if model_root:
-		model_root.position.y = 0.0
-	if _skeleton:
-		_skeleton.reset_bone_poses()
+		model_root.position.y = lerpf(model_root.position.y, 0.0, clampf(14.0 * delta, 0.0, 1.0))
 
-	var horiz_spd := Vector2(velocity.x, velocity.z).length()
+	# Gait by speed with hysteresis; playback scale matched to each
+	# variant's measured native speed so feet track the ground.
 	var target_anim := "Idle"
-	# Run clip from jog speed up; hysteresis so accel/decel through the
-	# boundary does not flap between clips.
-	var run_threshold := 2.6 if _current_anim == "Run" else 3.0
-	if horiz_spd > run_threshold:
-		target_anim = "Run"
-		if _anim_player:
-			_anim_player.speed_scale = clampf(horiz_spd / RUN_CLIP_NATIVE_SPEED, RUN_SCALE_MIN, RUN_SCALE_MAX)
-		if model_root:
-			model_root.rotation.z = lerpf(model_root.rotation.z, 0.0, clampf(8.0 * delta, 0.0, 1.0))
+	var native := 1.0
+	var scale_cap := 1.0
+	var jog_lo := 3.1 if _current_anim in ["Jog", "Sprint"] else 3.5
+	var sprint_lo := 6.7 if _current_anim == "Sprint" else 7.3
+	if horiz_spd > sprint_lo:
+		target_anim = "Sprint"
+		native = SPRINT_NATIVE_SPEED
+		scale_cap = RUN_SCALE_MAX
+	elif horiz_spd > jog_lo:
+		target_anim = "Jog"
+		native = JOG_NATIVE_SPEED
+		scale_cap = RUN_SCALE_MAX
 	elif horiz_spd > 0.35:
-		target_anim = "Walk"
-		if _anim_player:
-			_anim_player.speed_scale = clampf(horiz_spd / WALK_CLIP_NATIVE_SPEED, WALK_SCALE_MIN, WALK_SCALE_MAX)
-		if model_root:
-			model_root.rotation.z = lerpf(model_root.rotation.z, 0.0, clampf(8.0 * delta, 0.0, 1.0))
-	else:
-		target_anim = "Idle"
-		if _anim_player:
+		target_anim = "WalkFast"
+		native = WALKFAST_NATIVE_SPEED
+		scale_cap = WALK_SCALE_MAX
+	if _anim_player:
+		if target_anim == "Idle":
 			_anim_player.speed_scale = 1.0
-		# Organic procedural breathing, natural weight shifting & subtle look-around during Idle
-		if _skeleton and is_on_floor():
-			var t := float(Time.get_ticks_msec()) * 0.001
-			var weight_shift := sin(t * 0.65)
-			_rotate_bone_local("Hips", Vector3(0.0, weight_shift * 0.025, weight_shift * 0.018))
-			_rotate_bone_local("Spine", Vector3(sin(t * 2.1) * 0.024, 0.0, -weight_shift * 0.014))
-			_rotate_bone_local("Spine1", Vector3(sin(t * 2.1) * 0.016, 0.0, 0.0))
-			_rotate_bone_local("LeftShoulder", Vector3(0.0, 0.0, sin(t * 2.1) * 0.014))
-			_rotate_bone_local("RightShoulder", Vector3(0.0, 0.0, -sin(t * 2.1) * 0.014))
-			_rotate_bone_local("Head", Vector3(cos(t * 0.9) * 0.016, sin(t * 0.55) * 0.042, 0.0))
-
+		else:
+			var want_scale := clampf(horiz_spd / native, WALK_SCALE_MIN, scale_cap)
+			if _current_anim == target_anim:
+				# Smooth cadence within a gait; set directly on switch
+				# (phase-synced crossfade in _play_anim hides the step).
+				_anim_player.speed_scale = lerpf(_anim_player.speed_scale, want_scale, clampf(11.0 * delta, 0.0, 1.0))
+			else:
+				_anim_player.speed_scale = want_scale
 	_play_anim(target_anim, true)
+
+## Idle breathing/weight-shift overlay, applied in _process AFTER the
+## AnimationPlayer's physics-callback update so it adds to the clip
+## pose instead of fighting/resetting it (the old code reset all bones
+## every physics frame, then the clip overwrote the overlay anyway).
+func _process(_delta: float) -> void:
+	if is_seated or jump_phase != JumpPhase.NONE or _skeleton == null:
+		return
+	if _current_anim != "Idle" or not is_on_floor():
+		return
+	var t := float(Time.get_ticks_msec()) * 0.001
+	var weight_shift := sin(t * 0.65)
+	_add_bone_offset("Hips", Vector3(0.0, weight_shift * 0.025, weight_shift * 0.018))
+	_add_bone_offset("Spine", Vector3(sin(t * 2.1) * 0.024, 0.0, -weight_shift * 0.014))
+	_add_bone_offset("Spine1", Vector3(sin(t * 2.1) * 0.016, 0.0, 0.0))
+	_add_bone_offset("LeftShoulder", Vector3(0.0, 0.0, sin(t * 2.1) * 0.014))
+	_add_bone_offset("RightShoulder", Vector3(0.0, 0.0, -sin(t * 2.1) * 0.014))
+	_add_bone_offset("Head", Vector3(cos(t * 0.9) * 0.016, sin(t * 0.55) * 0.042, 0.0))
+
+func _add_bone_offset(bone_name: String, euler_rad: Vector3) -> void:
+	var idx := _skeleton.find_bone(bone_name)
+	if idx < 0:
+		return
+	var q := _skeleton.get_bone_pose_rotation(idx) * Quaternion.from_euler(euler_rad)
+	_skeleton.set_bone_pose_rotation(idx, q)
 
 func reset_on_foot_after_exit(facing_yaw: float) -> void:
 	rotation = Vector3.ZERO
@@ -378,7 +587,9 @@ func reset_on_foot_after_exit(facing_yaw: float) -> void:
 	auto_sprint = false
 	auto_jump = false
 	jump_phase = JumpPhase.NONE
+	_prev_jump_phase = JumpPhase.NONE
 	_was_in_air = false
+	_peak_fall_speed = 0.0
 	_jump_timer = 0.0
 	action_pose = ""
 	action_pose_timer = 0.0
@@ -422,33 +633,6 @@ func set_seated_mode(seated: bool, seat_anchor: Node3D = null) -> void:
 			model_root.position = Vector3.ZERO
 			model_root.rotation = Vector3.ZERO
 		_play_anim("Idle", true)
-
-func _apply_crouch_pose(amount: float) -> void:
-	if _skeleton == null:
-		return
-	_rotate_bone_local("Spine", Vector3(0.18 * amount, 0.0, 0.0))
-	_rotate_bone_local("LeftUpLeg", Vector3(-0.55 * amount, 0.0, 0.0))
-	_rotate_bone_local("RightUpLeg", Vector3(-0.55 * amount, 0.0, 0.0))
-	_rotate_bone_local("LeftLeg", Vector3(0.95 * amount, 0.0, 0.0))
-	_rotate_bone_local("RightLeg", Vector3(0.95 * amount, 0.0, 0.0))
-
-func _apply_airborne_pose(rising: bool) -> void:
-	if _skeleton == null:
-		return
-	if rising:
-		_rotate_bone_local("LeftUpLeg", Vector3(-0.55, 0.0, 0.05))
-		_rotate_bone_local("LeftLeg", Vector3(0.85, 0.0, 0.0))
-		_rotate_bone_local("RightUpLeg", Vector3(-0.20, 0.0, -0.05))
-		_rotate_bone_local("RightLeg", Vector3(0.35, 0.0, 0.0))
-		_rotate_bone_local("LeftArm", Vector3(-0.45, 0.0, 0.35))
-		_rotate_bone_local("RightArm", Vector3(-0.45, 0.0, -0.35))
-	else:
-		_rotate_bone_local("LeftUpLeg", Vector3(-0.28, 0.0, 0.05))
-		_rotate_bone_local("LeftLeg", Vector3(0.45, 0.0, 0.0))
-		_rotate_bone_local("RightUpLeg", Vector3(-0.35, 0.0, -0.05))
-		_rotate_bone_local("RightLeg", Vector3(0.50, 0.0, 0.0))
-		_rotate_bone_local("LeftArm", Vector3(-0.25, 0.0, 0.25))
-		_rotate_bone_local("RightArm", Vector3(-0.25, 0.0, -0.25))
 
 ## Polish items 2+6: seated poses as blendable bone targets.
 ## Measured with test_polish26_pose.gd (bone positions rel. hero origin,
@@ -560,6 +744,10 @@ func apply_stand_pose_blend(t: float) -> void:
 func begin_scripted_presentation() -> void:
 	is_seated = true
 	velocity = Vector3.ZERO
+	if model_root:
+		model_root.rotation.x = 0.0
+		model_root.rotation.z = 0.0
+		model_root.position.y = 0.0
 	action_pose = ""
 	action_pose_timer = 0.0
 	if _col_shape:
@@ -573,11 +761,11 @@ func set_presentation_walk(speed_mps: float, model_yaw: float) -> void:
 	if _anim_player == null:
 		return
 	if speed_mps > 3.6:
-		_anim_player.speed_scale = clampf(speed_mps / RUN_CLIP_NATIVE_SPEED, 0.60, 2.60)
-		_play_anim("Run", true)
+		_anim_player.speed_scale = clampf(speed_mps / JOG_NATIVE_SPEED, 0.60, 2.15)
+		_play_anim("Jog", true)
 	elif speed_mps > 0.4:
-		_anim_player.speed_scale = clampf(speed_mps / WALK_CLIP_NATIVE_SPEED, 0.60, 1.90)
-		_play_anim("Walk", true)
+		_anim_player.speed_scale = clampf(speed_mps / WALKFAST_NATIVE_SPEED, 0.60, 1.70)
+		_play_anim("WalkFast", true)
 	else:
 		_anim_player.speed_scale = 1.0
 		_play_anim("Idle", true)
@@ -660,8 +848,21 @@ func _play_anim(anim_name: String, force_resume: bool = false) -> void:
 	if _current_anim == anim_name and not (force_resume and not _anim_player.is_playing()):
 		return
 	if _anim_player.has_animation(anim_name):
-		var blend_time := 0.25 if (_current_anim == "Idle" or anim_name == "Idle") else 0.20
+		# Phase-synced crossfade between locomotion gaits: start the new
+		# clip at the same stride phase so feet don't pop/teleport.
+		var phase := -1.0
+		if _current_anim in ["Walk", "WalkFast", "Run", "Jog", "Sprint"] \
+				and anim_name in ["WalkFast", "Jog", "Sprint"] \
+				and _anim_player.current_animation_length > 0.0:
+			phase = _anim_player.current_animation_position / _anim_player.current_animation_length
+		var blend_time := 0.22
+		if _current_anim == "Idle" or anim_name == "Idle":
+			blend_time = 0.24
+		elif anim_name == "Sprint" or _current_anim == "Sprint":
+			blend_time = 0.16
 		_anim_player.play(anim_name, blend_time)
+		if phase >= 0.0:
+			_anim_player.seek(phase * _anim_player.current_animation_length, true)
 		_current_anim = anim_name
 		anims_played[anim_name] = anims_played.get(anim_name, 0) + 1
 
