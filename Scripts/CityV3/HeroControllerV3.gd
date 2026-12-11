@@ -14,11 +14,19 @@ enum JumpPhase {
 
 @export var hero_scene_path: String = "res://Assets/Heroes/GTA_Male_Hero.glb"
 @export var model_scale: float = 0.90 # Scales ~2.04m GLB to ~1.84m realistic human height
-@export var walk_speed: float = 3.2
-@export var run_speed: float = 6.8
-@export var jump_velocity: float = 6.8
-@export var gravity: float = 20.0
-@export var turn_speed: float = 10.0
+# Polish items 3+4 (measured, test_polish34_measure.gd): the old default
+# gait was a 3.4 m/s "walk" on the Walk clip at 2.00x playback — legs
+# churning, ground crawling (treadmill feel in a huge-scale city), and
+# sprint hid behind Shift. Now: true walk 2.5 (partial analog/touch
+# tilt), default full-input JOG 4.3 on the Run clip (GTA-style), sprint
+# 7.0. Jump was apex 1.21 m (superhuman); now ~0.57 m, ~0.65 s airtime.
+@export var walk_speed: float = 2.5
+@export var jog_speed: float = 4.3
+@export var run_speed: float = 7.0
+@export var jump_velocity: float = 3.16
+@export var gravity: float = 9.6 # rise gravity; fall is multiplied below
+@export var fall_gravity_mult: float = 1.35
+@export var turn_speed: float = 18.0
 
 # Locomotion sync (Phase 6): measured native ground speeds of the in-place
 # Mixamo clips (hero_audit.md §2.3 — Walk ≈1.70 m/s, Run ≈2.27 m/s).
@@ -27,11 +35,19 @@ enum JumpPhase {
 const WALK_CLIP_NATIVE_SPEED := 1.70
 const RUN_CLIP_NATIVE_SPEED := 2.27
 const WALK_SCALE_MIN := 0.60
-const WALK_SCALE_MAX := 2.05 # full sync at the 3.4 m/s walk speed (2.00)
+const WALK_SCALE_MAX := 1.75 # full sync through the whole walk range
+							# (2.5 m/s walk = 1.47x; clip hands over to Run ~3.0)
 const RUN_SCALE_MIN := 0.60
-const RUN_SCALE_MAX := 2.60 # capped: full sync at 7.4 m/s would need 3.26x
-							# (~8.9 steps/s on this clip — mechanically absurd);
-							# residual slide at top speed ≈20% (was ≈68%)
+const RUN_SCALE_MAX := 2.85 # jog 4.3 syncs exactly (1.89x, 0% slide);
+							# sprint 7.0 would need 3.08x (~8.4 steps/s —
+							# cartoonish), cap leaves ≈7.6% slide (was 20.2%)
+const GROUND_ACCEL := 34.0 # full jog in ~0.12 s, crisp stops/reversals
+const AIR_ACCEL := 10.0 # steerable in air, momentum mostly preserved
+const TERMINAL_FALL_SPEED := 24.0
+const COYOTE_TIME := 0.09
+const JUMP_BUFFER_TIME := 0.12
+const JUMP_ANTICIPATION_TIME := 0.045
+const LANDING_TIME := 0.11 # crouch pose only; movement never blocked
 
 var model_root: Node3D
 var camera_pivot: Node3D
@@ -46,6 +62,10 @@ var control_enabled: bool = true
 var is_seated: bool = false
 var jump_phase: int = JumpPhase.NONE
 var _jump_timer: float = 0.0
+var _coyote_timer: float = 0.0
+var _jump_buffer_timer: float = 0.0
+var _jump_held_prev: bool = false
+var _base_fov: float = 62.0
 var _was_in_air: bool = false
 var _cam_yaw: float = 0.0
 var _cam_pitch: float = -0.22
@@ -106,6 +126,7 @@ func _ready() -> void:
 	camera = Camera3D.new()
 	camera.name = "HeroCamera"
 	camera.fov = 62.0
+	_base_fov = camera.fov
 	camera.far = 900.0
 	spring_arm.add_child(camera)
 
@@ -164,15 +185,25 @@ func _physics_process(delta: float) -> void:
 
 	var on_floor := is_on_floor()
 	if not on_floor:
-		velocity.y -= gravity * delta
+		# Snappier fall than rise: no float at apex, believable arc.
+		var g := gravity * (fall_gravity_mult if velocity.y < 0.0 else 1.0)
+		velocity.y = maxf(velocity.y - g * delta, -TERMINAL_FALL_SPEED)
 		_was_in_air = true
+		_coyote_timer = maxf(_coyote_timer - delta, 0.0)
 		if jump_phase != JumpPhase.AIRBORNE:
 			jump_phase = JumpPhase.AIRBORNE
-	elif _was_in_air:
-		_was_in_air = false
-		jump_phase = JumpPhase.LANDING
-		_jump_timer = 0.14
-		landing_count += 1
+	else:
+		_coyote_timer = COYOTE_TIME
+		# Grounded stick velocity. Previously the landing fall speed was
+		# retained while grounded, so walking off a ledge could start
+		# with a huge downward velocity (sudden illogical drop).
+		if jump_phase != JumpPhase.ANTICIPATION and velocity.y < -2.0:
+			velocity.y = -2.0
+		if _was_in_air:
+			_was_in_air = false
+			jump_phase = JumpPhase.LANDING
+			_jump_timer = LANDING_TIME
+			landing_count += 1
 
 	var input_vec := Vector2.ZERO
 	var sprinting := false
@@ -212,10 +243,19 @@ func _physics_process(delta: float) -> void:
 	if camera_pivot:
 		camera_pivot.rotation.y = _cam_yaw
 
-	# Jump initiation: brief anticipation -> velocity impulse
-	if want_jump and on_floor and (jump_phase == JumpPhase.NONE or jump_phase == JumpPhase.LANDING):
+	# Jump: edge-triggered (holding Space no longer bunny-hops), with a
+	# short input buffer + coyote time so presses near landing/ledge
+	# edges still register. Brief anticipation crouch -> impulse.
+	if want_jump and not _jump_held_prev:
+		_jump_buffer_timer = JUMP_BUFFER_TIME
+	_jump_held_prev = want_jump
+	_jump_buffer_timer = maxf(_jump_buffer_timer - delta, 0.0)
+	if _jump_buffer_timer > 0.0 and (on_floor or _coyote_timer > 0.0) \
+			and (jump_phase == JumpPhase.NONE or jump_phase == JumpPhase.LANDING):
+		_jump_buffer_timer = 0.0
+		_coyote_timer = 0.0
 		jump_phase = JumpPhase.ANTICIPATION
-		_jump_timer = 0.07
+		_jump_timer = JUMP_ANTICIPATION_TIME
 
 	if jump_phase == JumpPhase.ANTICIPATION:
 		_jump_timer -= delta
@@ -230,13 +270,18 @@ func _physics_process(delta: float) -> void:
 			jump_phase = JumpPhase.NONE
 
 	var move_dir := Vector3.ZERO
+	var input_mag := clampf(input_vec.length(), 0.0, 1.0)
 	if input_vec.length_squared() > 0.01:
-		input_vec = input_vec.normalized()
 		var cam_basis := Basis(Vector3.UP, _cam_yaw)
 		move_dir = (cam_basis * Vector3(input_vec.x, 0.0, input_vec.y)).normalized()
 
-	var target_spd := (run_speed if sprinting else walk_speed) if move_dir.length_squared() > 0.01 else 0.0
-	var accel := 12.0 if not on_floor else 28.0
+	# Analog magnitude now matters (it was normalized away): partial
+	# stick/joystick tilt walks (2.5), full input jogs (4.3), Shift
+	# sprints (7.0). Keyboard W is full magnitude, so the default gait
+	# Ashraf actually uses got faster, not slower.
+	var gait_spd := run_speed if sprinting else lerpf(walk_speed, jog_speed, smoothstep(0.45, 0.95, input_mag))
+	var target_spd := gait_spd if move_dir.length_squared() > 0.01 else 0.0
+	var accel := AIR_ACCEL if not on_floor else GROUND_ACCEL
 	velocity.x = move_toward(velocity.x, move_dir.x * target_spd, accel * delta)
 	velocity.z = move_toward(velocity.z, move_dir.z * target_spd, accel * delta)
 
@@ -244,6 +289,13 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 	var moved := Vector2(global_position.x - prev_pos.x, global_position.z - prev_pos.z).length()
 	walk_distance += moved
+
+	# Subtle FOV widening with speed: in this huge-scale city a fixed
+	# FOV made even 3.4 m/s read as slow. +~1 deg at jog, +4 at sprint.
+	if camera:
+		var hspd := Vector2(velocity.x, velocity.z).length()
+		var target_fov := _base_fov + 4.0 * smoothstep(3.0, run_speed, hspd)
+		camera.fov = lerpf(camera.fov, target_fov, clampf(5.0 * delta, 0.0, 1.0))
 
 	if move_dir.length_squared() > 0.01 and model_root:
 		var target_yaw := atan2(-move_dir.x, -move_dir.z)
@@ -284,7 +336,10 @@ func _update_locomotion_and_jump_pose(delta: float) -> void:
 
 	var horiz_spd := Vector2(velocity.x, velocity.z).length()
 	var target_anim := "Idle"
-	if horiz_spd > walk_speed + 1.1:
+	# Run clip from jog speed up; hysteresis so accel/decel through the
+	# boundary does not flap between clips.
+	var run_threshold := 2.6 if _current_anim == "Run" else 3.0
+	if horiz_spd > run_threshold:
 		target_anim = "Run"
 		if _anim_player:
 			_anim_player.speed_scale = clampf(horiz_spd / RUN_CLIP_NATIVE_SPEED, RUN_SCALE_MIN, RUN_SCALE_MAX)
@@ -350,6 +405,17 @@ func set_seated_mode(seated: bool, seat_anchor: Node3D = null) -> void:
 		if _anim_player and _anim_player.is_playing():
 			_anim_player.pause()
 		_apply_seated_pose(true)
+	elif seated:
+		# Polish item 2: seated without an anchor used to fall into the
+		# on-foot branch (Idle clip, standing pose) — the scooter rider
+		# stood upright on the seat. Seat him properly instead.
+		velocity = Vector3.ZERO
+		if model_root:
+			model_root.position = Vector3.ZERO
+			model_root.rotation = Vector3.ZERO
+		if _anim_player and _anim_player.is_playing():
+			_anim_player.pause()
+		_apply_seated_pose(true)
 	else:
 		_apply_seated_pose(false)
 		if model_root:
@@ -384,29 +450,153 @@ func _apply_airborne_pose(rising: bool) -> void:
 		_rotate_bone_local("LeftArm", Vector3(-0.25, 0.0, 0.25))
 		_rotate_bone_local("RightArm", Vector3(-0.25, 0.0, -0.25))
 
-func _apply_seated_pose(seated: bool) -> void:
+## Polish items 2+6: seated poses as blendable bone targets.
+## Measured with test_polish26_pose.gd (bone positions rel. hero origin,
+## forward = -Z): positive arm/leg X rotation swings the limb FORWARD.
+## The old bike pose left hands 0.51 m ahead of the origin at grip
+## height but 0.25 m short of the bars once anchored, and feet dangling
+## at y 0.25; the values below put hands on the grips and feet up/back
+## on the pegs. Blending captures the live standing/walking pose first,
+## so mount/entry transitions ease instead of snapping from a frozen
+## pose (the instant teleport-flip Ashraf read as "mounting backwards").
+const POSE_BIKE := {
+	"Hips": Vector3(0.15, 0.0, 0.0), "Spine": Vector3(0.30, 0.0, 0.0),
+	"Spine1": Vector3(0.20, 0.0, 0.0), "Head": Vector3(-0.38, 0.0, 0.0),
+	"LeftUpLeg": Vector3(1.25, 0.0, 0.28), "RightUpLeg": Vector3(1.25, 0.0, -0.28),
+	"LeftLeg": Vector3(-1.55, 0.0, 0.0), "RightLeg": Vector3(-1.55, 0.0, 0.0),
+	"LeftFoot": Vector3(0.25, 0.0, 0.0), "RightFoot": Vector3(0.25, 0.0, 0.0),
+	"LeftArm": Vector3(0.95, 0.72, 0.68), "RightArm": Vector3(0.95, -0.72, -0.68),
+	"LeftForeArm": Vector3(0.10, 0.0, 0.0), "RightForeArm": Vector3(0.10, 0.0, 0.0),
+}
+const POSE_SCOOTER := {
+	"Hips": Vector3(0.06, 0.0, 0.0), "Spine": Vector3(0.14, 0.0, 0.0),
+	"Spine1": Vector3(0.08, 0.0, 0.0), "Head": Vector3(-0.14, 0.0, 0.0),
+	"LeftUpLeg": Vector3(1.05, 0.0, 0.10), "RightUpLeg": Vector3(1.05, 0.0, -0.10),
+	"LeftLeg": Vector3(-1.05, 0.0, 0.0), "RightLeg": Vector3(-1.05, 0.0, 0.0),
+	"LeftFoot": Vector3(0.10, 0.0, 0.0), "RightFoot": Vector3(0.10, 0.0, 0.0),
+	"LeftArm": Vector3(1.00, 0.50, 0.50), "RightArm": Vector3(1.00, -0.50, -0.50),
+	"LeftForeArm": Vector3(0.08, 0.0, 0.0), "RightForeArm": Vector3(0.08, 0.0, 0.0),
+}
+const POSE_CAR := {
+	"Hips": Vector3(0.10, 0.0, 0.0), "Spine": Vector3(0.26, 0.0, 0.0),
+	"Spine1": Vector3(0.18, 0.0, 0.0), "Head": Vector3(-0.30, 0.0, 0.0),
+	# Knees up / shins folded so feet rest at pedal height instead of
+	# poking below the sill (old pose: feet 0.15 m under the floor).
+	"LeftUpLeg": Vector3(1.28, 0.0, 0.06), "RightUpLeg": Vector3(1.28, 0.0, -0.06),
+	"LeftLeg": Vector3(-1.50, 0.0, 0.0), "RightLeg": Vector3(-1.50, 0.0, 0.0),
+	"LeftFoot": Vector3(0.20, 0.0, 0.0), "RightFoot": Vector3(0.20, 0.0, 0.0),
+	"LeftArm": Vector3(0.85, 0.35, 0.35), "RightArm": Vector3(0.85, -0.35, -0.35),
+	"LeftForeArm": Vector3(0.15, 0.0, 0.0), "RightForeArm": Vector3(0.15, 0.0, 0.0),
+}
+## Standing pose target for dismount/exit blends (legs straight, arms down).
+const POSE_STAND := {
+	"Hips": Vector3.ZERO, "Spine": Vector3(0.04, 0.0, 0.0),
+	"Spine1": Vector3(0.02, 0.0, 0.0), "Head": Vector3.ZERO,
+	"LeftUpLeg": Vector3(0.03, 0.0, 0.03), "RightUpLeg": Vector3(0.03, 0.0, -0.03),
+	"LeftLeg": Vector3(-0.05, 0.0, 0.0), "RightLeg": Vector3(-0.05, 0.0, 0.0),
+	"LeftFoot": Vector3.ZERO, "RightFoot": Vector3.ZERO,
+	"LeftArm": Vector3(0.12, 0.20, 0.52), "RightArm": Vector3(0.12, -0.20, -0.52),
+	"LeftForeArm": Vector3(0.08, 0.0, 0.0), "RightForeArm": Vector3(0.08, 0.0, 0.0),
+}
+## Standing door-reach (partial pose: unlisted bones keep captured pose).
+const POSE_DOOR_REACH := {
+	"Spine": Vector3(0.10, 0.0, 0.0), "Head": Vector3(-0.06, 0.0, 0.0),
+	"RightArm": Vector3(0.95, 0.0, -0.25), "RightForeArm": Vector3(0.10, 0.0, 0.0),
+	"LeftArm": Vector3(0.25, 0.0, 0.15),
+}
+
+var _pose_blend_from: Dictionary = {}
+
+func capture_pose_blend_start() -> void:
+	_pose_blend_from.clear()
+	if _skeleton == null:
+		return
+	for bone_name in POSE_BIKE.keys():
+		var idx := _skeleton.find_bone(bone_name)
+		if idx >= 0:
+			_pose_blend_from[bone_name] = _skeleton.get_bone_pose_rotation(idx)
+
+## Ease listed bones from the captured pose to `targets` (t 0..1).
+## Caller pauses the AnimationPlayer first so it cannot overwrite bones.
+func apply_pose_blend(targets: Dictionary, t: float) -> void:
+	if _skeleton == null:
+		return
+	var k := clampf(t, 0.0, 1.0)
+	for bone_name in targets:
+		var idx := _skeleton.find_bone(bone_name)
+		if idx < 0:
+			continue
+		var rest_q := _skeleton.get_bone_rest(idx).basis.get_rotation_quaternion()
+		var target_q := rest_q * Quaternion.from_euler(targets[bone_name])
+		var from_q: Quaternion = _pose_blend_from.get(bone_name, rest_q)
+		_skeleton.set_bone_pose_rotation(idx, from_q.slerp(target_q, k))
+
+func _apply_pose_full(targets: Dictionary) -> void:
 	if _skeleton == null:
 		return
 	_skeleton.reset_bone_poses()
-	if not seated:
+	for bone_name in targets:
+		_rotate_bone_local(bone_name, targets[bone_name])
+
+func apply_bike_seated_pose_blend(t: float) -> void:
+	apply_pose_blend(POSE_BIKE, t)
+
+func apply_scooter_seated_pose_blend(t: float) -> void:
+	apply_pose_blend(POSE_SCOOTER, t)
+
+func apply_car_seated_pose_blend(t: float) -> void:
+	apply_pose_blend(POSE_CAR, t)
+
+func apply_door_reach_pose_blend(t: float) -> void:
+	apply_pose_blend(POSE_DOOR_REACH, t)
+
+func apply_stand_pose_blend(t: float) -> void:
+	apply_pose_blend(POSE_STAND, t)
+
+## Scripted mount/entry presentation: gate locomotion physics (the
+## state controller drives transform + pose), drop capsule collision so
+## the hero no longer fights the car body and pops into the seat, and
+## keep the walk/idle clip available for the approach leg.
+func begin_scripted_presentation() -> void:
+	is_seated = true
+	velocity = Vector3.ZERO
+	action_pose = ""
+	action_pose_timer = 0.0
+	if _col_shape:
+		_col_shape.disabled = true
+	if _anim_player and not _anim_player.is_playing():
+		_anim_player.play(_current_anim if _current_anim != "" else "Idle")
+
+func set_presentation_walk(speed_mps: float, model_yaw: float) -> void:
+	if model_root:
+		model_root.rotation.y = model_yaw
+	if _anim_player == null:
 		return
-	# Sport-motorcycle riding pose (in GLB space: +Z is bike forward -Z, -Z is bike backward +Z)
-	_rotate_bone_local("Hips", Vector3(0.15, 0.0, 0.0))
-	_rotate_bone_local("Spine", Vector3(0.28, 0.0, 0.0))
-	_rotate_bone_local("Spine1", Vector3(0.20, 0.0, 0.0))
-	_rotate_bone_local("Head", Vector3(-0.35, 0.0, 0.0))
-	# Thighs forward & outward to straddle tank, knees bent down to footrests
-	_rotate_bone_local("LeftUpLeg", Vector3(1.12, 0.0, 0.28))
-	_rotate_bone_local("RightUpLeg", Vector3(1.12, 0.0, -0.28))
-	_rotate_bone_local("LeftLeg", Vector3(-1.38, 0.0, 0.0))
-	_rotate_bone_local("RightLeg", Vector3(-1.38, 0.0, 0.0))
-	_rotate_bone_local("LeftFoot", Vector3(0.25, 0.0, 0.0))
-	_rotate_bone_local("RightFoot", Vector3(0.25, 0.0, 0.0))
-	# Arms forward & slightly inward to grip handlebars
-	_rotate_bone_local("LeftArm", Vector3(0.55, 0.72, 0.68))
-	_rotate_bone_local("RightArm", Vector3(0.55, -0.72, -0.68))
-	_rotate_bone_local("LeftForeArm", Vector3(0.38, 0.0, 0.0))
-	_rotate_bone_local("RightForeArm", Vector3(0.38, 0.0, 0.0))
+	if speed_mps > 3.6:
+		_anim_player.speed_scale = clampf(speed_mps / RUN_CLIP_NATIVE_SPEED, 0.60, 2.60)
+		_play_anim("Run", true)
+	elif speed_mps > 0.4:
+		_anim_player.speed_scale = clampf(speed_mps / WALK_CLIP_NATIVE_SPEED, 0.60, 1.90)
+		_play_anim("Walk", true)
+	else:
+		_anim_player.speed_scale = 1.0
+		_play_anim("Idle", true)
+
+func set_presentation_model_yaw(model_yaw: float) -> void:
+	if model_root:
+		model_root.rotation.y = model_yaw
+
+func pause_presentation_anim() -> void:
+	if _anim_player and _anim_player.is_playing():
+		_anim_player.pause()
+
+func _apply_seated_pose(seated: bool) -> void:
+	if _skeleton == null:
+		return
+	if not seated:
+		_skeleton.reset_bone_poses()
+		return
+	_apply_pose_full(POSE_BIKE)
 
 ## Round 6: car-driver seated pose. The generic seated pose above is
 ## a sport-bike crouch (knees splayed to straddle a tank) — wrong
@@ -420,25 +610,10 @@ func _apply_seated_pose(seated: bool) -> void:
 ## TrafficVehicleV4.get_driver_pose_world_pos() the driver's head
 ## clears even the lowest roof (sports, 1.205 m) with margin.
 func apply_car_seated_pose() -> void:
-	if _skeleton == null:
-		return
-	_skeleton.reset_bone_poses()
-	_rotate_bone_local("Hips", Vector3(0.10, 0.0, 0.0))
-	_rotate_bone_local("Spine", Vector3(0.26, 0.0, 0.0))
-	_rotate_bone_local("Spine1", Vector3(0.18, 0.0, 0.0))
-	_rotate_bone_local("Head", Vector3(-0.30, 0.0, 0.0))
-	# Thighs forward together (no straddle), shins down to the pedals
-	_rotate_bone_local("LeftUpLeg", Vector3(1.02, 0.0, 0.06))
-	_rotate_bone_local("RightUpLeg", Vector3(1.02, 0.0, -0.06))
-	_rotate_bone_local("LeftLeg", Vector3(-1.12, 0.0, 0.0))
-	_rotate_bone_local("RightLeg", Vector3(-1.12, 0.0, 0.0))
-	_rotate_bone_local("LeftFoot", Vector3(0.20, 0.0, 0.0))
-	_rotate_bone_local("RightFoot", Vector3(0.20, 0.0, 0.0))
-	# Arms forward and slightly down to the steering wheel
-	_rotate_bone_local("LeftArm", Vector3(0.55, 0.30, 0.30))
-	_rotate_bone_local("RightArm", Vector3(0.55, -0.30, -0.30))
-	_rotate_bone_local("LeftForeArm", Vector3(0.38, 0.0, 0.0))
-	_rotate_bone_local("RightForeArm", Vector3(0.38, 0.0, 0.0))
+	_apply_pose_full(POSE_CAR)
+
+func apply_scooter_seated_pose() -> void:
+	_apply_pose_full(POSE_SCOOTER)
 
 func _rotate_bone_local(bone_name: String, euler_rad: Vector3) -> void:
 	var idx := _skeleton.find_bone(bone_name)
@@ -456,17 +631,19 @@ func _apply_action_pose_overlay() -> void:
 	if _skeleton == null or action_pose == "":
 		return
 	match action_pose:
+		# Polish item 6: arm X sign was backwards (positive swings the
+		# arm forward, measured) — reach/pull/driving pointed behind him.
 		"door_reach":
-			_rotate_bone_local("RightArm", Vector3(-0.95, 0.0, -0.25))
-			_rotate_bone_local("RightForeArm", Vector3(-0.45, 0.0, 0.0))
+			_rotate_bone_local("RightArm", Vector3(0.95, 0.0, -0.25))
+			_rotate_bone_local("RightForeArm", Vector3(0.10, 0.0, 0.0))
 		"pull_out":
-			_rotate_bone_local("LeftArm", Vector3(-0.85, 0.35, 0.25))
-			_rotate_bone_local("RightArm", Vector3(-0.85, -0.35, -0.25))
+			_rotate_bone_local("LeftArm", Vector3(0.85, 0.35, 0.25))
+			_rotate_bone_local("RightArm", Vector3(0.85, -0.35, -0.25))
 		"driving":
-			_rotate_bone_local("LeftArm", Vector3(-0.95, 0.25, 0.15))
-			_rotate_bone_local("RightArm", Vector3(-0.95, -0.25, -0.15))
-			_rotate_bone_local("LeftForeArm", Vector3(-0.45, 0.0, 0.0))
-			_rotate_bone_local("RightForeArm", Vector3(-0.45, 0.0, 0.0))
+			_rotate_bone_local("LeftArm", Vector3(0.85, 0.35, 0.35))
+			_rotate_bone_local("RightArm", Vector3(0.85, -0.35, -0.35))
+			_rotate_bone_local("LeftForeArm", Vector3(0.15, 0.0, 0.0))
+			_rotate_bone_local("RightForeArm", Vector3(0.15, 0.0, 0.0))
 		"punch":
 			_rotate_bone_local("RightArm", Vector3(-1.35, 0.0, -0.15))
 			_rotate_bone_local("RightForeArm", Vector3(-0.20, 0.0, 0.0))

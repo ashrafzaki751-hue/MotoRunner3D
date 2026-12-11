@@ -12,7 +12,8 @@ enum HeroState {
 	ENTERING_CAR,
 	EXITING_CAR,
 	ON_SCOOTER,
-	ON_BOAT
+	ON_BOAT,
+	MOUNTING, # polish item 2: walk-to-side + swing-over mount/dismount
 }
 
 const MAX_DISMOUNT_SPEED_KMH: float = 12.0
@@ -46,6 +47,29 @@ var _exit_timer: float = 0.0
 var _exit_target_pos: Vector3 = Vector3.ZERO
 var _exit_car_yaw: float = 0.0
 var _v_was_pressed: bool = false
+
+# Polish items 2+6: scripted mount/entry presentation state.
+# Paths are planned in vehicle-local space so the hero walks around the
+# body to a door/bike-side staging point instead of sliding through it.
+var _seq_path: Array[Vector3] = [] # local-space walk waypoints (incl. start)
+var _seq_path_len: float = 0.0
+var _seq_walk_dur: float = 0.3
+var _seq_model_yaw: float = 0.0
+var _seq_captured: bool = false
+var _mount_veh: Node3D = null
+var _mount_is_scooter: bool = false
+var _mount_reverse: bool = false
+var _mount_timer: float = 0.0
+var _mount_seat_local: Vector3 = Vector3.ZERO
+var _mount_stage_local: Vector3 = Vector3.ZERO
+var _entry_stage_local: Vector3 = Vector3.ZERO
+var _entry_seat_local: Vector3 = Vector3.ZERO
+var _entry_cam_start_local: Vector3 = Vector3.ZERO
+var _entry_cam_t: float = 1.0
+const SEQ_SWING_DUR := 0.45
+const ENTRY_REACH_DUR := 0.14
+const ENTRY_SIT_DUR := 0.36
+const SCOOTER_SEAT_LOCAL := Vector3(0.0, -0.20, 0.16)
 
 var _hero_in_mount_zone: bool = false
 var _f_was_pressed: bool = false
@@ -95,9 +119,12 @@ func _setup_bike_anchors() -> void:
 	if seat_anchor == null:
 		seat_anchor = Marker3D.new()
 		seat_anchor.name = "SeatAnchor"
-		# Calibrated for 0.0168-scaled bike.glb (height 1.13m, length 2.14m) & 0.90-scaled 1.84m hero
-		seat_anchor.position = Vector3(0.0, -0.14, 0.26)
+		# Polish item 2: measured against the sport-bike visual + new
+		# seated pose (hands on grips, hips on seat, feet on pegs).
+		seat_anchor.position = Vector3(0.0, -0.16, 0.18)
 		anchor_parent.add_child(seat_anchor)
+	else:
+		seat_anchor.position = Vector3(0.0, -0.16, 0.18)
 
 	mount_area = bike.get_node_or_null("MountInteractionArea")
 	if mount_area == null:
@@ -115,12 +142,28 @@ func _setup_bike_anchors() -> void:
 	mount_area.body_entered.connect(_on_mount_zone_entered)
 	mount_area.body_exited.connect(_on_mount_zone_exited)
 
+func _ensure_scooter_anchor() -> Marker3D:
+	if scooter == null or not is_instance_valid(scooter):
+		return null
+	if scooter_seat != null and is_instance_valid(scooter_seat):
+		return scooter_seat
+	var pivot := scooter.get_node_or_null("BikePivot")
+	var parent: Node3D = pivot if pivot != null else scooter
+	scooter_seat = parent.get_node_or_null("ScooterSeatAnchor")
+	if scooter_seat == null:
+		scooter_seat = Marker3D.new()
+		scooter_seat.name = "ScooterSeatAnchor"
+		scooter_seat.position = SCOOTER_SEAT_LOCAL
+		parent.add_child(scooter_seat)
+	return scooter_seat
+
 func _physics_process(delta: float) -> void:
-	if state == HeroState.ON_BIKE and hero != null and seat_anchor != null:
+	if state == HeroState.MOUNTING:
+		_step_mount_sequence(delta)
+	elif state == HeroState.ON_BIKE and hero != null and seat_anchor != null:
 		hero.global_transform = seat_anchor.global_transform
-	elif state == HeroState.ON_SCOOTER and hero != null and scooter != null:
-		hero.global_position = scooter.global_position + Vector3(0.0, 0.72, 0.20)
-		hero.rotation.y = scooter.rotation.y
+	elif state == HeroState.ON_SCOOTER and hero != null and _ensure_scooter_anchor() != null:
+		hero.global_transform = scooter_seat.global_transform
 	elif state == HeroState.ON_BOAT and hero != null and boat != null and "seat_anchor" in boat and boat.seat_anchor != null:
 		hero.global_transform = boat.seat_anchor.global_transform
 	elif state == HeroState.ON_CAR and hero != null and is_instance_valid(active_car):
@@ -140,9 +183,8 @@ func _process(_delta: float) -> void:
 
 	if state == HeroState.ON_BIKE and seat_anchor:
 		hero.global_transform = seat_anchor.global_transform
-	elif state == HeroState.ON_SCOOTER and scooter:
-		hero.global_position = scooter.global_position + Vector3(0.0, 0.72, 0.20)
-		hero.rotation.y = scooter.rotation.y
+	elif state == HeroState.ON_SCOOTER and _ensure_scooter_anchor() != null:
+		hero.global_transform = scooter_seat.global_transform
 	elif state == HeroState.ON_BOAT and boat and "seat_anchor" in boat and boat.seat_anchor:
 		hero.global_transform = boat.seat_anchor.global_transform
 	elif state == HeroState.ON_CAR and is_instance_valid(active_car) and car_cam:
@@ -209,20 +251,28 @@ func _frame_entry_camera(car: TrafficVehicleV4, delta: float) -> void:
 	var desired := door_pos + side_dir * 2.4 + back_dir * 2.8 + Vector3(0.0, 1.15, 0.0)
 	# Door height only — never up at the roofline.
 	desired.y = car.global_position.y + 1.25
+	# Polish item 6: no hard cut. The camera starts where the on-foot
+	# camera was and eases in CAR-LOCAL space to the door-side framing
+	# over ~0.65 s (round-10 door-side/height clamps still apply to the
+	# destination, so the path settles on the door flank, never over
+	# the hood/roof), then tracks it with a soft follow.
+	var inv := car.global_transform.affine_inverse()
+	var target_local := inv * desired
+	target_local.x = minf(target_local.x, -1.15)
+	target_local.y = clampf(target_local.y, 0.75, 1.45)
 	if delta >= 1.0:
-		car_cam.global_position = _clamp_entry_cam_pos(car, desired)
-	else:
-		# Round-10 Fix 2: move in CAR-LOCAL space, clamped to the door side
-		# at door height. The old world-space lerp cut straight across the
-		# car when the hero approached from behind, swinging the view over
-		# the hood/roof; a local-space path can never leave the door flank.
-		var inv := car.global_transform.affine_inverse()
-		var local := inv * car_cam.global_position
-		var target_local := inv * desired
-		local = local.lerp(target_local, clampf(6.0 * delta, 0.0, 1.0))
-		local.x = minf(local.x, -1.15) # stay on the driver-door side
-		local.y = clampf(local.y, 0.75, 1.45) # stay at door height
-		car_cam.global_position = _clamp_entry_cam_pos(car, car.global_transform * local)
+		_entry_cam_start_local = inv * car_cam.global_position
+		_entry_cam_t = 0.0
+		return
+	_entry_cam_t = minf(_entry_cam_t + delta / 0.65, 1.0)
+	var ease_t := _entry_cam_t * _entry_cam_t * (3.0 - 2.0 * _entry_cam_t)
+	var local := _entry_cam_start_local.lerp(target_local, ease_t)
+	if _entry_cam_t >= 1.0:
+		var cur_local := inv * car_cam.global_position
+		local = cur_local.lerp(target_local, clampf(6.0 * delta, 0.0, 1.0))
+		local.x = minf(local.x, -1.15)
+		local.y = clampf(local.y, 0.75, 1.45)
+	car_cam.global_position = _clamp_entry_cam_pos(car, car.global_transform * local)
 	car_cam.look_at(car.global_position + Vector3(0.0, 1.0, 0.0), Vector3.UP)
 	car_cam.fov = lerpf(car_cam.fov, 58.0, clampf(8.0 * delta, 0.0, 1.0))
 
@@ -292,6 +342,75 @@ func _update_car_camera(delta: float) -> void:
 		car_cam.look_at(active_car.global_position + Vector3(0.0, 1.1, 0.0), Vector3.UP)
 		car_cam.fov = lerpf(car_cam.fov, 64.0, clampf(10.0 * delta, 0.0, 1.0))
 
+## --- Polish items 2+6: scripted presentation helpers ---
+func _smooth(t: float) -> float:
+	t = clampf(t, 0.0, 1.0)
+	return t * t * (3.0 - 2.0 * t)
+
+func _local_yaw(dir: Vector3) -> float:
+	return atan2(-dir.x, -dir.z)
+
+## Plan a walk path in vehicle-local space from the hero's current spot
+## to `stage`, routing around the body (half extents hw/hl) via the
+## nearer bumper when he starts on the wrong side / in front / behind.
+func _plan_walk_path(veh: Node3D, stage: Vector3, hw: float, hl: float) -> void:
+	var start: Vector3 = veh.global_transform.affine_inverse() * hero.global_position
+	start.y = 0.0
+	_seq_path.clear()
+	_seq_path.append(start)
+	var clear_x := -(hw + 0.85)
+	if start.x > clear_x + 0.25:
+		var route_z := -(hl + 0.95) if start.z < stage.z else (hl + 0.95)
+		if absf(start.z) < hl + 0.55:
+			_seq_path.append(Vector3(start.x, 0.0, route_z))
+		_seq_path.append(Vector3(clear_x, 0.0, route_z))
+	_seq_path.append(stage)
+	_seq_path_len = 0.0
+	for i in range(1, _seq_path.size()):
+		_seq_path_len += _seq_path[i].distance_to(_seq_path[i - 1])
+	# Snappy: ~3.2 m/s walk, faster (jog) only when the route is long.
+	_seq_walk_dur = clampf(_seq_path_len / 3.2, 0.22, 0.62)
+
+## Position/facing along the planned path at time t (seconds).
+## Returns walk speed (m/s) for animation sync.
+func _walk_path_at(veh: Node3D, t: float, delta: float) -> float:
+	var frac := _smooth(t / _seq_walk_dur) if _seq_walk_dur > 0.0 else 1.0
+	var dist := frac * _seq_path_len
+	var pos := _seq_path[_seq_path.size() - 1]
+	var dir := Vector3(0.0, 0.0, -1.0)
+	var acc := 0.0
+	for i in range(1, _seq_path.size()):
+		var seg := _seq_path[i].distance_to(_seq_path[i - 1])
+		if seg > 0.001 and dist <= acc + seg:
+			var k := (dist - acc) / seg
+			pos = _seq_path[i - 1].lerp(_seq_path[i], k)
+			dir = (_seq_path[i] - _seq_path[i - 1]).normalized()
+			break
+		acc += seg
+	hero.global_position = veh.global_transform * pos
+	var speed := 0.0
+	if t < _seq_walk_dur:
+		speed = _seq_path_len / _seq_walk_dur
+		_seq_model_yaw = lerp_angle(_seq_model_yaw, _local_yaw(dir), clampf(11.0 * delta, 0.0, 1.0))
+	hero.set_presentation_walk(speed, _seq_model_yaw)
+	return speed
+
+## Face the vehicle (+X local) while standing at the staging point.
+func _face_vehicle(delta: float) -> void:
+	_seq_model_yaw = lerp_angle(_seq_model_yaw, _local_yaw(Vector3.RIGHT), clampf(12.0 * delta, 0.0, 1.0))
+	hero.set_presentation_walk(0.0, _seq_model_yaw)
+
+func _begin_presentation(veh: Node3D) -> void:
+	# Preserve the hero's visual facing while switching his body yaw to
+	# the vehicle's, so model yaw becomes vehicle-local from here on.
+	var world_model_yaw := hero.rotation.y + (hero.model_root.rotation.y if hero.model_root else 0.0)
+	hero.rotation = Vector3(0.0, veh.rotation.y, 0.0)
+	_seq_model_yaw = wrapf(world_model_yaw - veh.rotation.y, -PI, PI)
+	_seq_captured = false
+	hero.control_enabled = false
+	hero.begin_scripted_presentation()
+	hero.set_presentation_model_yaw(_seq_model_yaw)
+
 func try_toggle_mount() -> bool:
 	if state == HeroState.ON_FOOT:
 		if is_hero_near_bike():
@@ -320,8 +439,89 @@ func is_hero_near_boat() -> bool:
 func try_mount_scooter() -> bool:
 	if state != HeroState.ON_FOOT or not is_hero_near_scooter():
 		return false
-	_apply_state(HeroState.ON_SCOOTER)
+	_begin_mount(scooter, true, false)
 	return true
+
+## Polish item 2: mount = walk to the left side, face the bike, swing
+## over into the seat with a pose blend — instead of an instant
+## teleport-flip into a frozen pose (read as mounting backwards).
+## Dismount runs the same sequence in reverse.
+func _begin_mount(veh: Node3D, is_scooter: bool, reverse: bool) -> void:
+	_mount_veh = veh
+	_mount_is_scooter = is_scooter
+	_mount_reverse = reverse
+	_mount_timer = 0.0
+	_mount_stage_local = Vector3(-0.95, 0.0, 0.30) if is_scooter else Vector3(-1.05, 0.0, 0.35)
+	_mount_seat_local = SCOOTER_SEAT_LOCAL if is_scooter else Vector3(0.0, -0.16, 0.18)
+	if reverse:
+		veh.set_physics_process(false)
+		if "current_speed" in veh:
+			veh.set("current_speed", 0.0)
+		_seq_path.clear()
+		_seq_path.append(_mount_stage_local)
+		_seq_path_len = 0.0
+		_seq_walk_dur = 0.0
+		_seq_model_yaw = 0.0
+		_seq_captured = false
+		hero.control_enabled = false
+		hero.begin_scripted_presentation()
+	else:
+		_begin_presentation(veh)
+		_plan_walk_path(veh, _mount_stage_local, 0.45, 1.10)
+	state = HeroState.MOUNTING
+	# Frame the mount from the vehicle's chase camera.
+	if hero.camera:
+		hero.camera.current = false
+	if "chase_cam" in veh and veh.chase_cam:
+		veh.chase_cam.current = true
+
+func _step_mount_sequence(delta: float) -> void:
+	if hero == null or _mount_veh == null or not is_instance_valid(_mount_veh):
+		_mount_veh = null
+		_apply_state(HeroState.ON_FOOT)
+		return
+	_mount_timer += delta
+	var veh := _mount_veh
+	if not _mount_reverse and _mount_timer < _seq_walk_dur:
+		_walk_path_at(veh, _mount_timer, delta)
+		return
+	var swing_t := (_mount_timer - (0.0 if _mount_reverse else _seq_walk_dur)) / SEQ_SWING_DUR
+	if swing_t < 1.0:
+		if not _seq_captured:
+			_seq_captured = true
+			hero.capture_pose_blend_start()
+			hero.pause_presentation_anim()
+		var k := _smooth(swing_t)
+		var from_local := _mount_seat_local if _mount_reverse else _mount_stage_local
+		var to_local := _mount_stage_local if _mount_reverse else _mount_seat_local
+		var local := from_local.lerp(to_local, k)
+		local.y += sin(k * PI) * 0.22 # leg-swing arc over the seat
+		hero.global_position = veh.global_transform * local
+		var yaw_from := 0.0 if _mount_reverse else _seq_model_yaw
+		var yaw_to := _local_yaw(Vector3.RIGHT) if _mount_reverse else 0.0
+		hero.set_presentation_model_yaw(lerp_angle(yaw_from, yaw_to, k))
+		if _mount_reverse:
+			hero.apply_stand_pose_blend(k)
+		elif _mount_is_scooter:
+			hero.apply_scooter_seated_pose_blend(k)
+		else:
+			hero.apply_bike_seated_pose_blend(k)
+		return
+	# Sequence complete.
+	var was_scooter := _mount_is_scooter
+	var was_reverse := _mount_reverse
+	_mount_veh = null
+	if was_reverse:
+		_apply_state(HeroState.ON_FOOT)
+		hero.global_position = veh.global_transform * _mount_stage_local
+		hero.reset_on_foot_after_exit(veh.rotation.y)
+		dismount_count += 1
+	elif was_scooter:
+		_apply_state(HeroState.ON_SCOOTER)
+		mount_count += 1
+	else:
+		_apply_state(HeroState.ON_BIKE)
+		mount_count += 1
 
 func _pick_safe_side_exit_pos(veh: Node3D, dist: float) -> Vector3:
 	var left_dir := -veh.global_transform.basis.x
@@ -349,15 +549,7 @@ func try_dismount_scooter() -> bool:
 		return false
 	if scooter.get_speed_kmh() > MAX_DISMOUNT_SPEED_KMH:
 		return false
-	var safe_pos := _pick_safe_side_exit_pos(scooter, 1.35)
-	var sc_yaw := scooter.rotation.y
-	_apply_state(HeroState.ON_FOOT)
-	hero.global_position = safe_pos
-	if hero.has_method("reset_on_foot_after_exit"):
-		hero.reset_on_foot_after_exit(sc_yaw)
-	else:
-		hero.rotation = Vector3.ZERO
-		hero.velocity = Vector3.ZERO
+	_begin_mount(scooter, true, true)
 	return true
 
 func try_enter_boat() -> bool:
@@ -401,16 +593,31 @@ func try_begin_car_enter() -> bool:
 	# and the car itself holds still instead of driving its route).
 	car.is_hijack_reserved = true
 	car.current_speed = 0.0
-	hero.control_enabled = false
+	# Polish item 6: plan the approach in car-local space. Staging is
+	# beside the rear edge of the driver door (clear of its swing);
+	# the walk routes around the body from front/rear/passenger side.
+	var inv := car.global_transform.affine_inverse()
+	var door_local: Vector3 = inv * car.get_driver_door_world_pos()
+	_entry_seat_local = inv * car.get_driver_pose_world_pos()
+	_entry_stage_local = Vector3(door_local.x - 0.38, 0.0, door_local.z + 0.88)
+	var hw := absf(door_local.x) - 0.30
+	var hl := 2.5
+	var col := car.get_node_or_null("CollisionShape3D") as CollisionShape3D
+	if col and col.shape is BoxShape3D:
+		var sz := (col.shape as BoxShape3D).size
+		hw = sz.x * 0.5
+		hl = sz.z * 0.5
+	_begin_presentation(car)
+	_plan_walk_path(car, _entry_stage_local, hw, hl)
+	car.set_door_open_amount(0.0)
 	state = HeroState.ENTERING_CAR
-	# Selftest fix (2026-12-09): hand the view to the car camera NOW,
-	# framed on the driver door. Previously the on-foot camera stayed
-	# current for the whole 0.74 s entry while the hero was lerped
-	# through the door, so it ended up inside his body / the door panel
-	# — a visible full-screen glitch at every single car entry, right
-	# at the moment the player reports the game "hanging".
+	# Hand the view to the car camera NOW (selftest fix), but start it
+	# exactly where the on-foot camera is and ease to the door framing
+	# (polish item 6) instead of cutting.
 	if car_cam:
 		if hero.camera:
+			car_cam.global_transform = hero.camera.global_transform
+			car_cam.fov = hero.camera.fov
 			hero.camera.current = false
 		_frame_entry_camera(car, 1.0)
 		car_cam.current = true
@@ -424,53 +631,66 @@ func _step_hijack_sequence(delta: float) -> void:
 		_apply_state(HeroState.ON_FOOT)
 		return
 	_hijack_timer += delta
-	var door_pos := _hijack_car.get_driver_door_world_pos()
-	if _hijack_timer < 0.28:
-		# Phase 1: Smoothly approach driver door, reach for handle & swing door open
-		if hero.has_method("set_action_pose"):
-			hero.set_action_pose("door_reach", 0.25)
-		_hijack_car.set_door_open_amount(_hijack_timer / 0.28)
-		hero.global_position = hero.global_position.lerp(door_pos, clampf(12.0 * delta, 0.0, 1.0))
-		var look_dir := door_pos - hero.global_position
-		look_dir.y = 0.0
-		if look_dir.length_squared() > 0.01:
-			hero.rotation.y = lerp_angle(hero.rotation.y, atan2(-look_dir.x, -look_dir.z), 0.35)
+	var car := _hijack_car
+	# Phase 1: walk around the body to the door-side staging point.
+	# (Was: exponential slide straight at the door — through the hood /
+	# trunk / passenger side — in Idle pose, then stuck on the capsule
+	# collision outside the door and popped into the seat.)
+	if _hijack_timer < _seq_walk_dur:
+		_walk_path_at(car, _hijack_timer, delta)
 		return
-
+	var t2 := _hijack_timer - _seq_walk_dur
 	if not _hijack_ejected:
 		_hijack_ejected = true
-		if hero.has_method("set_action_pose"):
-			hero.set_action_pose("pull_out", 0.25)
-		if _hijack_car.is_occupied_by_npc():
-			var reaction := _hijack_car.eject_npc_driver()
+		_seq_captured = false
+		if car.is_occupied_by_npc():
+			var reaction := car.eject_npc_driver()
 			car_hijack_count += 1
 			if crime_sys == null:
 				crime_sys = get_node_or_null(NodePath("../CrimePoliceWeaponSystem"))
 			if crime_sys and crime_sys.has_method("on_vehicle_hijacked"):
-				crime_sys.on_vehicle_hijacked(_hijack_car, door_pos, reaction)
+				crime_sys.on_vehicle_hijacked(car, car.get_driver_door_world_pos(), reaction)
 		else:
 			car_enter_count += 1
-
-	if _hijack_timer < 0.56:
-		# Phase 2: Smoothly step into driver seat while door is open
-		_hijack_car.set_door_open_amount(1.0)
-		var seat_pos := _hijack_car.get_seat_world_pos()
-		hero.global_position = hero.global_position.lerp(seat_pos, clampf(14.0 * delta, 0.0, 1.0))
+	# Phase 2: face the door, reach for the handle, door swings open
+	# in sync with the reach (not while he is still walking up).
+	if t2 < ENTRY_REACH_DUR:
+		if not _seq_captured:
+			_seq_captured = true
+			hero.capture_pose_blend_start()
+			hero.pause_presentation_anim()
+		_face_vehicle(delta)
+		hero.apply_door_reach_pose_blend(_smooth(t2 / ENTRY_REACH_DUR))
+		car.set_door_open_amount(_smooth(t2 / ENTRY_REACH_DUR) * 0.9)
+		hero.global_position = car.global_transform * _entry_stage_local
 		return
-
-	if _hijack_timer < 0.74:
-		# Phase 3: Swing door shut & place hands on steering wheel.
-		# Round 6: ease the hero down from the standing seat point to
-		# the seated driver pose point (pelvis onto the cushion).
-		_hijack_car.set_door_open_amount(1.0 - (_hijack_timer - 0.56) / 0.18)
-		hero.global_position = hero.global_position.lerp(_hijack_car.get_driver_pose_world_pos(), clampf(10.0 * delta, 0.0, 1.0))
-		if hero.has_method("set_action_pose"):
-			hero.set_action_pose("driving", 0.25)
+	# Phase 3: step in and sit — position, facing and bone pose ease
+	# together from standing-at-door to seated-driver; door finishes
+	# opening, then closes over the last stretch once he is seated.
+	var t3 := (t2 - ENTRY_REACH_DUR) / ENTRY_SIT_DUR
+	if t3 < 1.0:
+		if _seq_captured:
+			_seq_captured = false
+			hero.capture_pose_blend_start()
+		var k := _smooth(t3)
+		var local := _entry_stage_local.lerp(_entry_seat_local, k)
+		# Descend late so feet clear the sill instead of sinking
+		# through the road plane mid-sit.
+		local.y = lerpf(_entry_stage_local.y, _entry_seat_local.y, _smooth(clampf((t3 - 0.25) / 0.75, 0.0, 1.0))) + sin(k * PI) * 0.05
+		hero.global_position = car.global_transform * local
+		hero.set_presentation_model_yaw(lerp_angle(_local_yaw(Vector3.RIGHT), 0.0, k))
+		hero.apply_car_seated_pose_blend(k)
+		if t3 < 0.35:
+			car.set_door_open_amount(lerpf(0.9, 1.0, t3 / 0.35))
+		elif t3 > 0.55:
+			car.set_door_open_amount(1.0 - _smooth((t3 - 0.55) / 0.45))
+		else:
+			car.set_door_open_amount(1.0)
 		return
-
-	# Phase 4: Hand control to player in car
-	_hijack_car.set_door_open_amount(0.0)
-	active_car = _hijack_car
+	# Phase 4: hand control to player in car (pose/pos already match
+	# the ON_CAR glue exactly, so there is no snap).
+	car.set_door_open_amount(0.0)
+	active_car = car
 	_hijack_car = null
 	car_interior_cam = false
 	active_car.enter_player_control()
@@ -501,13 +721,24 @@ func try_exit_car() -> bool:
 		high_speed_blocked_count += 1
 		return false
 	_exit_car_ref = active_car
-	_exit_target_pos = _pick_safe_side_exit_pos(active_car, 1.55)
 	_exit_car_yaw = active_car.rotation.y
 	_exit_timer = 0.0
 	active_car.current_speed = 0.0
 	active_car.velocity = Vector3.ZERO
 	hero.visible = true
 	hero.global_position = active_car.get_driver_pose_world_pos()
+	# Polish item 6: exit mirrors entry — door opens first, hero
+	# stands out to the staging point behind the door swing, facing
+	# the car, pose blending seated -> standing.
+	var inv := active_car.global_transform.affine_inverse()
+	var door_local: Vector3 = inv * active_car.get_driver_door_world_pos()
+	_entry_stage_local = Vector3(door_local.x - 0.38, 0.0, door_local.z + 0.88)
+	_entry_seat_local = inv * active_car.get_driver_pose_world_pos()
+	_exit_target_pos = active_car.global_transform * _entry_stage_local
+	_seq_model_yaw = 0.0
+	_seq_captured = false
+	hero.control_enabled = false
+	hero.begin_scripted_presentation()
 	state = HeroState.EXITING_CAR
 	return true
 
@@ -518,13 +749,25 @@ func _step_exit_car_sequence(delta: float) -> void:
 		_apply_state(HeroState.ON_FOOT)
 		return
 	_exit_timer += delta
-	if _exit_timer < 0.22:
-		_exit_car_ref.set_door_open_amount(_exit_timer / 0.22)
-		hero.global_position = hero.global_position.lerp(_exit_target_pos, clampf(14.0 * delta, 0.0, 1.0))
+	if _exit_timer < 0.16:
+		# Door swings open while he is still seated.
+		_exit_car_ref.set_door_open_amount(_smooth(_exit_timer / 0.16))
+		hero.global_position = _exit_car_ref.get_driver_pose_world_pos()
 		return
-	if _exit_timer < 0.40:
-		_exit_car_ref.set_door_open_amount(1.0 - (_exit_timer - 0.22) / 0.18)
-		hero.global_position = _exit_target_pos
+	var t := (_exit_timer - 0.16) / 0.42
+	if t < 1.0:
+		if not _seq_captured:
+			_seq_captured = true
+			hero.capture_pose_blend_start()
+			hero.pause_presentation_anim()
+		var k := _smooth(t)
+		var local := _entry_seat_local.lerp(_entry_stage_local, k)
+		local.y = lerpf(_entry_seat_local.y, _entry_stage_local.y, _smooth(clampf(t / 0.75, 0.0, 1.0))) + sin(k * PI) * 0.05
+		hero.global_position = _exit_car_ref.global_transform * local
+		hero.set_presentation_model_yaw(lerp_angle(0.0, _local_yaw(Vector3.RIGHT), k))
+		hero.apply_stand_pose_blend(k)
+		if t > 0.55:
+			_exit_car_ref.set_door_open_amount(1.0 - _smooth((t - 0.55) / 0.45))
 		return
 	_exit_car_ref.set_door_open_amount(0.0)
 	_exit_car_ref.exit_player_control()
@@ -541,7 +784,7 @@ func _step_exit_car_sequence(delta: float) -> void:
 	car_exit_count += 1
 
 func get_nearest_interact_prompt() -> String:
-	if state in [HeroState.ON_BIKE, HeroState.ON_CAR, HeroState.ON_SCOOTER, HeroState.ON_BOAT]:
+	if state in [HeroState.ON_BIKE, HeroState.ON_CAR, HeroState.ON_SCOOTER, HeroState.ON_BOAT, HeroState.MOUNTING, HeroState.ENTERING_CAR, HeroState.EXITING_CAR]:
 		return ""
 	if is_hero_near_bike():
 		return "[E] Mount Bike"
@@ -586,8 +829,7 @@ func try_mount() -> bool:
 		return false
 	if not is_hero_near_bike():
 		return false
-	_apply_state(HeroState.ON_BIKE)
-	mount_count += 1
+	_begin_mount(bike, false, false)
 	return true
 
 func try_dismount() -> bool:
@@ -596,18 +838,7 @@ func try_dismount() -> bool:
 	if bike.get_speed_kmh() > MAX_DISMOUNT_SPEED_KMH:
 		high_speed_blocked_count += 1
 		return false
-
-	# Place hero safely to the left or right of the motorcycle
-	var safe_pos := _pick_safe_side_exit_pos(bike, 1.55)
-	var bike_yaw := bike.rotation.y
-	_apply_state(HeroState.ON_FOOT)
-	hero.global_position = safe_pos
-	if hero.has_method("reset_on_foot_after_exit"):
-		hero.reset_on_foot_after_exit(bike_yaw)
-	else:
-		hero.rotation = Vector3.ZERO
-		hero.velocity = Vector3.ZERO
-	dismount_count += 1
+	_begin_mount(bike, false, true)
 	return true
 
 func is_hero_near_bike() -> bool:
@@ -622,6 +853,8 @@ func get_state_name() -> String:
 		HeroState.ON_SCOOTER: return "ON_SCOOTER"
 		HeroState.ON_BOAT: return "ON_BOAT"
 		HeroState.ENTERING_CAR: return "ENTERING"
+		HeroState.MOUNTING: return "MOUNTING"
+		HeroState.EXITING_CAR: return "EXITING"
 		_: return "ON_FOOT"
 
 func _apply_state(new_state: int) -> void:
@@ -647,7 +880,13 @@ func _apply_state(new_state: int) -> void:
 		bike.set_physics_process(true)
 		if bike.chase_cam: bike.chase_cam.current = true
 	elif state == HeroState.ON_SCOOTER and scooter:
-		hero.visible = true; hero.control_enabled = false; hero.set_seated_mode(true)
+		# Polish item 2: seated on the scooter seat with a scooter pose
+		# (was: standing Idle on top of the seat, +0.72 m offset).
+		hero.visible = true; hero.control_enabled = false
+		var anchor := _ensure_scooter_anchor()
+		hero.set_seated_mode(true, anchor)
+		if hero.has_method("apply_scooter_seated_pose"):
+			hero.apply_scooter_seated_pose()
 		if hero.camera: hero.camera.current = false
 		scooter.set_physics_process(true)
 		if "chase_cam" in scooter and scooter.chase_cam: scooter.chase_cam.current = true
@@ -678,7 +917,8 @@ func _apply_state(new_state: int) -> void:
 		if car_cam and is_instance_valid(active_car):
 			if active_car.has_method("set_interior_cam_active"):
 				active_car.set_interior_cam_active(car_interior_cam)
-			car_cam.global_position = active_car.global_position + active_car.global_transform.basis.z * active_car.cam_distance + Vector3(0.0, 2.35, 0.0)
+			# Polish item 6: keep the entry camera where it is; the
+			# chase follow lerps it behind the car instead of snapping.
 			car_cam.current = true
 
 func _on_mount_zone_entered(body: Node3D) -> void:
