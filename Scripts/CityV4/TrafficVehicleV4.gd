@@ -10,6 +10,7 @@ extends TrafficVehicleV3
 
 const FleetRegistry := preload("res://Scripts/CityV2/VehicleFleetRegistry.gd")
 const InteriorFX := preload("res://Scripts/CityV2/VehicleInteriorAndFX.gd")
+const DriverBuilder := preload("res://Scripts/CityV4/TrafficDriver.gd")
 const WHEEL_NAMES := ["wheel-front-left", "wheel-front-right", "wheel-back-left", "wheel-back-right"]
 
 var is_active: bool = true
@@ -85,6 +86,16 @@ var _horn_player: AudioStreamPlayer = null
 var _radio_player: AudioStreamPlayer = null
 var _key_prev: Dictionary = {}
 
+# Polish item 7: visible NPC driver (procedural, shared mesh — see
+# TrafficDriver.gd) + minimal cabin kit for cars whose full cockpit
+# has not been built yet. Parented to model_root so the figure rolls
+# and pitches with the body (motorcycle lean); model_root children
+# are freed on every category rebuild, so fresh nodes are created
+# per rebuild (meshes/material are shared, creation is trivial) and
+# lazily with the deferred model build — inactive slots cost nothing.
+var _driver_node: MeshInstance3D = null
+var _cabin_node: MeshInstance3D = null
+
 func set_category_from_path(glb_path: String) -> void:
 	var low := glb_path.to_lower()
 	if "police" in low:
@@ -135,6 +146,21 @@ func is_protected_from_pool() -> bool:
 func get_driver_door_world_pos() -> Vector3:
 	return global_transform * driver_door_offset
 
+## Polish item 7 (anchor audit): for the long vehicles the registry
+## seat/door anchors sit at positive Z — inside the cargo box / rear
+## of the bus (screenshot-verified: bus driver at the rear window,
+## truck driver inside the cargo bed, delivery driver inside the
+## box). The cabs are at the -Z end like every other category, so
+## the anchors are corrected here (registry itself is out of scope
+## for this item). This also fixes the hero hijack seat/door for
+## these categories, which shared the same wrong anchors.
+const CAB_ANCHOR_OVERRIDE := {
+	"delivery": {"seat": Vector3(-0.40, 0.82, -1.32), "door": Vector3(-1.48, 0.0, -1.32)},
+	"ambulance": {"seat": Vector3(-0.42, 0.92, -2.05), "door": Vector3(-1.58, 0.0, -2.05)},
+	"bus": {"seat": Vector3(-0.48, 0.98, -3.35), "door": Vector3(-1.60, 0.0, -3.35)},
+	"truck": {"seat": Vector3(-0.46, 1.05, -3.55), "door": Vector3(-1.62, 0.0, -3.55)},
+}
+
 func apply_fleet_category(cat: String, rng: RandomNumberGenerator) -> void:
 	is_motorcycle = false
 	var spec: Dictionary = FleetRegistry.get_car_spec(cat)
@@ -148,6 +174,9 @@ func apply_fleet_category(cat: String, rng: RandomNumberGenerator) -> void:
 	cam_distance = float(spec["cam"])
 	driver_door_offset = spec["door"]
 	_seat_local_offset = spec["seat"]
+	if CAB_ANCHOR_OVERRIDE.has(cat):
+		driver_door_offset = CAB_ANCHOR_OVERRIDE[cat]["door"]
+		_seat_local_offset = CAB_ANCHOR_OVERRIDE[cat]["seat"]
 	cruise_speed = clampf(player_max_speed * 0.45, 9.5, 16.0)
 	accel_rate = clampf(player_accel * 0.65, 6.5, 12.5)
 
@@ -168,11 +197,64 @@ func apply_fleet_category(cat: String, rng: RandomNumberGenerator) -> void:
 		_wheel_nodes.clear()
 		_collect_wheel_nodes(model_root)
 		_setup_brake_lights()
+	_attach_driver_car(spec)
 
-static var _ai_rider_jacket_mats: Array[StandardMaterial3D] = []
-static var _ai_rider_helmet_mats: Array[StandardMaterial3D] = []
-static var _ai_rider_torso_mesh: BoxMesh = null
-static var _ai_rider_head_mesh: SphereMesh = null
+## Polish item 7: seat the NPC driver (+ cabin kit) for this category.
+## Driver origin = seat cushion anchor; Y scale keeps the head under
+## low roofs (sports coupe head clearance is only ~0.69 m above the
+## cushion vs the figure's 0.88 m), with a matching forward lean.
+func _fresh_driver_nodes(with_cabin: bool) -> void:
+	# Old nodes may already be queue_free'd by the model rebuild;
+	# never reuse a node that is on its way out. Detach immediately
+	# so the fresh node keeps the canonical name (a still-attached
+	# queued namesake makes add_child auto-rename the new node).
+	for old in [_driver_node, _cabin_node]:
+		if is_instance_valid(old):
+			if old.get_parent():
+				old.get_parent().remove_child(old)
+			old.queue_free()
+	_cabin_node = null
+	var parent: Node3D = model_root if model_root else self
+	_driver_node = DriverBuilder.make_instance(null, "NPCDriver")
+	parent.add_child(_driver_node)
+	if with_cabin:
+		_cabin_node = DriverBuilder.make_instance(null, "NPCCabin")
+		parent.add_child(_cabin_node)
+
+func _attach_driver_car(spec: Dictionary) -> void:
+	var variant := DriverBuilder.variant_for_slot(vehicle_id)
+	_fresh_driver_nodes(true)
+	var col_sz: Vector3 = spec["col"]
+	# Collider tops overstate some roofs (classic sedan: hair poked
+	# through at scale 1.0, screenshot-verified) — keep a margin.
+	var height_scale := clampf((col_sz.y - 0.22 - _seat_local_offset.y) / 0.88, 0.72, 0.97)
+	var bulk := 0.94 + float(variant % 5) * 0.035
+	_driver_node.mesh = DriverBuilder.car_driver_mesh(variant)
+	_driver_node.position = _seat_local_offset
+	_driver_node.scale = Vector3(bulk, height_scale, 1.0)
+	_driver_node.rotation = Vector3(-0.42 * (1.0 - height_scale), 0.0, 0.0)
+	_cabin_node.mesh = DriverBuilder.cabin_mesh(col_sz.x)
+	_cabin_node.position = _seat_local_offset
+	# Long-vehicle cabs are narrower/shorter than their collider:
+	# unscaled, the dash slab poked through the truck cab window and
+	# the ambulance windshield (screenshot-verified).
+	var cabin_xz := Vector2(0.78, 0.72) if CAB_ANCHOR_OVERRIDE.has(vehicle_category) else Vector2.ONE
+	_cabin_node.scale = Vector3(cabin_xz.x, height_scale, cabin_xz.y)
+	_cabin_node.rotation = Vector3.ZERO
+	_refresh_driver_visibility()
+
+## Polish item 7: single visibility rule for the NPC driver. Visible
+## only while this vehicle is live traffic with an NPC at the wheel:
+## hidden the moment the driver is ejected (hero takes the seat — no
+## double driver), while the player drives, and while parked empty
+## after being driven. The cabin kit additionally hides once the
+## full cockpit exists (it would double the seats/dash/wheel).
+func _refresh_driver_visibility() -> void:
+	var show := is_active and has_npc_driver and not is_player_controlled and not is_parked_empty
+	if is_instance_valid(_driver_node):
+		_driver_node.visible = show
+	if is_instance_valid(_cabin_node):
+		_cabin_node.visible = show and not is_motorcycle and _cockpit.is_empty()
 
 func apply_bike_category(cat: String, rng: RandomNumberGenerator) -> void:
 	is_motorcycle = true
@@ -204,44 +286,24 @@ func apply_bike_category(cat: String, rng: RandomNumberGenerator) -> void:
 			ch.queue_free()
 		var vis := FleetRegistry.build_normalized_vehicle(cat, true, rng, false)
 		model_root.add_child(vis)
-		_attach_ai_rider(model_root, cat, rng)
 		_wheel_nodes.clear()
 		_collect_wheel_nodes(model_root)
 		_setup_brake_lights()
+	_attach_rider_bike(cat)
 
-func _attach_ai_rider(parent_node: Node3D, cat: String, rng: RandomNumberGenerator) -> void:
-	if _ai_rider_torso_mesh == null:
-		_ai_rider_torso_mesh = BoxMesh.new()
-		_ai_rider_torso_mesh.size = Vector3(0.40, 0.54, 0.24)
-		_ai_rider_head_mesh = SphereMesh.new()
-		_ai_rider_head_mesh.radius = 0.14
-		_ai_rider_head_mesh.height = 0.28
-		for jc in [Color(0.14, 0.16, 0.20), Color(0.55, 0.14, 0.14), Color(0.16, 0.34, 0.58), Color(0.24, 0.22, 0.18)]:
-			var jm := StandardMaterial3D.new()
-			jm.albedo_color = jc; jm.roughness = 0.65
-			_ai_rider_jacket_mats.append(jm)
-		for hc in [Color(0.92, 0.92, 0.94), Color(0.12, 0.12, 0.14), Color(0.82, 0.18, 0.16)]:
-			var hm := StandardMaterial3D.new()
-			hm.albedo_color = hc; hm.roughness = 0.25; hm.metallic = 0.35
-			_ai_rider_helmet_mats.append(hm)
-	var rider := Node3D.new()
-	rider.name = "AIRiderVisual"
-	var torso := MeshInstance3D.new()
-	torso.mesh = _ai_rider_torso_mesh
-	torso.material_override = _ai_rider_jacket_mats[2 if cat == "police_bike" else (rng.randi() % _ai_rider_jacket_mats.size())]
-	torso.position = Vector3(0.0, 1.05, 0.08)
-	torso.rotation_degrees.x = -16.0
-	torso.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	torso.visibility_range_end = 95.0
-	rider.add_child(torso)
-	var helmet := MeshInstance3D.new()
-	helmet.mesh = _ai_rider_head_mesh
-	helmet.material_override = _ai_rider_helmet_mats[0 if cat == "police_bike" else (rng.randi() % _ai_rider_helmet_mats.size())]
-	helmet.position = Vector3(0.0, 1.44, 0.0)
-	helmet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	helmet.visibility_range_end = 95.0
-	rider.add_child(helmet)
-	parent_node.add_child(rider)
+## Polish item 7: full procedural rider (replaces the old floating
+## torso-box + helmet sphere, which had no arms or legs). Origin at
+## the seat; hands reach the grips, boots sit back on the pegs.
+## Police bikes keep the blue-jacket / white-helmet convention.
+func _attach_rider_bike(cat: String) -> void:
+	var variant := DriverBuilder.variant_for_slot(vehicle_id)
+	_fresh_driver_nodes(false)
+	var bulk := 0.94 + float(variant % 5) * 0.035
+	_driver_node.mesh = DriverBuilder.bike_rider_mesh(variant, cat == "police_bike")
+	_driver_node.position = Vector3(0.0, 0.80, 0.26)
+	_driver_node.scale = Vector3(bulk, 1.0, 1.0)
+	_driver_node.rotation = Vector3.ZERO
+	_refresh_driver_visibility()
 
 func get_seat_world_pos() -> Vector3:
 	return global_transform * _seat_local_offset
@@ -267,6 +329,7 @@ func eject_npc_driver() -> String:
 	elif vehicle_category == "sports" or vehicle_category == "suv":
 		reaction = "RESIST" if (vehicle_id % 3 == 0) else "FLEE"
 	has_npc_driver = false
+	_refresh_driver_visibility() # item 7: driver leaves with the eject
 	current_speed = 0.0
 	velocity = Vector3.ZERO
 	return reaction
@@ -276,8 +339,12 @@ func ensure_cockpit_built() -> void:
 		return
 	if not _cockpit.is_empty() and _cockpit_cat == vehicle_category and is_instance_valid(_cockpit.get("rig")):
 		return
-	_cockpit = InteriorFX.build_car_cockpit(self, FleetRegistry.get_car_spec(vehicle_category))
+	var cockpit_spec: Dictionary = FleetRegistry.get_car_spec(vehicle_category).duplicate()
+	if CAB_ANCHOR_OVERRIDE.has(vehicle_category):
+		cockpit_spec["seat"] = _seat_local_offset # item 7 anchor audit
+	_cockpit = InteriorFX.build_car_cockpit(self, cockpit_spec)
 	_cockpit_cat = vehicle_category
+	_refresh_driver_visibility() # item 7: cabin kit yields to the cockpit
 	_apply_headlight_visuals()
 
 func set_door_open_amount(t: float) -> void:
@@ -410,6 +477,7 @@ func enter_player_control() -> void:
 	is_hijack_reserved = false
 	is_parked_empty = false
 	has_npc_driver = false
+	_refresh_driver_visibility() # item 7: hero is the only driver now
 	_cached_must_yield = false
 	engine_on = true
 	current_speed = 0.0
@@ -441,6 +509,7 @@ func exit_player_control() -> void:
 	is_player_controlled = false
 	is_parked_empty = true
 	has_npc_driver = false
+	_refresh_driver_visibility() # item 7: parked empty stays empty
 	# Round 5: restore pre-hijack ground state (see enter_player_control).
 	# Note: the traffic manager never recycles a parked_empty vehicle
 	# back into AI traffic, so this is hygiene for re-hijack cycles.
@@ -470,6 +539,8 @@ func set_visual_scene(packed: PackedScene, model_scale: float = 1.0, yaw_offset_
 	_wheel_nodes.clear()
 	_collect_wheel_nodes(model_root)
 	_setup_brake_lights()
+	# Item 7: legacy visual path (V2/V3 managers) gets a driver too.
+	_attach_driver_car(FleetRegistry.get_car_spec(vehicle_category))
 
 func _setup_brake_lights() -> void:
 	if _brake_lights and is_instance_valid(_brake_lights):
@@ -544,9 +615,17 @@ func set_active_in_pool(active: bool) -> void:
 		return
 	if active:
 		_build_pending_category()
+		# Item 7: (re)entering live traffic means an NPC is at the
+		# wheel again (first activation, density scale-up, or a car
+		# whose driver was ejected in an aborted hijack). Protected
+		# vehicles (player/parked/reserved) keep their empty seat;
+		# promote_static_car_to_driveable re-clears this right after.
+		if not is_protected_from_pool():
+			has_npc_driver = true
 	is_active = active
 	visible = active
 	set_physics_process(active)
+	_refresh_driver_visibility()
 	if not active:
 		current_speed = 0.0
 		velocity = Vector3.ZERO
@@ -730,6 +809,10 @@ func assign_route(p_cell: Vector2i, p_entry_dir: int, p_travel_dir: int, p_waypo
 	if is_protected_from_pool():
 		return
 	super.assign_route(p_cell, p_entry_dir, p_travel_dir, p_waypoints)
+	# Item 7: a routed traffic vehicle always has its driver back
+	# (recycle / return-to-traffic after any empty-seat episode).
+	has_npc_driver = true
+	_refresh_driver_visibility()
 	_spawn_age = 0.0
 	if waypoints.is_empty():
 		wp_index = 0

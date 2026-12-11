@@ -60,6 +60,13 @@ var _density_timer: float = 2.0
 var _active_target: int = 6
 
 var recycle_count: int = 0
+# Polish item 1 (slow start): initial pool builds are staged across the
+# first frames behind the loading overlay instead of serialising 8 GLB
+# builds inside _ready. Slot order (and therefore the manager RNG
+# sequence for paint/model choice and placement) is preserved exactly:
+# builds happen in slot order, placement after all builds, as before.
+var _boot_queue: Array = [] # [{v, cat, is_bike}] initial slots not yet built
+var _boot_done: bool = false
 var route_advances: int = 0
 var density_scale_events: int = 0
 
@@ -101,7 +108,6 @@ func _ready() -> void:
 	add_child(_signal_visuals)
 
 	_init_pool()
-	_spawn_initial_cars()
 
 func _init_pool() -> void:
 	# Pool mixes realistic cars + 3 AI motorcycles (i % 4 == 3) for authentic urban traffic
@@ -122,21 +128,71 @@ func _init_pool() -> void:
 
 		# VRAM round 3: slots above the initial active target defer their
 		# model build until the density scaler first activates them.
+		# Polish item 1: initial slots defer too, into the staged boot
+		# queue (built over the first frames; see _process_boot).
 		if i % 4 == 3:
 			var bcat: String = bike_cats[bike_idx % bike_cats.size()]
 			bike_idx += 1
+			v.defer_category(bcat, true)
 			if i < _active_target:
-				v.apply_bike_category(bcat, _rng)
-			else:
-				v.defer_category(bcat, true)
+				_boot_queue.append({"v": v, "cat": bcat, "is_bike": true})
 		else:
 			var init_cat: String = initial_cats[i % initial_cats.size()]
+			v.defer_category(init_cat, false)
 			if i < _active_target:
-				v.apply_fleet_category(init_cat, _rng)
-			else:
-				v.defer_category(init_cat, false)
-		v.set_active_in_pool(i < _active_target)
+				_boot_queue.append({"v": v, "cat": init_cat, "is_bike": false})
+		v.set_active_in_pool(false)
 		_pool.append(v)
+	if _boot_queue.is_empty():
+		_boot_done = true
+
+## Polish item 1: build queued initial vehicles within a small per-frame
+## budget so the loading overlay can paint between builds. Placement and
+## activation happen once, after the last build (same order as the old
+## synchronous _ready), so traffic appears exactly as before — just a
+## few frames later, behind the loading screen.
+func _process(_delta: float) -> void:
+	if _boot_done:
+		return
+	var t0 := Time.get_ticks_usec()
+	while not _boot_queue.is_empty():
+		_build_boot_slot(_boot_queue.pop_front())
+		if float(Time.get_ticks_usec() - t0) / 1000.0 >= 6.0:
+			break
+	if _boot_queue.is_empty():
+		_finish_boot()
+
+func _build_boot_slot(job: Dictionary) -> void:
+	var v: TrafficVehicleV4 = job["v"]
+	if not is_instance_valid(v):
+		return
+	v.clear_pending_category()
+	if bool(job["is_bike"]):
+		v.apply_bike_category(str(job["cat"]), _rng)
+	else:
+		v.apply_fleet_category(str(job["cat"]), _rng)
+
+func _finish_boot() -> void:
+	if _boot_done:
+		return
+	_boot_done = true
+	for i in range(mini(_active_target, _pool.size())):
+		_pool[i].set_active_in_pool(true)
+	_spawn_initial_cars()
+
+func startup_ready() -> bool:
+	return _boot_done
+
+func startup_progress() -> float:
+	var total := maxi(_active_target, 1)
+	return clampf(1.0 - float(_boot_queue.size()) / float(total), 0.0, 1.0)
+
+## Synchronous completion (auto-test harnesses / Start pressed early):
+## identical end state to the staged path.
+func finish_startup_now() -> void:
+	while not _boot_queue.is_empty():
+		_build_boot_slot(_boot_queue.pop_front())
+	_finish_boot()
 
 func _load_scenes(paths: Array[String]) -> Array[PackedScene]:
 	var out: Array[PackedScene] = []
@@ -179,6 +235,8 @@ func _physics_process(delta: float) -> void:
 			v.evaluate_ai_slice(_grid, _signals, peds, _pool, bpos)
 
 func _update_gradual_density(delta: float) -> void:
+	if not _boot_done:
+		return
 	_density_timer -= delta
 	if _density_timer > 0.0:
 		return
@@ -263,6 +321,7 @@ func get_nearest_interactable_vehicle(world_pos: Vector3, max_dist: float = 4.8)
 	return best
 
 func promote_static_car_to_driveable(static_car: StaticBody3D) -> TrafficVehicleV4:
+	finish_startup_now() # polish item 1: queued initial slots are not spare slots
 	if not is_instance_valid(static_car):
 		return null
 	var cat: String = str(static_car.get_meta("car_cat", "sedan"))
