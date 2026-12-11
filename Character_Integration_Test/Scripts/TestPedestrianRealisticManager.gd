@@ -40,6 +40,12 @@ var _spawn_cooldown: float = 0.0
 # normal FPS-gated ramp takes over once boot completes.
 var _boot_done: bool = false
 var _boot_fails: int = 0
+# Polish2 item4/6: prebuild pool models during loading (one per frame)
+# so first-activation skinned-model builds do not land in play. Capped
+# at 16: prebuilding all 30 measured +~37 MB residency (450 MB cap);
+# spawns beyond 16 already ramp one per 0.08 s in _process.
+const _PREBUILD_CAP: int = 16
+var _prebuild_idx: int = 0
 const _BOOT_TARGET: int = 8 # what the old synchronous loop reached at spawn
 
 var total_spawns: int = 0
@@ -113,6 +119,12 @@ class RealisticPedAgent extends Node3D:
 		_pending_model_path = path
 		_pending_opt_tex = opt_tex
 		_pending_is_nathan = is_nathan
+
+	func has_pending_model() -> bool:
+		return _pending_model_path != ""
+
+	func build_pending_model() -> void:
+		_build_pending_model()
 
 	func _build_pending_model() -> void:
 		if _pending_model_path == "":
@@ -467,12 +479,20 @@ func _ready() -> void:
 	# to the same initial count over the first frames.
 	_boot_done = false
 	_boot_fails = 0
+	_prebuild_idx = 0
 
 ## Polish item 1: one initial spawn attempt per frame. Mirrors the old
 ## synchronous loop's stopping rule (it broke on the first failed
 ## attempt after reaching its count); a few consecutive failures also
 ## end boot so a sparse spawn area can never stall the loading screen.
 func _process_boot() -> void:
+	if _prebuild_idx < mini(_PREBUILD_CAP, _pool.items.size()):
+		var ped = _pool.items[_prebuild_idx]
+		_prebuild_idx += 1
+		if ped.has_pending_model():
+			ped.build_pending_model()
+			ped.deactivate()
+		return
 	if get_active_count() >= mini(_BOOT_TARGET, active_ped_target):
 		_boot_done = true
 		return
@@ -488,12 +508,14 @@ func startup_ready() -> bool:
 	return _boot_done
 
 func startup_progress() -> float:
-	return clampf(float(get_active_count()) / float(maxi(mini(_BOOT_TARGET, active_ped_target), 1)), 0.0, 1.0)
+	var pre := clampf(float(_prebuild_idx) / float(maxi(mini(_PREBUILD_CAP, _pool.items.size()), 1)), 0.0, 1.0)
+	var act := clampf(float(get_active_count()) / float(maxi(mini(_BOOT_TARGET, active_ped_target), 1)), 0.0, 1.0)
+	return pre * 0.7 + act * 0.3
 
 ## Synchronous completion (auto-test harnesses / Start pressed early).
 func finish_startup_now() -> void:
 	var guard := 0
-	while not _boot_done and guard < 40:
+	while not _boot_done and guard < 80:
 		guard += 1
 		_process_boot()
 	_boot_done = true
