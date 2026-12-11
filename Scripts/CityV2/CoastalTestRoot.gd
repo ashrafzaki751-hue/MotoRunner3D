@@ -231,6 +231,14 @@ func _ready() -> void:
 		var is_auto_test := get_parent() != get_tree().root
 		_game_ui.setup(hero, bike, hero_state, _services_missions, _crime_sys, _atmosphere, _touch_controls, is_auto_test)
 
+	# Program 3 Phase B: GTA-style gameplay layer (interaction/melee,
+	# weapons, missions, police pursuit, gangs). Builds on the crime /
+	# services / ped systems above; see Scripts/Gameplay/GameplayDirector.gd.
+	var gameplay = preload("res://Scripts/Gameplay/GameplayDirector.gd").new()
+	gameplay.name = "GameplayDirector"
+	add_child(gameplay)
+	gameplay.setup(hero, hero_state, _crime_sys, _services_missions, ped_mgr, traffic_mgr, _game_audio, hud)
+
 func _ensure_rehab() -> void:
 	if _task17_24_rehab == null:
 		_task17_24_rehab = load("res://Scripts/CityV2/Task17_24_ExperimentalRehab.gd").new()

@@ -2,6 +2,7 @@ class_name BikeControllerV2
 extends CharacterBody3D
 
 const FleetRegistry := preload("res://Scripts/CityV2/VehicleFleetRegistry.gd")
+const WheelRigScript := preload("res://Scripts/CityV2/WheelRig.gd")
 @export var bike_category: String = "sport"
 
 ## Independent free-drive motorcycle controller for CityV2_PlayableTest.tscn.
@@ -27,6 +28,7 @@ var headlight_on: bool = false
 var _headlight: SpotLight3D = null
 var _taillight_mat: StandardMaterial3D = null
 var last_wall_impact_speed: float = 0.0
+var _wheel_rig: RefCounted = null # Program 3 A2: spin + fork steer (visual only)
 
 # Optional scripted/touch input overrides
 var auto_throttle: float = 0.0
@@ -50,6 +52,12 @@ func _ready() -> void:
 	_setup_bike_lights()
 	if bike_pivot and bike_pivot.get_node_or_null("bike") != null:
 		set_bike_category(bike_category)
+	elif bike_pivot and _wheel_rig == null:
+		# Scooter path: visual already built by DriveableScooterV2.
+		for ch in bike_pivot.get_children():
+			if ch is Node3D and ch.name.begins_with("VehicleVisual"):
+				_wheel_rig = WheelRigScript.attach(ch, true)
+				break
 
 func set_bike_category(cat: String) -> void:
 	bike_category = cat
@@ -68,6 +76,7 @@ func set_bike_category(cat: String) -> void:
 	rng.seed = 20261203
 	var vis := FleetRegistry.build_normalized_vehicle(cat, true, rng, false)
 	bike_pivot.add_child(vis)
+	_wheel_rig = WheelRigScript.attach(vis, true)
 
 func _setup_bike_lights() -> void:
 	var host := bike_pivot if bike_pivot else self
@@ -188,6 +197,12 @@ func _physics_process(delta: float) -> void:
 	if bike_pivot:
 		bike_pivot.rotation_degrees.z = _lean_angle
 		bike_pivot.rotation_degrees.x = lerpf(bike_pivot.rotation_degrees.x, target_pitch, clampf(8.0 * delta, 0.0, 1.0))
+
+	# Wheel roll = ground speed / radius; front wheel + fork yaw with
+	# steering and return smoothly (visual only, physics untouched).
+	if _wheel_rig != null:
+		_wheel_rig.update(delta, current_speed,
+			WheelRigScript.steer_from_input(steer, speed_abs, true))
 
 	# Smooth chase camera FOV & subtle look-ahead
 	if chase_cam:

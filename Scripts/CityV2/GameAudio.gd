@@ -1,65 +1,88 @@
 extends Node
-## GameAudio — footsteps, street ambience, traffic pass-bys, player engine.
+## GameAudio — RECORDED sound (Program 3 Phase A1), replacing synthesis.
 ##
-## POLISH ROUND 2 redesign (Ashraf's verdict on round 1: footsteps were
-## "just banging", car/bike were "noise, not an engine sound"):
-##   - footsteps: soft band-passed noise TAPS only — 90 ms, 2 ms attack,
-##     fast exponential decay, NO low sine thump/body knock at all, quiet
-##     (well under ambience peaks), 4 variants, per-step pitch/level jitter.
-##   - player engine: REAL-TIME subtractive synthesis (AudioStreamGenerator)
-##     instead of a pitch-shifted noise loop. RPM is modelled from speed
-##     through a simple gearbox + throttle load; a saw oscillator at the
-##     firing frequency + square/sine sub-octave run through a 2-pole
-##     lowpass whose cutoff opens with load. Idle lope (uneven RPM wobble),
-##     cruise, full-throttle and off-throttle decel (closed filter, burble)
-##     are distinct by parameter. No white-noise hiss bed anywhere.
-##   - traffic: softer, lower loop (harmonics + heavily low-passed road
-##     noise, tire hiss removed), level/pitch tied to speed, spatial
-##     attenuation + Doppler for pass-bys.
-##   - ambience: unchanged seamless loop at -32 dB.
+## Ashraf authorized downloading natural FREE recorded sounds after the
+## synth rounds ("footsteps still banging; car and motorcycle identical
+## and very annoying"). Every shipped file is CC0 / public domain,
+## verified on its source page; full table in
+## ~/workspace/v1_pilot/program3/audio.md. Sources in short:
+##   - BigSoundBank (Joseph Sardin, CC0): Peugeot 107 car idle + driving,
+##     Ducati Granturismo motorcycle idle (clearly different engine),
+##     crossroads city ambience, car pass-by, punches, car horn,
+##     pistol cocking / hammer click.
+##   - Kenney (CC0 packs): footsteps (concrete/grass/wood/carpet),
+##     landing/impacts/crash layers, UI, mission stingers.
+##   - Wikimedia Commons Whelen.ogg (CC0): police wail siren loop.
+##   - OpenGameArt (CC0): clip reload; Free Firearm Sound Library
+##     gunshots (pistol/SMG/rifle/shotgun).
+## Loops were cut from steady segments and crossfade-looped with ffmpeg/
+## numpy, loudness-normalized (loops RMS -18 dBFS, ambience -22, one-shot
+## peaks <= -1.4 dBFS). Files: res://Assets/Audio/Program3/*.ogg (~1.2 MB).
 ##
-## Still 100% synthesized in code, 0 asset bytes. Every level is a named
-## dB constant below — one-line tweaks after Ashraf's playtest verdict.
+## Residency: only ambience + concrete footsteps load at boot. Engine,
+## traffic, siren and all Phase-B one-shots load lazily on first use and
+## are cached; Ogg Vorbis streams decode on the fly, nothing is decoded
+## to a big PCM buffer at startup. Synth remains ONLY as a fallback if a
+## recorded file is missing (footsteps/ambience/traffic bed); engines and
+## Phase-B sounds have no synth fallback — the files ship with the game.
 ## NOTE: sound quality cannot be auditioned on the dev VM (dummy audio
-## driver); parameters are reasoned and logged, not heard.
+## driver); levels/pitches below are named constants for one-line tweaks
+## after Ashraf's playtest verdict.
 
 # ------------------------------------------------------------------- levels
 const MUTED: bool = false
 const MASTER_VOLUME_DB: float = 0.0
-const AMBIENCE_DB: float = -32.0
-const FOOTSTEP_WALK_DB: float = -27.0   # quiet tap at walk/jog
-const FOOTSTEP_SPRINT_DB: float = -21.0 # a bit more present at sprint
-const LANDING_DB: float = -20.0         # soft scuff, not a thud
-const TRAFFIC_IDLE_DB: float = -30.0    # spatial; distance attenuates more
-const TRAFFIC_SPEED_DB: float = -17.0
-const CAR_IDLE_DB: float = -25.0
-const CAR_CRUISE_DB: float = -20.0
-const CAR_FULL_DB: float = -15.0
-const BIKE_IDLE_DB: float = -26.0
-const BIKE_CRUISE_DB: float = -20.0
-const BIKE_FULL_DB: float = -14.0
-const DECEL_DUCK_DB: float = -5.0       # off-throttle level drop
+const AMBIENCE_DB: float = -16.0       # recorded crossroads bed (RMS -22 file)
+const FOOTSTEP_WALK_DB: float = -26.0  # soft recorded shoe tap
+const FOOTSTEP_SPRINT_DB: float = -20.0
+const LANDING_DB: float = -18.0
+const TRAFFIC_IDLE_DB: float = -28.0   # spatial; distance attenuates more
+const TRAFFIC_SPEED_DB: float = -16.0
+const CAR_IDLE_DB: float = -14.0
+const CAR_FULL_DB: float = -7.0
+const CAR_DRIVE_DB: float = -11.0      # driving/road layer at speed
+const BIKE_IDLE_DB: float = -15.0
+const BIKE_FULL_DB: float = -7.0
+const DECEL_DUCK_DB: float = -4.0
+const PUNCH_DB: float = -10.0
+const GUNSHOT_DB: float = -6.0         # loud but not clipping the mix
+const SIREN_DB: float = -12.0          # spatial, unit_size below
+const HORN_DB: float = -10.0
+const CRASH_DB: float = -8.0
+const STINGER_DB: float = -12.0
+const UI_DB: float = -16.0
+const PASSBY_DB: float = -12.0
 
 # ------------------------------------------------------------------- engine
 const CAR_IDLE_RPM: float = 800.0
 const CAR_REDLINE_RPM: float = 5500.0
 const BIKE_IDLE_RPM: float = 1400.0
 const BIKE_REDLINE_RPM: float = 10500.0
-# Gear top speeds (m/s); RPM sweeps idle->redline inside each gear band,
-# so acceleration audibly shifts up instead of one endless pitch ramp.
-const CAR_GEAR_TOPS: Array = [9.0, 15.0, 22.0, 30.0, 42.0] # car top speed 24-38 m/s sits in 4th/5th, not on the limiter
-const BIKE_GEAR_TOPS: Array = [10.0, 16.0, 23.0, 32.0, 44.0] # bike top speed ~32 m/s
-# Lowpass cutoff (Hz): closed/muffled at idle & decel, opens with load.
-const CAR_CUTOFF_IDLE_HZ: float = 300.0
-const CAR_CUTOFF_FULL_HZ: float = 2600.0
-const BIKE_CUTOFF_IDLE_HZ: float = 500.0
-const BIKE_CUTOFF_FULL_HZ: float = 4600.0
+const CAR_GEAR_TOPS: Array = [9.0, 15.0, 22.0, 30.0, 42.0]
+const BIKE_GEAR_TOPS: Array = [10.0, 16.0, 23.0, 32.0, 44.0]
+# Recorded idle loops pitch-track RPM. Distinct ranges: the car loop is a
+# 1.0 L petrol four (deep, pitch capped lower); the bike loop is a Ducati
+# twin (raspier, pitches much higher). Scooter caps lower than the bike.
+const CAR_PITCH_IDLE: float = 0.92
+const CAR_PITCH_FULL: float = 2.35
+const BIKE_PITCH_IDLE: float = 0.95
+const BIKE_PITCH_FULL: float = 2.90
+const SCOOTER_PITCH_FULL: float = 2.20
 
-const MIX_RATE: int = 22050
+const AUDIO_DIR: String = "res://Assets/Audio/Program3/"
 const TRAFFIC_POOL_SIZE: int = 5
 const TRAFFIC_MAX_DIST: float = 75.0
 const TRAFFIC_REASSIGN_SEC: float = 0.3
-const STEP_VARIANTS: int = 4
+const POOL_2D_SIZE: int = 8
+const POOL_3D_SIZE: int = 12
+const SIREN_POOL_SIZE: int = 4
+const STEP_SURFACES: Dictionary = {
+	"concrete": 5, "grass": 3, "wood": 3, "carpet": 2,
+}
+const LOOP_FILES: Array = [
+	"car_engine_idle", "car_drive_loop", "bike_engine_idle",
+	"city_ambience", "siren_wail",
+]
 
 const ST_ON_FOOT: int = 0
 const ST_ON_BIKE: int = 1
@@ -72,42 +95,34 @@ var _bike: Node = null
 var _traffic_mgr: Node = null
 var _ready_done: bool = false
 var _muted: bool = MUTED
-var _synth_task_id: int = -1
-var _synth_result: Dictionary = {}
+var _cache: Dictionary = {}        # name -> AudioStream (lazy)
+var _missing: Dictionary = {}      # name -> true (avoid retry spam)
+var _surface: String = "concrete"
 
 var _ambience_player: AudioStreamPlayer = null
 var _step_players: Array = []
-var _step_streams: Array = []
 var _step_idx: int = 0
-var _landing_stream: AudioStreamWAV = null
+var _pool_2d: Array = []
+var _pool_2d_idx: int = 0
+var _pool_3d: Array = []
+var _pool_3d_idx: int = 0
+var _sirens: Array = []            # {player, follow:Node3D or null, active}
 
-var _engine_player: AudioStreamPlayer = null
-var _engine_playback: AudioStreamGeneratorPlayback = null
+var _engine_player: AudioStreamPlayer = null       # recorded idle loop
+var _engine_layer: AudioStreamPlayer = null        # drive/rasp layer
 var _engine_kind: int = -1 # 0 car, 1 bike/scooter
 var _engine_active: bool = false
-# Smoothed synthesis state (interpolated per-sample across each chunk,
-# so there are no zipper steps when RPM/load change).
 var _rpm: float = 0.0
-var _load: float = 0.0          # smoothed throttle 0..1
-var _throttle_raw: float = 0.0
-var _eng_gain: float = 0.0      # linear, smoothed
-var _eng_gain_prev: float = 0.0
-var _eng_freq_prev: float = 30.0
-var _eng_cutoff_prev: float = 300.0
-var _osc_phase: float = 0.0     # firing-frequency saw phase 0..1
-var _sub_phase: float = 0.0     # sub-octave phase 0..1
-var _lp1: float = 0.0           # 2-pole lowpass state
-var _lp2: float = 0.0
-var _lope_t: float = 0.0
-var _engine_time: float = 0.0
-# Telemetry for the verification harness / report parameter table.
+var _load: float = 0.0
+var _eng_gain: float = 0.0 # linear smoothed, for fade-out telemetry
 var dbg_rpm: float = 0.0
 var dbg_firing_hz: float = 0.0
 var dbg_cutoff_hz: float = 0.0
 var dbg_load: float = 0.0
 var dbg_engine_db: float = -60.0
 var dbg_gear: int = 0
-var engine_frames_pushed: int = 0
+var dbg_engine_pitch: float = 0.0
+var engine_frames_pushed: int = 0 # legacy keys (synth era), kept for harness
 var engine_fill_ms_max: float = 0.0
 var engine_fill_ms_total: float = 0.0
 var engine_fill_chunks: int = 0
@@ -115,36 +130,25 @@ var engine_fill_chunks: int = 0
 var _traffic_emitters: Array = []
 var _traffic_cars: Array = []
 var _traffic_timer: float = 0.0
+var _traffic_stream_ready: bool = false
 
 var _step_distance_acc: float = 0.0
 var _was_on_floor: bool = true
 var _prev_vy: float = 0.0
 var _rng := RandomNumberGenerator.new()
 
-var synth_ms: float = 0.0
+var synth_ms: float = 0.0 # legacy key; now boot-load time of recorded bed
 var footsteps_played: int = 0
 var landings_played: int = 0
+var api_calls: Dictionary = {} # Phase-B API usage counters (verification)
 
+# -------------------------------------------------------------------- setup
 func setup(hero: Node, hero_state: Node, bike: Node, traffic_mgr: Node) -> void:
 	_hero = hero
 	_hero_state = hero_state
 	_bike = bike
 	_traffic_mgr = traffic_mgr
 	_rng.seed = 20261211
-	_synth_task_id = WorkerThreadPool.add_task(_synth_all, false, "GameAudioSynth")
-
-func _synth_all() -> void:
-	var t0 := Time.get_ticks_usec()
-	var result := {}
-	result["ambience"] = _synth_ambience()
-	var steps: Array = []
-	for i in range(STEP_VARIANTS):
-		steps.append(_synth_footstep(i))
-	result["steps"] = steps
-	result["landing"] = _synth_landing()
-	result["traffic"] = _synth_traffic_loop()
-	result["synth_ms"] = float(Time.get_ticks_usec() - t0) / 1000.0
-	_synth_result = result
 
 func startup_ready() -> bool:
 	return _ready_done
@@ -152,50 +156,68 @@ func startup_ready() -> bool:
 func finish_startup_now() -> void:
 	if _ready_done:
 		return
-	if _synth_task_id >= 0:
-		WorkerThreadPool.wait_for_task_completion(_synth_task_id)
-		_synth_task_id = -1
-	_apply_synth_result()
+	var t0 := Time.get_ticks_usec()
+	_build_players()
+	# Boot residency: ambience bed + concrete steps only (~350 KB ogg).
+	var amb := _stream("city_ambience")
+	if amb:
+		_ambience_player.stream = amb
+	else:
+		_ambience_player.stream = _synth_ambience_fallback()
+	for i in range(STEP_SURFACES["concrete"]):
+		_stream("step_concrete_%d" % i)
+	synth_ms = float(Time.get_ticks_usec() - t0) / 1000.0
+	_ready_done = true
+	if not _muted:
+		_ambience_player.play()
+	print("[GameAudio] ready recorded boot_ms=%.1f muted=%s cached=%d" % [
+		synth_ms, str(_muted), _cache.size()])
 
-func _apply_synth_result() -> void:
-	if _ready_done or _synth_result.is_empty():
-		return
-	var ambience_stream: AudioStreamWAV = _synth_result["ambience"]
-	_step_streams = _synth_result["steps"]
-	_landing_stream = _synth_result["landing"]
-	var traffic_stream: AudioStreamWAV = _synth_result["traffic"]
-	synth_ms = float(_synth_result["synth_ms"])
-	_synth_result = {}
-
+func _build_players() -> void:
 	_ambience_player = AudioStreamPlayer.new()
 	_ambience_player.name = "StreetAmbience"
-	_ambience_player.stream = ambience_stream
 	_ambience_player.volume_db = AMBIENCE_DB + MASTER_VOLUME_DB
 	add_child(_ambience_player)
-
 	for i in range(2):
 		var p := AudioStreamPlayer.new()
 		p.name = "Footstep%d" % i
-		p.volume_db = FOOTSTEP_WALK_DB + MASTER_VOLUME_DB
 		add_child(p)
 		_step_players.append(p)
-
 	_engine_player = AudioStreamPlayer.new()
 	_engine_player.name = "PlayerEngine"
-	var gen := AudioStreamGenerator.new()
-	gen.mix_rate = float(MIX_RATE)
-	gen.buffer_length = 0.4 # absorbs frame hitches; ~0.2 s typical latency
-	_engine_player.stream = gen
-	_engine_player.volume_db = MASTER_VOLUME_DB
 	add_child(_engine_player)
-
+	_engine_layer = AudioStreamPlayer.new()
+	_engine_layer.name = "PlayerEngineLayer"
+	add_child(_engine_layer)
+	for i in range(POOL_2D_SIZE):
+		var p := AudioStreamPlayer.new()
+		p.name = "OneShot2D_%d" % i
+		add_child(p)
+		_pool_2d.append(p)
+	for i in range(POOL_3D_SIZE):
+		var p := AudioStreamPlayer3D.new()
+		p.name = "OneShot3D_%d" % i
+		p.unit_size = 4.0
+		p.max_distance = 90.0
+		p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+		add_child(p)
+		_pool_3d.append(p)
+	for i in range(SIREN_POOL_SIZE):
+		var p := AudioStreamPlayer3D.new()
+		p.name = "Siren_%d" % i
+		p.unit_size = 6.0
+		p.max_distance = 160.0
+		p.volume_db = SIREN_DB + MASTER_VOLUME_DB
+		p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+		p.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_PHYSICS_STEP
+		add_child(p)
+		_sirens.append({"player": p, "follow": null, "active": false})
 	for i in range(TRAFFIC_POOL_SIZE):
 		var e := AudioStreamPlayer3D.new()
 		e.name = "TrafficEmitter%d" % i
-		e.stream = traffic_stream
 		e.unit_size = 5.0
 		e.max_distance = TRAFFIC_MAX_DIST
-		e.max_db = -10.0
+		e.max_db = -8.0
 		e.volume_db = -60.0
 		e.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 		e.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_PHYSICS_STEP
@@ -203,10 +225,31 @@ func _apply_synth_result() -> void:
 		_traffic_emitters.append(e)
 		_traffic_cars.append(null)
 
-	_ready_done = true
-	if not _muted:
-		_ambience_player.play()
-	print("[GameAudio] ready synth_ms=%.1f muted=%s" % [synth_ms, str(_muted)])
+## Lazy recorded-stream loader with cache. Tries the imported resource
+## first (export path), then load_from_file (pre-import editor/dev path).
+func _stream(name: String) -> AudioStream:
+	if _cache.has(name):
+		return _cache[name]
+	if _missing.has(name):
+		return null
+	var path := AUDIO_DIR + name + ".ogg"
+	var s: AudioStream = null
+	# Only load() once the editor has generated the imported binary;
+	# before that load() would spam Debugger errors, so go straight to
+	# load_from_file (same audio, no import step needed in dev).
+	var imported := "res://.godot/imported/%s.ogg-%s.oggvorbisstr" % [name, path.md5_text()]
+	if FileAccess.file_exists(imported):
+		s = load(path) as AudioStream
+	if s == null and FileAccess.file_exists(path):
+		s = AudioStreamOggVorbis.load_from_file(path)
+	if s == null:
+		_missing[name] = true
+		push_warning("[GameAudio] recorded file missing: " + path)
+		return null
+	if name in LOOP_FILES and s is AudioStreamOggVorbis:
+		(s as AudioStreamOggVorbis).loop = true
+	_cache[name] = s
+	return s
 
 func set_muted(m: bool) -> void:
 	_muted = m
@@ -215,19 +258,19 @@ func set_muted(m: bool) -> void:
 	if m:
 		_ambience_player.stop()
 		_engine_player.stop()
-		_engine_playback = null
+		_engine_layer.stop()
 		_engine_active = false
 		for e in _traffic_emitters:
 			e.stop()
+		for s in _sirens:
+			s["player"].stop()
+			s["active"] = false
 	elif not _ambience_player.playing:
 		_ambience_player.play()
 
 func _process(delta: float) -> void:
 	if not _ready_done:
-		if _synth_task_id >= 0 and WorkerThreadPool.is_task_completed(_synth_task_id):
-			WorkerThreadPool.wait_for_task_completion(_synth_task_id)
-			_synth_task_id = -1
-			_apply_synth_result()
+		finish_startup_now()
 		return
 	if _muted:
 		return
@@ -235,8 +278,17 @@ func _process(delta: float) -> void:
 	_update_footsteps(delta, state)
 	_update_player_engine(delta, state)
 	_update_traffic(delta)
+	for s in _sirens:
+		if s["active"] and is_instance_valid(s["follow"]):
+			s["player"].global_position = (s["follow"] as Node3D).global_position + Vector3(0, 1.2, 0)
 
 # ---------------------------------------------------------------- footsteps
+## Other systems may set the ground surface ("concrete"/"grass"/"wood"/
+## "carpet"); default concrete matches the city.
+func set_surface(surface: String) -> void:
+	if STEP_SURFACES.has(surface):
+		_surface = surface
+
 func _update_footsteps(delta: float, state: int) -> void:
 	if state != ST_ON_FOOT or _hero == null:
 		_step_distance_acc = 0.0
@@ -246,46 +298,50 @@ func _update_footsteps(delta: float, state: int) -> void:
 	var speed := Vector2(vel.x, vel.z).length()
 	var on_floor: bool = _hero.is_on_floor()
 	if on_floor and not _was_on_floor and _prev_vy < -2.5:
-		_play_landing(clampf((-_prev_vy - 2.5) / 6.0, 0.0, 1.0))
-		landings_played += 1
+		play_landing(clampf((-_prev_vy - 2.5) / 6.0, 0.0, 1.0))
 		_step_distance_acc = 0.0
 	_was_on_floor = on_floor
 	_prev_vy = vel.y
 	if not on_floor or speed < 0.6:
 		return
-	# Stride length grows with speed: cadence stays synced to ground speed
-	# (~2.2 steps/s at walk/jog, ~2.8/s at sprint).
 	var stride := clampf(0.55 + 0.28 * speed, 0.7, 2.6)
 	_step_distance_acc += speed * delta
 	if _step_distance_acc >= stride:
 		_step_distance_acc = fmod(_step_distance_acc, stride)
-		# Walk (2.5 m/s) quiet -> sprint (7 m/s) a bit more present.
 		var frac := clampf((speed - 2.0) / 5.0, 0.0, 1.0)
-		var db := lerpf(FOOTSTEP_WALK_DB, FOOTSTEP_SPRINT_DB, frac) \
-				+ _rng.randf_range(-1.5, 1.5)
-		_play_step(_rng.randf_range(0.94, 1.07), db)
-		footsteps_played += 1
+		play_footstep(_surface, frac)
 
-func _play_step(pitch: float, db: float) -> void:
-	var p: AudioStreamPlayer = _step_players[_step_idx % 2]
-	p.stream = _step_streams[_step_idx % STEP_VARIANTS]
+func play_footstep(surface: String = "concrete", speed_frac: float = 0.0) -> void:
+	if _muted or not _ready_done:
+		return
+	var count: int = int(STEP_SURFACES.get(surface, 5))
+	var idx := _rng.randi_range(0, count - 1)
+	if idx == _step_idx % count:
+		idx = (idx + 1) % count # never the same take twice in a row
 	_step_idx += 1
-	p.pitch_scale = pitch
-	p.volume_db = db + MASTER_VOLUME_DB
+	var p: AudioStreamPlayer = _step_players[_step_idx % 2]
+	var s := _stream("step_%s_%d" % [surface, idx])
+	p.stream = s if s else _synth_step_fallback(idx)
+	p.pitch_scale = _rng.randf_range(0.94, 1.07)
+	p.volume_db = lerpf(FOOTSTEP_WALK_DB, FOOTSTEP_SPRINT_DB, clampf(speed_frac, 0.0, 1.0)) \
+			+ _rng.randf_range(-1.5, 1.5) + MASTER_VOLUME_DB
 	p.play()
+	footsteps_played += 1
 
-func _play_landing(strength: float) -> void:
+func play_landing(strength: float = 0.5) -> void:
+	if _muted or not _ready_done:
+		return
 	var p: AudioStreamPlayer = _step_players[_step_idx % 2]
 	_step_idx += 1
-	p.stream = _landing_stream
+	var s := _stream("landing")
+	p.stream = s if s else _synth_step_fallback(0)
 	p.pitch_scale = _rng.randf_range(0.92, 1.0)
-	p.volume_db = LANDING_DB + strength * 4.0 + MASTER_VOLUME_DB
+	p.volume_db = LANDING_DB + clampf(strength, 0.0, 1.0) * 4.0 + MASTER_VOLUME_DB
 	p.play()
+	landings_played += 1
 
 # ------------------------------------------------------------ player engine
 func _read_throttle(vehicle: Node) -> float:
-	# Vehicles keep throttle as a local; reconstruct it from the same
-	# inputs they read (keys + auto/touch members) — no other file touched.
 	var t := 0.0
 	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
 		t += 1.0
@@ -311,7 +367,6 @@ func _rpm_for_speed(speed: float, kind: int) -> float:
 		if speed <= hi or g == tops.size() - 1:
 			dbg_gear = g + 1
 			var frac := clampf((speed - lo) / maxf(hi - lo, 0.1), 0.0, 1.0)
-			# Bottom of each gear sits above idle (clutch engaged).
 			var gear_floor := idle if g == 0 else idle + (redline - idle) * 0.38
 			return lerpf(gear_floor, redline * 0.96, frac)
 		lo = hi
@@ -322,6 +377,7 @@ func _update_player_engine(delta: float, state: int) -> void:
 	var speed := 0.0
 	var engine_on := true
 	var vehicle: Node = null
+	var scooter := false
 	if state == ST_ON_CAR and _hero_state:
 		var car: Node = _hero_state.get("active_car")
 		if is_instance_valid(car):
@@ -334,23 +390,24 @@ func _update_player_engine(delta: float, state: int) -> void:
 		vehicle = _bike
 		speed = absf(float(_bike.get("current_speed")))
 	elif state == ST_ON_SCOOTER and _hero_state:
-		var scooter: Node = _hero_state.get("scooter")
-		if is_instance_valid(scooter):
+		var sc: Node = _hero_state.get("scooter")
+		if is_instance_valid(sc):
 			kind = 1
-			vehicle = scooter
-			speed = absf(float(scooter.get("current_speed")))
+			scooter = true
+			vehicle = sc
+			speed = absf(float(sc.get("current_speed")))
 
 	if kind == -1 or not engine_on:
-		# Fade the synth gain to zero, keep pushing (silence) until quiet,
-		# then stop the player so it costs nothing on foot.
 		_load = move_toward(_load, 0.0, 3.0 * delta)
 		_eng_gain = move_toward(_eng_gain, 0.0, 2.5 * delta)
 		dbg_engine_db = -60.0 if _eng_gain <= 0.0001 else linear_to_db(_eng_gain)
 		if _engine_player.playing:
-			_fill_engine_buffer()
+			var fade_db := linear_to_db(maxf(_eng_gain, 0.0001))
+			_engine_player.volume_db = fade_db
+			_engine_layer.volume_db = fade_db - 6.0
 			if _eng_gain <= 0.0001:
 				_engine_player.stop()
-				_engine_playback = null
+				_engine_layer.stop()
 				_engine_active = false
 				_engine_kind = -1
 		return
@@ -360,138 +417,63 @@ func _update_player_engine(delta: float, state: int) -> void:
 		_rpm = CAR_IDLE_RPM if kind == 0 else BIKE_IDLE_RPM
 		_load = 0.0
 		_eng_gain = 0.0
-		_eng_gain_prev = 0.0
-		_lp1 = 0.0
-		_lp2 = 0.0
+		# Recorded loops load lazily on first vehicle entry (~170 KB).
+		_engine_player.stream = _stream("car_engine_idle" if kind == 0 else "bike_engine_idle")
+		_engine_layer.stream = _stream("car_drive_loop" if kind == 0 else "bike_engine_idle")
+		_engine_player.stop()
+		_engine_layer.stop()
+	if _engine_player.stream == null:
+		return
 	if not _engine_player.playing:
 		_engine_player.play()
-		_engine_playback = _engine_player.get_stream_playback()
+		_engine_layer.play()
 	_engine_active = true
 
-	_throttle_raw = _read_throttle(vehicle)
-	var throttle_pos := maxf(_throttle_raw, 0.0)
-	# Load opens fast on tip-in, closes a little slower on lift-off.
+	var throttle_pos := maxf(_read_throttle(vehicle), 0.0)
 	var load_rate := 6.0 if throttle_pos > _load else 3.5
 	_load = move_toward(_load, throttle_pos, load_rate * delta)
-
 	var idle := CAR_IDLE_RPM if kind == 0 else BIKE_IDLE_RPM
 	var redline := CAR_REDLINE_RPM if kind == 0 else BIKE_REDLINE_RPM
 	var rpm_target := _rpm_for_speed(speed, kind)
-	# Revving against the clutch at a standstill / launch flare.
 	if speed < 2.0:
 		rpm_target = maxf(rpm_target, idle + _load * (redline - idle) * 0.45)
-	# Idle lope: uneven low pulse from two incommensurate wobbles,
-	# fading out as revs rise.
-	_lope_t += delta
-	var idle_factor := clampf(1.0 - (_rpm - idle) / (idle * 1.2), 0.0, 1.0)
-	var lope := (sin(_lope_t * TAU * 6.3) + 0.6 * sin(_lope_t * TAU * 9.7 + 1.7)) / 1.6
-	rpm_target *= 1.0 + lope * 0.035 * idle_factor
-	# Rate-limited RPM: rises eagerly, falls a touch slower (no zipper).
 	var rpm_rate := 3800.0 if kind == 0 else 9000.0
 	if rpm_target < _rpm:
 		rpm_rate *= 0.65
 	_rpm = move_toward(_rpm, rpm_target, rpm_rate * delta)
 	var rpm_frac := clampf((_rpm - idle) / (redline - idle), 0.0, 1.0)
-
-	# Firing frequency: 4-cyl car / twin bike both fire twice per rev.
-	var firing_hz := _rpm / 30.0
-	# Cutoff opens with load first, revs second; slams shut off-throttle.
-	var cut_lo := CAR_CUTOFF_IDLE_HZ if kind == 0 else BIKE_CUTOFF_IDLE_HZ
-	var cut_hi := CAR_CUTOFF_FULL_HZ if kind == 0 else BIKE_CUTOFF_FULL_HZ
-	var cutoff := lerpf(cut_lo, cut_hi, clampf(_load * 0.75 + rpm_frac * 0.45, 0.0, 1.0))
 	var decel := _load < 0.05 and rpm_frac > 0.18 and speed > 3.0
-	if decel:
-		cutoff *= 0.45
 
+	var pitch_idle := CAR_PITCH_IDLE if kind == 0 else BIKE_PITCH_IDLE
+	var pitch_full := CAR_PITCH_FULL if kind == 0 else (SCOOTER_PITCH_FULL if scooter else BIKE_PITCH_FULL)
+	# Pitch follows RPM with a load lift, so tip-in is audible at once.
+	var pitch := lerpf(pitch_idle, pitch_full, pow(rpm_frac, 0.85)) * (1.0 + _load * 0.06)
 	var idle_db := CAR_IDLE_DB if kind == 0 else BIKE_IDLE_DB
-	var cruise_db := CAR_CRUISE_DB if kind == 0 else BIKE_CRUISE_DB
 	var full_db := CAR_FULL_DB if kind == 0 else BIKE_FULL_DB
-	var target_db := lerpf(idle_db, cruise_db, rpm_frac)
-	target_db = lerpf(target_db, full_db, _load * clampf(rpm_frac * 2.0, 0.25, 1.0))
+	var target_db := lerpf(idle_db, full_db, clampf(rpm_frac * 0.7 + _load * 0.45, 0.0, 1.0))
 	if decel:
 		target_db += DECEL_DUCK_DB
 	_eng_gain = move_toward(_eng_gain, db_to_linear(target_db), 1.8 * delta)
+	_engine_player.pitch_scale = pitch
+	_engine_player.volume_db = linear_to_db(maxf(_eng_gain, 0.0001)) + MASTER_VOLUME_DB
+	# Second layer: car = recorded driving/road loop fading in with speed
+	# (idle loop ducks under it); bike = same Ducati loop an octave-ish up
+	# at high RPM for rasp. Both keep the two engines clearly distinct.
+	if kind == 0:
+		var drive_frac := clampf((speed - 5.0) / 14.0, 0.0, 1.0)
+		_engine_layer.pitch_scale = lerpf(0.85, 1.35, clampf(speed / 34.0, 0.0, 1.0))
+		_engine_layer.volume_db = lerpf(-40.0, CAR_DRIVE_DB, drive_frac) + MASTER_VOLUME_DB
+		_engine_player.volume_db -= drive_frac * 5.0
+	else:
+		var rasp_frac := clampf((rpm_frac - 0.45) / 0.55, 0.0, 1.0)
+		_engine_layer.pitch_scale = pitch * 1.5
+		_engine_layer.volume_db = lerpf(-40.0, target_db - 9.0, rasp_frac) + MASTER_VOLUME_DB
 
 	dbg_rpm = _rpm
-	dbg_firing_hz = firing_hz
-	dbg_cutoff_hz = cutoff
+	dbg_firing_hz = _rpm / 30.0
 	dbg_load = _load
 	dbg_engine_db = target_db
-	_engine_time += delta
-	_fill_engine_buffer(firing_hz, cutoff, idle_factor, decel)
-
-## Generate one chunk of engine audio. Frequency / cutoff / gain are
-## linearly interpolated from the previous chunk's end values to the new
-## targets across the chunk — smooth sweeps, no stepping.
-func _fill_engine_buffer(firing_hz: float = -1.0, cutoff_hz: float = -1.0,
-		idle_factor: float = 0.0, decel: bool = false) -> void:
-	if _engine_playback == null:
-		return
-	var avail := _engine_playback.get_frames_available()
-	if avail <= 0:
-		return
-	var t0 := Time.get_ticks_usec()
-	var count := mini(avail, 1024) # bound per-frame synth cost
-	var freq_end := _eng_freq_prev if firing_hz < 0.0 else firing_hz
-	var cut_end := _eng_cutoff_prev if cutoff_hz < 0.0 else cutoff_hz
-	var frames := PackedVector2Array()
-	frames.resize(count)
-	var bike := _engine_kind == 1
-	# Oscillator blend: car deeper/smoother (more sub sine), bike raspier
-	# (more raw saw, less sub).
-	var saw_amt := 0.85 if bike else 0.62
-	var square_amt := 0.18 if bike else 0.22
-	var sub_amt := 0.30 if bike else 0.55
-	var am_depth := lerpf(0.10, 0.30, idle_factor) # exhaust pulse emphasis
-	if decel:
-		am_depth = 0.22 # burble
-	# Filter coefficient once per chunk (cutoff moves slowly frame to
-	# frame); freq/gain ramped per sample via increments. All state in
-	# locals — this loop is the only per-sample cost in the system.
-	var a := clampf(TAU * cut_end / MIX_RATE, 0.0, 1.0)
-	var inv_rate := 1.0 / float(MIX_RATE)
-	var freq := _eng_freq_prev
-	var freq_step := (freq_end - freq) / float(count)
-	var gain := _eng_gain_prev
-	var gain_step := (_eng_gain - gain) / float(count)
-	var phase := _osc_phase
-	var sub_phase := _sub_phase
-	var lp1 := _lp1
-	var lp2 := _lp2
-	var pulse_base := 1.0 - am_depth
-	for i in range(count):
-		freq += freq_step
-		gain += gain_step
-		phase += freq * inv_rate
-		if phase >= 1.0:
-			phase -= 1.0
-		sub_phase += freq * 0.5 * inv_rate
-		if sub_phase >= 1.0:
-			sub_phase -= 1.0
-		var saw := 2.0 * phase - 1.0
-		var square := 1.0 if sub_phase < 0.5 else -1.0
-		var raw := saw * saw_amt + square * square_amt \
-				+ sin(TAU * sub_phase) * sub_amt
-		# 2-pole one-pole cascade lowpass (12 dB/oct).
-		lp1 += a * (raw - lp1)
-		lp2 += a * (lp1 - lp2)
-		var pulse := pulse_base + am_depth * (1.0 - absf(saw)) # triangle
-		var v := lp2 * pulse * gain * 1.6
-		v = v / (1.0 + absf(v) * 0.6) # gentle soft-clip, no harsh peaks
-		frames[i] = Vector2(v, v)
-	_osc_phase = phase
-	_sub_phase = sub_phase
-	_lp1 = lp1
-	_lp2 = lp2
-	_eng_freq_prev = freq_end
-	_eng_cutoff_prev = cut_end
-	_eng_gain_prev = _eng_gain
-	if _engine_playback.push_buffer(frames):
-		engine_frames_pushed += count
-	var fill_ms := float(Time.get_ticks_usec() - t0) / 1000.0
-	engine_fill_ms_max = maxf(engine_fill_ms_max, fill_ms)
-	engine_fill_ms_total += fill_ms
-	engine_fill_chunks += 1
+	dbg_engine_pitch = pitch
 
 # ------------------------------------------------------------------ traffic
 func _focus_pos() -> Vector3:
@@ -521,12 +503,17 @@ func _update_traffic(delta: float) -> void:
 				e.stop()
 			_traffic_cars[i] = null
 			continue
+		if not _traffic_stream_ready:
+			# Recorded driving loop, loaded on first traffic assignment.
+			var s := _stream("car_drive_loop")
+			for em in _traffic_emitters:
+				em.stream = s if s else _synth_traffic_fallback()
+			_traffic_stream_ready = true
 		e.global_position = (car as Node3D).global_position + Vector3(0.0, 0.6, 0.0)
 		var speed := absf(float(car.get("current_speed")))
 		var frac := clampf(speed / 14.0, 0.0, 1.0)
 		var target_db := lerpf(TRAFFIC_IDLE_DB, TRAFFIC_SPEED_DB, frac) + MASTER_VOLUME_DB
-		# Narrow pitch range: a low hum that rises slightly, never a whine.
-		var target_pitch := lerpf(0.85, 1.22, clampf(speed / 18.0, 0.0, 1.0))
+		var target_pitch := lerpf(0.68, 1.05, clampf(speed / 18.0, 0.0, 1.0))
 		var k := clampf(5.0 * delta, 0.0, 1.0)
 		e.volume_db = lerpf(e.volume_db, target_db, k) if e.playing else target_db
 		e.pitch_scale = lerpf(e.pitch_scale, target_pitch, k)
@@ -554,6 +541,119 @@ func _reassign_traffic() -> void:
 	for i in range(_traffic_cars.size()):
 		_traffic_cars[i] = candidates[i][1] if i < candidates.size() else null
 
+# ------------------------------------------------------- Phase B public API
+## All Phase-B sounds load lazily on first call. `pos` = Vector3 for a
+## positional (3D) one-shot, or null for a flat (2D) one-shot.
+func _count(key: String) -> void:
+	api_calls[key] = int(api_calls.get(key, 0)) + 1
+
+func _play_one(name: String, db: float, pos, pitch: float = 1.0) -> bool:
+	if _muted or not _ready_done:
+		return false
+	var s := _stream(name)
+	if s == null:
+		return false
+	if pos is Vector3:
+		var p: AudioStreamPlayer3D = _pool_3d[_pool_3d_idx % POOL_3D_SIZE]
+		_pool_3d_idx += 1
+		p.stream = s
+		p.global_position = pos
+		p.volume_db = db + MASTER_VOLUME_DB
+		p.pitch_scale = pitch
+		p.play()
+	else:
+		var p: AudioStreamPlayer = _pool_2d[_pool_2d_idx % POOL_2D_SIZE]
+		_pool_2d_idx += 1
+		p.stream = s
+		p.volume_db = db + MASTER_VOLUME_DB
+		p.pitch_scale = pitch
+		p.play()
+	return true
+
+func play_punch(pos = null, heavy: bool = false) -> void:
+	_count("punch")
+	if heavy:
+		_play_one("punch_heavy", PUNCH_DB + 2.0, pos, _rng.randf_range(0.95, 1.05))
+	else:
+		_play_one("punch_%d" % _rng.randi_range(0, 3), PUNCH_DB, pos, _rng.randf_range(0.94, 1.08))
+
+## kind: "soft" (body fall), "metal" (car/prop hit), "crash" (vehicle).
+func play_impact(kind: String = "soft", pos = null, strength: float = 1.0) -> void:
+	_count("impact_" + kind)
+	var db := CRASH_DB if kind == "crash" else PUNCH_DB
+	db += clampf(strength, 0.0, 1.0) * 4.0 - 2.0
+	_play_one("impact_" + kind if kind != "crash" else "crash", db, pos, _rng.randf_range(0.94, 1.06))
+
+## type: "pistol" / "smg" / "rifle" / "shotgun" (recorded, CC0 library).
+func play_gunshot(type: String = "pistol", pos = null) -> void:
+	_count("gunshot_" + type)
+	var db := GUNSHOT_DB + (2.0 if type == "shotgun" else 0.0)
+	_play_one("gun_" + type, db, pos, _rng.randf_range(0.97, 1.04))
+
+## kind: "pistol" (slide cock), "clip" (magazine), "empty" (dry click).
+func play_reload(kind: String = "clip", pos = null) -> void:
+	_count("reload_" + kind)
+	if kind == "empty":
+		_play_one("empty_click", PUNCH_DB, pos)
+	else:
+		_play_one("reload_" + kind, PUNCH_DB, pos, _rng.randf_range(0.97, 1.03))
+
+func play_empty_click(pos = null) -> void:
+	play_reload("empty", pos)
+
+## Start a looping positional siren following `follow` (a Node3D, e.g. a
+## police car), or fixed at `pos` if follow is null. Returns a handle
+## for stop_siren(), or -1 if the pool is full / muted.
+func start_siren(follow: Node3D = null, pos: Vector3 = Vector3.ZERO) -> int:
+	_count("siren_start")
+	if _muted or not _ready_done:
+		return -1
+	var s := _stream("siren_wail")
+	if s == null:
+		return -1
+	for i in range(_sirens.size()):
+		if not _sirens[i]["active"]:
+			var p: AudioStreamPlayer3D = _sirens[i]["player"]
+			p.stream = s
+			p.global_position = follow.global_position + Vector3(0, 1.2, 0) if follow else pos
+			p.play()
+			_sirens[i]["follow"] = follow
+			_sirens[i]["active"] = true
+			return i
+	return -1
+
+func stop_siren(handle: int) -> void:
+	_count("siren_stop")
+	if handle >= 0 and handle < _sirens.size():
+		_sirens[handle]["player"].stop()
+		_sirens[handle]["follow"] = null
+		_sirens[handle]["active"] = false
+
+func stop_all_sirens() -> void:
+	for i in range(_sirens.size()):
+		stop_siren(i)
+
+func play_stinger(success: bool = true) -> void:
+	_count("stinger_success" if success else "stinger_fail")
+	_play_one("stinger_success" if success else "stinger_fail", STINGER_DB, null)
+
+## kind: "click" / "confirm" / "error".
+func play_ui(kind: String = "click") -> void:
+	_count("ui_" + kind)
+	_play_one("ui_" + kind, UI_DB, null)
+
+func play_horn(pos = null, long_horn: bool = false) -> void:
+	_count("horn")
+	_play_one("horn_long" if long_horn else "horn", HORN_DB, pos, _rng.randf_range(0.97, 1.03))
+
+func play_crash(pos = null, strength: float = 1.0) -> void:
+	play_impact("crash", pos, strength)
+
+## Recorded city pass-by one-shot (stereo file; positional if pos given).
+func play_passby(pos = null) -> void:
+	_count("passby")
+	_play_one("car_passby", PASSBY_DB, pos, _rng.randf_range(0.95, 1.05))
+
 # -------------------------------------------------------------------- debug
 func get_debug_state() -> Dictionary:
 	var traffic_playing := 0
@@ -563,14 +663,22 @@ func get_debug_state() -> Dictionary:
 			traffic_playing += 1
 		if _traffic_cars[i] != null:
 			traffic_assigned += 1
+	var sirens_active := 0
+	for s in _sirens:
+		if s["active"]:
+			sirens_active += 1
 	return {
 		"synth_ms": synth_ms,
+		"recorded": true,
+		"cached_streams": _cache.size(),
+		"missing_streams": _missing.keys(),
 		"ambience_playing": _ambience_player.playing if _ambience_player else false,
 		"ambience_db": _ambience_player.volume_db if _ambience_player else 0.0,
 		"footsteps_played": footsteps_played,
 		"landings_played": landings_played,
 		"engine_playing": _engine_player.playing if _engine_player else false,
-		"engine_pitch": dbg_firing_hz / 50.0, # legacy key for old harness
+		"engine_layer_playing": _engine_layer.playing if _engine_layer else false,
+		"engine_pitch": dbg_engine_pitch,
 		"engine_db": dbg_engine_db,
 		"engine_kind": _engine_kind,
 		"engine_rpm": dbg_rpm,
@@ -583,18 +691,26 @@ func get_debug_state() -> Dictionary:
 		"engine_fill_ms_avg": engine_fill_ms_total / maxf(float(engine_fill_chunks), 1.0),
 		"traffic_assigned": traffic_assigned,
 		"traffic_playing": traffic_playing,
+		"sirens_active": sirens_active,
+		"api_calls": api_calls.duplicate(),
 	}
 
-# ---------------------------------------------------------------- synthesis
-func _make_wav(samples: PackedFloat32Array, loop: bool, target_peak: float, peak: float) -> AudioStreamWAV:
-	var gain := target_peak / maxf(peak, 0.0001)
+# ------------------------------------------------- synth fallback (missing
+# recorded file only; never used when Assets/Audio/Program3 ships intact)
+const _FB_RATE: int = 22050
+var _fb_cache: Dictionary = {}
+
+func _fb_wav(samples: PackedFloat32Array, loop: bool) -> AudioStreamWAV:
+	var peak := 0.0001
+	for v in samples:
+		peak = maxf(peak, absf(v))
 	var data := PackedByteArray()
 	data.resize(samples.size() * 2)
 	for i in range(samples.size()):
-		data.encode_s16(i * 2, int(clampf(samples[i] * gain, -1.0, 1.0) * 32767.0))
+		data.encode_s16(i * 2, int(clampf(samples[i] / peak * 0.5, -1.0, 1.0) * 32767.0))
 	var wav := AudioStreamWAV.new()
 	wav.format = AudioStreamWAV.FORMAT_16_BITS
-	wav.mix_rate = MIX_RATE
+	wav.mix_rate = _FB_RATE
 	wav.stereo = false
 	wav.data = data
 	if loop:
@@ -603,119 +719,60 @@ func _make_wav(samples: PackedFloat32Array, loop: bool, target_peak: float, peak
 		wav.loop_end = samples.size()
 	return wav
 
-func _crossfade_loop(samples: PackedFloat32Array, fade_sec: float) -> void:
-	var fade := int(fade_sec * MIX_RATE)
-	var n := samples.size()
-	for i in range(fade):
-		var w := float(i) / float(fade)
-		samples[n - fade + i] = lerpf(samples[n - fade + i], samples[i], w)
-
-## Soft shoe tap: band-passed noise only (lowpass ~1.1 kHz minus slow
-## lowpass ~220 Hz), 2 ms attack, exponential decay (tau ~20 ms), 90 ms
-## total. Deliberately NO low sine thump — that was the round-1 "banging".
-func _synth_footstep(variant: int) -> AudioStreamWAV:
-	var n := int(0.09 * MIX_RATE)
+func _synth_step_fallback(variant: int) -> AudioStreamWAV:
+	var key := "step%d" % variant
+	if _fb_cache.has(key):
+		return _fb_cache[key]
+	var n := int(0.09 * _FB_RATE)
 	var out := PackedFloat32Array()
 	out.resize(n)
 	var lp_hi := 0.0
 	var lp_lo := 0.0
-	# Variants differ slightly in brightness so steps don't machine-gun.
-	var a_hi := 0.30 - 0.03 * float(variant)  # ~1.25 kHz -> ~0.9 kHz
-	var a_lo := 0.062                        # ~220 Hz highpass edge
-	var tau := 0.020 + 0.002 * float(variant % 2)
-	var peak := 0.0
 	for i in range(n):
-		var t := float(i) / MIX_RATE
+		var t := float(i) / _FB_RATE
 		var white := _rng.randf_range(-1.0, 1.0)
-		lp_hi += a_hi * (white - lp_hi)
-		lp_lo += a_lo * (white - lp_lo)
-		var band := lp_hi - lp_lo
-		var attack := clampf(t / 0.002, 0.0, 1.0)
-		var env := attack * exp(-t / tau)
-		out[i] = band * env
-		peak = maxf(peak, absf(out[i]))
-	return _make_wav(out, false, 0.45, peak)
+		lp_hi += 0.28 * (white - lp_hi)
+		lp_lo += 0.062 * (white - lp_lo)
+		out[i] = (lp_hi - lp_lo) * clampf(t / 0.002, 0.0, 1.0) * exp(-t / 0.02)
+	var wav := _fb_wav(out, false)
+	_fb_cache[key] = wav
+	return wav
 
-## Landing: same family, slightly longer/duller scuff — still no thump.
-func _synth_landing() -> AudioStreamWAV:
-	var n := int(0.13 * MIX_RATE)
-	var out := PackedFloat32Array()
-	out.resize(n)
-	var lp_hi := 0.0
-	var lp_lo := 0.0
-	var peak := 0.0
-	for i in range(n):
-		var t := float(i) / MIX_RATE
-		var white := _rng.randf_range(-1.0, 1.0)
-		lp_hi += 0.20 * (white - lp_hi)
-		lp_lo += 0.045 * (white - lp_lo)
-		var attack := clampf(t / 0.004, 0.0, 1.0)
-		out[i] = (lp_hi - lp_lo) * attack * exp(-t / 0.035)
-		peak = maxf(peak, absf(out[i]))
-	return _make_wav(out, false, 0.5, peak)
-
-func _synth_ambience() -> AudioStreamWAV:
-	var dur := 6.0
-	var n := int(dur * MIX_RATE)
+func _synth_ambience_fallback() -> AudioStreamWAV:
+	if _fb_cache.has("amb"):
+		return _fb_cache["amb"]
+	var n := int(6.0 * _FB_RATE)
 	var out := PackedFloat32Array()
 	out.resize(n)
 	var brown := 0.0
-	var peak := 0.0
-	var lp_rumble := 0.0
-	var lp_air := 0.0
+	var lp := 0.0
 	for i in range(n):
-		var t := float(i) / MIX_RATE
-		var white := _rng.randf_range(-1.0, 1.0)
-		brown = (brown + 0.02 * white) / 1.02
-		lp_rumble += 0.04 * (brown * 14.0 - lp_rumble)
-		lp_air += 0.22 * (white - lp_air)
-		var swell := 0.78 + 0.22 * sin(TAU * 2.0 * t / dur + 1.3) \
-				+ 0.10 * sin(TAU * 3.0 * t / dur + 4.0)
-		var hum := 0.030 * sin(TAU * 50.0 * t) + 0.014 * sin(TAU * 100.0 * t)
-		out[i] = (lp_rumble * 0.9 + lp_air * 0.10) * swell + hum
-		peak = maxf(peak, absf(out[i]))
-	_crossfade_loop(out, 0.6)
-	return _make_wav(out, true, 0.55, peak)
+		brown = (brown + 0.02 * _rng.randf_range(-1.0, 1.0)) / 1.02
+		lp += 0.04 * (brown * 14.0 - lp)
+		out[i] = lp
+	var fade := int(0.6 * _FB_RATE)
+	for i in range(fade):
+		var w := float(i) / float(fade)
+		out[n - fade + i] = lerpf(out[n - fade + i], out[i], w)
+	var wav := _fb_wav(out, true)
+	_fb_cache["amb"] = wav
+	return wav
 
-func _harmonic_period(f0: float, amps: Array) -> PackedFloat32Array:
-	var period := int(round(float(MIX_RATE) / f0))
-	var wave := PackedFloat32Array()
-	wave.resize(period)
-	for i in range(period):
-		var ph := TAU * float(i) / float(period)
-		var v := 0.0
-		for k in range(amps.size()):
-			v += float(amps[k]) * sin(ph * float(k + 1))
-		wave[i] = v
-	return wave
-
-## Traffic pass-by loop, round 2: lower and softer. 55 Hz harmonic stack
-## (4 harmonics, steep rolloff) + heavily low-passed road noise, then the
-## whole buffer through a 2-pole ~700 Hz lowpass. Tire hiss removed.
-func _synth_traffic_loop() -> AudioStreamWAV:
-	var dur := 2.0
-	var f0 := 55.0 # 110 whole cycles in 2 s -> seamless harmonics
-	var n := int(dur * MIX_RATE)
+func _synth_traffic_fallback() -> AudioStreamWAV:
+	if _fb_cache.has("traf"):
+		return _fb_cache["traf"]
+	var n := int(2.0 * _FB_RATE)
 	var out := PackedFloat32Array()
 	out.resize(n)
-	var wave := _harmonic_period(f0, [0.55, 0.30, 0.15, 0.07])
-	var period := wave.size()
-	var lp_road := 0.0
-	var lp1 := 0.0
-	var lp2 := 0.0
-	var peak := 0.0
-	var am_step := TAU * f0 / MIX_RATE
-	var am_phase := 0.0
+	var lp := 0.0
 	for i in range(n):
-		var white := _rng.randf_range(-1.0, 1.0)
-		lp_road += 0.05 * (white - lp_road) # deep road rumble only
-		am_phase += am_step
-		var engine := wave[i % period] * (0.88 + 0.12 * sin(am_phase))
-		var raw := engine * 0.6 + lp_road * 0.9
-		var a := TAU * 700.0 / MIX_RATE
-		lp1 += a * (raw - lp1)
-		lp2 += a * (lp1 - lp2)
-		out[i] = lp2
-		peak = maxf(peak, absf(out[i]))
-	_crossfade_loop(out, 0.4) # 22 whole 55 Hz cycles
-	return _make_wav(out, true, 0.60, peak)
+		var t := float(i) / _FB_RATE
+		lp += 0.05 * (_rng.randf_range(-1.0, 1.0) - lp)
+		out[i] = 0.4 * sin(TAU * 55.0 * t) + lp
+	var fade := int(0.4 * _FB_RATE)
+	for i in range(fade):
+		var w := float(i) / float(fade)
+		out[n - fade + i] = lerpf(out[n - fade + i], out[i], w)
+	var wav := _fb_wav(out, true)
+	_fb_cache["traf"] = wav
+	return wav

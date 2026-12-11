@@ -7,8 +7,23 @@ extends Node3D
 const InteriorMgrScript = preload("res://Scripts/CityV2/InteriorManager.gd")
 const NATHAN_PATH := "res://Assets/CityV2_Rehab/Optimized/nathan_animated_003_opt.scn"
 
-enum WeaponId { FIST, PISTOL, SMG, SHOTGUN }
-enum NpcFaction { CIVILIAN, GANG_EASTSIDE, GANG_HARBOR, POLICE }
+enum WeaponId { FIST, PISTOL, SMG, SHOTGUN, BAT }
+# GANG_FINANCIAL appended (Program 3 Phase B third territory); existing
+# values unchanged so saved/test faction indices keep their meaning.
+enum NpcFaction { CIVILIAN, GANG_EASTSIDE, GANG_HARBOR, POLICE, GANG_FINANCIAL }
+
+# Program 3 Phase B hooks: the Gameplay layer (Scripts/Gameplay/) builds
+# on this system instead of duplicating it. Signals report events;
+# attack_delegate (when set) owns attack input incl. touch buttons;
+# external_police_response / gang_aggro_external hand police spawning
+# and gang hostility rules to the Gameplay layer.
+signal wanted_changed(level: int, reason: String)
+signal player_arrested(fine: int)
+signal player_knocked_out
+signal npc_damaged(npc: Node3D, dmg: float, knocked_out: bool)
+var attack_delegate: Node = null
+var external_police_response: bool = false
+var gang_aggro_external: bool = false
 enum NpcState { PATROL, FLEE, ATTACK, KNOCKDOWN }
 
 class FactionNPC extends Node3D:
@@ -120,6 +135,7 @@ func _spawn_faction_npc(faction: int, init_state: int, pos: Vector3) -> FactionN
 		NpcFaction.POLICE: mat.albedo_color = Color(0.10, 0.22, 0.58)
 		NpcFaction.GANG_EASTSIDE: mat.albedo_color = Color(0.72, 0.14, 0.16)
 		NpcFaction.GANG_HARBOR: mat.albedo_color = Color(0.12, 0.56, 0.52)
+		NpcFaction.GANG_FINANCIAL: mat.albedo_color = Color(0.55, 0.20, 0.75)
 		_: mat.albedo_color = Color(0.55, 0.58, 0.62)
 	body.mesh = cm
 	body.material_override = mat
@@ -173,7 +189,9 @@ func add_wanted(stars: int, reason: String) -> void:
 	wanted_cooldown = 16.0
 	if wanted_level > prev:
 		InteriorMgrScript.show_feedback("WANTED (%d Stars): %s!" % [wanted_level, reason])
-		_spawn_police_response()
+		wanted_changed.emit(wanted_level, reason)
+		if not external_police_response:
+			_spawn_police_response()
 
 func _spawn_police_response() -> void:
 	if _hero == null:
@@ -190,7 +208,7 @@ func _spawn_police_response() -> void:
 		active_cops += 1
 
 func _unhandled_input(event: InputEvent) -> void:
-	if is_jailed:
+	if is_jailed or attack_delegate != null:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
@@ -241,6 +259,8 @@ func try_dodge() -> void:
 	_hero.velocity += side * 9.5
 
 func try_attack() -> bool:
+	if attack_delegate != null and attack_delegate.has_method("try_attack"):
+		return bool(attack_delegate.try_attack())
 	last_fire_result = {"fired": false, "hit": false, "weapon": weapons[current_weapon]["name"], "target_hp_after": -1.0}
 	if is_jailed or _hero == null or _fire_cd > 0.0 or _reloading:
 		return false
@@ -318,16 +338,23 @@ func _damage_npc(npc: FactionNPC, dmg: float) -> void:
 		npc.ai_state = NpcState.KNOCKDOWN
 		npc.state_timer = 10.0
 		npc_knockdowns += 1
+		if npc.skel_root:
+			npc.skel_root.visible = false
 		if npc.visual_mesh:
+			npc.visual_mesh.visible = true
 			npc.visual_mesh.rotation_degrees.x = 85.0
 			npc.visual_mesh.position.y = 0.28
-		if npc.faction == NpcFaction.GANG_EASTSIDE or npc.faction == NpcFaction.GANG_HARBOR:
+		if npc.head_mesh:
+			npc.head_mesh.visible = true
+			npc.head_mesh.position = Vector3(0.0, 0.30, -0.85)
+		if npc.faction in [NpcFaction.GANG_EASTSIDE, NpcFaction.GANG_HARBOR, NpcFaction.GANG_FINANCIAL]:
 			if _svc_mgr and "_player_cash" in _svc_mgr:
 				_svc_mgr._player_cash += 75
 				InteriorMgrScript.show_feedback("Gang Member Defeated! (+75 CR)")
 	else:
 		npc.ai_state = NpcState.ATTACK
 		_alert_nearby_allies(npc.faction, npc.global_position)
+	npc_damaged.emit(npc, dmg, npc.ai_state == NpcState.KNOCKDOWN)
 
 func _ensure_npc_skeletal_lod(npc: FactionNPC, use_skel: bool) -> void:
 	if use_skel:
@@ -444,6 +471,8 @@ func _update_npcs(delta: float) -> void:
 				if npc.visual_mesh:
 					npc.visual_mesh.rotation_degrees.x = 0.0
 					npc.visual_mesh.position.y = 0.85
+				if npc.head_mesh:
+					npc.head_mesh.position = Vector3(0.0, 1.72, 0.0)
 			continue
 
 		var d2 := npc.global_position.distance_squared_to(ppos)
@@ -459,7 +488,7 @@ func _update_npcs(delta: float) -> void:
 
 		if npc.ai_state == NpcState.PATROL:
 			# Gang territory aggro check
-			if (npc.faction == NpcFaction.GANG_EASTSIDE or npc.faction == NpcFaction.GANG_HARBOR) and d2 < 225.0:
+			if not gang_aggro_external and npc.faction in [NpcFaction.GANG_EASTSIDE, NpcFaction.GANG_HARBOR, NpcFaction.GANG_FINANCIAL] and d2 < 225.0:
 				npc.ai_state = NpcState.ATTACK
 			else:
 				var to_t := npc.patrol_target - npc.global_position
@@ -526,6 +555,7 @@ func arrest_player() -> void:
 	if _hero and "control_enabled" in _hero:
 		_hero.control_enabled = false
 	InteriorMgrScript.show_feedback("BUSTED! Serving sentence (Fine: %d CR)" % jail_fine)
+	player_arrested.emit(jail_fine)
 
 func _release_from_jail() -> void:
 	is_jailed = false
@@ -548,6 +578,7 @@ func _handle_player_knockout() -> void:
 	if _hero:
 		_hero.global_position = Vector3(-115.0, 0.5, -145.0)
 	InteriorMgrScript.show_feedback("Recovered at Downtown Medical Center!")
+	player_knocked_out.emit()
 
 func buy_weapon_or_ammo(wid: int, cost: int) -> bool:
 	if wid < 0 or wid >= weapons.size() or _svc_mgr == null:
