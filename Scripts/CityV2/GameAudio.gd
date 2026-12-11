@@ -32,7 +32,13 @@ extends Node
 # ------------------------------------------------------------------- levels
 const MUTED: bool = false
 const MASTER_VOLUME_DB: float = 0.0
-const AMBIENCE_DB: float = -16.0       # recorded crossroads bed (RMS -22 file)
+const AMBIENCE_DB: float = -16.0       # (disabled, see AMBIENCE_ENABLED)
+# Program 4 Phase E: Ashraf said the street bed sounded like annoying
+# wind and asked for a talking radio instead. The bed no longer plays
+# (traffic emitters/pass-bys/engines/footsteps stay); RadioSystem
+# (Scripts/Gameplay/RadioSystem.gd) is instantiated below.
+const AMBIENCE_ENABLED: bool = false
+const RadioSystemScript = preload("res://Scripts/Gameplay/RadioSystem.gd")
 const FOOTSTEP_WALK_DB: float = -26.0  # soft recorded shoe tap
 const FOOTSTEP_SPRINT_DB: float = -20.0
 const LANDING_DB: float = -18.0
@@ -100,6 +106,7 @@ var _missing: Dictionary = {}      # name -> true (avoid retry spam)
 var _surface: String = "concrete"
 
 var _ambience_player: AudioStreamPlayer = null
+var radio: Node = null # RadioSystem (Phase E), public for harnesses/UI
 var _step_players: Array = []
 var _step_idx: int = 0
 var _pool_2d: Array = []
@@ -146,6 +153,8 @@ var api_calls: Dictionary = {} # Phase-B API usage counters (verification)
 func setup(hero: Node, hero_state: Node, bike: Node, traffic_mgr: Node) -> void:
 	_hero = hero
 	_hero_state = hero_state
+	if radio:
+		radio.setup(hero_state)
 	_bike = bike
 	_traffic_mgr = traffic_mgr
 	_rng.seed = 20261211
@@ -158,18 +167,21 @@ func finish_startup_now() -> void:
 		return
 	var t0 := Time.get_ticks_usec()
 	_build_players()
-	# Boot residency: ambience bed + concrete steps only (~350 KB ogg).
-	var amb := _stream("city_ambience")
-	if amb:
-		_ambience_player.stream = amb
-	else:
-		_ambience_player.stream = _synth_ambience_fallback()
+	# Boot residency: concrete steps only; ambience bed disabled
+	# (Phase E) and radio clips load lazily, one at a time.
 	for i in range(STEP_SURFACES["concrete"]):
 		_stream("step_concrete_%d" % i)
+	radio = RadioSystemScript.new()
+	radio.name = "RadioSystem"
+	add_child(radio)
+	radio.setup(_hero_state)
 	synth_ms = float(Time.get_ticks_usec() - t0) / 1000.0
 	_ready_done = true
-	if not _muted:
+	if AMBIENCE_ENABLED and not _muted:
 		_ambience_player.play()
+	if not _muted:
+		# Default ON: talking station replaces the wind-like bed.
+		radio.set_station(0, false)
 	print("[GameAudio] ready recorded boot_ms=%.1f muted=%s cached=%d" % [
 		synth_ms, str(_muted), _cache.size()])
 
@@ -255,6 +267,8 @@ func set_muted(m: bool) -> void:
 	_muted = m
 	if not _ready_done:
 		return
+	if radio:
+		radio.set_muted(m)
 	if m:
 		_ambience_player.stop()
 		_engine_player.stop()
@@ -265,7 +279,7 @@ func set_muted(m: bool) -> void:
 		for s in _sirens:
 			s["player"].stop()
 			s["active"] = false
-	elif not _ambience_player.playing:
+	elif AMBIENCE_ENABLED and not _ambience_player.playing:
 		_ambience_player.play()
 
 func _process(delta: float) -> void:
@@ -587,6 +601,8 @@ func play_impact(kind: String = "soft", pos = null, strength: float = 1.0) -> vo
 ## type: "pistol" / "smg" / "rifle" / "shotgun" (recorded, CC0 library).
 func play_gunshot(type: String = "pistol", pos = null) -> void:
 	_count("gunshot_" + type)
+	if radio:
+		radio.duck(0.9)
 	var db := GUNSHOT_DB + (2.0 if type == "shotgun" else 0.0)
 	_play_one("gun_" + type, db, pos, _rng.randf_range(0.97, 1.04))
 
@@ -606,6 +622,8 @@ func play_empty_click(pos = null) -> void:
 ## for stop_siren(), or -1 if the pool is full / muted.
 func start_siren(follow: Node3D = null, pos: Vector3 = Vector3.ZERO) -> int:
 	_count("siren_start")
+	if radio:
+		radio.duck(2.5)
 	if _muted or not _ready_done:
 		return -1
 	var s := _stream("siren_wail")
@@ -654,6 +672,11 @@ func play_passby(pos = null) -> void:
 	_count("passby")
 	_play_one("car_passby", PASSBY_DB, pos, _rng.randf_range(0.95, 1.05))
 
+## Cycle radio station (off -> talk -> music -> calm -> off).
+func cycle_radio() -> void:
+	if radio:
+		radio.cycle_station()
+
 # -------------------------------------------------------------------- debug
 func get_debug_state() -> Dictionary:
 	var traffic_playing := 0
@@ -673,6 +696,8 @@ func get_debug_state() -> Dictionary:
 		"cached_streams": _cache.size(),
 		"missing_streams": _missing.keys(),
 		"ambience_playing": _ambience_player.playing if _ambience_player else false,
+		"ambience_enabled": AMBIENCE_ENABLED,
+		"radio": radio.get_debug_state() if radio else {},
 		"ambience_db": _ambience_player.volume_db if _ambience_player else 0.0,
 		"footsteps_played": footsteps_played,
 		"landings_played": landings_played,

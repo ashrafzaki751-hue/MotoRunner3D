@@ -118,6 +118,16 @@ var _car_headlight_manual := false
 var _car_l_pressed_prev := false
 var _car_headlight_last_night := false
 var _hud_prompt_timer: float = 0.0
+# Program 4 Phase A1: safe-teleport service + watchdog state.
+var teleport_service: Node = null
+# Program 4 Phase G systems (quality / pickups+side jobs / unified save).
+var settings_system: Node = null
+var pickup_system: Node = null
+var save_system: Node = null
+var _prev_focus_pos: Vector3 = Vector3.ZERO
+var _have_prev_focus: bool = false
+var _last_safe_pos: Vector3 = Vector3.ZERO
+var _safe_pos_timer: float = 0.0
 var _minimap_marker_timer: float = 0.0
 var _bike_cam_yaw: float = 0.0
 var _bike_cam_pitch: float = -0.22
@@ -228,6 +238,11 @@ func _ready() -> void:
 		_game_ui.name = "GameFlowUI"
 		hud.add_child(_game_ui)
 		_touch_controls.setup(hero, bike, hero_state, _crime_sys, _game_ui)
+		# Phase G touch audit: MobileTouchControls' own rect stayed
+		# 0x0 under the CanvasLayer, so its bottom-right button grid
+		# anchored off-screen at negative coordinates (JUMP/ATTACK/
+		# PAUSE invisible on phone). Force full-rect anchors+offsets.
+		_touch_controls.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		var is_auto_test := get_parent() != get_tree().root
 		_game_ui.setup(hero, bike, hero_state, _services_missions, _crime_sys, _atmosphere, _touch_controls, is_auto_test)
 
@@ -238,6 +253,35 @@ func _ready() -> void:
 	gameplay.name = "GameplayDirector"
 	add_child(gameplay)
 	gameplay.setup(hero, hero_state, _crime_sys, _services_missions, ped_mgr, traffic_mgr, _game_audio, hud)
+
+	# Program 4 Phase A1: every hero warp (jail release, wasted
+	# respawn, save load, mission warps) force-builds the streamer
+	# window around the destination before control returns.
+	teleport_service = preload("res://Scripts/Gameplay/TeleportService.gd").new()
+	teleport_service.name = "TeleportService"
+	add_child(teleport_service)
+	teleport_service.setup(self, hero, streamer, hud)
+	_last_safe_pos = hero.global_position
+
+	# Program 4 Phase G: Android readiness + professional ideas.
+	# Settings first (applies persisted/auto quality over GameFlowUI's
+	# render-scale-only setting), then pickups, then unified save.
+	settings_system = preload("res://Scripts/Gameplay/SettingsSystem.gd").new()
+	settings_system.name = "SettingsSystem"
+	add_child(settings_system)
+	settings_system.setup(sun, hero, traffic_mgr, ped_mgr)
+
+	pickup_system = preload("res://Scripts/Gameplay/PickupSystem.gd").new()
+	pickup_system.name = "PickupSystem"
+	add_child(pickup_system)
+	pickup_system.setup(hero, hero_state, _crime_sys, _services_missions, bike, hud)
+
+	save_system = preload("res://Scripts/Gameplay/SaveSystem.gd").new()
+	save_system.name = "SaveSystem"
+	add_child(save_system)
+	save_system.setup(hero, bike, _crime_sys, _services_missions, _game_ui)
+
+	_build_phase_g_touch_buttons(hud)
 
 func _ensure_rehab() -> void:
 	if _task17_24_rehab == null:
@@ -547,7 +591,7 @@ func _build_modern_hud() -> void:
 	hp_row.add_child(_hud_hp_bar)
 
 	_hud_mission_lbl = Label.new()
-	_hud_mission_lbl.text = "Free Ride | [M] Start Mission"
+	_hud_mission_lbl.text = "Free Ride | [M] Map"
 	_hud_mission_lbl.add_theme_font_size_override("font_size", 13)
 	_hud_mission_lbl.add_theme_color_override("font_color", Color(0.75, 0.90, 1.0))
 	vbox.add_child(_hud_mission_lbl)
@@ -559,7 +603,7 @@ func _build_modern_hud() -> void:
 	vbox.add_child(_hud_combat_lbl)
 
 	var hint := Label.new()
-	hint.text = "[F] Bike  [E] Interact  [L] Lights  [T] Time  [U] Weather"
+	hint.text = "[F] Bike [E] Interact [M] Map [R] Radio [X] Taxi [F6] Save"
 	hint.add_theme_font_size_override("font_size", 11)
 	hint.add_theme_color_override("font_color", Color(0.65, 0.72, 0.80))
 	vbox.add_child(hint)
@@ -669,6 +713,27 @@ func _process(_delta: float) -> void:
 		focus_pos = _boat.global_position
 	if focus_anchor:
 		focus_anchor.global_position = focus_pos
+	# Program 4 Phase A1 watchdog: any set-position warp by code that
+	# does not route through TeleportService (GameFlowUI save load,
+	# future mission warps) is caught here the same frame — focus
+	# jumped implausibly far, or the focus cell is not built — and the
+	# world is force-built around the destination before the hero can
+	# fall through it. Legit driving moves < 3 m/frame even at top
+	# speed, so an 80 m jump is unambiguously a teleport.
+	if _boot_done and teleport_service:
+		var jumped := _have_prev_focus and focus_pos.distance_to(_prev_focus_pos) > 80.0
+		var cell_missing := not streamer.active_cells.has(streamer.grid_data.world_to_cell(focus_pos))
+		if jumped or cell_missing:
+			teleport_service.ensure_world_around(focus_pos, jumped)
+		# Fall rescue: never leave the hero under the world.
+		_safe_pos_timer -= _delta
+		if hero and hero.is_on_floor() and _safe_pos_timer <= 0.0:
+			_safe_pos_timer = 1.0
+			_last_safe_pos = hero.global_position
+		if hero and hero.global_position.y < -8.0 and not hero.is_seated:
+			teleport_service.teleport_hero(_last_safe_pos + Vector3(0, 0.5, 0))
+	_prev_focus_pos = focus_pos
+	_have_prev_focus = true
 	streamer.update_streaming(focus_pos)
 	_coastal_stream_timer -= _delta
 	if _coastal_stream_timer <= 0.0 or _district_pending != null or _villa_pending != null:
@@ -769,10 +834,11 @@ func _process(_delta: float) -> void:
 		if bool(mi.get("active", false)):
 			_hud_mission_lbl.text = "%s (%d/%d) — %dm" % [mi["title"], mi["step"], mi["total"], mi["dist"]]
 		else:
-			_hud_mission_lbl.text = "Free Ride | %d Missions Done | [M] Next" % _services_missions.get_completed_missions()
+			_hud_mission_lbl.text = "Free Ride | %d Missions Done | [M] Map" % _services_missions.get_completed_missions()
 		if _hud_combat_lbl and _crime_sys:
 			var stars := "*".repeat(_crime_sys.wanted_level) if _crime_sys.wanted_level > 0 else "0"
-			_hud_combat_lbl.text = "HP:%d | %s | Wanted:%s" % [int(_crime_sys.player_hp), _crime_sys.get_weapon_hud_text(), stars]
+			var armor_v := int(pickup_system.call("get_armor")) if pickup_system else 0
+			_hud_combat_lbl.text = "HP:%d Armor:%d | %s | Wanted:%s" % [int(_crime_sys.player_hp), armor_v, _crime_sys.get_weapon_hud_text(), stars]
 
 	if hud_label and hero and bike and hero_state:
 		var gx_gz: Vector2i = streamer.grid_data.world_to_cell(focus_pos)
@@ -785,7 +851,7 @@ func _process(_delta: float) -> void:
 		var car_cnt: int = traffic_mgr._pool.size() if (traffic_mgr and "_pool" in traffic_mgr) else 0
 		var ped_cnt: int = ped_mgr.get_active_count() if (ped_mgr and ped_mgr.has_method("get_active_count")) else 0
 		var atm_tag := "%s %s" % [_atmosphere.get_time_string(), _atmosphere.get_weather_name()] if _atmosphere else ""
-		var msn_tag := _services_missions.get_mission_hud_text() if _services_missions else ""
+		var msn_tag := _services_missions.get_mission_hud_text().replace("[M] Mission", "[M] Map") if _services_missions else ""
 		hud_label.text = "%s | (%d,%d) | %d km/h%s | Cars:%d Peds:%d | %s | FPS:%d\n%s" % [
 			hero_state.get_state_name(),
 			gx_gz.x, gx_gz.y,
@@ -793,6 +859,19 @@ func _process(_delta: float) -> void:
 			int(Engine.get_frames_per_second()),
 			msn_tag
 		]
+
+# Phase G perf: small street decor is sub-pixel beyond ~260 m; culling
+# those whole-cell batches by visibility range cuts draw calls at the
+# far corners of the 5x5 streamer window with no visible pop at
+# gameplay distances. Larger no-cast decor gets 340 m.
+const SMALL_DECOR_NAMES := [
+	"Batch_YellowLines", "Batch_WhiteLines", "Batch_SignalGreen",
+	"Batch_SignalRed", "Batch_Benches", "Batch_MetalFurniture",
+	"Batch_CoastalBollards", "Batch_PromenadeBollards",
+	"Batch_BeachUmbrellas", "Batch_StreetCurbs", "Batch_TactilePaving",
+	"Batch_TrafficSigns", "Batch_ManholesAndDrains", "Batch_HazardCurbs",
+	"Batch_WallACUnits", "Batch_BalconyGlass"
+]
 
 func _apply_shadow_filter_to_new_cells() -> void:
 	for cell_node in streamer.get_children():
@@ -803,6 +882,59 @@ func _apply_shadow_filter_to_new_cells() -> void:
 		for ch in cell_node.get_children():
 			if ch is MeshInstance3D and NO_CAST_DECOR_NAMES.has(ch.name):
 				ch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				ch.visibility_range_end = 260.0 if SMALL_DECOR_NAMES.has(ch.name) else 340.0
+				ch.visibility_range_end_margin = 20.0
+
+## Phase G touch audit: joystick + JUMP/BRK + MOUNT/CAR + ATTACK +
+## WEAPON + RELOAD + PAUSE already exist (MobileTouchControls), radio
+## (Phase E) and map (Phase D) buttons exist. Missing was AIM (the
+## director aims on held RMB) — added here with TAXI + quality cycle,
+## in a row above the existing right-side button grid.
+func _build_phase_g_touch_buttons(hud: Node) -> void:
+	if hud == null:
+		return
+	var row := HBoxContainer.new()
+	row.name = "PhaseGTouchButtons"
+	row.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	row.offset_left = -220.0
+	row.offset_top = -404.0
+	row.offset_right = -18.0
+	row.offset_bottom = -348.0
+	row.add_theme_constant_override("separation", 8)
+	hud.add_child(row)
+	var aim := Button.new()
+	aim.name = "TouchAim"
+	aim.text = "AIM"
+	aim.custom_minimum_size = Vector2(62, 52)
+	aim.add_theme_font_size_override("font_size", 15)
+	aim.button_down.connect(func() -> void: _send_rmb(true))
+	aim.button_up.connect(func() -> void: _send_rmb(false))
+	row.add_child(aim)
+	var taxi := Button.new()
+	taxi.name = "TouchTaxi"
+	taxi.text = "TAXI"
+	taxi.custom_minimum_size = Vector2(62, 52)
+	taxi.add_theme_font_size_override("font_size", 15)
+	taxi.pressed.connect(func() -> void:
+		if pickup_system:
+			pickup_system.call("toggle_taxi"))
+	row.add_child(taxi)
+	var qual := Button.new()
+	qual.name = "TouchQuality"
+	qual.text = "جودة"
+	qual.custom_minimum_size = Vector2(62, 52)
+	qual.add_theme_font_size_override("font_size", 15)
+	qual.pressed.connect(func() -> void:
+		if settings_system:
+			settings_system.call("cycle_quality")
+			qual.text = "جودة: " + str(settings_system.call("quality_name")))
+	row.add_child(qual)
+
+func _send_rmb(pressed: bool) -> void:
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_RIGHT
+	ev.pressed = pressed
+	Input.parse_input_event(ev)
 
 func _exit_tree() -> void:
 	TrafficVehicleV4._shared_brake_mat = null

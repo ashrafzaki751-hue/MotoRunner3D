@@ -39,6 +39,7 @@ class FactionNPC extends Node3D:
 	var visual_mesh: MeshInstance3D = null
 	var head_mesh: MeshInstance3D = null
 	var hitbox: StaticBody3D = null
+	var flinch_t: float = 0.0 # Program 4: hit-reaction timer
 	var skel_root: Node3D = null
 	var anim_player: AnimationPlayer = null
 	var cur_anim: String = ""
@@ -279,11 +280,8 @@ func try_attack() -> bool:
 			_flash_timer = 0.08
 		if Global and Global.has_method("play_sfx"):
 			Global.play_sfx("crash")
-		if _hero.has_method("set_action_pose"):
-			_hero.set_action_pose("aim", 0.35)
-	else:
-		if _hero.has_method("set_action_pose"):
-			_hero.set_action_pose("punch", 0.30)
+		# Program 4: hero "aim"/"punch" action-pose overlays removed —
+		# their arm-swing sign was backwards; WeaponRig owns poses now.
 
 	_fire_cd = float(w["rate"])
 	var dmg := float(w["dmg"])
@@ -334,6 +332,7 @@ func try_attack() -> bool:
 
 func _damage_npc(npc: FactionNPC, dmg: float) -> void:
 	npc.hp -= dmg
+	npc.flinch_t = 1.0 # Program 4: visible stagger (decayed in _update_npcs)
 	if npc.hp <= 0.0:
 		npc.ai_state = NpcState.KNOCKDOWN
 		npc.state_timer = 10.0
@@ -463,6 +462,19 @@ func _update_npcs(delta: float) -> void:
 			continue
 		if npc.attack_cd > 0.0:
 			npc.attack_cd -= delta
+		if npc.flinch_t > 0.0:
+			npc.flinch_t = maxf(0.0, npc.flinch_t - delta * 4.5)
+			if npc.ai_state != NpcState.KNOCKDOWN:
+				var tilt := 16.0 * npc.flinch_t
+				if npc.visual_mesh:
+					npc.visual_mesh.rotation_degrees.z = tilt
+				if npc.skel_root:
+					npc.skel_root.rotation_degrees.z = tilt
+				if npc.flinch_t <= 0.0:
+					if npc.visual_mesh:
+						npc.visual_mesh.rotation_degrees.z = 0.0
+					if npc.skel_root:
+						npc.skel_root.rotation_degrees.z = 0.0
 		if npc.ai_state == NpcState.KNOCKDOWN:
 			npc.state_timer -= delta
 			if npc.state_timer <= 0.0:
@@ -557,14 +569,26 @@ func arrest_player() -> void:
 	InteriorMgrScript.show_feedback("BUSTED! Serving sentence (Fine: %d CR)" % jail_fine)
 	player_arrested.emit(jail_fine)
 
+## Program 4 Phase A1: NEVER set hero position directly — route every
+## warp through TeleportService so the streamer window is force-built
+## around the destination before control returns (the blue-void bug).
+func _warp_hero(dest: Vector3) -> void:
+	if _hero == null:
+		return
+	var svc := get_tree().get_first_node_in_group("teleport_service")
+	if svc and svc.has_method("teleport_hero"):
+		svc.call("teleport_hero", dest)
+	else:
+		_hero.global_position = dest
+		_hero.velocity = Vector3.ZERO
+
 func _release_from_jail() -> void:
 	is_jailed = false
 	wanted_level = 0
 	_arrest_progress = 0.0
 	player_hp = player_max_hp
 	if _hero:
-		_hero.global_position = Vector3(-115.0, 0.5, -145.0)
-		_hero.velocity = Vector3.ZERO
+		_warp_hero(Vector3(-115.0, 0.5, -145.0))
 		if "control_enabled" in _hero:
 			_hero.control_enabled = true
 	for n in _npcs:
@@ -576,7 +600,9 @@ func _handle_player_knockout() -> void:
 	player_hp = player_max_hp
 	wanted_level = 0
 	if _hero:
-		_hero.global_position = Vector3(-115.0, 0.5, -145.0)
+		_warp_hero(Vector3(-115.0, 0.5, -145.0))
+		if "control_enabled" in _hero:
+			_hero.control_enabled = true
 	InteriorMgrScript.show_feedback("Recovered at Downtown Medical Center!")
 	player_knocked_out.emit()
 
