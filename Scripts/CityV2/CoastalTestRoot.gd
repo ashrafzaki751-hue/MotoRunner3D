@@ -50,6 +50,12 @@ var _resort_villas: Node3D = null
 const _DISTRICT_CENTRE := Vector2(-350.0, -885.0)
 const _DISTRICT_PRELOAD_DIST := 950.0
 const _DISTRICT_LOAD_DIST := 620.0
+# Polish2 item4: sliced detached build starts earlier (800 m) and is
+# stepped a few ms per frame, so it is complete before the old 620 m
+# build radius with no single-frame prepare() hitch. Residency peak is
+# unchanged (same module, same free radius); nothing loads at spawn
+# (spawn is ~1,154 m from the district centre).
+const _DISTRICT_BUILD_START_DIST := 800.0
 const _DISTRICT_FREE_DIST := 900.0
 const _DISTRICT_PATHS: Array[String] = [
 	"res://Assets/CoastalDistrict/marina_optimized.tscn",
@@ -61,10 +67,18 @@ const _DISTRICT_PATHS: Array[String] = [
 const _VILLA_CENTRE := Vector2(100.0, -850.0)
 const _VILLA_PRELOAD_DIST := 800.0
 const _VILLA_LOAD_DIST := 430.0
+const _VILLA_BUILD_START_DIST := 560.0 # sliced build, done by 430 m
 const _VILLA_FREE_DIST := 760.0
 const _VILLA_PATH := "res://Assets/CoastalDistrict/villa_optimized_17_24_2.scn"
 var _district_preload_requested := false
 var _villa_preload_requested := false
+var _district_pending: Node3D = null # detached, prepare_step in flight
+var _villa_pending: Node3D = null
+# Polish2 item6 boot preloads/warm state.
+var _boot_preload_paths: Array[String] = []
+var _boot_preloads_requested := false
+var _warm_viewport: SubViewport = null
+var _warm_frames_left: int = -1 # -1 not started, >0 rendering, 0 done
 var _coastal_stream_timer: float = 0.0
 var _atmosphere: AtmosphereSystemScript = null
 var _services_missions: ServicesMissionsScript = null
@@ -223,41 +237,134 @@ func _ensure_rehab() -> void:
 		_task17_24_rehab.name = "Task17_24_ExperimentalRehab"
 		add_child(_task17_24_rehab)
 
+func _boot_preload_progress() -> float:
+	if _boot_preload_paths.is_empty():
+		return 1.0
+	var done := 0
+	for path in _boot_preload_paths:
+		if ResourceLoader.load_threaded_get_status(path) != ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			done += 1
+	return float(done) / float(_boot_preload_paths.size())
+
+func _request_boot_preloads() -> void:
+	if _boot_preloads_requested:
+		return
+	_boot_preloads_requested = true
+	# Polish2 item6 preload inventory (behind the loading screen, within
+	# the residency budget): every BuildingAssetLibrary GLB (downtown /
+	# financial first-touch), so cell builds on the first drive hit the
+	# resource cache instead of parsing a GLB mid-frame. Traffic initial
+	# slots and all ped models prebuild in their managers;
+	# audio synth runs on its worker thread. Coastal district/villas are
+	# deliberately NOT preloaded here (VRAM saga) — they threaded-preload
+	# on approach and sliced-build from 800/560 m.
+	# NOTE: building GLBs are NOT retained-preloaded: measured +~50 MB
+	# residency for the 19-model set, over the 450 MB cap. They are
+	# small Kenney GLBs already cached by the spawn neighbourhood for
+	# Financial; Downtown first-touch is spread by staged cell phases.
+	# Parse the lazy scripts now (behind loading) instead of on approach:
+	# coastal modules, interiors. Script parse only — no assets built.
+	load("res://Scripts/CityV2/CoastalDistrictModule.gd")
+	load("res://Scripts/CityV2/CoastalResortVillasModule.gd")
+	load("res://Scripts/CityV2/InteractiveInterior.gd")
+
 func _boot_progress() -> float:
-	var cells := clampf(float(streamer.active_cells.size()) / 25.0, 0.0, 1.0)
+	var cells := clampf((float(streamer.active_cells.size()) + streamer.build_job_progress()) / 25.0, 0.0, 1.0)
 	var traffic := float(traffic_mgr.startup_progress()) if traffic_mgr.has_method("startup_progress") else 1.0
 	var peds := float(ped_mgr.startup_progress()) if ped_mgr.has_method("startup_progress") else 1.0
 	var audio := 1.0 if (_game_audio == null or _game_audio.startup_ready()) else 0.0
-	return cells * 0.45 + traffic * 0.25 + peds * 0.20 + audio * 0.10
+	var preloads := _boot_preload_progress()
+	var warm := 1.0 if _warm_frames_left == 0 else 0.0
+	return cells * 0.38 + traffic * 0.20 + peds * 0.18 + audio * 0.06 + preloads * 0.10 + warm * 0.08
 
 func _boot_ready() -> bool:
 	return streamer.active_cells.size() >= 25 \
 		and (not traffic_mgr.has_method("startup_ready") or traffic_mgr.startup_ready()) \
 		and (not ped_mgr.has_method("startup_ready") or ped_mgr.startup_ready()) \
-		and (_game_audio == null or _game_audio.startup_ready())
+		and (_game_audio == null or _game_audio.startup_ready()) \
+		and _boot_preload_progress() >= 1.0 \
+		and _warm_frames_left == 0
 
-## One staged-boot step per frame: build spawn-neighbourhood cells
-## within a small time budget, report progress, reveal the menu when
-## everything is ready. Traffic/peds/audio stage themselves.
+## Polish2 item6: shader/material warm-up. Render one quad per unique
+## material already resident (spawn cells, traffic, peds, hero, bike)
+## in a tiny offscreen viewport for a few frames behind the loading
+## screen, so first-use shader compilation does not hitch gameplay.
+func _start_shader_warm() -> void:
+	if _warm_frames_left >= 0:
+		return
+	_warm_frames_left = 3
+	var mats: Dictionary = {}
+	var stack: Array[Node] = [streamer, traffic_mgr, ped_mgr, hero, bike]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is MeshInstance3D:
+			var mi := n as MeshInstance3D
+			if mi.mesh != null:
+				for si in range(mi.mesh.get_surface_count()):
+					var m: Material = mi.get_surface_override_material(si)
+					if m == null:
+						m = mi.mesh.surface_get_material(si)
+					if m != null:
+						mats[m.get_instance_id()] = m
+		for ch in n.get_children():
+			stack.append(ch)
+	_warm_viewport = SubViewport.new()
+	_warm_viewport.size = Vector2i(128, 128)
+	_warm_viewport.own_world_3d = true
+	_warm_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(_warm_viewport)
+	var cam := Camera3D.new()
+	cam.position = Vector3(0, 0, 6)
+	_warm_viewport.add_child(cam)
+	var sun_w := DirectionalLight3D.new()
+	sun_w.rotation_degrees = Vector3(-50, -30, 0)
+	_warm_viewport.add_child(sun_w)
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.4, 0.4)
+	var idx := 0
+	for id in mats.keys():
+		if idx >= 256:
+			break
+		var mi2 := MeshInstance3D.new()
+		mi2.mesh = quad
+		mi2.material_override = mats[id]
+		mi2.position = Vector3(-3.0 + float(idx % 16) * 0.4, -3.0 + float(idx / 16) * 0.4, 0)
+		_warm_viewport.add_child(mi2)
+		idx += 1
+	print("[Startup] shader warm materials=", idx)
+
+## Staged boot behind the loading screen: spawn cells (staged phases
+## within a per-frame budget), traffic/ped prebuilds (their managers),
+## audio (worker thread), threaded preloads, shader warm. Progress is
+## the real completion fraction of those stages.
 func _process_boot() -> void:
 	if _boot_done:
 		return
+	_request_boot_preloads()
 	var t0 := Time.get_ticks_usec()
 	while streamer.active_cells.size() < 25:
-		var before := streamer.active_cells.size()
 		streamer.update_streaming(hero.global_position, 1)
-		if streamer.active_cells.size() == before:
-			break
 		if float(Time.get_ticks_usec() - t0) / 1000.0 >= 10.0:
 			break
+	if streamer.active_cells.size() >= 25 and traffic_mgr.startup_ready() and ped_mgr.startup_ready():
+		_start_shader_warm()
+	if _warm_frames_left > 0:
+		_warm_frames_left -= 1
+		if _warm_frames_left == 0 and _warm_viewport != null:
+			_warm_viewport.queue_free()
+			_warm_viewport = null
 	if _game_ui:
 		var status := "Loading city..."
 		if streamer.active_cells.size() < 25:
 			status = "Building city (%d/25)..." % streamer.active_cells.size()
 		elif not traffic_mgr.startup_ready():
-			status = "Spawning traffic..."
+			status = "Preparing traffic..."
 		elif not ped_mgr.startup_ready():
 			status = "Waking pedestrians..."
+		elif _boot_preload_progress() < 1.0:
+			status = "Loading buildings..."
+		elif _warm_frames_left != 0:
+			status = "Warming shaders..."
 		_game_ui.set_loading_progress(_boot_progress(), status)
 	if _boot_ready():
 		_boot_done = true
@@ -271,6 +378,8 @@ func _process_boot() -> void:
 func finish_startup_now() -> void:
 	if _boot_done:
 		return
+	_warm_frames_left = 0
+	_boot_preload_paths.clear()
 	streamer.update_streaming(hero.global_position, 25)
 	_apply_shadow_filter_to_new_cells()
 	if traffic_mgr.has_method("finish_startup_now"):
@@ -307,10 +416,24 @@ func _update_coastal_streaming(focus_pos: Vector3) -> void:
 			_district_preload_requested = true
 			for p in _DISTRICT_PATHS:
 				ResourceLoader.load_threaded_request(p)
-		if d_district <= _DISTRICT_LOAD_DIST and _threaded_ready(_DISTRICT_PATHS, d_district, 420.0):
-			_coastal_district = load("res://Scripts/CityV2/CoastalDistrictModule.gd").new()
-			_coastal_district.name = "NewCoastalDistrict"
-			add_child(_coastal_district)
+		if _district_pending == null and d_district <= _DISTRICT_BUILD_START_DIST and _threaded_ready(_DISTRICT_PATHS, d_district, 500.0):
+			_district_pending = load("res://Scripts/CityV2/CoastalDistrictModule.gd").new()
+			_district_pending.name = "NewCoastalDistrict"
+		if _district_pending != null:
+			if d_district > _DISTRICT_FREE_DIST:
+				_district_pending.free()
+				_district_pending = null
+				_district_preload_requested = false
+			else:
+				# Detached sliced build+convert (item0 pattern); force-
+				# complete only if the player is already very close.
+				var budget := 4.0
+				if d_district <= 420.0:
+					budget = 1000000.0
+				if _district_pending.call("prepare_step", budget):
+					_coastal_district = _district_pending
+					_district_pending = null
+					add_child(_coastal_district)
 	elif d_district > _DISTRICT_FREE_DIST:
 		remove_child(_coastal_district)
 		_coastal_district.queue_free()
@@ -322,10 +445,22 @@ func _update_coastal_streaming(focus_pos: Vector3) -> void:
 		if d_villa <= _VILLA_PRELOAD_DIST and not _villa_preload_requested:
 			_villa_preload_requested = true
 			ResourceLoader.load_threaded_request(_VILLA_PATH)
-		if d_villa <= _VILLA_LOAD_DIST and _threaded_ready([_VILLA_PATH], d_villa, 320.0):
-			_resort_villas = load("res://Scripts/CityV2/CoastalResortVillasModule.gd").new()
-			_resort_villas.name = "CoastalResortVillas"
-			add_child(_resort_villas)
+		if _villa_pending == null and d_villa <= _VILLA_BUILD_START_DIST and _threaded_ready([_VILLA_PATH], d_villa, 380.0):
+			_villa_pending = load("res://Scripts/CityV2/CoastalResortVillasModule.gd").new()
+			_villa_pending.name = "CoastalResortVillas"
+		if _villa_pending != null:
+			if d_villa > _VILLA_FREE_DIST:
+				_villa_pending.free()
+				_villa_pending = null
+				_villa_preload_requested = false
+			else:
+				var budget := 4.0
+				if d_villa <= 320.0:
+					budget = 1000000.0
+				if _villa_pending.call("prepare_step", budget):
+					_resort_villas = _villa_pending
+					_villa_pending = null
+					add_child(_resort_villas)
 	elif d_villa > _VILLA_FREE_DIST:
 		remove_child(_resort_villas)
 		_resort_villas.queue_free()
@@ -528,7 +663,7 @@ func _process(_delta: float) -> void:
 		focus_anchor.global_position = focus_pos
 	streamer.update_streaming(focus_pos)
 	_coastal_stream_timer -= _delta
-	if _coastal_stream_timer <= 0.0:
+	if _coastal_stream_timer <= 0.0 or _district_pending != null or _villa_pending != null:
 		_coastal_stream_timer = 0.25
 		_update_coastal_streaming(focus_pos)
 	if streamer.total_loaded_events != _last_streamer_loaded_events:

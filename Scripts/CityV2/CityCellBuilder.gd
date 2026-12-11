@@ -528,189 +528,376 @@ func build_downtown_cell(cell: CityGridData.CellData, world_center: Vector3) -> 
 	return build_cell(cell, world_center, null)
 
 ## Main entry point for all 5 districts
+## Polish round 2 / item 4 (play hitches): cell builds are staged so
+## no single frame pays a whole cell. begin_cell_build + step_cell_build
+## run the exact same code in 5 phases (ground/roads/feature, quadrant
+## population, static curbside vehicles, batch commits x2); the cell
+## node stays DETACHED until the streamer adds it when complete.
+## build_cell() loops the phases synchronously (census/harnesses) and
+## produces byte-identical content.
+func begin_cell_build(cell: CityGridData.CellData, world_center: Vector3, grid_data: CityGridData = null) -> Dictionary:
+	return {"cell": cell, "world_center": world_center, "grid_data": grid_data, "phase": 0, "root": null, "done": false}
+
 func build_cell(cell: CityGridData.CellData, world_center: Vector3, grid_data: CityGridData = null) -> Node3D:
-	ensure_initialized()
-	var root := Node3D.new()
-	root.name = "CityV2_%d_%d_%d" % [cell.district, cell.gx, cell.gz]
-	root.position = world_center
+	var job := begin_cell_build(cell, world_center, grid_data)
+	while not step_cell_build(job):
+		pass
+	return job["root"]
 
-	# Coastal Water cell shortcut
-	if cell.is_coastal_water:
-		_build_coastal_water_cell(root)
-		return root
+## Advance one build phase. Returns true when the cell is complete.
+func step_cell_build(job: Dictionary) -> bool:
+	if job.get("done", false):
+		return true
+	var cell: CityGridData.CellData = job["cell"]
+	var world_center: Vector3 = job["world_center"]
+	var grid_data: CityGridData = job["grid_data"]
+	var phase: int = job["phase"]
+	job["phase"] = phase + 1
+	match phase:
+		0:
+			ensure_initialized()
+			var root := Node3D.new()
+			root.name = "CityV2_%d_%d_%d" % [cell.district, cell.gx, cell.gz]
+			root.position = world_center
 
-	# 1. Road floor collision + base asphalt (or grass for off-road Suburbs/Park)
-	var road_body := StaticBody3D.new()
-	road_body.name = "RoadFloorCol"
-	var floor_col := CollisionShape3D.new()
-	floor_col.shape = _floor_col_shape
-	road_body.position.y = -0.5
-	road_body.add_child(floor_col)
-	root.add_child(road_body)
+			# Coastal Water cell shortcut
+			if cell.is_coastal_water:
+				_build_coastal_water_cell(root)
+				job["done"] = true
+				job["root"] = root
+				return true
 
-	var base_ground := MeshInstance3D.new()
-	base_ground.mesh = _asphalt_plane_mesh
-	base_ground.material_override = _grass_mat if (cell.district == CityGridData.District.SUBURBS_COASTAL and cell.road_mask == 0) else _asphalt_mat
-	base_ground.position.y = -0.05
-	root.add_child(base_ground)
+			# 1. Road floor collision + base asphalt (or grass for off-road Suburbs/Park)
+			var road_body := StaticBody3D.new()
+			road_body.name = "RoadFloorCol"
+			var floor_col := CollisionShape3D.new()
+			floor_col.shape = _floor_col_shape
+			road_body.position.y = -0.5
+			road_body.add_child(floor_col)
+			root.add_child(road_body)
 
-	var quad_centers := [
-		Vector3(-29.0, 0.12, -29.0),
-		Vector3(29.0, 0.12, -29.0),
-		Vector3(-29.0, 0.12, 29.0),
-		Vector3(29.0, 0.12, 29.0)
-	]
+			var base_ground := MeshInstance3D.new()
+			base_ground.mesh = _asphalt_plane_mesh
+			base_ground.material_override = _grass_mat if (cell.district == CityGridData.District.SUBURBS_COASTAL and cell.road_mask == 0) else _asphalt_mat
+			base_ground.position.y = -0.05
+			root.add_child(base_ground)
 
-	# 2. Quadrant pads (concrete sidewalks for urban, grass lawns for suburbs/park, minimal shoulders for highway)
-	if cell.district != CityGridData.District.HIGHWAY:
-		var pad_mesh := _grass_quad_mesh if cell.district == CityGridData.District.SUBURBS_COASTAL else _sidewalk_quad_mesh
-		var pad_mat := _grass_mat if cell.district == CityGridData.District.SUBURBS_COASTAL else _sidewalk_mat
-		for qpos in quad_centers:
-			var sw := MeshInstance3D.new()
-			sw.mesh = pad_mesh
-			sw.material_override = pad_mat
-			sw.position = qpos
-			root.add_child(sw)
+			var quad_centers := [
+				Vector3(-29.0, 0.12, -29.0),
+				Vector3(29.0, 0.12, -29.0),
+				Vector3(-29.0, 0.12, 29.0),
+				Vector3(29.0, 0.12, 29.0)
+			]
 
-			var pad_body := StaticBody3D.new()
-			pad_body.name = "SidewalkPadCol"
-			pad_body.position = qpos
-			# Round 7 (P4): two-box L instead of the full 42x42 square —
-			# the 10x10 corner of the pad nearest the cell centre (the
-			# junction corner arc, where the corner planter tree stands)
-			# carries NO collision, so a vehicle that clips the corner
-			# rolls over the pad lip instead of wedging nose-first
-			# against it (playtest traps at (9,0) and (9,11)). The
-			# visual pad is unchanged; the rest of the sidewalk keeps
-			# its collision for on-foot use.
-			var psx := 1.0 if qpos.x > 0.0 else -1.0
-			var psz := 1.0 if qpos.z > 0.0 else -1.0
-			var p_col_a := CollisionShape3D.new()
-			p_col_a.shape = _pad_col_shape_a
-			p_col_a.position = Vector3(psx * 5.0, 0.0, 0.0)
-			pad_body.add_child(p_col_a)
-			var p_col_b := CollisionShape3D.new()
-			p_col_b.shape = _pad_col_shape_b
-			p_col_b.position = Vector3(-psx * 16.0, 0.0, psz * 5.0)
-			pad_body.add_child(p_col_b)
-			root.add_child(pad_body)
-	else:
-		# Highway grass/gravel shoulders outside the 16m expressway
-		for qpos in quad_centers:
-			var sh := MeshInstance3D.new()
-			sh.mesh = _grass_quad_mesh
-			sh.material_override = _grass_mat
-			sh.position = Vector3(qpos.x, 0.04, qpos.z)
-			root.add_child(sh)
+			# 2. Quadrant pads (concrete sidewalks for urban, grass lawns for suburbs/park, minimal shoulders for highway)
+			if cell.district != CityGridData.District.HIGHWAY:
+				var pad_mesh := _grass_quad_mesh if cell.district == CityGridData.District.SUBURBS_COASTAL else _sidewalk_quad_mesh
+				var pad_mat := _grass_mat if cell.district == CityGridData.District.SUBURBS_COASTAL else _sidewalk_mat
+				for qpos in quad_centers:
+					var sw := MeshInstance3D.new()
+					sw.mesh = pad_mesh
+					sw.material_override = pad_mat
+					sw.position = qpos
+					root.add_child(sw)
 
-	# 3. Per-Cell Batched SurfaceTools (1 ArrayMesh per shared material!)
-	var st_yellow := _begin_st()
-	var st_white := _begin_st()
-	var st_metal := _begin_st()
-	var st_concrete := _begin_st()
-	var st_tunnel := _begin_st()
-	var st_led := _begin_st()
-	# Prime the LED batch with a vertex colour BEFORE its first vertex
-	# (same SurfaceTool format lock as the foliage batch below): Phase-A
-	# light pools mark their vertices with POOL_MARKER_COLOR and the LED
-	# shader keys on COLOR. White = head mode = the no-colour default.
-	st_led.set_color(Color.WHITE)
-	var st_green := _begin_st()
-	var st_red := _begin_st()
-	var st_bark := _begin_st()
-	var st_leaf := _begin_st()
-	# Prime the foliage batch with a vertex colour BEFORE its first vertex.
-	# Phase-5 species tint via set_color() mid-build, but SurfaceTool locks
-	# the vertex format from the first vertex added: if a species-0 card (or
-	# a shrub tuft) lands first, the format has no ARRAY_FORMAT_COLOR and
-	# every later set_color() errors out and is dropped, so species 1-3 lose
-	# their tint. White is exactly the no-colour-array shader default, so
-	# species 0 renders bit-identically and the tints now apply everywhere.
-	st_leaf.set_color(Color.WHITE)
-	var st_palm := _begin_st()
-	var st_wood := _begin_st()
-	var st_c_red := _begin_st()
-	var st_c_blue := _begin_st()
-	var st_c_green := _begin_st()
-	var st_curb := _begin_st()
-	var st_tactile := _begin_st()
-	var st_signs := _begin_st()
-	var st_manhole := _begin_st()
-	var st_hazard := _begin_st()
-	var st_storefront := _begin_st()
-	var st_awning := _begin_st()
-	var st_roof_equip := _begin_st()
-	var st_balcony_glass := _begin_st()
-	var st_wall_ac := _begin_st()
-	var st_luxury_crown := _begin_st()
-	var st_luxury_accent := _begin_st()
-	var st_luxury_spire := _begin_st()
+					var pad_body := StaticBody3D.new()
+					pad_body.name = "SidewalkPadCol"
+					pad_body.position = qpos
+					# Round 7 (P4): two-box L instead of the full 42x42 square —
+					# the 10x10 corner of the pad nearest the cell centre (the
+					# junction corner arc, where the corner planter tree stands)
+					# carries NO collision, so a vehicle that clips the corner
+					# rolls over the pad lip instead of wedging nose-first
+					# against it (playtest traps at (9,0) and (9,11)). The
+					# visual pad is unchanged; the rest of the sidewalk keeps
+					# its collision for on-foot use.
+					var psx := 1.0 if qpos.x > 0.0 else -1.0
+					var psz := 1.0 if qpos.z > 0.0 else -1.0
+					var p_col_a := CollisionShape3D.new()
+					p_col_a.shape = _pad_col_shape_a
+					p_col_a.position = Vector3(psx * 5.0, 0.0, 0.0)
+					pad_body.add_child(p_col_a)
+					var p_col_b := CollisionShape3D.new()
+					p_col_b.shape = _pad_col_shape_b
+					p_col_b.position = Vector3(-psx * 16.0, 0.0, psz * 5.0)
+					pad_body.add_child(p_col_b)
+					root.add_child(pad_body)
+			else:
+				# Highway grass/gravel shoulders outside the 16m expressway
+				for qpos in quad_centers:
+					var sh := MeshInstance3D.new()
+					sh.mesh = _grass_quad_mesh
+					sh.material_override = _grass_mat
+					sh.position = Vector3(qpos.x, 0.04, qpos.z)
+					root.add_child(sh)
 
-	if cell.road_mask != 0:
-		_batch_road_markings(cell, st_yellow, st_white, st_metal, st_concrete, st_green, st_red, st_curb, st_tactile, st_signs, st_manhole, st_hazard)
+			# 3. Per-Cell Batched SurfaceTools (1 ArrayMesh per shared material!)
+			var st_yellow := _begin_st()
+			var st_white := _begin_st()
+			var st_metal := _begin_st()
+			var st_concrete := _begin_st()
+			var st_tunnel := _begin_st()
+			var st_led := _begin_st()
+			# Prime the LED batch with a vertex colour BEFORE its first vertex
+			# (same SurfaceTool format lock as the foliage batch below): Phase-A
+			# light pools mark their vertices with POOL_MARKER_COLOR and the LED
+			# shader keys on COLOR. White = head mode = the no-colour default.
+			st_led.set_color(Color.WHITE)
+			var st_green := _begin_st()
+			var st_red := _begin_st()
+			var st_bark := _begin_st()
+			var st_leaf := _begin_st()
+			# Prime the foliage batch with a vertex colour BEFORE its first vertex.
+			# Phase-5 species tint via set_color() mid-build, but SurfaceTool locks
+			# the vertex format from the first vertex added: if a species-0 card (or
+			# a shrub tuft) lands first, the format has no ARRAY_FORMAT_COLOR and
+			# every later set_color() errors out and is dropped, so species 1-3 lose
+			# their tint. White is exactly the no-colour-array shader default, so
+			# species 0 renders bit-identically and the tints now apply everywhere.
+			st_leaf.set_color(Color.WHITE)
+			var st_palm := _begin_st()
+			var st_wood := _begin_st()
+			var st_c_red := _begin_st()
+			var st_c_blue := _begin_st()
+			var st_c_green := _begin_st()
+			var st_curb := _begin_st()
+			var st_tactile := _begin_st()
+			var st_signs := _begin_st()
+			var st_manhole := _begin_st()
+			var st_hazard := _begin_st()
+			var st_storefront := _begin_st()
+			var st_awning := _begin_st()
+			var st_roof_equip := _begin_st()
+			var st_balcony_glass := _begin_st()
+			var st_wall_ac := _begin_st()
+			var st_luxury_crown := _begin_st()
+			var st_luxury_accent := _begin_st()
+			var st_luxury_spire := _begin_st()
 
-	# Phase 4 (Streets System): pad-level groundworks — cross-band infill
-	# ending the asphalt "dip" between the quadrant pads, plus street-edge
-	# sidewalks for Suburbs_Coastal road cells (see _p4_street_groundworks).
-	_p4_street_groundworks(root, cell, st_concrete)
+			if cell.road_mask != 0:
+				_batch_road_markings(cell, st_yellow, st_white, st_metal, st_concrete, st_green, st_red, st_curb, st_tactile, st_signs, st_manhole, st_hazard)
 
-	# Special Road Features: Bridges, Ramps, Tunnels, Roundabouts
-	match cell.feature:
-		CityGridData.RoadFeature.BRIDGE:
-			_build_bridge_feature(root, cell, st_concrete, st_metal, st_yellow, st_white)
-		CityGridData.RoadFeature.RAMP_ENTRY:
-			_build_ramp_feature(root, cell, grid_data, st_concrete, st_metal)
-		CityGridData.RoadFeature.TUNNEL:
-			_build_tunnel_feature(root, cell, st_concrete, st_tunnel, st_led)
-		CityGridData.RoadFeature.ROUNDABOUT:
-			_build_roundabout_feature(root, st_concrete, st_bark, st_palm, st_luxury_crown, st_wood, st_metal)
+			# Phase 4 (Streets System): pad-level groundworks — cross-band infill
+			# ending the asphalt "dip" between the quadrant pads, plus street-edge
+			# sidewalks for Suburbs_Coastal road cells (see _p4_street_groundworks).
+			_p4_street_groundworks(root, cell, st_concrete)
 
-	# District Quadrant Population
-	match cell.district:
-		CityGridData.District.DOWNTOWN:
-			_populate_downtown_quadrants(root, cell, quad_centers, st_metal, st_concrete, st_led, st_bark, st_leaf, st_wood, st_storefront, st_awning, st_roof_equip, st_balcony_glass, st_wall_ac)
-		CityGridData.District.FINANCIAL:
-			_populate_financial_quadrants(root, cell, quad_centers, st_metal, st_concrete, st_led, st_bark, st_leaf, st_roof_equip, st_luxury_crown, st_luxury_accent, st_luxury_spire, st_white, st_storefront, st_awning)
-		CityGridData.District.INDUSTRIAL:
-			_populate_industrial_quadrants(root, cell, quad_centers, st_metal, st_concrete, st_led, st_c_red, st_c_blue, st_c_green, st_roof_equip, st_wall_ac, st_bark, st_leaf)
-		CityGridData.District.HIGHWAY:
-			_populate_highway_corridor(root, cell, st_concrete, st_metal, st_led, st_bark, st_leaf)
-		CityGridData.District.SUBURBS_COASTAL:
-			_populate_suburbs_coastal_quadrants(root, cell, grid_data, quad_centers, st_metal, st_concrete, st_led, st_bark, st_leaf, st_palm, st_wood, st_storefront, st_awning, st_roof_equip, st_balcony_glass, st_wall_ac)
+			# Special Road Features: Bridges, Ramps, Tunnels, Roundabouts
+			match cell.feature:
+				CityGridData.RoadFeature.BRIDGE:
+					_build_bridge_feature(root, cell, st_concrete, st_metal, st_yellow, st_white)
+				CityGridData.RoadFeature.RAMP_ENTRY:
+					_build_ramp_feature(root, cell, grid_data, st_concrete, st_metal)
+				CityGridData.RoadFeature.TUNNEL:
+					_build_tunnel_feature(root, cell, st_concrete, st_tunnel, st_led)
+				CityGridData.RoadFeature.ROUNDABOUT:
+					_build_roundabout_feature(root, st_concrete, st_bark, st_palm, st_luxury_crown, st_wood, st_metal)
 
-	_populate_static_curbside_vehicles(root, cell)
+			job["root"] = root
+			job["quad_centers"] = quad_centers
+			job["st_awning"] = st_awning
+			job["st_balcony_glass"] = st_balcony_glass
+			job["st_bark"] = st_bark
+			job["st_c_blue"] = st_c_blue
+			job["st_c_green"] = st_c_green
+			job["st_c_red"] = st_c_red
+			job["st_concrete"] = st_concrete
+			job["st_curb"] = st_curb
+			job["st_green"] = st_green
+			job["st_hazard"] = st_hazard
+			job["st_leaf"] = st_leaf
+			job["st_led"] = st_led
+			job["st_luxury_accent"] = st_luxury_accent
+			job["st_luxury_crown"] = st_luxury_crown
+			job["st_luxury_spire"] = st_luxury_spire
+			job["st_manhole"] = st_manhole
+			job["st_metal"] = st_metal
+			job["st_palm"] = st_palm
+			job["st_red"] = st_red
+			job["st_roof_equip"] = st_roof_equip
+			job["st_signs"] = st_signs
+			job["st_storefront"] = st_storefront
+			job["st_tactile"] = st_tactile
+			job["st_tunnel"] = st_tunnel
+			job["st_wall_ac"] = st_wall_ac
+			job["st_white"] = st_white
+			job["st_wood"] = st_wood
+			job["st_yellow"] = st_yellow
+		1:
+			var root: Node3D = job["root"]
+			var quad_centers: Array = job["quad_centers"]
+			var st_awning: SurfaceTool = job["st_awning"]
+			var st_balcony_glass: SurfaceTool = job["st_balcony_glass"]
+			var st_bark: SurfaceTool = job["st_bark"]
+			var st_c_blue: SurfaceTool = job["st_c_blue"]
+			var st_c_green: SurfaceTool = job["st_c_green"]
+			var st_c_red: SurfaceTool = job["st_c_red"]
+			var st_concrete: SurfaceTool = job["st_concrete"]
+			var st_curb: SurfaceTool = job["st_curb"]
+			var st_green: SurfaceTool = job["st_green"]
+			var st_hazard: SurfaceTool = job["st_hazard"]
+			var st_leaf: SurfaceTool = job["st_leaf"]
+			var st_led: SurfaceTool = job["st_led"]
+			var st_luxury_accent: SurfaceTool = job["st_luxury_accent"]
+			var st_luxury_crown: SurfaceTool = job["st_luxury_crown"]
+			var st_luxury_spire: SurfaceTool = job["st_luxury_spire"]
+			var st_manhole: SurfaceTool = job["st_manhole"]
+			var st_metal: SurfaceTool = job["st_metal"]
+			var st_palm: SurfaceTool = job["st_palm"]
+			var st_red: SurfaceTool = job["st_red"]
+			var st_roof_equip: SurfaceTool = job["st_roof_equip"]
+			var st_signs: SurfaceTool = job["st_signs"]
+			var st_storefront: SurfaceTool = job["st_storefront"]
+			var st_tactile: SurfaceTool = job["st_tactile"]
+			var st_tunnel: SurfaceTool = job["st_tunnel"]
+			var st_wall_ac: SurfaceTool = job["st_wall_ac"]
+			var st_white: SurfaceTool = job["st_white"]
+			var st_wood: SurfaceTool = job["st_wood"]
+			var st_yellow: SurfaceTool = job["st_yellow"]
+			# District Quadrant Population
+			match cell.district:
+				CityGridData.District.DOWNTOWN:
+					_populate_downtown_quadrants(root, cell, quad_centers, st_metal, st_concrete, st_led, st_bark, st_leaf, st_wood, st_storefront, st_awning, st_roof_equip, st_balcony_glass, st_wall_ac)
+				CityGridData.District.FINANCIAL:
+					_populate_financial_quadrants(root, cell, quad_centers, st_metal, st_concrete, st_led, st_bark, st_leaf, st_roof_equip, st_luxury_crown, st_luxury_accent, st_luxury_spire, st_white, st_storefront, st_awning)
+				CityGridData.District.INDUSTRIAL:
+					_populate_industrial_quadrants(root, cell, quad_centers, st_metal, st_concrete, st_led, st_c_red, st_c_blue, st_c_green, st_roof_equip, st_wall_ac, st_bark, st_leaf)
+				CityGridData.District.HIGHWAY:
+					_populate_highway_corridor(root, cell, st_concrete, st_metal, st_led, st_bark, st_leaf)
+				CityGridData.District.SUBURBS_COASTAL:
+					_populate_suburbs_coastal_quadrants(root, cell, grid_data, quad_centers, st_metal, st_concrete, st_led, st_bark, st_leaf, st_palm, st_wood, st_storefront, st_awning, st_roof_equip, st_balcony_glass, st_wall_ac)
 
-	# Commit Per-Cell Batches with LOD Visibility Ranges
-	_commit_batch(root, st_yellow, _yellow_line_mat, "Batch_YellowLines", 280.0)
-	_commit_batch(root, st_white, _white_line_mat, "Batch_WhiteLines", 280.0)
-	_commit_batch(root, st_concrete, _concrete_mat, "Batch_ConcreteStructures", 450.0)
-	_commit_batch(root, st_tunnel, _tunnel_dark_mat, "Batch_TunnelInterior", 420.0)
-	_commit_batch(root, st_metal, _metal_mat, "Batch_MetalFurniture", 220.0)
-	_commit_batch(root, st_led, _lamp_led_mat, "Batch_StreetLampLEDs", 220.0)
-	_commit_batch(root, st_green, _sig_green_mat, "Batch_SignalGreen", 200.0)
-	_commit_batch(root, st_red, _sig_red_mat, "Batch_SignalRed", 200.0)
-	_commit_batch(root, st_bark, _bark_mat, "Batch_TreeTrunks", 260.0)
-	_commit_batch(root, st_leaf, _leaf_cutout_mat, "Batch_TreeFoliage", 240.0)
-	_commit_batch(root, st_palm, _palm_frond_mat, "Batch_PalmFronds", 260.0)
-	_commit_batch(root, st_wood, _wood_mat, "Batch_Benches", 190.0)
-	_commit_batch(root, st_c_red, _container_red_mat, "Batch_ContainersRed", 360.0)
-	_commit_batch(root, st_c_blue, _container_blue_mat, "Batch_ContainersBlue", 360.0)
-	_commit_batch(root, st_c_green, _container_green_mat, "Batch_ContainersGreen", 360.0)
-	_commit_batch(root, st_curb, _curb_mat, "Batch_StreetCurbs", 280.0)
-	_commit_batch(root, st_tactile, _tactile_mat, "Batch_TactilePaving", 180.0)
-	_commit_batch(root, st_signs, _traffic_sign_mat, "Batch_TrafficSigns", 220.0)
-	_commit_batch(root, st_manhole, _manhole_mat, "Batch_ManholesAndDrains", 180.0)
-	_commit_batch(root, st_hazard, _hazard_curb_mat, "Batch_HazardCurbs", 220.0)
-	_commit_batch(root, st_storefront, _storefront_mat, "Batch_Storefronts", 260.0)
-	_commit_batch(root, st_awning, _awning_mat, "Batch_Awnings", 220.0)
-	_commit_batch(root, st_roof_equip, _roof_equip_mat, "Batch_RooftopEquipment", 320.0)
-	_commit_batch(root, st_balcony_glass, _balcony_glass_mat, "Batch_BalconyGlass", 240.0)
-	_commit_batch(root, st_wall_ac, _wall_ac_mat, "Batch_WallACUnits", 180.0)
-	_commit_batch(root, st_luxury_crown, _luxury_crown_mat, "Batch_LuxuryCrown", 400.0)
-	_commit_batch(root, st_luxury_accent, _luxury_accent_mat, "Batch_LuxuryAccent", 350.0)
-	_commit_batch(root, st_luxury_spire, _luxury_spire_mat, "Batch_LuxurySpire", 500.0)
+		2:
+			var root: Node3D = job["root"]
+			var quad_centers: Array = job["quad_centers"]
+			var st_awning: SurfaceTool = job["st_awning"]
+			var st_balcony_glass: SurfaceTool = job["st_balcony_glass"]
+			var st_bark: SurfaceTool = job["st_bark"]
+			var st_c_blue: SurfaceTool = job["st_c_blue"]
+			var st_c_green: SurfaceTool = job["st_c_green"]
+			var st_c_red: SurfaceTool = job["st_c_red"]
+			var st_concrete: SurfaceTool = job["st_concrete"]
+			var st_curb: SurfaceTool = job["st_curb"]
+			var st_green: SurfaceTool = job["st_green"]
+			var st_hazard: SurfaceTool = job["st_hazard"]
+			var st_leaf: SurfaceTool = job["st_leaf"]
+			var st_led: SurfaceTool = job["st_led"]
+			var st_luxury_accent: SurfaceTool = job["st_luxury_accent"]
+			var st_luxury_crown: SurfaceTool = job["st_luxury_crown"]
+			var st_luxury_spire: SurfaceTool = job["st_luxury_spire"]
+			var st_manhole: SurfaceTool = job["st_manhole"]
+			var st_metal: SurfaceTool = job["st_metal"]
+			var st_palm: SurfaceTool = job["st_palm"]
+			var st_red: SurfaceTool = job["st_red"]
+			var st_roof_equip: SurfaceTool = job["st_roof_equip"]
+			var st_signs: SurfaceTool = job["st_signs"]
+			var st_storefront: SurfaceTool = job["st_storefront"]
+			var st_tactile: SurfaceTool = job["st_tactile"]
+			var st_tunnel: SurfaceTool = job["st_tunnel"]
+			var st_wall_ac: SurfaceTool = job["st_wall_ac"]
+			var st_white: SurfaceTool = job["st_white"]
+			var st_wood: SurfaceTool = job["st_wood"]
+			var st_yellow: SurfaceTool = job["st_yellow"]
+			job["static_rng"] = _populate_static_curbside_vehicles(root, cell, 1, null)
+		3:
+			var root: Node3D = job["root"]
+			_populate_static_curbside_vehicles(root, cell, 2, job.get("static_rng", null))
 
-	return root
+		4:
+			var root: Node3D = job["root"]
+			var quad_centers: Array = job["quad_centers"]
+			var st_awning: SurfaceTool = job["st_awning"]
+			var st_balcony_glass: SurfaceTool = job["st_balcony_glass"]
+			var st_bark: SurfaceTool = job["st_bark"]
+			var st_c_blue: SurfaceTool = job["st_c_blue"]
+			var st_c_green: SurfaceTool = job["st_c_green"]
+			var st_c_red: SurfaceTool = job["st_c_red"]
+			var st_concrete: SurfaceTool = job["st_concrete"]
+			var st_curb: SurfaceTool = job["st_curb"]
+			var st_green: SurfaceTool = job["st_green"]
+			var st_hazard: SurfaceTool = job["st_hazard"]
+			var st_leaf: SurfaceTool = job["st_leaf"]
+			var st_led: SurfaceTool = job["st_led"]
+			var st_luxury_accent: SurfaceTool = job["st_luxury_accent"]
+			var st_luxury_crown: SurfaceTool = job["st_luxury_crown"]
+			var st_luxury_spire: SurfaceTool = job["st_luxury_spire"]
+			var st_manhole: SurfaceTool = job["st_manhole"]
+			var st_metal: SurfaceTool = job["st_metal"]
+			var st_palm: SurfaceTool = job["st_palm"]
+			var st_red: SurfaceTool = job["st_red"]
+			var st_roof_equip: SurfaceTool = job["st_roof_equip"]
+			var st_signs: SurfaceTool = job["st_signs"]
+			var st_storefront: SurfaceTool = job["st_storefront"]
+			var st_tactile: SurfaceTool = job["st_tactile"]
+			var st_tunnel: SurfaceTool = job["st_tunnel"]
+			var st_wall_ac: SurfaceTool = job["st_wall_ac"]
+			var st_white: SurfaceTool = job["st_white"]
+			var st_wood: SurfaceTool = job["st_wood"]
+			var st_yellow: SurfaceTool = job["st_yellow"]
+			# Commit Per-Cell Batches with LOD Visibility Ranges (first half)
+			_commit_batch(root, st_yellow, _yellow_line_mat, "Batch_YellowLines", 280.0)
+			_commit_batch(root, st_white, _white_line_mat, "Batch_WhiteLines", 280.0)
+			_commit_batch(root, st_concrete, _concrete_mat, "Batch_ConcreteStructures", 450.0)
+			_commit_batch(root, st_tunnel, _tunnel_dark_mat, "Batch_TunnelInterior", 420.0)
+			_commit_batch(root, st_metal, _metal_mat, "Batch_MetalFurniture", 220.0)
+			_commit_batch(root, st_led, _lamp_led_mat, "Batch_StreetLampLEDs", 220.0)
+			_commit_batch(root, st_green, _sig_green_mat, "Batch_SignalGreen", 200.0)
+			_commit_batch(root, st_red, _sig_red_mat, "Batch_SignalRed", 200.0)
+			_commit_batch(root, st_bark, _bark_mat, "Batch_TreeTrunks", 260.0)
+			_commit_batch(root, st_leaf, _leaf_cutout_mat, "Batch_TreeFoliage", 240.0)
+			_commit_batch(root, st_palm, _palm_frond_mat, "Batch_PalmFronds", 260.0)
+			_commit_batch(root, st_wood, _wood_mat, "Batch_Benches", 190.0)
+			_commit_batch(root, st_c_red, _container_red_mat, "Batch_ContainersRed", 360.0)
+			_commit_batch(root, st_c_blue, _container_blue_mat, "Batch_ContainersBlue", 360.0)
+		5:
+			var root: Node3D = job["root"]
+			var quad_centers: Array = job["quad_centers"]
+			var st_awning: SurfaceTool = job["st_awning"]
+			var st_balcony_glass: SurfaceTool = job["st_balcony_glass"]
+			var st_bark: SurfaceTool = job["st_bark"]
+			var st_c_blue: SurfaceTool = job["st_c_blue"]
+			var st_c_green: SurfaceTool = job["st_c_green"]
+			var st_c_red: SurfaceTool = job["st_c_red"]
+			var st_concrete: SurfaceTool = job["st_concrete"]
+			var st_curb: SurfaceTool = job["st_curb"]
+			var st_green: SurfaceTool = job["st_green"]
+			var st_hazard: SurfaceTool = job["st_hazard"]
+			var st_leaf: SurfaceTool = job["st_leaf"]
+			var st_led: SurfaceTool = job["st_led"]
+			var st_luxury_accent: SurfaceTool = job["st_luxury_accent"]
+			var st_luxury_crown: SurfaceTool = job["st_luxury_crown"]
+			var st_luxury_spire: SurfaceTool = job["st_luxury_spire"]
+			var st_manhole: SurfaceTool = job["st_manhole"]
+			var st_metal: SurfaceTool = job["st_metal"]
+			var st_palm: SurfaceTool = job["st_palm"]
+			var st_red: SurfaceTool = job["st_red"]
+			var st_roof_equip: SurfaceTool = job["st_roof_equip"]
+			var st_signs: SurfaceTool = job["st_signs"]
+			var st_storefront: SurfaceTool = job["st_storefront"]
+			var st_tactile: SurfaceTool = job["st_tactile"]
+			var st_tunnel: SurfaceTool = job["st_tunnel"]
+			var st_wall_ac: SurfaceTool = job["st_wall_ac"]
+			var st_white: SurfaceTool = job["st_white"]
+			var st_wood: SurfaceTool = job["st_wood"]
+			var st_yellow: SurfaceTool = job["st_yellow"]
+			# Commit Per-Cell Batches (second half)
+			_commit_batch(root, st_c_green, _container_green_mat, "Batch_ContainersGreen", 360.0)
+			_commit_batch(root, st_curb, _curb_mat, "Batch_StreetCurbs", 280.0)
+			_commit_batch(root, st_tactile, _tactile_mat, "Batch_TactilePaving", 180.0)
+			_commit_batch(root, st_signs, _traffic_sign_mat, "Batch_TrafficSigns", 220.0)
+			_commit_batch(root, st_manhole, _manhole_mat, "Batch_ManholesAndDrains", 180.0)
+			_commit_batch(root, st_hazard, _hazard_curb_mat, "Batch_HazardCurbs", 220.0)
+			_commit_batch(root, st_storefront, _storefront_mat, "Batch_Storefronts", 260.0)
+			_commit_batch(root, st_awning, _awning_mat, "Batch_Awnings", 220.0)
+			_commit_batch(root, st_roof_equip, _roof_equip_mat, "Batch_RooftopEquipment", 320.0)
+			_commit_batch(root, st_balcony_glass, _balcony_glass_mat, "Batch_BalconyGlass", 240.0)
+			_commit_batch(root, st_wall_ac, _wall_ac_mat, "Batch_WallACUnits", 180.0)
+			_commit_batch(root, st_luxury_crown, _luxury_crown_mat, "Batch_LuxuryCrown", 400.0)
+			_commit_batch(root, st_luxury_accent, _luxury_accent_mat, "Batch_LuxuryAccent", 350.0)
+			_commit_batch(root, st_luxury_spire, _luxury_spire_mat, "Batch_LuxurySpire", 500.0)
+			job["done"] = true
+			return true
+	return false
 
 func _build_coastal_water_cell(root: Node3D) -> void:
 	var water := MeshInstance3D.new()
@@ -3662,17 +3849,21 @@ func _append_glass_balconies(st_glass: SurfaceTool, st_m: SurfaceTool, pos: Vect
 		_add_vertical_wall_quad_uv(st_glass, xf, bal_pos + Vector3(0.0, 0.65, depth * 0.5), width, 1.0, Rect2(0, 0, 1, 1))
 		_add_box_xf(st_m, xf, bal_pos + Vector3(0.0, 1.18, depth * 0.5), Vector3(width, 0.06, 0.06))
 
-func _populate_static_curbside_vehicles(root: Node3D, cell: CityGridData.CellData) -> void:
+## part: 0 = car+bike (compat), 1 = car only (returns rng state),
+## 2 = bike only with the rng from part 1. Polish2 item4 staging.
+func _populate_static_curbside_vehicles(root: Node3D, cell: CityGridData.CellData, part: int = 0, rng_in: RandomNumberGenerator = null) -> RandomNumberGenerator:
 	if cell.feature != CityGridData.RoadFeature.STRAIGHT or cell.district == CityGridData.District.HIGHWAY:
-		return
+		return rng_in
 	if (cell.gx + cell.gz) % 2 != 0:
-		return
+		return rng_in
 	# Skip CoastalDistrictModule reserved cells (gx=4..7, gz=0..1) so we don't duplicate
 	if cell.gx >= 4 and cell.gx <= 7 and cell.gz <= 1:
-		return
+		return rng_in
 
-	var rng := RandomNumberGenerator.new()
-	rng.seed = cell.seed_val ^ 0x5A17
+	var rng := rng_in
+	if rng == null:
+		rng = RandomNumberGenerator.new()
+		rng.seed = cell.seed_val ^ 0x5A17
 
 	var car_pool: Array[String]
 	var bike_pool: Array[String]
@@ -3696,24 +3887,27 @@ func _populate_static_curbside_vehicles(root: Node3D, cell: CityGridData.CellDat
 	var bike_pos := Vector3(-6.85, 0.0, 22.0) if is_ns else Vector3(-22.0, 0.0, -6.85)
 	var bike_yaw := 180.0 if is_ns else -90.0
 
-	var car_cat: String = car_pool[rng.randi_range(0, car_pool.size() - 1)]
-	var car_vis := FleetRegistry.build_normalized_vehicle(car_cat, false, rng, true)
-	var car_body := StaticBody3D.new()
-	car_body.name = "StaticCurbCar_" + car_cat
-	car_body.position = car_pos
-	car_body.rotation_degrees.y = car_yaw
-	car_body.add_to_group("enterable_static_cars")
-	car_body.set_meta("car_cat", car_cat)
-	car_body.set_meta("car_name", str(FleetRegistry.get_car_spec(car_cat)["name"]))
-	var ccol := CollisionShape3D.new()
-	var cbs := BoxShape3D.new()
-	cbs.size = FleetRegistry.get_car_spec(car_cat)["col"]
-	ccol.shape = cbs
-	ccol.position = Vector3(0.0, cbs.size.y * 0.5, 0.0)
-	car_body.add_child(ccol)
-	car_body.add_child(car_vis)
-	root.add_child(car_body)
+	if part != 2:
+		var car_cat: String = car_pool[rng.randi_range(0, car_pool.size() - 1)]
+		var car_vis := FleetRegistry.build_normalized_vehicle(car_cat, false, rng, true)
+		var car_body := StaticBody3D.new()
+		car_body.name = "StaticCurbCar_" + car_cat
+		car_body.position = car_pos
+		car_body.rotation_degrees.y = car_yaw
+		car_body.add_to_group("enterable_static_cars")
+		car_body.set_meta("car_cat", car_cat)
+		car_body.set_meta("car_name", str(FleetRegistry.get_car_spec(car_cat)["name"]))
+		var ccol := CollisionShape3D.new()
+		var cbs := BoxShape3D.new()
+		cbs.size = FleetRegistry.get_car_spec(car_cat)["col"]
+		ccol.shape = cbs
+		ccol.position = Vector3(0.0, cbs.size.y * 0.5, 0.0)
+		car_body.add_child(ccol)
+		car_body.add_child(car_vis)
+		root.add_child(car_body)
 
+	if part == 1:
+		return rng
 	var bike_cat: String = bike_pool[rng.randi_range(0, bike_pool.size() - 1)]
 	var bike_vis := FleetRegistry.build_normalized_vehicle(bike_cat, true, rng, false)
 	var bike_body := StaticBody3D.new()
@@ -3728,3 +3922,4 @@ func _populate_static_curbside_vehicles(root: Node3D, cell: CityGridData.CellDat
 	bike_body.add_child(bcol)
 	bike_body.add_child(bike_vis)
 	root.add_child(bike_body)
+	return rng

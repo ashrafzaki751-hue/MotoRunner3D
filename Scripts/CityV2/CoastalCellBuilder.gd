@@ -123,7 +123,49 @@ void fragment() {
 	_sand_mesh = BoxMesh.new()
 	_sand_mesh.size = Vector3(100.0, 0.6, 56.0)
 
+## Polish2 item4: staged build (see CityCellBuilder.begin_cell_build).
+## Special coastal cells (reserved/plaza/marina/beach) build in one step;
+## standard cells run the 5 base phases plus one coastal-extras phase.
+func begin_cell_build(cell: CityGridData.CellData, world_center: Vector3, grid_data: CityGridData = null) -> Dictionary:
+	var job := super.begin_cell_build(cell, world_center, grid_data)
+	job["coastal_phase"] = 0
+	return job
+
+func step_cell_build(job: Dictionary) -> bool:
+	if job.get("done", false):
+		return true
+	if int(job.get("coastal_phase", 0)) == 0:
+		var special := _build_special_cell(job["cell"], job["world_center"])
+		if special != null:
+			job["root"] = special
+			job["done"] = true
+			return true
+		job["coastal_phase"] = 1
+	if int(job["coastal_phase"]) == 1:
+		if super.step_cell_build(job):
+			job["coastal_phase"] = 2
+			job["done"] = false # base done; coastal extras still pending
+		return false
+	# coastal extras phase
+	var cell: CityGridData.CellData = job["cell"]
+	var root: Node3D = job["root"]
+	if cell.gz == 0 or cell.gx == 19:
+		_add_coastal_promenade_strip(root, cell)
+	if (cell.gx == 0 and cell.gz > 0) or (cell.gz == 19 and cell.gx < 19):
+		_add_outskirt_boundaries(root, cell)
+	if cell.gx == 19 and cell.gz == 17:
+		_add_east_road_end_turnaround(root)
+	job["done"] = true
+	return true
+
 func build_cell(cell: CityGridData.CellData, world_center: Vector3, grid_data: CityGridData = null) -> Node3D:
+	var job := begin_cell_build(cell, world_center, grid_data)
+	while not step_cell_build(job):
+		pass
+	return job["root"]
+
+## Reserved/plaza/marina/beach cells; null for standard cells.
+func _build_special_cell(cell: CityGridData.CellData, world_center: Vector3) -> Node3D:
 	ensure_coastal_initialized()
 
 	# Task 17.15.2 + 17.16: Reserve North Waterfront cells (gx in 4..7, gz in 0..1) for CoastalDistrictModule
@@ -171,23 +213,7 @@ func build_cell(cell: CityGridData.CellData, world_center: Vector3, grid_data: C
 	# Other coastal water cells: reachable sandy beach + boardwalk + shoreline transition
 	if cell.is_coastal_water:
 		return _build_reachable_beach_cell(cell, world_center)
-
-	# Build standard cell first (preserving all roads, buildings, collisions)
-	var root := super.build_cell(cell, world_center, grid_data)
-
-	# Add continuous coastal boardwalk along ALL North (gz == 0) & East (gx == 19) edge cells
-	if cell.gz == 0 or cell.gx == 19:
-		_add_coastal_promenade_strip(root, cell)
-
-	# Add natural West (gx == 0) & South (gz == 19) outskirt boundaries + safety colliders
-	if (cell.gx == 0 and cell.gz > 0) or (cell.gz == 19 and cell.gx < 19):
-		_add_outskirt_boundaries(root, cell)
-
-	# Scenic turnaround at outer East coastal road ending (19, 17)
-	if cell.gx == 19 and cell.gz == 17:
-		_add_east_road_end_turnaround(root)
-
-	return root
+	return null
 
 ## Builds a Grand Marina & Harbor cell (gx == 19, gz in 3..12) with continuous quay,
 ## walkable piers, finger docks, moored yachts, lanterns, benches & harbor landmarks.

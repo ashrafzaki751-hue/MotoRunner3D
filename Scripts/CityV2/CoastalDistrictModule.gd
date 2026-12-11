@@ -17,22 +17,102 @@ const PROPS_PATH := "res://Assets/CoastalDistrict/street_props_optimized.scn"
 const DISTRICT_WORLD_POS := Vector3(-350.0, 0.0, -885.0)
 const STREAM_VISIBILITY_DIST := 520.0
 
+var _prepared := false
+# Polish2 item4: staged prepare state (see prepare_step).
+var _stage := 0
+var _road_b := AABB()
+var _city_off := Vector3.ZERO
+var _b12_ps: PackedScene = null
+var _bldg_grp: Node3D = null
+var _conv_job: Dictionary = {}
+
+## Polish round 2 / item 0 (2,089 Vulkan errors on Ashraf's HD 620):
+## build + texture conversion happen while this module is DETACHED
+## (prepare() is called by CoastalTestRoot before add_child), so no
+## instance, material uniform set or draw ever references a texture
+## that is about to be replaced. _ready only falls back to prepare()
+## for any direct-add path.
+func prepare() -> void:
+	while not prepare_step(1000000.0):
+		pass
+
+## Polish2 item4 (hitches): build+convert in stages, one per call, while
+## DETACHED (item0 pattern preserved). Stages: marina / road+props /
+## building_12 x3 / tower+ground / hotel+vessels+glass / texture
+## conversion sliced by a millisecond budget. Returns true when done;
+## only then may the caller add_child. prepare() loops it synchronously.
+func prepare_step(budget_ms: float) -> bool:
+	if _prepared:
+		return true
+	if _stage == 0:
+		position = DISTRICT_WORLD_POS
+	if _stage < 7:
+		_build_stage(_stage)
+		_stage += 1
+		return false
+	if _conv_job.is_empty():
+		_conv_job = make_conversion_job(self)
+	if step_conversion_job(_conv_job, budget_ms):
+		_prepared = true
+		return true
+	return false
+
+func prepare_progress() -> float:
+	if _prepared:
+		return 1.0
+	var conv := 0.0
+	if not _conv_job.is_empty() and int(_conv_job.get("total", 0)) > 0:
+		conv = float(int(_conv_job["idx"])) / float(int(_conv_job["total"]))
+	return clampf((float(mini(_stage, 7)) + conv) / 8.0, 0.0, 1.0)
+
 func _ready() -> void:
-	position = DISTRICT_WORLD_POS
-	_build_module()
-	compress_embedded_textures(self)
+	if not _prepared:
+		prepare()
 
 ## VRAM round 3: the staged coastal .scn assets embed ~200 MB of
 ## uncompressed RGB8/RGBA8 ImageTextures (building_12 alone 112 MB).
-## Convert each unique one in place to S3TC (BC1/BC3; BPTC encode was
-## measured 264x slower — 700 ms/texture — a multi-second freeze)
-## after build: same ImageTexture resource, ~1/3 the device memory,
-## sequential conversion so the transient is one texture at a time.
-## Shared by the resort villas module. NPOT / tiny / already-compressed
-## textures are skipped.
+## Convert each unique one to S3TC (BC1/BC3/RGTC normals; BPTC encode
+## was measured 264x slower — 700 ms/texture — a multi-second freeze),
+## ~1/3 the device memory, sequential so the transient is one texture
+## at a time. Shared by the resort villas module. NPOT / tiny /
+## already-compressed textures are skipped.
+##
+## Polish round 2 / item 0: this used to convert IN PLACE via
+## ImageTexture.set_image() after the module had entered the tree.
+## set_image frees the texture's RenderingServer RID and recreates it
+## (the RID value is immediately reused), and get_image() keeps
+## returning the stale uncompressed image, so every later call
+## re-converted and re-freed the same textures. On Vulkan
+## (Forward Mobile) that produced the uniform_set_create /
+## compute_list_* / texture_get_data / free-invalid-ID error flood;
+## Compatibility/llvmpipe silently tolerates it. The conservative
+## path: CPU-side Image.compress on a copy, a FRESH ImageTexture,
+## assigned once to the material slot while the subtree is detached
+## and has never been drawn. The original texture is only
+## dereferenced (never mutated, never freed under a live material);
+## material slot assignment is the engine's supported invalidation
+## path. No RenderingDevice, no compute, no texture readback, main
+## thread only.
 static func compress_embedded_textures(root_node: Node) -> int:
-	var seen: Dictionary = {}
-	var converted := 0
+	var job := make_conversion_job(root_node)
+	while not step_conversion_job(job, 1000000.0):
+		pass
+	return int(job["converted"])
+
+## Polish2 item4: resumable conversion. Collect every material slot
+## first (cheap tree walk), then convert/assign a few textures per
+## step within a millisecond budget. Same replacements, same order of
+## first encounter, same detached-only rule as item0.
+static func make_conversion_job(root_node: Node) -> Dictionary:
+	var slots: Array = [
+		["albedo_texture", false],
+		["normal_texture", true],
+		["roughness_texture", false],
+		["metallic_texture", false],
+		["emission_texture", false],
+		["ao_texture", false],
+	]
+	var jobs: Array = []
 	var stack: Array[Node] = [root_node]
 	while not stack.is_empty():
 		var n: Node = stack.pop_back()
@@ -45,110 +125,128 @@ static func compress_embedded_textures(root_node: Node) -> int:
 						mat = mi.mesh.surface_get_material(s)
 					if mat is StandardMaterial3D:
 						var sm := mat as StandardMaterial3D
-						converted += _compress_tex(sm.albedo_texture, false, seen)
-						converted += _compress_tex(sm.normal_texture, true, seen)
-						converted += _compress_tex(sm.roughness_texture, false, seen)
-						converted += _compress_tex(sm.metallic_texture, false, seen)
-						converted += _compress_tex(sm.emission_texture, false, seen)
-						converted += _compress_tex(sm.ao_texture, false, seen)
+						for slot in slots:
+							var tex: Texture2D = sm.get(slot[0])
+							if tex != null:
+								jobs.append([sm, slot[0], tex, slot[1]])
 		for ch in n.get_children():
 			stack.append(ch)
-	return converted
+	return {"jobs": jobs, "idx": 0, "total": jobs.size(), "replacements": {}, "converted": 0}
 
-static func _compress_tex(tex: Texture2D, is_normal: bool, seen: Dictionary) -> int:
+static func step_conversion_job(job: Dictionary, budget_ms: float) -> bool:
+	var jobs: Array = job["jobs"]
+	var replacements: Dictionary = job["replacements"]
+	var t0 := Time.get_ticks_usec()
+	while int(job["idx"]) < jobs.size():
+		var entry: Array = jobs[int(job["idx"])]
+		job["idx"] = int(job["idx"]) + 1
+		var sm: StandardMaterial3D = entry[0]
+		var prop: String = entry[1]
+		var tex: Texture2D = entry[2]
+		var key := "%d:%s" % [tex.get_instance_id(), entry[3]]
+		if not replacements.has(key):
+			replacements[key] = _compressed_replacement(tex, entry[3])
+			if replacements[key] != null:
+				job["converted"] = int(job["converted"]) + 1
+		var fresh: Texture2D = replacements[key]
+		if fresh != null and tex != fresh:
+			sm.set(prop, fresh)
+		if float(Time.get_ticks_usec() - t0) / 1000.0 >= budget_ms:
+			break
+	return int(job["idx"]) >= jobs.size()
+
+## CPU-only conversion: duplicate the source image, S3TC-compress the
+## copy, wrap it in a brand-new ImageTexture. Returns null when the
+## texture must be kept as-is. Never touches the source texture.
+static func _compressed_replacement(tex: Texture2D, is_normal: bool) -> Texture2D:
 	if tex == null or not (tex is ImageTexture):
-		return 0
-	var id := tex.get_instance_id()
-	if seen.has(id):
-		return 0
-	seen[id] = true
+		return null
 	var img := (tex as ImageTexture).get_image()
 	if img == null:
-		return 0
+		return null
 	var fmt := img.get_format()
 	if fmt != Image.FORMAT_RGB8 and fmt != Image.FORMAT_RGBA8:
-		return 0
+		return null
 	if img.get_width() % 4 != 0 or img.get_height() % 4 != 0:
-		return 0
+		return null
 	if img.get_width() < 64 or img.get_height() < 64:
-		return 0
+		return null
 	var work := img.duplicate() as Image
 	var src := Image.COMPRESS_SOURCE_NORMAL if is_normal else Image.COMPRESS_SOURCE_GENERIC
 	if work.compress(Image.COMPRESS_S3TC, src) != OK:
-		return 0
-	(tex as ImageTexture).set_image(work)
-	return 1
+		return null
+	return ImageTexture.create_from_image(work)
 
 func update_distance_culling(focus_pos: Vector3) -> void:
 	var dist := Vector2(focus_pos.x - DISTRICT_WORLD_POS.x, focus_pos.z - DISTRICT_WORLD_POS.z).length()
 	visible = dist <= STREAM_VISIBILITY_DIST
 
-func _build_module() -> void:
-	var marina_ps: PackedScene = load(MARINA_PATH)
-	var road_ps: PackedScene = load(ROAD_PATH)
-	var b12_ps: PackedScene = load(B12_PATH)
-	var props_ps: PackedScene = load(PROPS_PATH)
+func _build_stage(stage: int) -> void:
+	if stage == 0:
+		var marina_ps: PackedScene = load(MARINA_PATH)
+		if marina_ps == null:
+			push_error("CoastalDistrictModule: Failed to load marina asset.")
+			return
 
-	if marina_ps == null or road_ps == null or b12_ps == null or props_ps == null:
-		push_error("CoastalDistrictModule: Failed to load one or more staged assets.")
-		return
+		# 1. Marina placed on North Waterfront side (-Z facing OceanHorizonV2)
+		var marina: Node3D = marina_ps.instantiate()
+		marina.name = "MarinaDistrict"
+		marina.position = Vector3(0.0, 0.0, -75.0)
+		add_child(marina)
+		_hide_marina_water(marina)
+		_sanitize_marina_colliders(marina)
+		_replace_marina_lowpoly_cars(marina)
 
-	# 1. Marina placed on North Waterfront side (-Z facing OceanHorizonV2)
-	var marina: Node3D = marina_ps.instantiate()
-	marina.name = "MarinaDistrict"
-	marina.position = Vector3(0.0, 0.0, -75.0)
-	add_child(marina)
-	_hide_marina_water(marina)
-	_sanitize_marina_colliders(marina)
-	_replace_marina_lowpoly_cars(marina)
+		var marina_b := _compute_local_aabb(marina)
+		var marina_occ := OccluderInstance3D.new()
+		marina_occ.name = "MarinaTowerOccluder"
+		var m_box := BoxOccluder3D.new()
+		m_box.size = Vector3(36.0, 82.0, 36.0)
+		marina_occ.occluder = m_box
+		marina_occ.position = Vector3(marina_b.get_center().x, 41.0, marina_b.get_center().z + 8.0)
+		marina.add_child(marina_occ)
 
-	var marina_b := _compute_local_aabb(marina)
-	var marina_occ := OccluderInstance3D.new()
-	marina_occ.name = "MarinaTowerOccluder"
-	var m_box := BoxOccluder3D.new()
-	m_box.size = Vector3(36.0, 82.0, 36.0)
-	marina_occ.occluder = m_box
-	marina_occ.position = Vector3(marina_b.get_center().x, 41.0, marina_b.get_center().z + 8.0)
-	marina.add_child(marina_occ)
+	if stage == 1:
+		# 2. Urban Road.003 + Building Base + Street Props aligned South of Marina (+Z inland)
+		var road_ps: PackedScene = load(ROAD_PATH)
+		var props_ps: PackedScene = load(PROPS_PATH)
+		_b12_ps = load(B12_PATH)
+		if road_ps == null or props_ps == null or _b12_ps == null:
+			push_error("CoastalDistrictModule: Failed to load staged assets.")
+			return
+		var road_base: Node3D = road_ps.instantiate()
+		road_base.name = "UrbanRoadAndBase"
+		_road_b = _compute_local_aabb(road_base)
+		var road_b := _road_b
+		_city_off = Vector3(
+			-road_b.get_center().x,
+			-road_b.position.y,
+			75.0
+		)
+		var city_off := _city_off
+		road_base.position = city_off
+		add_child(road_base)
 
-	# 2. Urban Road.003 + Building Base + Street Props aligned South of Marina (+Z inland)
-	var road_base: Node3D = road_ps.instantiate()
-	road_base.name = "UrbanRoadAndBase"
-	var road_b := _compute_local_aabb(road_base)
-	var city_off := Vector3(
-		-road_b.get_center().x,
-		-road_b.position.y,
-		75.0
-	)
-	road_base.position = city_off
-	add_child(road_base)
+		var props: Node3D = props_ps.instantiate()
+		props.name = "UrbanStreetProps"
+		props.position = city_off
+		add_child(props)
 
-	var props: Node3D = props_ps.instantiate()
-	props.name = "UrbanStreetProps"
-	props.position = city_off
-	add_child(props)
-
-	# 3. 3 Instanced Building 12 blocks (balanced for HD 620 alongside TrafficV4 + Pedestrians)
-	# City Program 2 / Phase D: the three blocks now form a coherent
-	# Corniche hotel row — two blocks flank the marina tower on the west
-	# and one closes the row as an east end-cap, all sharing one front
-	# line (module-local z = -30, facing the sea/promenade) instead of
-	# the old scattered spots (one sat far south of the district).
-	# Positions below are relative to bldg_grp (city_off); module-local
-	# centres: (-175, -20.6), (-118, -20.6), (128, -7.85).
-	var b12_placements := [
-		{"pos": Vector3(-155.2, 0.0, -95.6), "rot_y": 0.0, "scale": Vector3(1.0, 1.0, 1.0)},
-		{"pos": Vector3(-98.2, 0.0, -95.6), "rot_y": 0.0, "scale": Vector3(1.04, 1.10, 1.04)},
-		{"pos": Vector3(147.8, 0.0, -82.85), "rot_y": 90.0, "scale": Vector3(0.96, 0.94, 0.96)}
-	]
-	var bldg_grp := Node3D.new()
-	bldg_grp.name = "UrbanBuildings"
-	bldg_grp.position = city_off
-	add_child(bldg_grp)
-
-	for i in range(b12_placements.size()):
+	if stage >= 2 and stage <= 4:
+		# 3. Building 12 Corniche hotel row, one block per stage.
+		var b12_placements := [
+			{"pos": Vector3(-155.2, 0.0, -95.6), "rot_y": 0.0, "scale": Vector3(1.0, 1.0, 1.0)},
+			{"pos": Vector3(-98.2, 0.0, -95.6), "rot_y": 0.0, "scale": Vector3(1.04, 1.10, 1.04)},
+			{"pos": Vector3(147.8, 0.0, -82.85), "rot_y": 90.0, "scale": Vector3(0.96, 0.94, 0.96)}
+		]
+		if _bldg_grp == null:
+			_bldg_grp = Node3D.new()
+			_bldg_grp.name = "UrbanBuildings"
+			_bldg_grp.position = _city_off
+			add_child(_bldg_grp)
+		var i := stage - 2
 		var cfg: Dictionary = b12_placements[i]
-		var b_inst: Node3D = b12_ps.instantiate()
+		var b_inst: Node3D = _b12_ps.instantiate()
 		b_inst.name = "Building12_Block_%02d" % i
 		b_inst.position = cfg["pos"]
 		b_inst.rotation_degrees.y = cfg["rot_y"]
@@ -159,33 +257,35 @@ func _build_module() -> void:
 				if ab.size.length() < 24.0:
 					(ch as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 					(ch as MeshInstance3D).visibility_range_end = 85.0
-		bldg_grp.add_child(b_inst)
+		_bldg_grp.add_child(b_inst)
+		return
+	if stage == 5:
+		# 3b. City Program 2 / Phase D — SIGNATURE TOWER: one instance of
+		# the tallest tower in BuildingAssetLibrary (sky_d, ~102 m
+		# normalised — taller than the marina pack's ~86 m tower), placed
+		# at the hotel row's west anchor. NOT Atlanta (a Rehab-pack .scn
+		# placed by CityCellBuilder) and not a Financial signature. The
+		# library node already carries the Phase A night-window shader.
+		var tower_data: Dictionary = BuildingAssetLibrary.build_building_node("sky_d")
+		if not tower_data.is_empty():
+			var tower := tower_data["node"] as Node3D
+			tower.name = "WaterfrontSignatureTower"
+			tower.position = Vector3(-228.0, 0.0, -20.0)
+			add_child(tower)
 
-	# 3b. City Program 2 / Phase D — SIGNATURE TOWER: one instance of
-	# the tallest tower in BuildingAssetLibrary (sky_d, ~102 m
-	# normalised — taller than the marina pack's ~86 m tower), placed
-	# at the hotel row's west anchor. NOT Atlanta (a Rehab-pack .scn
-	# placed by CityCellBuilder) and not a Financial signature. The
-	# library node already carries the Phase A night-window shader.
-	var tower_data: Dictionary = BuildingAssetLibrary.build_building_node("sky_d")
-	if not tower_data.is_empty():
-		var tower := tower_data["node"] as Node3D
-		tower.name = "WaterfrontSignatureTower"
-		tower.position = Vector3(-228.0, 0.0, -20.0)
-		add_child(tower)
+		# 4. Seamless Drivable Ground, Road Bridge & Waterfront Promenade (flush Y = 0.0)
+		_build_drivable_ground_and_promenade(_road_b, _city_off)
 
-	# 4. Seamless Drivable Ground, Road Bridge & Waterfront Promenade (flush Y = 0.0)
-	_build_drivable_ground_and_promenade(road_b, city_off)
+	if stage == 6:
+		# 4b. City Program 2 / Phase D — hotel-row frontage dressing
+		# (terraces, entrance canopies, planters, palms, benches) and the
+		# marina fleet (batched moored vessels + two GLB yachts).
+		_build_hotel_row()
+		_build_marina_vessels()
 
-	# 4b. City Program 2 / Phase D — hotel-row frontage dressing
-	# (terraces, entrance canopies, planters, palms, benches) and the
-	# marina fleet (batched moored vessels + two GLB yachts).
-	_build_hotel_row()
-	_build_marina_vessels()
-
-	# 5. Phase A: register the staged buildings' glass materials for
-	# the night blend (see _register_district_glass).
-	_register_district_glass()
+		# 5. Phase A: register the staged buildings' glass materials for
+		# the night blend (see _register_district_glass).
+		_register_district_glass()
 
 # City Program 2 / Phase A: the staged district scenes (marina,
 # building_12, road base) are merged-batch assets whose materials have

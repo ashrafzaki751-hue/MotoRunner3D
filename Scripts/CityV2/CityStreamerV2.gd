@@ -21,9 +21,13 @@ var duplicate_blocked: int = 0
 # cells in the travel direction start building ~2 s earlier. Unload decisions
 # keep using the TRUE focus position (hysteresis unchanged), and the load
 # radius itself is unchanged — no view distance or content is reduced.
-const LOOKAHEAD_SECONDS: float = 2.0
-const LOOKAHEAD_MAX_M: float = 90.0
+const LOOKAHEAD_SECONDS: float = 3.5 # polish2 item4: staged builds need more runway
+const LOOKAHEAD_MAX_M: float = 130.0
 const LOOKAHEAD_MIN_SPEED: float = 3.0
+# Polish2 item4: one staged cell-build job at a time (detached until
+# complete), advanced ONE phase per update_streaming call during play.
+var _build_job: Dictionary = {}
+var _build_key := Vector2i(-1, -1)
 var _prev_focus_pos: Vector3 = Vector3.ZERO
 var _focus_vel: Vector3 = Vector3.ZERO
 var _last_update_msec: int = -1
@@ -97,27 +101,80 @@ func update_streaming(world_pos: Vector3, build_budget: int = -1) -> void:
 
 	missing.sort_custom(func(a, b): return a["dist_sq"] < b["dist_sq"])
 
-	var built := 0
-	var t0 := Time.get_ticks_usec()
-	for item in missing:
-		if built >= budget:
+	# Polish2 item4: staged builds. Forced budget (>=25, harnesses /
+	# finish_startup_now) completes everything synchronously as before.
+	# Otherwise advance the current job by ONE phase per call, so a heavy
+	# cell (Atlanta/downtown first-touch) spreads over ~6 frames instead
+	# of one 100-300 ms hitch. The cell enters the tree only when done.
+	if build_budget >= 25:
+		_discard_job()
+		for item in missing:
+			var k: Vector2i = item["key"]
+			if active_cells.has(k):
+				duplicate_blocked += 1
+				continue
+			var c := grid_data.get_cell(k.x, k.y)
+			if c == null:
+				continue
+			var node := cell_builder.build_cell(c, grid_data.cell_to_world_center(k.x, k.y), grid_data)
+			add_child(node)
+			active_cells[k] = node
+			total_loaded_events += 1
+		return
+	if missing.is_empty():
+		_discard_job()
+		return
+	var want: Vector2i = missing[0]["key"]
+	if _build_job.is_empty() or _build_key != want:
+		# Keep an in-progress job only if its cell is still wanted;
+		# otherwise drop it (player turned away) and start the nearest.
+		var still_wanted := false
+		for item in missing:
+			if item["key"] == _build_key:
+				still_wanted = true
+				break
+		if _build_job.is_empty() or not still_wanted:
+			_discard_job()
+			var c0 := grid_data.get_cell(want.x, want.y)
+			if c0 == null:
+				return
+			_build_job = cell_builder.begin_cell_build(c0, grid_data.cell_to_world_center(want.x, want.y), grid_data)
+			_build_key = want
+	# Step phases within a small per-frame budget (cheap phases batch,
+	# one expensive phase still bounds the frame).
+	var _t0 := Time.get_ticks_usec()
+	var _done := false
+	while not _done:
+		_done = cell_builder.step_cell_build(_build_job)
+		if float(Time.get_ticks_usec() - _t0) / 1000.0 >= 6.0:
 			break
-		if build_budget < 0 and built > 0 and ((Time.get_ticks_usec() - t0) / 1000.0) >= max_build_ms_per_frame:
-			break
-		var k: Vector2i = item["key"]
-		if active_cells.has(k):
-			duplicate_blocked += 1
-			continue
-		var c := grid_data.get_cell(k.x, k.y)
-		if c == null:
-			continue
-		var node := cell_builder.build_cell(c, grid_data.cell_to_world_center(k.x, k.y), grid_data)
-		add_child(node)
-		active_cells[k] = node
-		total_loaded_events += 1
-		built += 1
+	if _done:
+		var node: Node3D = _build_job["root"]
+		if node != null and not active_cells.has(_build_key):
+			add_child(node)
+			active_cells[_build_key] = node
+			total_loaded_events += 1
+		elif node != null:
+			node.free()
+		_build_job = {}
+		_build_key = Vector2i(-1, -1)
+
+func _discard_job() -> void:
+	if not _build_job.is_empty():
+		var node: Node3D = _build_job.get("root", null)
+		if node != null and is_instance_valid(node) and not node.is_inside_tree():
+			node.free()
+	_build_job = {}
+	_build_key = Vector2i(-1, -1)
+
+## 0..1 progress of the in-flight staged cell (boot progress bar).
+func build_job_progress() -> float:
+	if _build_job.is_empty():
+		return 1.0
+	return clampf(float(int(_build_job.get("phase", 0))) / 6.0, 0.0, 1.0)
 
 func clear_all_cells() -> void:
+	_discard_job()
 	for key in active_cells.keys():
 		var node: Node3D = active_cells[key]
 		if is_instance_valid(node):

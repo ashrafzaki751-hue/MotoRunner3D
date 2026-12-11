@@ -23,6 +23,35 @@ var _loading_overlay: ColorRect = null
 var _loading_bar: ProgressBar = null
 var _loading_lbl: Label = null
 var _loading_done: bool = false
+# Polish2 item6: professional loading screen — rotating full-bleed
+# screenshots captured from the real game (Assets/UI/LoadingScreens),
+# crossfade + slow zoom, title, real staged-boot progress, Arabic tips.
+const LOADING_SHOTS: Array = [
+	["res://Assets/UI/LoadingScreens/load_financial_atlanta.jpg", "الحي المالي — برج أتلانتا"],
+	["res://Assets/UI/LoadingScreens/load_corniche_hotels.jpg", "الكورنيش — صف الفنادق"],
+	["res://Assets/UI/LoadingScreens/load_hero_bike.jpg", "البطل والموتوسيكل"],
+	["res://Assets/UI/LoadingScreens/load_marina_yachts.jpg", "المارينا واليخوت"],
+	["res://Assets/UI/LoadingScreens/load_downtown.jpg", "وسط المدينة"],
+	["res://Assets/UI/LoadingScreens/load_promenade.jpg", "الممشى البحري"],
+]
+const LOADING_TIPS: Array[String] = [
+	"نصيحة: اضغط F لركوب الموتوسيكل، و E للتفاعل مع السيارات",
+	"نصيحة: الكورنيش والمارينا في الشمال الغربي — جرّب القيادة على البحر",
+	"نصيحة: اضغط M لبدء مهمة وكسب النقود",
+	"نصيحة: Shift للجري السريع أثناء المشي",
+	"نصيحة: زر L يشغّل أنوار السيارة",
+	"نصيحة: استكشف وسط المدينة والحي المالي والميناء",
+]
+var _load_img_a: TextureRect = null
+var _load_img_b: TextureRect = null
+var _load_caption: Label = null
+var _load_tip: Label = null
+var _load_pct: Label = null
+var _load_idx: int = 0
+var _load_timer: float = 0.0
+var _load_last_ms: int = 0
+var _load_fade: float = 1.0
+var _load_textures: Array = []
 var _pause_menu: PanelContainer
 var _settings_menu: PanelContainer
 var _shop_menu: PanelContainer
@@ -68,6 +97,36 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 
 func _process(_delta: float) -> void:
+	if _loading_overlay != null and _loading_overlay.visible and _load_textures.size() > 1:
+		var _now_ms := Time.get_ticks_msec()
+		var _wall_dt := float(_now_ms - _load_last_ms) / 1000.0 if _load_last_ms > 0 else _delta
+		_load_last_ms = _now_ms
+		_load_timer += _wall_dt
+		_delta = minf(_wall_dt, 0.25)
+		# slow zoom on the visible image
+		var zoom := 1.0 + 0.05 * clampf(_load_timer / 4.0, 0.0, 1.0)
+		for img in [_load_img_a, _load_img_b]:
+			if img != null:
+				img.pivot_offset = img.size * 0.5
+				img.scale = Vector2.ONE * zoom
+		if _load_fade < 1.0:
+			_load_fade = clampf(_load_fade + _delta / 0.8, 0.0, 1.0)
+			if _load_img_b:
+				_load_img_b.modulate.a = _load_fade
+			if _load_fade >= 1.0 and _load_img_a and _load_img_b:
+				_load_img_a.texture = _load_img_b.texture
+				_load_img_b.modulate.a = 0.0
+		elif _load_timer >= 4.0:
+			_load_timer = 0.0
+			_load_idx = (_load_idx + 1) % _load_textures.size()
+			if _load_img_b:
+				_load_img_b.texture = _load_textures[_load_idx]
+				_load_img_b.modulate.a = 0.0
+			_load_fade = 0.0
+			if _load_caption:
+				_load_caption.text = LOADING_SHOTS[_load_idx][1]
+			if _load_tip:
+				_load_tip.text = LOADING_TIPS[_load_idx % LOADING_TIPS.size()]
 	if _crime_sys and "is_jailed" in _crime_sys and _crime_sys.is_jailed:
 		_jail_overlay.visible = true
 		_jail_lbl.text = "ARRESTED / IN JAIL\nRelease in: %.1fs\nFine Paid: %d CR" % [maxf(_crime_sys.jail_timer, 0.0), _crime_sys.jail_fine]
@@ -185,37 +244,142 @@ func _add_menu_btn(parent: Node, text: String, cb: Callable) -> void:
 	b.pressed.connect(cb)
 	parent.add_child(b)
 
+func _load_shot_texture(path: String) -> Texture2D:
+	var tex: Texture2D = load(path) as Texture2D
+	if tex != null:
+		return tex
+	# Pre-import fallback (fresh checkout before the editor imports the
+	# new JPEGs): decode the file directly.
+	var img := Image.load_from_file(ProjectSettings.globalize_path(path))
+	if img != null:
+		return ImageTexture.create_from_image(img)
+	return null
+
 func _build_loading_overlay() -> void:
 	_loading_overlay = ColorRect.new()
 	_loading_overlay.name = "LoadingOverlay"
-	_loading_overlay.color = Color(0.03, 0.05, 0.09, 1.0)
+	_loading_overlay.color = Color(0.02, 0.04, 0.08, 1.0)
 	_loading_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_loading_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_loading_overlay)
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_loading_overlay.add_child(center)
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 14)
-	center.add_child(vbox)
+	_load_textures.clear()
+	for shot in LOADING_SHOTS:
+		var t := _load_shot_texture(shot[0])
+		if t != null:
+			_load_textures.append(t)
+	for which in range(2):
+		var tr := TextureRect.new()
+		tr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if not _load_textures.is_empty():
+			tr.texture = _load_textures[0]
+		_loading_overlay.add_child(tr)
+		if which == 0:
+			_load_img_a = tr
+		else:
+			_load_img_b = tr
+			tr.modulate.a = 0.0
+	# Bottom gradient scrim for legibility.
+	var grad := Gradient.new()
+	grad.set_color(0, Color(0.0, 0.0, 0.0, 0.0))
+	grad.set_color(1, Color(0.0, 0.0, 0.0, 0.82))
+	var grad_tex := GradientTexture2D.new()
+	grad_tex.gradient = grad
+	grad_tex.fill_from = Vector2(0.5, 0.0)
+	grad_tex.fill_to = Vector2(0.5, 1.0)
+	var scrim := TextureRect.new()
+	scrim.texture = grad_tex
+	scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	scrim.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	scrim.stretch_mode = TextureRect.STRETCH_SCALE
+	scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_loading_overlay.add_child(scrim)
+	var title_font: Font = null
+	if ResourceLoader.exists("res://Assets/UI/BebasNeue-Regular.ttf"):
+		title_font = load("res://Assets/UI/BebasNeue-Regular.ttf")
+	# Title block, top-left.
 	var title := Label.new()
 	title.text = "MOTO RUNNER 3D"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 34)
-	vbox.add_child(title)
+	title.position = Vector2(48, 34)
+	title.add_theme_font_size_override("font_size", 64)
+	title.add_theme_color_override("font_color", Color(1, 1, 1))
+	title.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.75))
+	title.add_theme_constant_override("shadow_offset_x", 3)
+	title.add_theme_constant_override("shadow_offset_y", 3)
+	if title_font:
+		title.add_theme_font_override("font", title_font)
+	_loading_overlay.add_child(title)
+	var subtitle := Label.new()
+	subtitle.text = "مدينة مفتوحة • مغامرات على البحر"
+	subtitle.position = Vector2(52, 108)
+	subtitle.add_theme_font_size_override("font_size", 20)
+	subtitle.add_theme_color_override("font_color", Color(0.85, 0.92, 1.0))
+	subtitle.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
+	subtitle.add_theme_constant_override("shadow_offset_x", 2)
+	subtitle.add_theme_constant_override("shadow_offset_y", 2)
+	_loading_overlay.add_child(subtitle)
+	_load_caption = Label.new()
+	_load_caption.text = LOADING_SHOTS[0][1] if not LOADING_SHOTS.is_empty() else ""
+	_load_caption.position = Vector2(52, 140)
+	_load_caption.size = Vector2(520, 30)
+	_load_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_load_caption.add_theme_font_size_override("font_size", 18)
+	_load_caption.add_theme_color_override("font_color", Color(1, 1, 1, 0.92))
+	_load_caption.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
+	_load_caption.add_theme_constant_override("shadow_offset_x", 2)
+	_load_caption.add_theme_constant_override("shadow_offset_y", 2)
+	_loading_overlay.add_child(_load_caption)
+	# Bottom block: tip, status + percent, progress bar (centred column).
+	var bottom := VBoxContainer.new()
+	bottom.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	bottom.offset_left = 190
+	bottom.offset_right = -190
+	bottom.offset_top = -150
+	bottom.offset_bottom = -36
+	bottom.add_theme_constant_override("separation", 8)
+	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_loading_overlay.add_child(bottom)
+	_load_tip = Label.new()
+	_load_tip.text = LOADING_TIPS[0]
+	_load_tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_load_tip.add_theme_font_size_override("font_size", 17)
+	_load_tip.add_theme_color_override("font_color", Color(1.0, 0.90, 0.55))
+	_load_tip.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
+	_load_tip.add_theme_constant_override("shadow_offset_x", 2)
+	_load_tip.add_theme_constant_override("shadow_offset_y", 2)
+	bottom.add_child(_load_tip)
+	var status_row := HBoxContainer.new()
+	status_row.add_theme_constant_override("separation", 12)
+	bottom.add_child(status_row)
 	_loading_lbl = Label.new()
 	_loading_lbl.text = "Loading city..."
-	_loading_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_loading_lbl.add_theme_font_size_override("font_size", 16)
-	vbox.add_child(_loading_lbl)
+	_loading_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_loading_lbl.add_theme_font_size_override("font_size", 17)
+	_loading_lbl.add_theme_color_override("font_color", Color(0.92, 0.96, 1.0))
+	status_row.add_child(_loading_lbl)
+	_load_pct = Label.new()
+	_load_pct.text = "0%"
+	_load_pct.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_load_pct.add_theme_font_size_override("font_size", 17)
+	_load_pct.add_theme_color_override("font_color", Color(0.92, 0.96, 1.0))
+	status_row.add_child(_load_pct)
 	_loading_bar = ProgressBar.new()
-	_loading_bar.custom_minimum_size = Vector2(420, 22)
+	_loading_bar.custom_minimum_size = Vector2(0, 14)
 	_loading_bar.min_value = 0.0
 	_loading_bar.max_value = 100.0
 	_loading_bar.value = 0.0
-	_loading_bar.show_percentage = true
-	vbox.add_child(_loading_bar)
+	_loading_bar.show_percentage = false
+	var bar_bg := StyleBoxFlat.new()
+	bar_bg.bg_color = Color(1, 1, 1, 0.22)
+	bar_bg.set_corner_radius_all(7)
+	var bar_fill := StyleBoxFlat.new()
+	bar_fill.bg_color = Color(0.15, 0.65, 1.0, 1.0)
+	bar_fill.set_corner_radius_all(7)
+	_loading_bar.add_theme_stylebox_override("background", bar_bg)
+	_loading_bar.add_theme_stylebox_override("fill", bar_fill)
+	bottom.add_child(_loading_bar)
 
 func show_loading() -> void:
 	game_started = false
@@ -238,6 +402,8 @@ func show_loading() -> void:
 func set_loading_progress(frac: float, status: String) -> void:
 	if _loading_bar:
 		_loading_bar.value = clampf(frac, 0.0, 1.0) * 100.0
+	if _load_pct:
+		_load_pct.text = "%d%%" % int(round(clampf(frac, 0.0, 1.0) * 100.0))
 	if _loading_lbl and status != "":
 		_loading_lbl.text = status
 
@@ -245,8 +411,14 @@ func finish_loading() -> void:
 	if _loading_done:
 		return
 	_loading_done = true
+	# Polish2 item6: release the loading screenshots (~22 MB of textures)
+	# so menu/spawn residency stays inside the 450 MB cap.
+	_load_textures.clear()
 	if _loading_overlay:
-		_loading_overlay.visible = false
+		_loading_overlay.queue_free()
+		_loading_overlay = null
+		_load_img_a = null
+		_load_img_b = null
 	if not game_started:
 		show_main_menu()
 

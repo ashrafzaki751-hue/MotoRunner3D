@@ -35,11 +35,11 @@ func _init() -> void:
 	model_scale = 1.0
 
 func _ready() -> void:
-	# Polish items 3+4: walk 2.5 (partial tilt) / jog 4.3 (default
-	# full input) / sprint 7.0; jump/gravity from base class defaults.
-	walk_speed = 2.5
-	jog_speed = 4.3
-	run_speed = 7.0
+	# Polish2 item1: walk 3.0 (partial tilt) / jog 5.8 (default full
+	# input) / sprint 8.8; jump/gravity from base class defaults.
+	walk_speed = 3.0
+	jog_speed = 5.8
+	run_speed = 8.8
 	turn_speed = 18.0
 	control_enabled = true
 	is_seated = false
