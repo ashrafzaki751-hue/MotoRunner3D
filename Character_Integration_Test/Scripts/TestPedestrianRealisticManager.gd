@@ -34,6 +34,13 @@ var _pool: PoolWrapper = PoolWrapper.new()
 var _rng := RandomNumberGenerator.new()
 var _slice_index: int = 0
 var _spawn_cooldown: float = 0.0
+# Polish item 1: initial ped activations staged over the first frames
+# behind the loading overlay (was: up to ~8 skinned model builds inside
+# _ready). Same spawn logic/RNG order, one attempt per frame; the
+# normal FPS-gated ramp takes over once boot completes.
+var _boot_done: bool = false
+var _boot_fails: int = 0
+const _BOOT_TARGET: int = 8 # what the old synchronous loop reached at spawn
 
 var total_spawns: int = 0
 var total_recycles: int = 0
@@ -91,6 +98,17 @@ class RealisticPedAgent extends Node3D:
 	var _pending_opt_tex: bool = false
 	var _pending_is_nathan: bool = false
 
+	# Polish item 1 (slow start): per-model caches shared by all agents.
+	# _measure_local_aabb iterates EVERY vertex of the skinned model and
+	# _downscale_tex copies the whole image via get_image() — both were
+	# repeated for every agent built from the same 3 models, at startup
+	# and on every later first activation. The AABB is a property of the
+	# model, and the texture downscale mutates the shared texture once;
+	# caching both is result-identical.
+	static var _aabb_cache: Dictionary = {} # model path -> AABB
+	static var _tex_done: Dictionary = {} # "rid:max_dim" -> true
+	var _model_path: String = ""
+
 	func defer_model(path: String, opt_tex: bool, is_nathan: bool = false) -> void:
 		_pending_model_path = path
 		_pending_opt_tex = opt_tex
@@ -99,6 +117,7 @@ class RealisticPedAgent extends Node3D:
 	func _build_pending_model() -> void:
 		if _pending_model_path == "":
 			return
+		_model_path = _pending_model_path
 		var packed: PackedScene = load(_pending_model_path)
 		var opt := _pending_opt_tex
 		var nathan := _pending_is_nathan
@@ -110,14 +129,14 @@ class RealisticPedAgent extends Node3D:
 			return
 		var inst := packed.instantiate()
 		if is_nathan:
-			var ab := _measure_local_aabb(inst)
+			var ab := _cached_aabb(inst)
 			var s := 1.80 / maxf(ab.size.y, 0.001)
 			inst.scale = Vector3.ONE * s
 			inst.rotation_degrees.y = 180.0
 			var c := ab.get_center() * s
 			inst.position = Vector3(-c.x, -ab.position.y * s, -c.z)
 		else:
-			var ab2 := _measure_local_aabb(inst)
+			var ab2 := _cached_aabb(inst)
 			if ab2.size.y > 2.4 or (ab2.size.y > 0.05 and ab2.size.y < 1.2):
 				var s2 := 1.80 / maxf(ab2.size.y, 0.001)
 				inst.scale = Vector3.ONE * s2
@@ -171,6 +190,14 @@ class RealisticPedAgent extends Node3D:
 			for ch in n.get_children():
 				stack.append(ch)
 
+	func _cached_aabb(inst: Node3D) -> AABB:
+		if _model_path != "" and _aabb_cache.has(_model_path):
+			return _aabb_cache[_model_path]
+		var ab := _measure_local_aabb(inst)
+		if _model_path != "":
+			_aabb_cache[_model_path] = ab
+		return ab
+
 	func _measure_local_aabb(root: Node3D) -> AABB:
 		var box := AABB()
 		var first := true
@@ -216,6 +243,10 @@ class RealisticPedAgent extends Node3D:
 
 	func _downscale_tex(tex: Texture2D, max_sz: int) -> void:
 		if tex is ImageTexture:
+			var key := "%d:%d" % [tex.get_rid().get_id(), max_sz]
+			if _tex_done.has(key):
+				return
+			_tex_done[key] = true
 			var img: Image = tex.get_image()
 			if img and (img.get_width() > max_sz or img.get_height() > max_sz):
 				var w := mini(img.get_width(), max_sz)
@@ -432,7 +463,40 @@ func _ready() -> void:
 		ped.deactivate()
 		_pool.items.append(ped)
 
-	set_active_target(active_ped_target)
+	# Polish item 1: do not activate synchronously; _process_boot ramps
+	# to the same initial count over the first frames.
+	_boot_done = false
+	_boot_fails = 0
+
+## Polish item 1: one initial spawn attempt per frame. Mirrors the old
+## synchronous loop's stopping rule (it broke on the first failed
+## attempt after reaching its count); a few consecutive failures also
+## end boot so a sparse spawn area can never stall the loading screen.
+func _process_boot() -> void:
+	if get_active_count() >= mini(_BOOT_TARGET, active_ped_target):
+		_boot_done = true
+		return
+	var ppos := _focus_anchor.global_position if is_instance_valid(_focus_anchor) else (_bike.global_position if is_instance_valid(_bike) else Vector3(-350, 0, -350))
+	if _try_spawn_near(ppos):
+		_boot_fails = 0
+	else:
+		_boot_fails += 1
+		if _boot_fails >= 3:
+			_boot_done = true
+
+func startup_ready() -> bool:
+	return _boot_done
+
+func startup_progress() -> float:
+	return clampf(float(get_active_count()) / float(maxi(mini(_BOOT_TARGET, active_ped_target), 1)), 0.0, 1.0)
+
+## Synchronous completion (auto-test harnesses / Start pressed early).
+func finish_startup_now() -> void:
+	var guard := 0
+	while not _boot_done and guard < 40:
+		guard += 1
+		_process_boot()
+	_boot_done = true
 
 func set_active_target(target_count: int) -> void:
 	active_ped_target = clampi(target_count, 1, MAX_REALISTIC_PEDS)
@@ -445,6 +509,8 @@ func set_active_target(target_count: int) -> void:
 			break
 
 func _process(delta: float) -> void:
+	if not _boot_done:
+		_process_boot()
 	if _streamer and "grid_data" in _streamer and _streamer.grid_data and _grid != _streamer.grid_data:
 		_grid = _streamer.grid_data
 	var ppos := _focus_anchor.global_position if is_instance_valid(_focus_anchor) else (_bike.global_position if is_instance_valid(_bike) else Vector3(-350, 0, -350))
@@ -466,6 +532,8 @@ func _process(delta: float) -> void:
 			_pool.items[i].step_ai(slice_dt, _grid, _rng, vehicles, ppos)
 
 	_spawn_cooldown -= delta
+	if not _boot_done:
+		return # boot ramp owns spawning until the initial count is reached
 	var fps := Engine.get_frames_per_second()
 	var dist_cap := MAX_REALISTIC_PEDS
 	if is_instance_valid(_grid):
