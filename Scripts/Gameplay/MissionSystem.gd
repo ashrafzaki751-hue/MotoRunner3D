@@ -5,13 +5,26 @@ extends Node3D
 ## spawn, Arabic objectives, timers, money rewards into the same cash,
 ## and complete/fail states with stinger sounds via the director's
 ## defensive GameAudio call. One active mission at a time; [B] abandons.
+##
+## Program 4 / Phase D: missions form an unlock chain (complete one to
+## unlock the next), each with an Arabic briefing panel + difficulty
+## label before start and scaling rewards. This node also owns
+## MapSystem (full-screen map + 50 collectible goals + compass) and the
+## shared progress save: user://motorunner_progress.json
+##   {"version":1, "collectibles_found":[ids...],
+##    "missions_completed":[ids...]}
+## A later phase may unify saving; keep this format stable until then.
 
+const MapSystemScript := preload("res://Scripts/Gameplay/MapSystem.gd")
+const SAVE_PATH := "user://motorunner_progress.json"
+
+# Chain order = array order: each mission unlocks the next.
 const MISSIONS := [
-	{"id": "delivery", "name_ar": "توصيل طرد", "pos": Vector3(568, 0, -192), "reward": 400, "time": 110.0, "color": Color(0.45, 0.85, 0.45)},
-	{"id": "race", "name_ar": "سباق نقاط", "pos": Vector3(568, 0, -204), "reward": 500, "time": 95.0, "color": Color(0.35, 0.65, 1.0)},
-	{"id": "chase", "name_ar": "مطاردة لص", "pos": Vector3(568, 0, -216), "reward": 450, "time": 80.0, "color": Color(1.0, 0.65, 0.25)},
-	{"id": "escort", "name_ar": "حماية شاهد", "pos": Vector3(568, 0, -228), "reward": 650, "time": 160.0, "color": Color(0.45, 0.95, 0.90)},
-	{"id": "gang", "name_ar": "تطهير الحي", "pos": Vector3(568, 0, -240), "reward": 700, "time": 190.0, "color": Color(0.85, 0.40, 1.0)},
+	{"id": "delivery", "name_ar": "توصيل طرد", "pos": Vector3(568, 0, -192), "reward": 400, "time": 110.0, "color": Color(0.45, 0.85, 0.45), "difficulty_ar": "سهلة ★", "brief_ar": "استلم الطرد من الرصيف الغربي وسلّمه جنوباً قبل انتهاء الوقت. مهمة تعريفية بالحي المالي."},
+	{"id": "race", "name_ar": "سباق نقاط", "pos": Vector3(568, 0, -204), "reward": 600, "time": 95.0, "color": Color(0.35, 0.65, 1.0), "difficulty_ar": "متوسطة ★★", "brief_ar": "مرّ بخمس نقاط سباق حول الحي المالي. سيارة سريعة ستختصر عليك الطريق كثيراً."},
+	{"id": "chase", "name_ar": "مطاردة لص", "pos": Vector3(568, 0, -216), "reward": 750, "time": 80.0, "color": Color(1.0, 0.65, 0.25), "difficulty_ar": "متوسطة ★★", "brief_ar": "لص يهرب حول المربع السكني. الحقه على قدميك واطرحه أرضاً أو اسقطه قبل أن يفلت."},
+	{"id": "escort", "name_ar": "حماية شاهد", "pos": Vector3(568, 0, -228), "reward": 1000, "time": 160.0, "color": Color(0.45, 0.95, 0.90), "difficulty_ar": "صعبة ★★★", "brief_ar": "رافق الشاهد جنوباً واحمه من ثلاث موجات مهاجمين. إذا سقط الشاهد فشلت المهمة."},
+	{"id": "gang", "name_ar": "تطهير الحي", "pos": Vector3(568, 0, -240), "reward": 1400, "time": 190.0, "color": Color(0.85, 0.40, 1.0), "difficulty_ar": "صعبة جداً ★★★★", "brief_ar": "ادخل حي العصابة البنفسجية وأسقط ثلاثة من أفرادها. خذ سلاحاً وذخيرة قبل أن تذهب."},
 ]
 
 var completed: int = 0
@@ -32,13 +45,110 @@ var _wave_t: float = 0.0
 var _waves_left: int = 0
 var _gang_kos: int = 0
 var _arrived: bool = false
+var _completed_ids: Dictionary = {} # id -> true (persisted)
+var _marker_nodes: Dictionary = {} # id -> {node, ring_mat, label}
+var _briefing_id: String = ""
+var _brief_panel: PanelContainer = null
+var _brief_lbl: Label = null
+var map_system: Node3D = null
 
 func setup(director: Node3D) -> void:
 	_d = director
+	var found_ids := _load_progress()
 	for m in MISSIONS:
 		_build_start_marker(m)
 	_build_beacon()
-	_d.call("_log", "missions ready: %d start markers" % MISSIONS.size())
+	_build_briefing_panel()
+	_refresh_markers()
+	map_system = MapSystemScript.new()
+	map_system.name = "MapSystem"
+	add_child(map_system)
+	map_system.call("setup", _d, self, found_ids)
+	_d.call("_log", "missions ready: %d start markers, chain unlocked=%d" % [
+		MISSIONS.size(), _unlocked_count()])
+
+# ------------------------------------------------------------ persistence
+func _load_progress() -> Array:
+	if not FileAccess.file_exists(SAVE_PATH):
+		return []
+	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	if f == null:
+		return []
+	var data = JSON.parse_string(f.get_as_text())
+	if typeof(data) != TYPE_DICTIONARY:
+		return []
+	for id in data.get("missions_completed", []):
+		_completed_ids[str(id)] = true
+	completed = _completed_ids.size()
+	return data.get("collectibles_found", [])
+
+func save_progress() -> void:
+	var data := {
+		"version": 1,
+		"collectibles_found": map_system.call("found_ids") if map_system else [],
+		"missions_completed": _completed_ids.keys(),
+	}
+	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify(data))
+
+# ------------------------------------------------------------ chain state
+func _mission_index(id: String) -> int:
+	for i in range(MISSIONS.size()):
+		if str(MISSIONS[i]["id"]) == id:
+			return i
+	return -1
+
+func is_unlocked(id: String) -> bool:
+	var idx := _mission_index(id)
+	if idx <= 0:
+		return idx == 0
+	return _completed_ids.has(str(MISSIONS[idx - 1]["id"]))
+
+func _unlocked_count() -> int:
+	var n := 0
+	for m in MISSIONS:
+		if is_unlocked(str(m["id"])):
+			n += 1
+	return n
+
+func mission_states() -> Array:
+	var out: Array = []
+	for m in MISSIONS:
+		var id := str(m["id"])
+		var state := "available"
+		if _completed_ids.has(id):
+			state = "done"
+		elif not is_unlocked(id):
+			state = "locked"
+		out.append({"id": id, "name_ar": m["name_ar"], "pos": m["pos"],
+			"color": m["color"], "state": state,
+			"difficulty_ar": m["difficulty_ar"], "reward": m["reward"]})
+	return out
+
+func objective_target() -> Vector3:
+	return _objective_target() if is_active() else Vector3.ZERO
+
+func _refresh_markers() -> void:
+	for m in MISSIONS:
+		var id := str(m["id"])
+		var e: Dictionary = _marker_nodes.get(id, {})
+		if e.is_empty():
+			continue
+		var col: Color = m["color"]
+		var suffix := ""
+		if _completed_ids.has(id):
+			col = Color(0.35, 0.95, 0.45)
+			suffix = " ✓"
+		elif not is_unlocked(id):
+			col = Color(0.45, 0.45, 0.48)
+			suffix = " 🔒"
+		var mat: StandardMaterial3D = e["mat"]
+		mat.albedo_color = Color(col.r, col.g, col.b, 0.9)
+		mat.emission = col
+		var label: Label3D = e["label"]
+		label.text = "مهمة: %s%s" % [str(m["name_ar"]), suffix]
+		label.modulate = col
 
 func _build_start_marker(m: Dictionary) -> void:
 	var node := Node3D.new()
@@ -83,6 +193,45 @@ func _build_start_marker(m: Dictionary) -> void:
 	label.outline_modulate = Color(0, 0, 0, 0.85)
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	node.add_child(label)
+	_marker_nodes[str(m["id"])] = {"node": node, "mat": mat, "label": label}
+
+func _build_briefing_panel() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "BriefingLayer"
+	layer.layer = 30
+	add_child(layer)
+	_brief_panel = PanelContainer.new()
+	_brief_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_brief_panel.position = Vector2(-290, -300)
+	_brief_panel.custom_minimum_size = Vector2(580, 0)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.04, 0.07, 0.12, 0.93)
+	sb.border_color = Color(1.0, 0.82, 0.25)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(10)
+	sb.set_content_margin_all(18)
+	_brief_panel.add_theme_stylebox_override("panel", sb)
+	_brief_panel.visible = false
+	layer.add_child(_brief_panel)
+	_brief_lbl = Label.new()
+	_brief_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_brief_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_brief_lbl.add_theme_font_size_override("font_size", 20)
+	_brief_lbl.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0))
+	_brief_panel.add_child(_brief_lbl)
+
+func _show_briefing(m: Dictionary) -> void:
+	_briefing_id = str(m["id"])
+	_brief_lbl.text = "مهمة: %s\nالصعوبة: %s\nالمكافأة: %d CR   •   الوقت: %d ثانية\n%s\n\n[G] ابدأ المهمة        [B] إلغاء" % [
+		str(m["name_ar"]), str(m["difficulty_ar"]), int(m["reward"]),
+		int(m["time"]), str(m["brief_ar"])]
+	_brief_panel.visible = true
+	_d.call("audio_call", ["play_ui"], {1: ["click"]})
+
+func _hide_briefing() -> void:
+	_briefing_id = ""
+	if _brief_panel:
+		_brief_panel.visible = false
 
 func _build_beacon() -> void:
 	_beacon = MeshInstance3D.new()
@@ -123,26 +272,51 @@ func _nearest_start() -> Dictionary:
 	return best
 
 func prompt_text() -> String:
-	if is_active():
+	if is_active() or _briefing_id != "":
 		return ""
 	var m := _nearest_start()
 	if m.is_empty():
 		return ""
-	return "[G] ابدأ مهمة: %s — مكافأة %d CR" % [str(m["name_ar"]), int(m["reward"])]
+	if not is_unlocked(str(m["id"])):
+		var idx := _mission_index(str(m["id"]))
+		return "🔒 مهمة مقفلة: %s — أنهِ «%s» أولاً" % [str(m["name_ar"]),
+			str(MISSIONS[idx - 1]["name_ar"])]
+	return "[G] مهمة: %s (%s) — مكافأة %d CR" % [str(m["name_ar"]),
+		str(m["difficulty_ar"]), int(m["reward"])]
 
 func try_interact() -> bool:
 	if is_active():
 		return false
+	if _briefing_id != "":
+		var id := _briefing_id
+		_hide_briefing()
+		start_mission(id)
+		return true
 	var m := _nearest_start()
 	if m.is_empty():
 		return false
-	start_mission(str(m["id"]))
+	if not is_unlocked(str(m["id"])):
+		_d.call("feedback", prompt_text())
+		return true
+	_show_briefing(m)
 	return true
 
-func start_mission(id: String) -> bool:
+func _unhandled_input(event: InputEvent) -> void:
+	if _briefing_id != "" and event is InputEventKey and event.pressed \
+			and not event.echo and event.keycode == KEY_B:
+		_hide_briefing()
+
+func start_mission(id: String, force: bool = false) -> bool:
 	if is_active():
 		_d.call("feedback", "أنهِ المهمة الحالية أولاً أو اضغط [B] للإلغاء")
 		return false
+	if not force and not is_unlocked(id):
+		var idx := _mission_index(id)
+		if idx > 0:
+			_d.call("feedback", "🔒 هذه المهمة مقفلة — أنهِ «%s» أولاً" %
+				str(MISSIONS[idx - 1]["name_ar"]))
+		return false
+	_hide_briefing()
 	for m in MISSIONS:
 		if str(m["id"]) == id:
 			_active = m.duplicate()
@@ -189,10 +363,20 @@ func on_npc_damaged(npc, ko: bool) -> void:
 func _complete(msg_ar: String) -> void:
 	var reward := int(_active.get("reward", 0))
 	var name_ar := str(_active.get("name_ar", ""))
-	completed += 1
-	last_result = "complete:" + active_id()
+	var done_id := active_id()
+	_completed_ids[done_id] = true
+	completed = _completed_ids.size()
+	last_result = "complete:" + done_id
 	_cleanup()
+	_refresh_markers()
+	save_progress()
 	_d.call("feedback", "اكتملت مهمة %s! %s" % [name_ar, msg_ar])
+	var idx := _mission_index(done_id)
+	if idx >= 0 and idx + 1 < MISSIONS.size():
+		_d.call("feedback", "🔓 فُتحت مهمة جديدة: %s (%s) — ابحث عن علامتها أو افتح الخريطة [M]" % [
+			str(MISSIONS[idx + 1]["name_ar"]), str(MISSIONS[idx + 1]["difficulty_ar"])])
+	elif idx == MISSIONS.size() - 1:
+		_d.call("feedback", "🏆 أنهيت كل مهام السلسلة! تبقّى جمع الأهداف الذهبية في المدينة")
 	_d.call("add_cash", reward, "مكافأة مهمة")
 	_d.call("snd_stinger", "mission_complete")
 	_d.call("_log", "mission complete %s reward=%d" % [name_ar, reward])
@@ -300,6 +484,10 @@ func _refresh_objective() -> void:
 	_beacon.visible = true
 
 func _process(delta: float) -> void:
+	if _briefing_id != "" and _d != null:
+		var bm := _nearest_start()
+		if bm.is_empty() or str(bm["id"]) != _briefing_id:
+			_hide_briefing()
 	if not is_active():
 		return
 	_timer -= delta

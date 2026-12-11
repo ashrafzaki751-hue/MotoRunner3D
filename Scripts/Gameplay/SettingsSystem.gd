@@ -1,0 +1,128 @@
+extends Node
+## Program 4 Phase G — quality settings (Low / Medium / High).
+##
+## Group "settings" so the pause menu (GameFlowUI, not owned here) can
+## call apply_quality(level) / cycle_quality() without a hard reference:
+##   get_tree().get_first_node_in_group("settings").apply_quality(0)
+## Levels: 0=Low, 1=Medium (the shipped baseline: 0.85 render scale),
+## 2=High. Persisted to user://motorunner_quality.cfg. First run
+## auto-detects: Android/iOS -> Medium (safe on unknown GPUs; the
+## player can raise it), desktop -> Medium too, because the current
+## baseline was tuned for Ashraf's HD 620-class iGPU and silently
+## raising it would regress his machine. Auto-detect therefore never
+## picks High; it only distinguishes "known-weak baseline" (Medium)
+## from a future explicit choice. Glow stays OFF at every level
+## (hard constraint from the Vulkan incident) — quality here is
+## resolution scale + shadows + view distance + actor density caps.
+
+signal quality_changed(level: int)
+
+const LEVELS := [
+	{"name": "منخفضة", "name_en": "Low", "scale": 0.65, "shadows": false,
+		"shadow_dist": 0.0, "shadow_atlas": 512, "view_dist": 700.0,
+		"traffic": 6, "peds": 12},
+	{"name": "متوسطة", "name_en": "Medium", "scale": 0.85, "shadows": true,
+		"shadow_dist": 80.0, "shadow_atlas": 1024, "view_dist": 1000.0,
+		"traffic": 12, "peds": 30},
+	{"name": "عالية", "name_en": "High", "scale": 1.0, "shadows": true,
+		"shadow_dist": 110.0, "shadow_atlas": 2048, "view_dist": 1400.0,
+		"traffic": 12, "peds": 30},
+]
+const SAVE_PATH := "user://motorunner_quality.cfg"
+
+var current_level: int = 1
+var _sun: DirectionalLight3D = null
+var _hero: Node3D = null
+var _traffic: Node = null
+var _peds: Node = null
+var _ready_done := false
+
+func setup(sun: DirectionalLight3D, hero: Node3D, traffic: Node, peds: Node) -> void:
+	_sun = sun
+	_hero = hero
+	_traffic = traffic
+	_peds = peds
+	add_to_group("settings")
+	current_level = _load_or_detect()
+	_ready_done = true
+	apply_quality(current_level, false)
+	print("[Settings] quality=", current_level, " (", quality_name_en(),
+		") os=", OS.get_name(), " renderer=", RenderingServer.get_current_rendering_method())
+
+func quality_name() -> String:
+	return str(LEVELS[current_level]["name"])
+
+func quality_name_en() -> String:
+	return str(LEVELS[current_level]["name_en"])
+
+func cycle_quality() -> int:
+	apply_quality((current_level + 1) % LEVELS.size())
+	return current_level
+
+## Public API for pause menu / touch button / F9.
+func apply_quality(level: int, persist: bool = true) -> void:
+	current_level = clampi(level, 0, LEVELS.size() - 1)
+	var q: Dictionary = LEVELS[current_level]
+	var vp := get_viewport()
+	if vp:
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+		vp.scaling_3d_scale = float(q["scale"])
+	if _sun:
+		_sun.shadow_enabled = bool(q["shadows"])
+		if bool(q["shadows"]):
+			_sun.directional_shadow_max_distance = float(q["shadow_dist"])
+	RenderingServer.directional_shadow_atlas_set_size(int(q["shadow_atlas"]), false)
+	if _hero and _hero.get("camera") is Camera3D:
+		(_hero.get("camera") as Camera3D).far = float(q["view_dist"])
+	# Density caps via the managers' existing exported targets.
+	# Traffic: target_active_cars caps the FPS-adaptive promotion;
+	# clamp the live target too so Low sheds cars immediately.
+	if _traffic:
+		_traffic.set("target_active_cars", int(q["traffic"]))
+		var live = _traffic.get("_active_target")
+		if live != null and int(live) > int(q["traffic"]):
+			_traffic.set("_active_target", int(q["traffic"]))
+	if _peds and _peds.has_method("set_active_target"):
+		# Only shrink eagerly; growing is left to the manager's own
+		# spawn cadence by setting the exported target (set_active_target
+		# spawns synchronously, which would hitch on a quality raise).
+		var cur := int(_peds.get("active_ped_target"))
+		if int(q["peds"]) < cur:
+			_peds.call("set_active_target", int(q["peds"]))
+		else:
+			_peds.set("active_ped_target", int(q["peds"]))
+	if persist:
+		_save()
+	quality_changed.emit(current_level)
+	print("[Settings] applied ", quality_name_en(), " scale=", q["scale"],
+		" shadows=", q["shadows"], " view=", q["view_dist"],
+		" traffic<=", q["traffic"], " peds<=", q["peds"])
+
+func _load_or_detect() -> int:
+	var cfg := ConfigFile.new()
+	if cfg.load(SAVE_PATH) == OK:
+		return clampi(int(cfg.get_value("quality", "level", 1)), 0, 2)
+	# First run: mobile OS or mobile renderer -> Medium baseline.
+	# (Desktop also runs the mobile renderer in this project, and the
+	# baseline was tuned for a weak iGPU, so Medium everywhere until
+	# the player chooses otherwise.)
+	if OS.has_feature("android") or OS.has_feature("ios"):
+		return 1
+	return 1
+
+func _save() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("quality", "level", current_level)
+	cfg.save(SAVE_PATH)
+
+func _process(_delta: float) -> void:
+	# CityWorldAtmosphereSystem rewrites sun.shadow_enabled every
+	# frame (day/night arc); Low must win over it.
+	if _sun and not bool(LEVELS[current_level]["shadows"]) and _sun.shadow_enabled:
+		_sun.shadow_enabled = false
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo \
+			and event.keycode == KEY_F9:
+		cycle_quality()
+		get_viewport().set_input_as_handled()

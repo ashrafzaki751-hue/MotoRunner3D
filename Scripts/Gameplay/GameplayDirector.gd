@@ -20,6 +20,13 @@ extends Node3D
 ## Sub-systems: WeaponRig (procedural held weapons + FX pools),
 ## PoliceSystem (police cars, pursuit, bust/escape), GangSystem
 ## (territories + hostility), MissionSystem (5 starter missions).
+## Program 4 / Phase F (restart flow): wasted/busted no longer just
+## flash an overlay — they raise a real game-over screen in GameFlowUI
+## (group "game_flow_ui", show_game_over) with restart / continue /
+## main-menu choices, and reset_run_state() below is the single
+## in-process run reset (HP/money/wanted/weapons/mission chain;
+## collectible progress is KEPT, GTA-style). GameFlowUI owns the
+## screens + spawn teleport (TeleportService); this node owns state.
 ## Everything is procedural/shared-material: no new textures, capped
 ## combatants, lazy spawns — spawn residency impact is < 1 MB.
 
@@ -60,6 +67,10 @@ var ped_kos: int = 0
 var talks: int = 0
 var pickups_taken: int = 0
 var last_gunshot_msec: int = -100000
+var projectile_hits: int = 0
+var headshots: int = 0
+var _bloom: float = 0.0 # recoil spread bloom, decays
+var _aim_hold_t: float = 0.0 # keep aim pose briefly after firing
 var last_gunshot_pos: Vector3 = Vector3.ZERO
 
 var _rng := RandomNumberGenerator.new()
@@ -78,6 +89,12 @@ var _ped_state: Dictionary = {} # instance id -> Dictionary
 var _pickups: Array = []
 var _shop_node: Node3D = null
 var _objective_text: String = ""
+# Phase F run-flow state. _run_started distinguishes the first Start
+# after boot (keep persisted mission/collectible progress) from a
+# Start after quit-to-menu (full run reset). See on_start_new_game().
+var _run_started: bool = false
+var _game_over_kind: String = "" # "" | "wasted" | "busted" while screen up
+const START_CASH := 250 # CityServicesAndMissionsManager._player_cash default
 var _hud_t: float = 0.0
 var _overlay_t: float = 0.0
 var _damage_flash_a: float = 0.0
@@ -116,6 +133,7 @@ func setup(p_hero: Node3D, p_state: Node, p_crime: Node, p_svc: Node, p_peds: No
 	traffic = p_traffic
 	audio_node = p_audio
 	_rng.seed = 20261211
+	add_to_group("gameplay_director") # Phase F: GameFlowUI restart/stats calls
 	_skeleton = _find_skeleton(hero)
 	_extend_weapon_table()
 	# Take over combat input + police spawning + gang hostility rules.
@@ -126,10 +144,11 @@ func setup(p_hero: Node3D, p_state: Node, p_crime: Node, p_svc: Node, p_peds: No
 		crime.player_arrested.connect(_on_player_arrested)
 	if crime.has_signal("player_knocked_out"):
 		crime.player_knocked_out.connect(_on_player_knocked_out)
+	process_priority = 50 # swing overlay after AnimationPlayer
 	rig = WeaponRigScript.new()
 	rig.name = "WeaponRig"
 	add_child(rig)
-	rig.setup(hero)
+	rig.setup(hero, Callable(self, "_projectile_segment"))
 	gangs = GangSystemScript.new()
 	gangs.name = "GangSystem"
 	add_child(gangs)
@@ -357,8 +376,7 @@ func select_weapon(wid: int) -> void:
 	crime.set("current_weapon", wid)
 	crime.set("_reloading", false)
 	rig.call("set_weapon", wid)
-	if hero.has_method("set_action_pose") and wid != W_FIST:
-		hero.call("set_action_pose", "aim", 0.30)
+	_aim_hold_t = 0.35
 	feedback("السلاح: %s" % WEAPON_AR[wid])
 	_log("equip %s" % WEAPON_AR[wid])
 
@@ -422,8 +440,6 @@ func _melee_swing(wid: int) -> bool:
 	_swing_t = 0.0
 	_swing_kind = 2 if wid == W_BAT else (3 if heavy else _combo - 1)
 	face_direction(camera_forward() if _aiming else hero_forward(), 0.85)
-	if hero.has_method("set_action_pose"):
-		hero.call("set_action_pose", "punch", 0.32)
 	var reach := float(w["range"])
 	var dmg := float(w["dmg"]) * (1.45 if heavy else 1.0)
 	if wid == W_FIST:
@@ -460,7 +476,7 @@ func _melee_swing(wid: int) -> bool:
 		if best_is_ped:
 			damage_ped(best, dmg, fwd, "melee", heavy)
 		else:
-			damage_faction_npc(best, dmg, "melee")
+			damage_faction_npc(best, dmg, "melee", fwd)
 	else:
 		# Bat / fist vs police car bodywork.
 		if police and bool(police.call("melee_hit_car", origin, fwd, reach, dmg)):
@@ -471,6 +487,11 @@ func _melee_swing(wid: int) -> bool:
 	_log("melee wid=%d combo=%d hit=%s" % [wid, _combo, str(hit)])
 	return true
 
+## Program 4 Phase B: REAL travelling projectiles. The shot converges
+## on the crosshair point (camera ray), then flies straight from the
+## muzzle with per-weapon spread + recoil bloom; damage, falloff and
+## headshots resolve when the projectile actually arrives
+## (_projectile_segment), not instantly at trigger pull.
 func _shoot(wid: int) -> bool:
 	var weapons: Array = crime.get("weapons")
 	var w: Dictionary = weapons[wid]
@@ -483,52 +504,42 @@ func _shoot(wid: int) -> bool:
 	shots_fired += 1
 	last_gunshot_msec = Time.get_ticks_msec()
 	last_gunshot_pos = player_pos()
+	_aim_hold_t = 0.45
 	face_direction(camera_forward(), 0.9)
-	if hero.has_method("set_action_pose"):
-		hero.call("set_action_pose", "aim", 0.30)
 	rig.call("play_muzzle_flash")
 	snd_gunshot(wid)
-	# Recoil kick on the camera pitch (runtime var only).
+	# Per-weapon recoil: camera kick + arm kick + spread bloom.
+	var kick: float = {W_PISTOL: 0.010, W_SMG: 0.006, W_SHOTGUN: 0.026}.get(wid, 0.008)
 	if "_cam_pitch" in hero:
-		hero.set("_cam_pitch", float(hero.get("_cam_pitch")) + (0.012 if wid == W_SHOTGUN else 0.005))
-	var pellets := 6 if wid == W_SHOTGUN else 1
-	var base_spread := 0.055 if wid == W_SHOTGUN else (0.013 if wid == W_SMG else 0.004)
+		hero.set("_cam_pitch", float(hero.get("_cam_pitch")) + kick)
+	rig.call("add_recoil", kick * 38.0)
+	_bloom = minf(_bloom + (0.010 if wid == W_SMG else 0.006), 0.045)
+	var pellets := 7 if wid == W_SHOTGUN else 1
+	var base_spread: float = {W_PISTOL: 0.0035, W_SMG: 0.011, W_SHOTGUN: 0.052}.get(wid, 0.006)
 	if not _aiming:
-		base_spread *= 1.8
-	var origin := camera_pos()
-	var dir0 := camera_forward()
-	dir0 = _aim_assist(origin, dir0, float(w["range"]))
+		base_spread *= 2.1 # hip fire is genuinely inaccurate
+	var spread := base_spread + _bloom
+	var max_range := float(w["range"]) * 1.6
+	# Crosshair point: where the camera ray lands (or max range).
+	var cam_o := camera_pos()
+	var cam_d := camera_forward()
+	var cross := _hitscan(cam_o, cam_d, max_range)
+	var aim_point: Vector3 = cross["pos"]
 	var muzzle: Vector3 = rig.call("muzzle_world")
-	var any_hit := false
+	var speed: float = {W_PISTOL: 95.0, W_SMG: 100.0, W_SHOTGUN: 78.0}.get(wid, 90.0)
+	var dmg := 11.0 if wid == W_SHOTGUN else float(w["dmg"])
 	for i in range(pellets):
-		var dir := dir0
-		if base_spread > 0.0:
-			dir = (dir0 + Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1), _rng.randf_range(-1, 1)) * base_spread).normalized()
-		var hit := _hitscan(origin, dir, float(w["range"]))
-		var end_pos: Vector3 = hit["pos"]
-		rig.call("spawn_tracer", muzzle, end_pos)
-		if bool(hit["hit"]):
-			any_hit = true
-			rig.call("spawn_impact", end_pos, hit["normal"])
-			var dmg := float(w["dmg"])
-			if wid == W_SHOTGUN:
-				dmg = 11.0
-			var dist: float = origin.distance_to(end_pos)
-			if wid == W_SHOTGUN and dist > 10.0:
-				dmg *= clampf(1.0 - (dist - 10.0) / 18.0, 0.25, 1.0)
-			match str(hit["kind"]):
-				"ped":
-					damage_ped(hit["target"], dmg, dir, "gun", false)
-				"npc":
-					damage_faction_npc(hit["target"], dmg, "gun")
-				"police_car":
-					police.call("damage_car", hit["target"], dmg)
-					report_crime(1, "إطلاق نار على الشرطة", "shoot_police", 5.0)
-				"vehicle":
-					report_crime(1, "إطلاق نار على مركبة", "shoot_vehicle", 6.0)
-	if any_hit:
-		_show_hitmarker()
-	# Gunfire is heard: panic nearby peds, report if in public.
+		var dir := (aim_point - muzzle).normalized()
+		if spread > 0.0:
+			dir = (dir + Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1),
+				_rng.randf_range(-1, 1)) * spread).normalized()
+		rig.call("spawn_projectile", muzzle, dir, speed, dmg, wid, max_range)
+	# Ejected casing (shotgun ejects a shell too).
+	var mr = hero.get("model_root")
+	var right_dir := Vector3.RIGHT
+	if mr != null and is_instance_valid(mr):
+		right_dir = (mr as Node3D).global_transform.basis.x
+	rig.call("eject_casing", muzzle + Vector3(0, 0.02, 0), right_dir, Vector3.UP)
 	_panic_peds(player_pos(), 26.0)
 	if wanted() < 2:
 		report_crime(1, "إطلاق نار في الشارع", "gunfire", 8.0)
@@ -536,30 +547,57 @@ func _shoot(wid: int) -> bool:
 		gangs.call("on_gunshot", player_pos())
 	if police:
 		police.call("on_gunshot", player_pos())
-	_log("shot wid=%d mag=%d hit=%s" % [wid, int(w["mag"]), str(any_hit)])
+	_log("shot wid=%d mag=%d spread=%.4f" % [wid, int(w["mag"]), spread])
 	return true
 
-## GTA-style soft lock: bend the shot toward a ped/NPC centre that is
-## already within ~3.5 degrees of the crosshair.
-func _aim_assist(origin: Vector3, dir: Vector3, max_range: float) -> Vector3:
-	var best_dir := dir
-	var best_ang := 0.061
-	var targets: Array = []
-	for ped in active_peds():
-		targets.append((ped as Node3D).global_position + Vector3(0, 0.95, 0))
-	for npc in crime.get("_npcs"):
-		if is_instance_valid(npc) and int(npc.get("ai_state")) != 3:
-			targets.append((npc as Node3D).global_position + Vector3(0, 0.95, 0))
-	for t in targets:
-		var to_t: Vector3 = t - origin
-		var dist := to_t.length()
-		if dist < 2.0 or dist > max_range:
-			continue
-		var ang := dir.angle_to(to_t / dist)
-		if ang < best_ang:
-			best_ang = ang
-			best_dir = (dir * 0.3 + (to_t / dist) * 0.7).normalized()
-	return best_dir
+## Projectile segment resolver (called by WeaponRig each physics step).
+## Returns true when the segment hit something. Damage falloff by
+## distance travelled; headshots (hit above 1.42 m on the target) x2.
+func _projectile_segment(a: Vector3, b: Vector3, proj: Dictionary) -> bool:
+	var seg := b - a
+	var seg_len := seg.length()
+	if seg_len < 0.001:
+		return false
+	var dir := seg / seg_len
+	var hit := _hitscan(a, dir, seg_len)
+	if not bool(hit["hit"]):
+		return false
+	var pos: Vector3 = hit["pos"]
+	var travelled := float(proj["travelled"]) + a.distance_to(pos)
+	var wid := int(proj["wid"])
+	var dmg := float(proj["dmg"])
+	# Falloff: full damage close, tapering to a floor at long range.
+	var fall_start: float = {W_PISTOL: 18.0, W_SMG: 15.0, W_SHOTGUN: 7.0}.get(wid, 15.0)
+	var fall_end: float = {W_PISTOL: 55.0, W_SMG: 48.0, W_SHOTGUN: 26.0}.get(wid, 45.0)
+	if travelled > fall_start:
+		dmg *= clampf(1.0 - 0.75 * (travelled - fall_start) / maxf(fall_end - fall_start, 1.0), 0.25, 1.0)
+	var headshot := false
+	var kind := str(hit["kind"])
+	if kind in ["ped", "npc"] and hit["target"] != null:
+		headshot = pos.y > (hit["target"] as Node3D).global_position.y + 1.42
+		if headshot:
+			dmg *= 2.0
+			headshots += 1
+	projectile_hits += 1
+	_show_hitmarker()
+	match kind:
+		"ped":
+			rig.call("spawn_impact", pos, hit["normal"], "flesh")
+			damage_ped(hit["target"], dmg, dir, "gun", headshot)
+		"npc":
+			rig.call("spawn_impact", pos, hit["normal"], "flesh")
+			damage_faction_npc(hit["target"], dmg, "gun", dir)
+		"police_car":
+			rig.call("spawn_impact", pos, hit["normal"], "spark")
+			police.call("damage_car", hit["target"], dmg)
+			report_crime(1, "إطلاق نار على الشرطة", "shoot_police", 5.0)
+		"vehicle":
+			rig.call("spawn_impact", pos, hit["normal"], "spark")
+			report_crime(1, "إطلاق نار على مركبة", "shoot_vehicle", 6.0)
+		_:
+			rig.call("spawn_impact", pos, hit["normal"], "dust")
+	_log("proj hit kind=%s dist=%.1f dmg=%.1f head=%s" % [kind, travelled, dmg, str(headshot)])
+	return true
 
 ## Hitscan against physics (walls 1 | vehicles 2 | NPC hitboxes 8) plus
 ## manual sphere tests for realistic peds and police cars (no colliders).
@@ -672,11 +710,12 @@ func damage_ped(ped, dmg: float, dir: Vector3, source: String, heavy: bool) -> v
 		return
 	st["hp"] = float(st["hp"]) - dmg
 	st["flinch"] = 1.0
+	st["stagger"] = 0.55 if source == "gun" else 0.30
 	var node := ped as Node3D
 	var kb := dir
 	kb.y = 0.0
 	if kb.length_squared() > 0.01:
-		node.global_position += kb.normalized() * (0.55 if heavy else 0.30)
+		node.global_position += kb.normalized() * (0.55 if heavy else (0.48 if source == "gun" else 0.30))
 	_face_node(node, player_pos())
 	snd_punch(true)
 	var witnessed := _witness_near(node.global_position, ped)
@@ -754,6 +793,10 @@ func _update_peds(delta: float) -> void:
 			dead_ids.append(id)
 			continue
 		var node := ped as Node3D
+		if float(st.get("stagger", 0.0)) > 0.0:
+			st["stagger"] = maxf(0.0, float(st["stagger"]) - delta)
+			if int(st["mood"]) == 1:
+				ped.set("walk_speed", 1.1) # staggered: slow flee
 		if float(st["flinch"]) > 0.0:
 			st["flinch"] = maxf(0.0, float(st["flinch"]) - delta * 5.0)
 			if int(st["mood"]) != 3:
@@ -811,12 +854,17 @@ func _restore_ped(ped, st: Dictionary) -> void:
 
 # ------------------------------------------------------- faction NPC hits
 ## Returns true if the NPC was knocked out by this hit.
-func damage_faction_npc(npc, dmg: float, source: String) -> bool:
+func damage_faction_npc(npc, dmg: float, source: String, dir: Vector3 = Vector3.ZERO) -> bool:
 	if npc == null or not is_instance_valid(npc):
 		return false
 	var faction := int(npc.get("faction"))
 	var was_ko := int(npc.get("ai_state")) == 3
 	crime.call("_damage_npc", npc, dmg)
+	# Program 4: stagger knockback (flinch tilt lives in crime system).
+	if dir.length_squared() > 0.01 and int(npc.get("ai_state")) != 3:
+		var kb := dir
+		kb.y = 0.0
+		(npc as Node3D).global_position += kb.normalized() * 0.28
 	var ko := int(npc.get("ai_state")) == 3 and not was_ko
 	_show_hitmarker()
 	if faction == 3: # police
@@ -848,19 +896,196 @@ func heal_player(amount: float) -> void:
 	crime.set("player_hp", minf(float(crime.get("player_hp")) + amount, float(crime.get("player_max_hp"))))
 
 func _on_player_arrested(fine: int) -> void:
-	_show_overlay("تم القبض عليك!", "BUSTED — غرامة %d CR" % fine, Color(0.35, 0.55, 1.0))
 	snd_stinger("busted")
 	_log("BUSTED fine=%d" % fine)
+	# Phase F: real game-over screen (continue = serve the sentence as
+	# before; the fine above is already paid). Fallback keeps the old
+	# overlay if GameFlowUI is absent (headless harnesses).
+	if not _request_game_over("busted", "غرامة %d CR — ستقضي العقوبة ثم تُطلق سراحك" % fine):
+		_show_overlay("تم القبض عليك!", "BUSTED — غرامة %d CR" % fine, Color(0.35, 0.55, 1.0))
 
 func _on_player_knocked_out() -> void:
 	var penalty := mini(cash(), maxi(50, int(cash() * 0.10)))
 	if penalty > 0:
 		add_cash(-penalty)
-	_show_overlay("سقطت!", "WASTED — فاتورة علاج %d CR" % penalty, Color(1.0, 0.30, 0.25))
 	snd_stinger("wasted")
 	if missions:
 		missions.call("on_player_down")
 	_log("WASTED penalty=%d" % penalty)
+	# Phase F: crime already warped the hero to the medical centre and
+	# restored HP/wanted; the screen pauses over that state. Continue
+	# resumes there (program-3 penalty above), restart resets the run
+	# and warps to spawn, main menu quits the run.
+	if not _request_game_over("wasted", "فاتورة علاج %d CR" % penalty):
+		_show_overlay("سقطت!", "WASTED — فاتورة علاج %d CR" % penalty, Color(1.0, 0.30, 0.25))
+
+# ------------------------------------------------- Phase F: restart flow
+## Ask GameFlowUI to raise the game-over screen. Returns false when no
+## flow UI is present or gameplay is not running (e.g. bust resolving
+## behind the main menu), so callers keep the legacy overlay behaviour.
+func _request_game_over(kind: String, penalty_ar: String) -> bool:
+	if _game_over_kind != "":
+		return true # screen already up; swallow duplicates
+	var flow := get_tree().get_first_node_in_group("game_flow_ui")
+	if flow == null or not flow.has_method("show_game_over"):
+		return false
+	if "game_started" in flow and not bool(flow.get("game_started")):
+		return false
+	_game_over_kind = kind
+	flow.call("show_game_over", kind, penalty_ar, run_stats())
+	_log("game over screen: %s" % kind)
+	return true
+
+func clear_game_over() -> void:
+	_game_over_kind = ""
+
+func game_over_kind() -> String:
+	return _game_over_kind
+
+## Stats for the game-over / pause screens.
+func run_stats() -> Dictionary:
+	var missions_done := 0
+	var missions_total := 5
+	var found := 0
+	var found_total := 50
+	if missions:
+		missions_done = int(missions.get("completed"))
+		if missions.has_method("mission_states"):
+			missions_total = (missions.call("mission_states") as Array).size()
+		var ms = missions.get("map_system")
+		if ms != null and is_instance_valid(ms):
+			if ms.has_method("found_count"):
+				found = int(ms.call("found_count"))
+			var col = ms.get("COLLECTIBLES")
+			if col is Array and not (col as Array).is_empty():
+				found_total = (col as Array).size()
+	return {"cash": cash(), "missions_done": missions_done,
+		"missions_total": missions_total, "collectibles": found,
+		"collectibles_total": found_total, "wanted": wanted()}
+
+## Called by GameFlowUI.start_new_game(). First Start after boot keeps
+## persisted progress (mission chain + collectibles from Phase D);
+## a Start after quit-to-menu is a fresh run and resets. Returns true
+## when a reset was performed.
+func on_start_new_game() -> bool:
+	var did_reset := false
+	if _run_started:
+		reset_run_state()
+		did_reset = true
+	_run_started = true
+	return did_reset
+
+## Continue-saved-game path: a run is live, but no reset.
+func mark_run_started() -> void:
+	_run_started = true
+
+## Quit-to-menu cleanup so nothing resolves behind the menu: wanted and
+## jail cleared, police stand down, gangs calm, active mission
+## abandoned (its timer would otherwise run behind the menu). Cash and
+## mission-chain progress are left for Start (reset) / Continue (save).
+func prepare_quit_to_menu() -> void:
+	clear_game_over()
+	if missions and missions.has_method("is_active") and bool(missions.call("is_active")):
+		missions.call("abandon")
+	_clear_threat_state()
+	if crime:
+		crime.set("player_hp", float(crime.get("player_max_hp")))
+	_log("prepared quit to menu")
+
+func _clear_threat_state() -> void:
+	if crime:
+		crime.set("wanted_level", 0)
+		crime.set("wanted_cooldown", 0.0)
+		crime.set("is_jailed", false)
+		crime.set("jail_timer", 0.0)
+		crime.set("_arrest_progress", 0.0)
+		var npcs: Array = crime.get("_npcs")
+		for n in npcs:
+			if is_instance_valid(n) and int(n.get("ai_state")) == 2: # ATTACK -> PATROL
+				n.set("ai_state", 0)
+	if police and police.has_method("_stand_down"):
+		police.call("_stand_down")
+	if gangs:
+		gangs.set("_hostile_until", {})
+		gangs.set("_linger", {})
+		gangs.set("_warned", {})
+
+## Full in-process run reset (Phase F restart / fresh Start). Resets
+## HP, money, wanted, jail, weapons+ammo to the starting table and
+## the mission chain to its first mission. Collectible progress is
+## KEPT (GTA-style: hidden packages survive a restart) — save_progress
+## rewrites user://motorunner_progress.json with missions cleared and
+## the found collectibles intact. Position is GameFlowUI's job
+## (TeleportService warp to spawn); this only resets state.
+func reset_run_state() -> void:
+	clear_game_over()
+	_clear_threat_state()
+	if crime:
+		crime.set("player_hp", float(crime.get("player_max_hp")))
+		# Starting weapon table = CrimePoliceWeaponSystem defaults +
+		# the bat this director appends (index 4).
+		var weapons: Array = crime.get("weapons")
+		var defaults := [
+			{"name": "Fists", "unlocked": true, "mag": 0, "mag_size": 0, "reserve": 0, "dmg": 28.0, "rate": 0.42, "range": 2.6},
+			{"name": "Pistol", "unlocked": true, "mag": 12, "mag_size": 12, "reserve": 48, "dmg": 34.0, "rate": 0.30, "range": 42.0},
+			{"name": "Compact SMG", "unlocked": false, "mag": 30, "mag_size": 30, "reserve": 90, "dmg": 18.0, "rate": 0.11, "range": 38.0},
+			{"name": "Shotgun", "unlocked": false, "mag": 6, "mag_size": 6, "reserve": 24, "dmg": 65.0, "rate": 0.75, "range": 22.0},
+			{"name": "Bat", "unlocked": false, "mag": 0, "mag_size": 0, "reserve": 0, "dmg": 34.0, "rate": 0.55, "range": 2.9},
+		]
+		weapons.clear()
+		for i in range(defaults.size()):
+			var w: Dictionary = (defaults[i] as Dictionary).duplicate()
+			w["name_ar"] = WEAPON_AR[i]
+			weapons.append(w)
+		crime.set("current_weapon", W_FIST)
+		crime.set("_reloading", false)
+		crime.set("_fire_cd", 0.0)
+		var npcs: Array = crime.get("_npcs")
+		for n in npcs:
+			if is_instance_valid(n) and int(n.get("ai_state")) != 3: # leave KNOCKDOWN to recover
+				n.set("hp", float(n.get("max_hp")))
+	if svc:
+		svc.set("_player_cash", START_CASH)
+		svc.set("_completed_missions", 0)
+		svc.set("_fuel_pct", 100.0)
+		svc.set("_bike_hp", 100.0)
+	if missions:
+		if missions.has_method("is_active") and bool(missions.call("is_active")):
+			missions.call("abandon")
+		missions.set("_completed_ids", {})
+		missions.set("completed", 0)
+		missions.set("failed", 0)
+		if missions.has_method("_refresh_markers"):
+			missions.call("_refresh_markers")
+		if missions.has_method("save_progress"):
+			missions.call("save_progress") # collectibles kept, chain cleared
+	set_objective("")
+	# Ped combat overlay back to neutral.
+	for id in _ped_state.keys():
+		var st: Dictionary = _ped_state[id]
+		var ped = st.get("ped")
+		if ped != null and is_instance_valid(ped):
+			_restore_ped(ped, st)
+	_ped_state.clear()
+	for pk in _pickups:
+		pk["active"] = true
+		pk["respawn"] = 0.0
+		var node = pk.get("node")
+		if node != null and is_instance_valid(node):
+			(node as Node3D).visible = true
+	_crime_cd.clear()
+	_combo = 0
+	_aiming = false
+	_overlay_t = 0.0
+	_damage_flash_a = 0.0
+	if _overlay_lbl:
+		_overlay_lbl.visible = false
+	if _overlay_sub:
+		_overlay_sub.visible = false
+	if rig:
+		rig.call("set_weapon", W_FIST)
+	_run_started = true
+	_log("run state reset (collectibles kept)")
 
 # ------------------------------------------------------------- shop/pickup
 func _prop_mat(c: Color, emission: float = 0.0) -> StandardMaterial3D:
@@ -1240,6 +1465,11 @@ func _update_hud(delta: float) -> void:
 		_controls_hint_t -= delta
 		_hint_lbl.visible = _controls_hint_t > 0.0
 	_crosshair.visible = _aiming and current_weapon() not in [W_FIST, W_BAT]
+	if _crosshair.visible:
+		# Crosshair breathes with recoil bloom (spread feedback).
+		_crosshair.pivot_offset = _crosshair.size * 0.5
+		var cs := 1.0 + _bloom * 26.0
+		_crosshair.scale = Vector2(cs, cs)
 	if _hud_t > 0.0:
 		return
 	_hud_t = 0.12
@@ -1287,8 +1517,23 @@ func _process(delta: float) -> void:
 	_aiming = can_act() and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
 	if _aiming:
 		face_direction(camera_forward(), clampf(14.0 * delta, 0.0, 1.0))
-		if hero.has_method("set_action_pose"):
-			hero.call("set_action_pose", "aim", 0.12)
+	_aim_hold_t = maxf(0.0, _aim_hold_t - delta)
+	_bloom = maxf(0.0, _bloom - delta * 0.05)
+	# Weapon pose state for the rig (carry/aim/fire poses, A2).
+	if rig:
+		var seated := bool(hero.get("is_seated"))
+		var jumping := int(hero.get("jump_phase")) != 0
+		rig.set("pose_enabled", on_foot() and not seated and not jumping)
+		rig.set("aiming", (_aiming or _aim_hold_t > 0.0) and current_weapon() not in [W_FIST, W_BAT])
+		rig.set("swing_active", _swing_t < 1.0)
+		rig.call("set_weapon_visible", on_foot())
+	# T-pose guard: a paused AnimationPlayer on foot = rest pose.
+	# Resume locomotion if anything (jail, vehicle exit, teleport)
+	# left it paused while grounded and unseated.
+	if on_foot() and not bool(hero.get("is_seated")) and int(hero.get("jump_phase")) == 0:
+		var ap = hero.get("_anim_player")
+		if ap != null and is_instance_valid(ap) and not ap.is_playing():
+			hero.call("_play_anim", "Idle", true)
 	var lmb := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
 	var jkey := Input.is_key_pressed(KEY_J)
 	if can_act():
@@ -1315,19 +1560,22 @@ func _apply_swing_overlay(delta: float) -> void:
 	_swing_t = minf(1.0, _swing_t + delta / 0.34)
 	var env := sin(PI * _swing_t)
 	match _swing_kind:
-		0: # right punch (hero pose overlay does most; add torso twist)
+		0: # right punch
+			_bone_offset("RightArm", Vector3(1.50 * env, -0.10 * env, -0.10 * env))
+			_bone_offset("RightForeArm", Vector3(0.10 * env, 0, 0))
 			_bone_offset("Spine", Vector3(0, -0.38 * env, 0))
-		1: # left punch
-			_bone_offset("LeftArm", Vector3(-1.45 * env, 0.15 * env, 0.10 * env))
-			_bone_offset("LeftForeArm", Vector3(-0.15 * env, 0, 0))
+		1: # left punch (positive X swings the arm FORWARD — measured;
+			# the old negative sign punched backwards, Program 4 fix)
+			_bone_offset("LeftArm", Vector3(1.45 * env, 0.15 * env, 0.10 * env))
+			_bone_offset("LeftForeArm", Vector3(0.15 * env, 0, 0))
 			_bone_offset("Spine", Vector3(0, 0.38 * env, 0))
 		2: # bat overhead arc
-			var arc := lerpf(-2.35, -0.55, _swing_t)
+			var arc := lerpf(2.35, 0.55, _swing_t)
 			_bone_offset("RightArm", Vector3(arc * env if _swing_t < 0.45 else arc, 0, -0.35 * env))
 			_bone_offset("Spine", Vector3(0.22 * env, -0.30 * env, 0))
 		3: # heavy third hit
-			_bone_offset("RightArm", Vector3(-1.65 * env, 0, -0.2 * env))
-			_bone_offset("LeftArm", Vector3(-0.9 * env, 0.3 * env, 0.2 * env))
+			_bone_offset("RightArm", Vector3(1.65 * env, 0, -0.2 * env))
+			_bone_offset("LeftArm", Vector3(0.9 * env, 0.3 * env, 0.2 * env))
 			_bone_offset("Spine", Vector3(0.18 * env, -0.45 * env, 0))
 
 func _bone_offset(bone_name: String, euler: Vector3) -> void:

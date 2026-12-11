@@ -1,48 +1,77 @@
 extends Node3D
-## Program 3 / Phase B — police pursuit.
+## Program 4 / Phase C — professional police response.
 ## Wanted state lives in CrimePoliceWeaponSystem; this system owns the
-## response: procedural police cars (fleet police GLB is already used
-## by traffic; pursuit cars are lightweight shared-material builds so
-## spawning one never loads a texture), officers spawned through the
-## crime system's faction-NPC factory, ram/block driving, bust rules
-## (only when caught AND slow), and escape by breaking line-of-sight /
-## distance over time (stars decay one at a time). Siren sound goes
-## through the director's defensive GameAudio call; flashing light-bar
-## is emissive (glow stays OFF, no extra real lights).
+## response. Units are marked procedural cars from PoliceUnitFactory
+## (white/black livery, POLICE lettering, emissive light bar + fake
+## ground-glow pools, zero textures / zero real lights).
+##
+## Pursuit AI is role-based, not tail-chasing:
+##   LEAD    — intercept course to the player's predicted position.
+##   FLANK   — runs alongside, then PIT/ram attempts into the player.
+##   BLOCKER — races ahead of the player's line and parks across it.
+## At 3★+ roadblocks (2 angled cars + cones + spike strip + officers)
+## are set on the road ahead; at 5★ a helicopter joins with a visual
+## searchlight. Officers deploy from stopped cars and chase on foot.
+## Bust/escape fairness from Program 3 is unchanged: bust only when
+## caught AND slow; escape by breaking line-of-sight, stars decay.
+## Siren follows the lead car through the GameAudio API.
 
-const MAX_CARS := 3
-const MAX_OFFICERS := 4
+const FactoryScript := preload("res://Scripts/Gameplay/PoliceUnitFactory.gd")
+const MAX_CARS := 5
+const MAX_OFFICERS := 6
+const ROLE_LEAD := 0
+const ROLE_FLANK := 1
+const ROLE_BLOCKER := 2
+const ROLE_PATTERN := [ROLE_LEAD, ROLE_FLANK, ROLE_BLOCKER, ROLE_FLANK, ROLE_LEAD]
 
 var escaping: bool = false
 var bust_progress: float = 0.0
 var cars_spawned: int = 0
 var escapes: int = 0
+var roadblocks_spawned: int = 0
+var pit_hits: int = 0
+var spike_hits: int = 0
+var officers_deployed: int = 0
+var heli_active: bool = false
 
 var _d: Node3D = null
+var _factory = null
 var _rng := RandomNumberGenerator.new()
-var _cars: Array = [] # {node, speed, hp, ram_cd, red, blue}
+var _cars: Array = [] # pursuit unit dicts (see _spawn_car)
+var _blockers: Array = [] # roadblock dicts {units, centre, dir, life, strip...}
 var _officers: Array = []
+var _heli: Dictionary = {}
 var _spawn_cd: float = 0.0
+var _roadblock_cd: float = 6.0
 var _escape_t: float = 0.0
 var _siren_on: bool = false
 var _siren_retry_t: float = 0.0
 var _siren_handle: int = -1
-var _flash_t: float = 0.0
+var _siren_follow: Node3D = null
+var _time: float = 0.0
 var _bust_warned: bool = false
 var _shoot_cd: Dictionary = {}
 var _last_seen_pos: Vector3 = Vector3.ZERO
 var _unseen_t: float = 0.0
+var _player_vel: Vector3 = Vector3.ZERO
+var _prev_player_pos: Vector3 = Vector3.ZERO
+var _vel_init: bool = false
 
 func setup(director: Node3D) -> void:
 	_d = director
+	_factory = FactoryScript.new()
 	_rng.seed = 424242
-	_d.call("_log", "police system ready")
+	_d.call("_log", "police system ready (phase C professional)")
 
 func active_cars() -> Array:
 	var out: Array = []
 	for c in _cars:
 		if is_instance_valid(c["node"]):
 			out.append(c["node"])
+	for b in _blockers:
+		for u in b["units"]:
+			if is_instance_valid(u["node"]):
+				out.append(u["node"])
 	return out
 
 func officer_count() -> int:
@@ -52,146 +81,124 @@ func officer_count() -> int:
 			n += 1
 	return n
 
+## Harness/debug snapshot of the pursuit (roles, distances, speeds).
+func pursuit_info() -> Array:
+	var out: Array = []
+	var p: Vector3 = _d.call("player_pos")
+	for c in _cars:
+		var node := c["node"] as Node3D
+		out.append({"role": int(c["role"]), "dist": node.global_position.distance_to(p),
+			"speed": float(c["speed"]), "disabled": bool(c["disabled"])})
+	return out
+
 func on_gunshot(_pos: Vector3) -> void:
 	_spawn_cd = minf(_spawn_cd, 0.4) # response converges faster
 
 func _desired_cars(stars: int) -> int:
-	return [0, 1, 2, 2, 3, 3][clampi(stars, 0, 5)]
+	return [0, 1, 2, 3, 4, 5][clampi(stars, 0, 5)]
 
 func _desired_officers(stars: int) -> int:
-	return [0, 1, 2, 3, 4, 4][clampi(stars, 0, 5)]
+	return [0, 1, 2, 3, 4, 5][clampi(stars, 0, 5)]
 
-func _mat(c: Color, emission: float = 0.0) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = c
-	m.roughness = 0.5
-	if emission > 0.0:
-		m.emission_enabled = true
-		m.emission = c
-		m.emission_energy_multiplier = emission
-	return m
-
-func _box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = size
-	mi.mesh = bm
-	mi.material_override = mat
-	mi.position = pos
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(mi)
-	return mi
-
-func _build_police_car() -> Dictionary:
-	var node := Node3D.new()
-	node.name = "PolicePursuitCar"
-	var white := _mat(Color(0.92, 0.93, 0.95))
-	var dark := _mat(Color(0.08, 0.10, 0.16))
-	var blue := _mat(Color(0.10, 0.25, 0.75))
-	_box(node, Vector3(1.9, 0.55, 4.4), Vector3(0, 0.55, 0), white)
-	_box(node, Vector3(1.7, 0.5, 2.1), Vector3(0, 1.05, 0.15), dark)
-	_box(node, Vector3(1.94, 0.22, 4.42), Vector3(0, 0.62, 0), blue)
-	_box(node, Vector3(1.7, 0.18, 0.5), Vector3(0, 0.42, -2.05), dark)
-	var wheel_mat := _mat(Color(0.05, 0.05, 0.06))
-	for wx in [-0.85, 0.85]:
-		for wz in [-1.45, 1.45]:
-			var wheel := MeshInstance3D.new()
-			var cm := CylinderMesh.new()
-			cm.top_radius = 0.34
-			cm.bottom_radius = 0.34
-			cm.height = 0.24
-			cm.radial_segments = 12
-			wheel.mesh = cm
-			wheel.material_override = wheel_mat
-			wheel.position = Vector3(wx, 0.34, wz)
-			wheel.rotation_degrees = Vector3(0, 0, 90)
-			wheel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			node.add_child(wheel)
-	var red_mat := _mat(Color(1.0, 0.15, 0.15), 2.5)
-	var blue_mat := _mat(Color(0.20, 0.40, 1.0), 2.5)
-	_box(node, Vector3(0.62, 0.16, 0.34), Vector3(-0.34, 1.42, 0.15), red_mat)
-	_box(node, Vector3(0.62, 0.16, 0.34), Vector3(0.34, 1.42, 0.15), blue_mat)
-	var head_mat := _mat(Color(1.0, 0.95, 0.80), 1.6)
-	_box(node, Vector3(0.42, 0.16, 0.06), Vector3(-0.62, 0.62, -2.21), head_mat)
-	_box(node, Vector3(0.42, 0.16, 0.06), Vector3(0.62, 0.62, -2.21), head_mat)
-	var label := Label3D.new()
-	label.text = "شرطة"
-	label.position = Vector3(0, 1.95, 0)
-	label.font_size = 64
-	label.pixel_size = 0.0068
-	label.modulate = Color(0.55, 0.75, 1.0)
-	label.outline_size = 12
-	label.outline_modulate = Color(0, 0, 0, 0.85)
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	node.add_child(label)
-	add_child(node)
-	return {"node": node, "speed": 0.0, "hp": 160.0, "ram_cd": 0.0,
-		"red": red_mat, "blue": blue_mat, "disabled": false}
-
-func _spawn_car() -> void:
-	var player_pos: Vector3 = _d.call("player_pos")
-	var back: Vector3 = -(_d.call("hero_forward") as Vector3)
-	var ang := _rng.randf_range(-0.7, 0.7)
-	var dir := back.rotated(Vector3.UP, ang)
-	var pos := player_pos + dir * _rng.randf_range(58.0, 70.0)
-	# Snap onto the nearest road centre-line (roads run through cell
-	# centres: ..., 450, 550, 650, ...) so cars arrive on asphalt.
+func _snap_road(pos: Vector3) -> Vector3:
 	var snap_x := roundf((pos.x - 50.0) / 100.0) * 100.0 + 50.0
 	var snap_z := roundf((pos.z - 50.0) / 100.0) * 100.0 + 50.0
 	if absf(pos.x - snap_x) < absf(pos.z - snap_z):
 		pos.x = snap_x
 	else:
 		pos.z = snap_z
+	return pos
+
+func _spawn_car() -> void:
+	var player_pos: Vector3 = _d.call("player_pos")
+	var role: int = ROLE_PATTERN[mini(_cars.size(), ROLE_PATTERN.size() - 1)]
+	var back: Vector3 = -(_d.call("hero_forward") as Vector3)
+	var side := Vector3(-back.z, 0, back.x)
+	var dir := back
+	match role:
+		ROLE_FLANK:
+			dir = (back + side * (1.0 if _cars.size() % 2 == 1 else -1.0)).normalized()
+		ROLE_BLOCKER:
+			dir = (-back + side * 0.8).normalized() # comes in from ahead-side
+	dir = dir.rotated(Vector3.UP, _rng.randf_range(-0.35, 0.35))
+	var pos := _snap_road(player_pos + dir * _rng.randf_range(56.0, 68.0))
 	pos.y = 0.05
-	var car := _build_police_car()
+	var car: Dictionary = _factory.build_car()
+	add_child(car["node"])
 	(car["node"] as Node3D).global_position = pos
-	(car["node"] as Node3D).look_at(Vector3(player_pos.x, pos.y, player_pos.z), Vector3.UP)
+	(car["node"] as Node3D).look_at(Vector3(player_pos.x, pos.y, player_pos.z),
+		Vector3.UP)
+	car.merge({"speed": 0.0, "hp": 170.0, "ram_cd": 0.0, "pit_cd": 0.0,
+		"disabled": false, "role": role, "phase": _rng.randf(),
+		"crew_deployed": false, "parked": false, "despawn": false,
+		"flank_sign": 1.0 if _cars.size() % 2 == 1 else -1.0})
 	_cars.append(car)
 	cars_spawned += 1
-	_d.call("_log", "police car spawned at %s" % str(pos))
+	# A fresh unit is dispatched to the player's known position:
+	# contact starts established (spawn range > sight range, so
+	# without this the unit would search a stale last-seen point).
+	_last_seen_pos = player_pos
+	_unseen_t = 0.0
+	_d.call("_log", "police car spawned role=%d at %s" % [role, str(pos)])
 
-func _spawn_officer() -> void:
+func _spawn_officer_at(pos: Vector3) -> void:
+	if officer_count() >= MAX_OFFICERS:
+		return
 	var crime: Node = _d.get("crime")
-	var player_pos: Vector3 = _d.call("player_pos")
-	var pos := player_pos + Vector3(_rng.randf_range(-1, 1), 0, _rng.randf_range(-1, 1)).normalized() * 22.0
-	# Prefer deploying from the nearest pursuit car.
-	var best_d := 1.0e9
-	for c in _cars:
-		var node := c["node"] as Node3D
-		var d := node.global_position.distance_to(player_pos)
-		if d < best_d:
-			best_d = d
-			pos = node.global_position + node.global_transform.basis.x * 2.2
 	pos.y = 0.25
 	var officer = crime.call("_spawn_faction_npc", 3, 2, pos)
-	officer.set("speed", 4.35)
+	officer.set("speed", 4.45)
+	# Cap + hi-vis vest band so officers read as police at a glance.
 	var cap := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = Vector3(0.38, 0.14, 0.38)
 	cap.mesh = bm
-	cap.material_override = _mat(Color(0.08, 0.18, 0.55), 0.5)
+	var cap_mat := StandardMaterial3D.new()
+	cap_mat.albedo_color = Color(0.06, 0.14, 0.48)
+	cap_mat.emission_enabled = true
+	cap_mat.emission = Color(0.10, 0.25, 0.90)
+	cap_mat.emission_energy_multiplier = 0.55
+	cap.material_override = cap_mat
 	cap.position = Vector3(0, 1.88, 0)
 	cap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	(officer as Node3D).add_child(cap)
+	var vest := MeshInstance3D.new()
+	var vm := BoxMesh.new()
+	vm.size = Vector3(0.52, 0.34, 0.34)
+	vest.mesh = vm
+	var vest_mat := StandardMaterial3D.new()
+	vest_mat.albedo_color = Color(0.85, 0.90, 0.15)
+	vest_mat.emission_enabled = true
+	vest_mat.emission = Color(0.85, 0.90, 0.15)
+	vest_mat.emission_energy_multiplier = 0.35
+	vest.material_override = vest_mat
+	vest.position = Vector3(0, 1.18, 0)
+	vest.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	(officer as Node3D).add_child(vest)
 	_officers.append(officer)
+	officers_deployed += 1
 	_d.call("_log", "officer deployed at %s" % str(pos))
 
 func damage_car(car_node: Node3D, dmg: float) -> void:
-	for c in _cars:
-		if c["node"] == car_node:
-			c["hp"] = float(c["hp"]) - dmg
-			_d.call("_log", "police car hp=%.0f" % float(c["hp"]))
-			if float(c["hp"]) <= 0.0 and not bool(c["disabled"]):
-				c["disabled"] = true
-				c["speed"] = 0.0
-				_d.call("feedback", "عطّلت سيارة شرطة!")
-				_d.call("report_crime", 1, "تدمير سيارة شرطة", "destroy_police_car", 6.0)
-			return
+	var pools: Array = [_cars]
+	for b in _blockers:
+		pools.append(b["units"])
+	for pool in pools:
+		for c in pool:
+			if c["node"] == car_node:
+				c["hp"] = float(c.get("hp", 170.0)) - dmg
+				_d.call("_log", "police car hp=%.0f" % float(c["hp"]))
+				if float(c["hp"]) <= 0.0 and not bool(c.get("disabled", false)):
+					c["disabled"] = true
+					c["speed"] = 0.0
+					_d.call("feedback", "عطّلت سيارة شرطة!")
+					_d.call("report_crime", 1, "تدمير سيارة شرطة",
+						"destroy_police_car", 6.0)
+				return
 
 func melee_hit_car(origin: Vector3, fwd: Vector3, reach: float, dmg: float) -> bool:
-	for c in _cars:
-		var node := c["node"] as Node3D
-		var to_c := node.global_position - origin
+	for node in active_cars():
+		var to_c := (node as Node3D).global_position - origin
 		to_c.y = 0.0
 		if to_c.length() <= reach + 1.6 and to_c.length() > 0.05 \
 				and fwd.dot(to_c.normalized()) > 0.2:
@@ -200,10 +207,155 @@ func melee_hit_car(origin: Vector3, fwd: Vector3, reach: float, dmg: float) -> b
 			return true
 	return false
 
+# ---------------------------------------------------------------- roadblock
+## Public so a harness can force one; normal play calls it on the timer.
+func force_roadblock() -> bool:
+	var stars: int = _d.call("wanted")
+	if stars < 3 or not _blockers.is_empty():
+		return false
+	var player_pos: Vector3 = _d.call("player_pos")
+	var dir := _player_vel
+	dir.y = 0.0
+	if dir.length() < 2.0:
+		dir = _d.call("hero_forward")
+	dir = dir.normalized()
+	var centre := player_pos + dir * 58.0
+	# Snap the cross axis onto the road centre-line the player is using.
+	if absf(dir.x) > absf(dir.z):
+		centre.z = roundf((centre.z - 50.0) / 100.0) * 100.0 + 50.0
+	else:
+		centre.x = roundf((centre.x - 50.0) / 100.0) * 100.0 + 50.0
+	centre.y = 0.05
+	var lateral := Vector3(-dir.z, 0, dir.x)
+	var holder := Node3D.new()
+	holder.name = "PoliceRoadblock"
+	add_child(holder)
+	var units: Array = []
+	for s in [-1.0, 1.0]:
+		var unit: Dictionary = _factory.build_car()
+		holder.add_child(unit["node"])
+		var node := unit["node"] as Node3D
+		node.global_position = centre + lateral * (3.6 * s)
+		# Angled across the road, nose toward the approaching player.
+		var fwd := (-dir).rotated(Vector3.UP, 0.55 * s)
+		node.rotation.y = atan2(-fwd.x, -fwd.z)
+		unit.merge({"speed": 0.0, "hp": 170.0, "disabled": false,
+			"phase": _rng.randf(), "spins": unit["spins"],
+			"steers": unit["steers"]})
+		units.append(unit)
+		_spawn_officer_at(node.global_position + lateral * (2.6 * s)
+			- dir * 1.5)
+	for i in range(7):
+		_factory.build_cone(holder, centre - dir * 10.0
+			+ lateral * (-9.0 + 3.0 * float(i)))
+	var strip: Node3D = _factory.build_spike_strip(11.0)
+	holder.add_child(strip)
+	strip.global_position = centre - dir * 6.5
+	strip.rotation.y = atan2(-lateral.z, lateral.x)
+	_blockers.append({"holder": holder, "units": units, "centre": centre,
+		"dir": dir, "lateral": lateral, "life": 50.0, "strip": strip,
+		"strip_pos": strip.global_position, "strip_used": false})
+	roadblocks_spawned += 1
+	_roadblock_cd = 42.0
+	_d.call("feedback", "حاجز شرطة أمامك!")
+	_d.call("_log", "roadblock set at %s dir=%s" % [str(centre), str(dir)])
+	return true
+
+func _update_roadblocks(delta: float, player_pos: Vector3) -> void:
+	for i in range(_blockers.size() - 1, -1, -1):
+		var b: Dictionary = _blockers[i]
+		b["life"] = float(b["life"]) - delta
+		var centre: Vector3 = b["centre"]
+		var passed := (player_pos - centre).dot(b["dir"]) > 55.0
+		if float(b["life"]) <= 0.0 or passed \
+				or player_pos.distance_to(centre) > 130.0:
+			(b["holder"] as Node3D).queue_free()
+			_blockers.remove_at(i)
+			continue
+		# Spike strip: player vehicle crossing the mat loses speed hard.
+		if not bool(b["strip_used"]) and bool(_d.call("in_vehicle")):
+			var rel := player_pos - (b["strip_pos"] as Vector3)
+			var along: float = rel.dot(b["lateral"])
+			var across: float = rel.dot(b["dir"])
+			if absf(along) < 5.5 and absf(across) < 1.1 \
+					and float(_d.call("player_speed")) > 3.0:
+				b["strip_used"] = true
+				spike_hits += 1
+				_apply_spike_slow()
+				(b["strip"] as Node3D).scale.y = 0.35 # flattened, spent
+				_d.call("feedback", "مسامير! الإطارات تفرغ — السرعة تنهار")
+				_d.call("_log", "spike strip hit player")
+
+func _apply_spike_slow() -> void:
+	# Existing vehicle state only (velocity / current_speed); the
+	# driving model itself is untouched.
+	var hs: Node = _d.get("hero_state")
+	if hs == null:
+		return
+	for key in ["active_car", "bike", "scooter"]:
+		var veh = hs.get(key)
+		if veh != null and is_instance_valid(veh):
+			if "velocity" in veh:
+				veh.set("velocity", (veh.get("velocity") as Vector3) * 0.42)
+			if "current_speed" in veh:
+				veh.set("current_speed", float(veh.get("current_speed")) * 0.42)
+
+# ---------------------------------------------------------------- helicopter
+func _update_heli(delta: float, stars: int, player_pos: Vector3) -> void:
+	if stars >= 5 and _heli.is_empty():
+		_heli = _factory.build_helicopter()
+		add_child(_heli["node"])
+		add_child(_heli["cone"])
+		add_child(_heli["pool"])
+		var start := player_pos + Vector3(-40, 30, -40)
+		(_heli["node"] as Node3D).global_position = start
+		heli_active = true
+		_d.call("feedback", "مروحية شرطة فوقك!")
+		_d.call("_log", "police helicopter deployed")
+	elif stars < 5 and not _heli.is_empty():
+		_free_heli()
+	if _heli.is_empty():
+		return
+	var node := _heli["node"] as Node3D
+	var orbit := Vector3(sin(_time * 0.22), 0, cos(_time * 0.22)) * 13.0
+	var target := player_pos + orbit + Vector3(0, 27, 0)
+	node.global_position = node.global_position.lerp(target,
+		clampf(delta * 0.55, 0.0, 1.0))
+	var to_p := player_pos - node.global_position
+	to_p.y = 0.0
+	if to_p.length() > 1.0:
+		var yaw := atan2(-to_p.x, -to_p.z)
+		node.rotation.y = lerp_angle(node.rotation.y, yaw, delta * 1.6)
+	node.rotation.z = clampf(sin(_time * 0.9) * 0.05, -0.06, 0.06)
+	(_heli["rotor"] as Node3D).rotation.y += delta * 26.0
+	(_heli["tail_rotor"] as Node3D).rotation.x += delta * 34.0
+	# Searchlight cone from belly to a pool centred on the player.
+	var belly := node.global_position + Vector3(0, -1.0, 0)
+	var ground := Vector3(player_pos.x, 0.07, player_pos.z)
+	var cone := _heli["cone"] as MeshInstance3D
+	var span := ground - belly
+	cone.global_position = belly + span * 0.5
+	cone.scale = Vector3(9.5, span.length(), 9.5)
+	cone.global_transform.basis = Basis(
+		Quaternion(Vector3.UP, -span.normalized())).scaled(cone.scale)
+	(_heli["pool"] as MeshInstance3D).global_position = ground
+
+func _free_heli() -> void:
+	for key in ["node", "cone", "pool"]:
+		if _heli.has(key) and is_instance_valid(_heli[key]):
+			(_heli[key] as Node).queue_free()
+	_heli.clear()
+	heli_active = false
+
+# ---------------------------------------------------------------- lifecycle
 func _stand_down() -> void:
 	for c in _cars:
 		(c["node"] as Node3D).queue_free()
 	_cars.clear()
+	for b in _blockers:
+		(b["holder"] as Node3D).queue_free()
+	_blockers.clear()
+	_free_heli()
 	var crime: Node = _d.get("crime")
 	var npcs: Array = crime.get("_npcs")
 	for o in _officers:
@@ -214,9 +366,16 @@ func _stand_down() -> void:
 	bust_progress = 0.0
 	escaping = false
 	_escape_t = 0.0
+	_roadblock_cd = 6.0
 	_set_siren(false)
 
 func _set_siren(active: bool) -> void:
+	if active == _siren_on and active:
+		# Re-point the siren if its follow car is gone / no longer lead.
+		if is_instance_valid(_siren_follow) and not _cars.is_empty() \
+				and _siren_follow == _cars[0]["node"]:
+			return
+		_set_siren(false)
 	if active == _siren_on:
 		return
 	_siren_on = active
@@ -224,22 +383,26 @@ func _set_siren(active: bool) -> void:
 	var ok := false
 	if audio != null and is_instance_valid(audio) and audio.has_method("start_siren"):
 		if active and _cars.is_empty():
-			_siren_on = false # retry next frame once a car exists to follow
+			_siren_on = false # retry once a car exists to follow
 			return
 		if active:
-			var follow: Node3D = (_cars[0]["node"] as Node3D) if not _cars.is_empty() else null
-			_siren_handle = int(audio.call("start_siren", follow, _d.call("player_pos")))
+			_siren_follow = _cars[0]["node"] as Node3D
+			_siren_handle = int(audio.call("start_siren", _siren_follow,
+				_d.call("player_pos")))
 			ok = _siren_handle >= 0
 		else:
 			if audio.has_method("stop_siren") and _siren_handle >= 0:
 				audio.call("stop_siren", _siren_handle)
 			_siren_handle = -1
+			_siren_follow = null
 			ok = true
 	if not ok:
-		ok = bool(_d.call("audio_call", ["set_siren", "siren_active", "set_siren_active"], {1: [active]}))
+		ok = bool(_d.call("audio_call", ["set_siren", "siren_active",
+			"set_siren_active"], {1: [active]}))
 	if not ok and active:
-		_siren_retry_t = 0.0 # periodic play_siren fallback in _process
-	_d.call("_log", "siren %s (api=%s handle=%d)" % [str(active), str(ok), _siren_handle])
+		_siren_retry_t = 0.0
+	_d.call("_log", "siren %s (api=%s handle=%d)" % [str(active), str(ok),
+		_siren_handle])
 
 func _los_clear(from_pos: Vector3, to_pos: Vector3) -> bool:
 	var hero: Node3D = _d.get("hero")
@@ -252,51 +415,101 @@ func _los_clear(from_pos: Vector3, to_pos: Vector3) -> bool:
 func _process(delta: float) -> void:
 	if _d == null:
 		return
+	_time += delta
 	var crime: Node = _d.get("crime")
 	var stars: int = _d.call("wanted")
 	var player_pos: Vector3 = _d.call("player_pos")
-	# Siren periodic fallback if only a one-shot API exists.
+	# Track player velocity for intercept courses (teleport-safe).
+	if _vel_init and delta > 0.0001:
+		var raw := (player_pos - _prev_player_pos) / delta
+		if raw.length() < 60.0:
+			_player_vel = _player_vel.lerp(raw, clampf(delta * 5.0, 0, 1))
+		else:
+			_player_vel = Vector3.ZERO
+	_prev_player_pos = player_pos
+	_vel_init = true
 	if _siren_on:
 		_siren_retry_t -= delta
 		if _siren_retry_t <= 0.0:
 			_siren_retry_t = 2.4
 			_d.call("audio_call", ["play_siren", "siren"], {0: [], 1: [true]})
 	if stars <= 0:
-		if not _cars.is_empty() or not _officers.is_empty():
+		if not _cars.is_empty() or not _officers.is_empty() \
+				or not _blockers.is_empty() or heli_active:
 			_stand_down()
 		return
 	if bool(crime.get("is_jailed")):
 		_stand_down()
 		return
-	# Crime system's flat 16 s auto-clear is replaced by LOS escape.
 	crime.set("wanted_cooldown", 9999.0) # LOS escape below is authoritative
 	_set_siren(true)
-	# Spawn response, staggered.
+	# Backup escalation: more units, arriving faster, as stars rise.
 	_spawn_cd -= delta
 	if _spawn_cd <= 0.0:
-		_spawn_cd = 2.5
+		_spawn_cd = maxf(1.4, 3.2 - 0.45 * float(stars))
 		if escaping and stars < 3:
 			pass # hiding works: no fresh units materialise on a hidden player
 		elif _cars.size() < mini(_desired_cars(stars), MAX_CARS):
 			_spawn_car()
-		elif officer_count() < mini(_desired_officers(stars), MAX_OFFICERS):
-			_spawn_officer()
+	# Roadblocks at 3★+ against a driving player.
+	_roadblock_cd -= delta
+	if stars >= 3 and _roadblock_cd <= 0.0 and _unseen_t < 1.0 \
+			and bool(_d.call("in_vehicle")) \
+			and float(_d.call("player_speed")) > 7.0:
+		force_roadblock()
 	_update_cars(delta, stars, player_pos)
+	_update_roadblocks(delta, player_pos)
+	_update_heli(delta, stars, player_pos)
 	_update_officers(delta, stars, player_pos)
 	_update_bust_and_escape(delta, stars, player_pos)
-	# Light-bar strobe.
-	_flash_t -= delta
-	if _flash_t <= 0.0:
-		_flash_t = 0.18
-		for c in _cars:
-			var red := c["red"] as StandardMaterial3D
-			var blue := c["blue"] as StandardMaterial3D
-			var tmp := red.emission_energy_multiplier
-			red.emission_energy_multiplier = blue.emission_energy_multiplier
-			blue.emission_energy_multiplier = tmp
-			if red.emission_energy_multiplier == blue.emission_energy_multiplier:
-				red.emission_energy_multiplier = 3.2
-				blue.emission_energy_multiplier = 0.4
+	_update_strobes()
+
+func _update_strobes() -> void:
+	var units: Array = _cars.duplicate()
+	for b in _blockers:
+		units.append_array(b["units"])
+	for c in units:
+		var t := fposmod(_time * 1.9 + float(c.get("phase", 0.0)), 1.0)
+		# Double-flash each side in turn, like a real light bar.
+		var red_on := t < 0.14 or (t > 0.22 and t < 0.36)
+		var blue_on := (t > 0.5 and t < 0.64) or (t > 0.72 and t < 0.86)
+		(c["red"] as StandardMaterial3D).emission_energy_multiplier = \
+			3.6 if red_on else 0.25
+		(c["blue"] as StandardMaterial3D).emission_energy_multiplier = \
+			3.6 if blue_on else 0.25
+		var rg := c["red_glow"] as StandardMaterial3D
+		var bg := c["blue_glow"] as StandardMaterial3D
+		rg.albedo_color.a = 0.24 if red_on else 0.03
+		bg.albedo_color.a = 0.24 if blue_on else 0.03
+
+func _role_target(c: Dictionary, player_pos: Vector3, in_vehicle: bool) -> Vector3:
+	if _unseen_t >= 1.0:
+		return _last_seen_pos # search last-seen, never home omnisciently
+	var vel := _player_vel
+	vel.y = 0.0
+	var speed := vel.length()
+	var dir := vel / speed if speed > 1.5 else (_d.call("hero_forward") as Vector3)
+	var lateral := Vector3(-dir.z, 0, dir.x)
+	var node := c["node"] as Node3D
+	var dist := node.global_position.distance_to(player_pos)
+	match int(c["role"]):
+		ROLE_FLANK:
+			if not in_vehicle:
+				return player_pos + lateral * 3.5 * float(c["flank_sign"])
+			# Alongside point; once alongside, cut in for the PIT.
+			var alongside := player_pos + lateral * 4.3 * float(c["flank_sign"]) \
+				- dir * 1.2
+			if node.global_position.distance_to(alongside) < 5.0 \
+					and float(c["pit_cd"]) <= 0.0 and speed > 5.0:
+				return player_pos + dir * 1.5 # steer into the player's flank
+			return alongside + vel * clampf(dist / 18.0, 0.0, 1.6)
+		ROLE_BLOCKER:
+			if not in_vehicle:
+				return player_pos + dir * 6.0
+			return player_pos + dir * 17.0 + vel * 0.7
+		_: # LEAD: true intercept — where the player will be, not is.
+			var t := clampf(dist / maxf(float(c["speed"]), 9.0), 0.0, 2.4)
+			return player_pos + vel * t * 0.9
 
 func _update_cars(delta: float, stars: int, player_pos: Vector3) -> void:
 	for i in range(_cars.size() - 1, -1, -1):
@@ -308,56 +521,150 @@ func _update_cars(delta: float, stars: int, player_pos: Vector3) -> void:
 	for c in _cars:
 		var node := c["node"] as Node3D
 		c["ram_cd"] = maxf(0.0, float(c["ram_cd"]) - delta)
+		c["pit_cd"] = maxf(0.0, float(c["pit_cd"]) - delta)
 		if bool(c["disabled"]):
+			c["speed"] = move_toward(float(c["speed"]), 0.0, 14.0 * delta)
+			_drive_unit(c, delta, 0.0)
 			continue
-		# Target: intercept point; block ahead when the player drives.
-		# When the player has broken contact, search the last-seen spot
-		# instead of homing omnisciently (that is what makes escape real).
-		var target := player_pos if _unseen_t < 1.0 else _last_seen_pos
-		if in_vehicle:
-			var hero: Node3D = _d.get("hero")
-			var fwd: Vector3 = -hero.global_transform.basis.z
-			fwd.y = 0.0
-			if fwd.length_squared() > 0.01:
-				target = player_pos + fwd.normalized() * 7.0
+		var target := _role_target(c, player_pos, in_vehicle)
 		var to_t := target - node.global_position
 		to_t.y = 0.0
-		var dist := to_t.length()
-		var max_speed := 12.0 + 2.2 * float(stars)
-		var desired := max_speed
-		if not in_vehicle and dist < 9.0:
-			desired = clampf(dist * 1.1, 0.0, max_speed) # pull up, deploy
-		elif in_vehicle and dist < 6.0:
-			desired = clampf(player_speed, 0.0, max_speed)
-		c["speed"] = move_toward(float(c["speed"]), desired, 9.0 * delta)
-		if dist > 0.5:
-			var target_yaw := atan2(-to_t.x, -to_t.z)
-			var turn := clampf(angle_difference(node.rotation.y, target_yaw),
-				-1.5 * delta, 1.5 * delta)
-			node.rotation.y += turn
-		var fwd2: Vector3 = -node.global_transform.basis.z
-		fwd2.y = 0.0
-		node.global_position += fwd2.normalized() * float(c["speed"]) * delta
-		node.global_position.y = 0.05
-		# Ram: only vs on-foot player, with cooldown + knockback.
+		var dist_t := to_t.length()
 		var pd := node.global_position.distance_to(player_pos)
-		if not in_vehicle and pd < 2.3 and float(c["speed"]) > 5.0 and float(c["ram_cd"]) <= 0.0:
+		# Blocker parks across the player's line once it gets ahead.
+		if int(c["role"]) == ROLE_BLOCKER and in_vehicle and _unseen_t < 1.0:
+			var vel := _player_vel
+			vel.y = 0.0
+			if vel.length() > 3.0:
+				var ahead := (node.global_position - player_pos).dot(
+					vel.normalized())
+				if ahead > 9.0 and ahead < 26.0 and dist_t < 9.0:
+					c["parked"] = true
+				elif ahead < -4.0 or pd > 48.0:
+					c["parked"] = false
+		var max_speed := 13.0 + 1.7 * float(stars) # 5★ ≈ 21.5 m/s
+		if pd > 65.0:
+			max_speed += 4.5 # catch-up rubber band, only from far behind
+		var desired := max_speed
+		var target_yaw := node.rotation.y
+		if dist_t > 0.6:
+			target_yaw = atan2(-to_t.x, -to_t.z)
+		var yaw_err := absf(angle_difference(node.rotation.y, target_yaw))
+		desired *= clampf(1.15 - yaw_err / 1.4, 0.30, 1.0) # brake for turns
+		if bool(c["parked"]):
+			desired = 0.0
+			var vel2 := _player_vel
+			vel2.y = 0.0
+			if vel2.length() > 1.0:
+				var across := Vector3(-vel2.normalized().z, 0,
+					vel2.normalized().x)
+				target_yaw = atan2(-across.x, -across.z)
+		elif not in_vehicle and pd < 11.0:
+			desired = clampf((pd - 4.5) * 1.2, 0.0, max_speed) # pull up, deploy
+		elif in_vehicle and pd < 5.5 and int(c["role"]) == ROLE_LEAD:
+			desired = clampf(player_speed + 1.5, 0.0, max_speed)
+		var accel := 10.5 if desired > float(c["speed"]) else 16.0
+		c["speed"] = move_toward(float(c["speed"]), desired, accel * delta)
+		# Steering: turn rate falls with speed, like a real car.
+		var turn_rate := clampf(2.1 - float(c["speed"]) * 0.055, 0.85, 2.1)
+		var turn := clampf(angle_difference(node.rotation.y, target_yaw),
+			-turn_rate * delta, turn_rate * delta)
+		node.rotation.y += turn
+		_drive_unit(c, delta, turn / maxf(delta, 0.001))
+		# Separation so units do not stack inside each other.
+		for other in _cars:
+			if other == c:
+				continue
+			var onode := other["node"] as Node3D
+			var sep := node.global_position - onode.global_position
+			sep.y = 0.0
+			if sep.length() > 0.01 and sep.length() < 3.4:
+				node.global_position += sep.normalized() \
+					* (3.4 - sep.length()) * 0.5 * delta * 4.0
+		_handle_contact(c, player_pos, in_vehicle, player_speed)
+		_maybe_deploy_crew(c, stars, pd)
+		if pd > 230.0:
+			c["despawn"] = true
+
+func _drive_unit(c: Dictionary, delta: float, yaw_rate: float) -> void:
+	var node := c["node"] as Node3D
+	var fwd: Vector3 = -node.global_transform.basis.z
+	fwd.y = 0.0
+	if fwd.length_squared() > 0.001:
+		node.global_position += fwd.normalized() * float(c["speed"]) * delta
+	node.global_position.y = 0.05
+	for spin in c["spins"]:
+		(spin as Node3D).rotation.x += float(c["speed"]) / 0.35 * delta
+	var steer := clampf(yaw_rate * 0.22, -0.5, 0.5)
+	for s in c["steers"]:
+		(s as Node3D).rotation.y = lerpf((s as Node3D).rotation.y, steer,
+			clampf(delta * 8.0, 0, 1))
+
+func _handle_contact(c: Dictionary, player_pos: Vector3, in_vehicle: bool,
+		player_speed: float) -> void:
+	var node := c["node"] as Node3D
+	var pd := node.global_position.distance_to(player_pos)
+	var fwd: Vector3 = -node.global_transform.basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	if not in_vehicle:
+		# Ram vs on-foot player: cooldown + knockback (Program 3 rule).
+		if pd < 2.3 and float(c["speed"]) > 5.0 and float(c["ram_cd"]) <= 0.0:
 			c["ram_cd"] = 1.6
-			var hero2: Node3D = _d.get("hero")
-			if "velocity" in hero2:
-				var v: Vector3 = hero2.get("velocity")
-				hero2.set("velocity", v + fwd2.normalized() * 8.0 + Vector3(0, 2.2, 0))
+			var hero: Node3D = _d.get("hero")
+			if "velocity" in hero:
+				var v: Vector3 = hero.get("velocity")
+				hero.set("velocity", v + fwd * 8.0 + Vector3(0, 2.2, 0))
 			_d.call("damage_player", 12.0, "police_ram")
 			_d.call("feedback", "سيارة الشرطة صدمتك!")
-		# A car left far behind drops out; the spawn logic may send a
-		# fresh unit later (never teleports onto a hiding player).
-		if pd > 215.0:
-			c["despawn"] = true
+		return
+	if pd >= 2.7 or float(c["speed"]) < 4.0:
+		return
+	# PIT / ram into the player's vehicle: shove + speed scrub.
+	if int(c["role"]) == ROLE_FLANK and float(c["pit_cd"]) <= 0.0 \
+			and player_speed > 5.0:
+		c["pit_cd"] = 5.0
+		pit_hits += 1
+		var hs: Node = _d.get("hero_state")
+		var veh = hs.get("active_car") if hs != null else null
+		if veh == null and hs != null:
+			veh = hs.get("bike")
+		if veh != null and is_instance_valid(veh) and "velocity" in veh:
+			var v: Vector3 = veh.get("velocity")
+			veh.set("velocity", v * 0.80 + fwd * 4.5)
+		c["speed"] = float(c["speed"]) * 0.72
+		_d.call("feedback", "محاولة إيقاف قسرية من الشرطة!")
+		_d.call("_log", "PIT hit on player vehicle")
+	else:
+		# Ordinary contact: match speed, push the unit out sideways.
+		c["speed"] = minf(float(c["speed"]), player_speed + 1.0)
+		var away := node.global_position - player_pos
+		away.y = 0.0
+		if away.length() > 0.05:
+			node.global_position += away.normalized() * (2.7 - pd) * 0.6
+
+func _maybe_deploy_crew(c: Dictionary, stars: int, pd: float) -> void:
+	var node := c["node"] as Node3D
+	if bool(c["crew_deployed"]):
+		if pd > 48.0 and float(c["speed"]) > 8.0:
+			c["crew_deployed"] = false # crew back aboard, can deploy again
+		return
+	if float(c["speed"]) > 2.2 or pd > 20.0 or bool(c["disabled"]):
+		return
+	if officer_count() >= mini(_desired_officers(stars), MAX_OFFICERS):
+		return
+	c["crew_deployed"] = true
+	var side: Vector3 = node.global_transform.basis.x
+	_spawn_officer_at(node.global_position + side * 2.1)
+	if stars >= 4 and officer_count() \
+			< mini(_desired_officers(stars), MAX_OFFICERS):
+		_spawn_officer_at(node.global_position - side * 2.1)
 
 func _update_officers(delta: float, stars: int, player_pos: Vector3) -> void:
 	# Officers use crime ATTACK chase/melee; here: ranged fire at 3+ stars
 	# when the player is armed or has fired recently.
-	var recently_fired := Time.get_ticks_msec() - int(_d.get("last_gunshot_msec")) < 6000
+	var recently_fired := Time.get_ticks_msec() \
+		- int(_d.get("last_gunshot_msec")) < 6000
 	if stars < 3 or not (bool(_d.call("is_armed")) or recently_fired):
 		return
 	var shooters := 0
@@ -381,10 +688,11 @@ func _update_officers(delta: float, stars: int, player_pos: Vector3) -> void:
 			var hit := _rng.randf() < clampf(0.40 - speed * 0.04, 0.08, 0.40) \
 				and bool(_d.call("on_foot"))
 			var end_pos := target if hit else target + Vector3(
-				_rng.randf_range(-1.5, 1.5), _rng.randf_range(-0.4, 0.8), _rng.randf_range(-1.5, 1.5))
+				_rng.randf_range(-1.5, 1.5), _rng.randf_range(-0.4, 0.8),
+				_rng.randf_range(-1.5, 1.5))
 			var rig: Node = _d.get("rig")
 			if rig:
-				rig.call("spawn_tracer", from_pos, end_pos)
+				rig.call("spawn_tracer", from_pos, end_pos) # visual tracer API
 				rig.call("spawn_impact", end_pos, Vector3.UP)
 			_d.call("snd_gunshot", 1)
 			if hit:
@@ -395,14 +703,13 @@ func _update_bust_and_escape(delta: float, stars: int, player_pos: Vector3) -> v
 	var crime: Node = _d.get("crime")
 	var speed: float = _d.call("player_speed")
 	var in_vehicle: bool = _d.call("in_vehicle")
-	# Nearest police presence + line of sight.
 	var nearest := 1.0e9
 	var seen := false
-	for c in _cars:
-		var node := c["node"] as Node3D
-		var d := node.global_position.distance_to(player_pos)
+	for node in active_cars():
+		var d := (node as Node3D).global_position.distance_to(player_pos)
 		nearest = minf(nearest, d)
-		if d < 52.0 and (d < 18.0 or _los_clear(node.global_position, player_pos)):
+		if d < 78.0 and (d < 18.0 or _los_clear(
+				(node as Node3D).global_position, player_pos)):
 			seen = true
 	for o in _officers:
 		if not is_instance_valid(o) or int(o.get("ai_state")) == 3:
@@ -410,15 +717,21 @@ func _update_bust_and_escape(delta: float, stars: int, player_pos: Vector3) -> v
 		var node2 := o as Node3D
 		var d2 := node2.global_position.distance_to(player_pos)
 		nearest = minf(nearest, d2)
-		if d2 < 46.0 and (d2 < 16.0 or _los_clear(node2.global_position, player_pos)):
+		if d2 < 46.0 and (d2 < 16.0 or _los_clear(node2.global_position,
+				player_pos)):
 			seen = true
+	if heli_active and not _heli.is_empty():
+		var hpos := (_heli["node"] as Node3D).global_position
+		if hpos.distance_to(player_pos) < 75.0 \
+				and _los_clear(hpos + Vector3(0, -24, 0), player_pos):
+			seen = true # searchlight holds contact unless under cover
 	if seen:
 		_last_seen_pos = player_pos
 		_unseen_t = 0.0
 		for o in _officers:
 			if is_instance_valid(o) and int(o.get("ai_state")) == 0:
 				o.set("ai_state", 2)
-				o.set("speed", 4.35)
+				o.set("speed", 4.45)
 	else:
 		_unseen_t += delta
 		if _unseen_t > 3.0:
