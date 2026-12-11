@@ -98,8 +98,14 @@ static func _body_paint_material(car: Node3D) -> Material:
 	var best_col := Color(0.35, 0.42, 0.55) # steel blue-grey fallback
 	var best_score := 0.0
 	var stack: Array[Node] = [car]
-	while stack.size() > 0:
+	while stack.size() > 0 and named_col.a <= 0.0:
 		var n: Node = stack.pop_back()
+		# Polish item 6: apply_fleet_category queue_free()s the previous
+		# visual, which stays in the tree until frame end. Sampling it
+		# painted the luxury sedan's door champagne-gold (the previous
+		# tintable car's livery) instead of the sedan's own blue.
+		if n.is_queued_for_deletion():
+			continue
 		for c in n.get_children():
 			stack.append(c)
 		if n is MeshInstance3D:
@@ -247,6 +253,11 @@ static func build_car_cockpit(car: Node3D, spec: Dictionary) -> Dictionary:
 	_add_box(door_pivot, "DoorWindowFrameRear", Vector3(0.045, 0.34, 0.05), Vector3(0.0, 0.44, 0.895), paint)
 	_add_box(door_pivot, "DoorWindowFrameFront", Vector3(0.045, 0.34, 0.05), Vector3(0.0, 0.44, 0.03), paint)
 	_add_box(door_pivot, "DoorHandle", Vector3(0.04, 0.04, 0.14), Vector3(-0.065, 0.16, 0.72), _mat_metal)
+	# Polish item 6: break up the flat slab — chrome character line and
+	# a dark rocker strip along the lower edge, mirror at the A-pillar.
+	_add_box(door_pivot, "DoorChromeLine", Vector3(0.015, 0.025, 0.88), Vector3(-0.055, -0.02, 0.46), _mat_metal)
+	_add_box(door_pivot, "DoorRocker", Vector3(0.04, 0.09, 0.92), Vector3(-0.03, -0.26, 0.46), _mat_dash)
+	_add_box(door_pivot, "DoorMirror", Vector3(0.05, 0.11, 0.16), Vector3(-0.10, 0.38, 0.04), paint)
 
 	# 7. Front Headlights & Left/Right Blinker Pods
 	var hl_meshes: Array[MeshInstance3D] = []

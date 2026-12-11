@@ -20,6 +20,18 @@ var _fuel_pct: float = 100.0
 var _bike_hp: float = 100.0
 var _player_cash: int = 250
 var _station_positions: Array[Vector3] = []
+# Polish item 1 (slow start): gas-station MODELS are distance-built.
+# All three stations sit 670 m+ from the Financial spawn with a 360 m
+# LOD, yet the model was loaded/instantiated 3x inside setup(). The
+# station nodes, interactables and minimap positions exist from the
+# start (missions/prompts unchanged); the model + colliders + canopy
+# light build when the player first comes within _STATION_BUILD_DIST,
+# with a threaded preload starting further out.
+const _STATION_BUILD_DIST: float = 520.0
+const _STATION_PRELOAD_DIST: float = 820.0
+var _pending_stations: Array = [] # station root nodes awaiting their model
+var _station_preload_requested: bool = false
+var _station_check_timer: float = 0.0
 
 func setup(p_hero: Node3D, p_bike: Node3D) -> void:
 	_hero = p_hero
@@ -30,6 +42,10 @@ func setup(p_hero: Node3D, p_bike: Node3D) -> void:
 	_create_beacon()
 
 func _process(delta: float) -> void:
+	_station_check_timer -= delta
+	if _station_check_timer <= 0.0:
+		_station_check_timer = 0.25
+		_update_pending_stations()
 	if _bike and _bike.has_method("get_speed_kmh"):
 		var spd: float = _bike.get_speed_kmh()
 		if spd > 2.0:
@@ -130,7 +146,6 @@ func _build_service_stations() -> void:
 		{"name": "Downtown Service Station", "pos": Vector3(-115.0, 0.0, -115.0), "yaw": 90.0},
 		{"name": "Highway Pitstop & Fuel", "pos": Vector3(-715.0, 0.0, -720.0), "yaw": 0.0}
 	]
-	var gas_ps: PackedScene = load(GAS_STATION_PATH)
 	_station_positions.clear()
 
 	for st_def in stations:
@@ -140,30 +155,7 @@ func _build_service_stations() -> void:
 		node.position = st_def["pos"]
 		node.rotation_degrees.y = float(st_def["yaw"])
 		add_child(node)
-
-		if gas_ps != null:
-			var inst := gas_ps.instantiate() as Node3D
-			inst.name = "GasStationV2Model"
-			_normalize_station_ground(inst, 6.2)
-			node.add_child(inst)
-			_apply_station_lod(inst, 360.0)
-			_add_station_colliders(node, inst)
-		else:
-			var fallback_mat := StandardMaterial3D.new()
-			fallback_mat.albedo_color = Color(0.14, 0.45, 0.78)
-			var roof := MeshInstance3D.new()
-			var rm := BoxMesh.new(); rm.size = Vector3(12.0, 0.6, 8.0)
-			roof.mesh = rm; roof.position = Vector3(0.0, 4.2, 0.0); roof.material_override = fallback_mat
-			node.add_child(roof)
-
-		var canopy_light := OmniLight3D.new()
-		canopy_light.name = "CanopyWarmLight"
-		canopy_light.position = Vector3(0.0, 4.6, 0.0)
-		canopy_light.light_color = Color(1.0, 0.92, 0.78)
-		canopy_light.light_energy = 1.1
-		canopy_light.omni_range = 16.0
-		canopy_light.shadow_enabled = false
-		node.add_child(canopy_light)
+		_pending_stations.append(node)
 
 		var interact := ServiceSpot.new()
 		interact.spot_name = st_def["name"]
@@ -171,6 +163,55 @@ func _build_service_stations() -> void:
 		interact.mgr = self
 		node.add_child(interact)
 		InteriorMgrScript.register_interactable(interact, "[E] Refuel & Repair Bike (%s)" % st_def["name"])
+	_update_pending_stations()
+
+func _build_station_model(node: Node3D) -> void:
+	var gas_ps: PackedScene = load(GAS_STATION_PATH)
+	if gas_ps != null:
+		var inst := gas_ps.instantiate() as Node3D
+		inst.name = "GasStationV2Model"
+		_normalize_station_ground(inst, 6.2)
+		node.add_child(inst)
+		_apply_station_lod(inst, 360.0)
+		_add_station_colliders(node, inst)
+	else:
+		var fallback_mat := StandardMaterial3D.new()
+		fallback_mat.albedo_color = Color(0.14, 0.45, 0.78)
+		var roof := MeshInstance3D.new()
+		var rm := BoxMesh.new(); rm.size = Vector3(12.0, 0.6, 8.0)
+		roof.mesh = rm; roof.position = Vector3(0.0, 4.2, 0.0); roof.material_override = fallback_mat
+		node.add_child(roof)
+
+	var canopy_light := OmniLight3D.new()
+	canopy_light.name = "CanopyWarmLight"
+	canopy_light.position = Vector3(0.0, 4.6, 0.0)
+	canopy_light.light_color = Color(1.0, 0.92, 0.78)
+	canopy_light.light_energy = 1.1
+	canopy_light.omni_range = 16.0
+	canopy_light.shadow_enabled = false
+	node.add_child(canopy_light)
+
+func _update_pending_stations() -> void:
+	if _pending_stations.is_empty():
+		return
+	var ref_pos := _hero.global_position if is_instance_valid(_hero) else (_bike.global_position if is_instance_valid(_bike) else Vector3.ZERO)
+	var still_pending: Array = []
+	for node in _pending_stations:
+		var d := Vector2(node.global_position.x - ref_pos.x, node.global_position.z - ref_pos.z).length()
+		if d <= _STATION_PRELOAD_DIST and not _station_preload_requested:
+			_station_preload_requested = true
+			ResourceLoader.load_threaded_request(GAS_STATION_PATH)
+		if d <= _STATION_BUILD_DIST:
+			_build_station_model(node)
+		else:
+			still_pending.append(node)
+	_pending_stations = still_pending
+
+## Synchronous completion (auto-test harnesses): the old setup() world.
+func build_all_stations_now() -> void:
+	for node in _pending_stations:
+		_build_station_model(node)
+	_pending_stations.clear()
 
 func _normalize_station_ground(inst: Node3D, target_h: float) -> void:
 	var ab := _calc_local_aabb(inst)

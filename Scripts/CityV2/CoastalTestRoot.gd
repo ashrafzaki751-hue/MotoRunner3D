@@ -5,12 +5,15 @@ extends Node3D
 
 const CityStreamerV2Script := preload("res://Scripts/CityV2/CityStreamerV2.gd")
 const CoastalCellBuilderScript := preload("res://Scripts/CityV2/CoastalCellBuilder.gd")
-const CoastalDistrictModuleScript := preload("res://Scripts/CityV2/CoastalDistrictModule.gd")
-const CoastalResortVillasScript := preload("res://Scripts/CityV2/CoastalResortVillasModule.gd")
+# Polish item 1 (slow start): CoastalDistrictModule / CoastalResortVillas
+# scripts are NOT preloaded. Measured: parsing them (950-line district
+# module + villas referencing it) cost ~400 ms of main-scene load, for
+# modules that distance-stream in ~1 km from spawn. They load() on
+# first approach in _update_coastal_streaming instead.
 const AtmosphereSystemScript := preload("res://Scripts/CityV2/CityWorldAtmosphereSystem.gd")
 const ServicesMissionsScript := preload("res://Scripts/CityV2/CityServicesAndMissionsManager.gd")
 const LifeEnhancerScript := preload("res://Scripts/CityV2/CityLifeEnhancer.gd")
-const Task17_24RehabScript := preload("res://Scripts/CityV2/Task17_24_ExperimentalRehab.gd")
+# Task17_24 rehab script likewise loads lazily (see _ensure_rehab).
 const BikeControllerV2Script := preload("res://Scripts/CityV2/BikeControllerV2.gd")
 const HeroControllerV3Script := preload("res://Scripts/CityV3/HeroControllerV3.gd")
 const HeroStateControllerScript := preload("res://Scripts/CityV3/HeroStateController.gd")
@@ -41,8 +44,8 @@ const NO_CAST_DECOR_NAMES := [
 ]
 
 var _styled_cells: Dictionary = {}
-var _coastal_district: CoastalDistrictModuleScript = null
-var _resort_villas: CoastalResortVillasScript = null
+var _coastal_district: Node3D = null
+var _resort_villas: Node3D = null
 # VRAM round 3 coastal streaming state (see _update_coastal_streaming).
 const _DISTRICT_CENTRE := Vector2(-350.0, -885.0)
 const _DISTRICT_PRELOAD_DIST := 950.0
@@ -66,8 +69,17 @@ var _coastal_stream_timer: float = 0.0
 var _atmosphere: AtmosphereSystemScript = null
 var _services_missions: ServicesMissionsScript = null
 var _life_enhancer: LifeEnhancerScript = null
-var _task17_24_rehab: Task17_24RehabScript = null
+var _task17_24_rehab: Node3D = null
 var prewarm_ms: float = 0.0
+# Polish item 1 (slow start): staged boot. _ready builds only the spawn
+# cell synchronously; the remaining 24 cells, initial traffic builds,
+# initial ped activations and audio synthesis complete over the first
+# frames behind GameFlowUI's loading overlay (progress + status), then
+# the main menu appears. End state is identical to the old synchronous
+# cascade; finish_startup_now() reproduces it in one call for harnesses.
+var _boot_done: bool = false
+var _game_audio: Node = null
+var _boot_t0_ms: int = 0
 var _hud_speed_lbl: Label = null
 var _hud_fuel_bar: ProgressBar = null
 var _hud_hp_bar: ProgressBar = null
@@ -102,6 +114,8 @@ const BIKE_CAM_PITCH_MAX: float = 0.35
 const BIKE_CAM_DIST: float = 3.9
 
 func _ready() -> void:
+	_boot_t0_ms = Time.get_ticks_msec()
+	add_to_group("startup_gate")
 	if sun:
 		sun.shadow_enabled = true
 		sun.directional_shadow_max_distance = 110.0
@@ -114,7 +128,9 @@ func _ready() -> void:
 	streamer.max_builds_per_frame = 1
 	streamer.max_build_ms_per_frame = 10.0
 	streamer.initialize(null, CoastalCellBuilderScript.new())
-	streamer.update_streaming(hero.global_position, 25)
+	# Polish item 1: only the spawn cell synchronously; the other 24
+	# stream in during the staged boot behind the loading overlay.
+	streamer.update_streaming(hero.global_position, 1)
 	_apply_shadow_filter_to_new_cells()
 
 	# VRAM round 3: the coastal district + resort villas are distance-
@@ -143,10 +159,9 @@ func _ready() -> void:
 	add_child(_life_enhancer)
 	_life_enhancer.setup(traffic_mgr, ped_mgr)
 
-	# Task 17.24 Experimental Integration (reversible additive module)
-	_task17_24_rehab = Task17_24RehabScript.new()
-	_task17_24_rehab.name = "Task17_24_ExperimentalRehab"
-	add_child(_task17_24_rehab)
+	# Task 17.24 Experimental Integration: node created lazily in
+	# _ensure_rehab() once boot completes (its pieces are distance-
+	# gated inside the module; the player cannot move before then).
 
 	# VRAM round 3: startup prewarm REMOVED. Measured: after the spawn
 	# neighbourhood build the caches are already warm, so prewarm_all_cells
@@ -182,6 +197,13 @@ func _ready() -> void:
 		hero_state.scooter = _scooter
 		hero_state._apply_state(HeroStateControllerScript.HeroState.ON_FOOT)
 
+	# ITEM 5 (polish): synthesized game audio — footsteps / street
+	# ambience / traffic + player engine (Scripts/CityV2/GameAudio.gd).
+	_game_audio = preload("res://Scripts/CityV2/GameAudio.gd").new()
+	_game_audio.name = "GameAudio"
+	add_child(_game_audio)
+	_game_audio.setup(hero, hero_state, bike, traffic_mgr)
+
 	var hud := get_node_or_null("HUD")
 	if hud:
 		_touch_controls = MobileTouchScript.new()
@@ -194,6 +216,81 @@ func _ready() -> void:
 		_touch_controls.setup(hero, bike, hero_state, _crime_sys, _game_ui)
 		var is_auto_test := get_parent() != get_tree().root
 		_game_ui.setup(hero, bike, hero_state, _services_missions, _crime_sys, _atmosphere, _touch_controls, is_auto_test)
+
+func _ensure_rehab() -> void:
+	if _task17_24_rehab == null:
+		_task17_24_rehab = load("res://Scripts/CityV2/Task17_24_ExperimentalRehab.gd").new()
+		_task17_24_rehab.name = "Task17_24_ExperimentalRehab"
+		add_child(_task17_24_rehab)
+
+func _boot_progress() -> float:
+	var cells := clampf(float(streamer.active_cells.size()) / 25.0, 0.0, 1.0)
+	var traffic := float(traffic_mgr.startup_progress()) if traffic_mgr.has_method("startup_progress") else 1.0
+	var peds := float(ped_mgr.startup_progress()) if ped_mgr.has_method("startup_progress") else 1.0
+	var audio := 1.0 if (_game_audio == null or _game_audio.startup_ready()) else 0.0
+	return cells * 0.45 + traffic * 0.25 + peds * 0.20 + audio * 0.10
+
+func _boot_ready() -> bool:
+	return streamer.active_cells.size() >= 25 \
+		and (not traffic_mgr.has_method("startup_ready") or traffic_mgr.startup_ready()) \
+		and (not ped_mgr.has_method("startup_ready") or ped_mgr.startup_ready()) \
+		and (_game_audio == null or _game_audio.startup_ready())
+
+## One staged-boot step per frame: build spawn-neighbourhood cells
+## within a small time budget, report progress, reveal the menu when
+## everything is ready. Traffic/peds/audio stage themselves.
+func _process_boot() -> void:
+	if _boot_done:
+		return
+	var t0 := Time.get_ticks_usec()
+	while streamer.active_cells.size() < 25:
+		var before := streamer.active_cells.size()
+		streamer.update_streaming(hero.global_position, 1)
+		if streamer.active_cells.size() == before:
+			break
+		if float(Time.get_ticks_usec() - t0) / 1000.0 >= 10.0:
+			break
+	if _game_ui:
+		var status := "Loading city..."
+		if streamer.active_cells.size() < 25:
+			status = "Building city (%d/25)..." % streamer.active_cells.size()
+		elif not traffic_mgr.startup_ready():
+			status = "Spawning traffic..."
+		elif not ped_mgr.startup_ready():
+			status = "Waking pedestrians..."
+		_game_ui.set_loading_progress(_boot_progress(), status)
+	if _boot_ready():
+		_boot_done = true
+		_ensure_rehab()
+		print("[Startup] playable_ms=", Time.get_ticks_msec(), " boot_ms=", Time.get_ticks_msec() - _boot_t0_ms)
+		if _game_ui:
+			_game_ui.finish_loading()
+
+## Synchronous completion (auto-test harnesses / Start pressed during
+## loading): the exact pre-item-1 synchronous world, in one call.
+func finish_startup_now() -> void:
+	if _boot_done:
+		return
+	streamer.update_streaming(hero.global_position, 25)
+	_apply_shadow_filter_to_new_cells()
+	if traffic_mgr.has_method("finish_startup_now"):
+		traffic_mgr.finish_startup_now()
+	if ped_mgr.has_method("finish_startup_now"):
+		ped_mgr.finish_startup_now()
+	if _game_audio and _game_audio.has_method("finish_startup_now"):
+		_game_audio.finish_startup_now()
+	var interiors := get_node_or_null("InteriorManager")
+	if interiors and interiors.has_method("build_all_now"):
+		interiors.build_all_now()
+	if _services_missions and _services_missions.has_method("build_all_stations_now"):
+		_services_missions.build_all_stations_now()
+	_ensure_rehab()
+	if _task17_24_rehab.has_method("build_all_now"):
+		_task17_24_rehab.build_all_now()
+	_boot_done = true
+	print("[Startup] playable_ms=", Time.get_ticks_msec(), " boot_ms=", Time.get_ticks_msec() - _boot_t0_ms, " (forced)")
+	if _game_ui:
+		_game_ui.finish_loading()
 
 ## VRAM round 3: distance-stream the two heavy coastal modules.
 ## Preload (threaded) starts far out so the synchronous build inside each
@@ -211,7 +308,7 @@ func _update_coastal_streaming(focus_pos: Vector3) -> void:
 			for p in _DISTRICT_PATHS:
 				ResourceLoader.load_threaded_request(p)
 		if d_district <= _DISTRICT_LOAD_DIST and _threaded_ready(_DISTRICT_PATHS, d_district, 420.0):
-			_coastal_district = CoastalDistrictModuleScript.new()
+			_coastal_district = load("res://Scripts/CityV2/CoastalDistrictModule.gd").new()
 			_coastal_district.name = "NewCoastalDistrict"
 			add_child(_coastal_district)
 	elif d_district > _DISTRICT_FREE_DIST:
@@ -226,7 +323,7 @@ func _update_coastal_streaming(focus_pos: Vector3) -> void:
 			_villa_preload_requested = true
 			ResourceLoader.load_threaded_request(_VILLA_PATH)
 		if d_villa <= _VILLA_LOAD_DIST and _threaded_ready([_VILLA_PATH], d_villa, 320.0):
-			_resort_villas = CoastalResortVillasScript.new()
+			_resort_villas = load("res://Scripts/CityV2/CoastalResortVillasModule.gd").new()
 			_resort_villas.name = "CoastalResortVillas"
 			add_child(_resort_villas)
 	elif d_villa > _VILLA_FREE_DIST:
@@ -396,6 +493,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_bike_cam_pitch = clampf(_bike_cam_pitch - event.relative.y * BIKE_CAM_SENS_Y, BIKE_CAM_PITCH_MIN, BIKE_CAM_PITCH_MAX)
 
 func _process(_delta: float) -> void:
+	_process_boot()
 	var on_bike := hero_state != null and hero_state.state == HeroStateControllerScript.HeroState.ON_BIKE
 	if on_bike and bike and bike.chase_cam:
 		var pivot_local := Vector3(0.0, 1.25, 0.0)

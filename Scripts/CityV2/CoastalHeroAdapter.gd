@@ -35,8 +35,11 @@ func _init() -> void:
 	model_scale = 1.0
 
 func _ready() -> void:
-	walk_speed = 3.4
-	run_speed = 7.4
+	# Polish items 3+4: walk 2.5 (partial tilt) / jog 4.3 (default
+	# full input) / sprint 7.0; jump/gravity from base class defaults.
+	walk_speed = 2.5
+	jog_speed = 4.3
+	run_speed = 7.0
 	turn_speed = 18.0
 	control_enabled = true
 	is_seated = false
@@ -73,6 +76,7 @@ func _ready() -> void:
 
 	if camera:
 		camera.fov = 64.0
+		_base_fov = 64.0
 		camera.near = 0.12
 		camera.far = 1400.0
 		camera.current = true # Guarantee this camera is immediately active

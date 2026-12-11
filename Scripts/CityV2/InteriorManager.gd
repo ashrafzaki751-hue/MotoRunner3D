@@ -1,7 +1,12 @@
 class_name InteriorManager
 extends Node3D
 
-const InteractiveInteriorScript = preload("res://Scripts/CityV2/InteractiveInterior.gd")
+# Polish item 1: loaded on first interior build, not preloaded — its
+# parse (plus texture-generator/door/counter preloads) no longer sits
+# in the main scene's load cascade. InteriorType values below are
+# InteractiveInterior.InteriorType: CAFE=0 RESTAURANT=1 GROCERY=2 BOUTIQUE=3.
+const _INTERIOR_SCRIPT_PATH := "res://Scripts/CityV2/InteractiveInterior.gd"
+var _interior_script: Script = null
 
 ## Central manager for Task 16 Interactive Buildings & Interiors.
 ## Manages 4 accessible commercial interiors (Cafe, Restaurant, Grocery, Boutique),
@@ -13,6 +18,14 @@ static var instance: InteriorManager = null
 
 var _hero: Node3D = null
 var _interiors: Array = []
+# Polish item 1 (slow start): interiors are distance-built. All four sit
+# 700 m+ from the Financial spawn and only become visible at 42 m
+# (set_streamed_state), yet all four were built inside _ready. Each now
+# builds when the hero first comes within BUILD_DIST (hundreds of metres
+# before it can be seen or entered) and stays built, as before.
+const _BUILD_DIST: float = 320.0
+var _pending_defs: Array = []
+var _build_check_timer: float = 0.0
 var _registered_interactables: Dictionary = {} # Object -> prompt String
 var _active_interactable: Object = null
 
@@ -48,49 +61,70 @@ func _exit_tree() -> void:
 
 func _ready() -> void:
 	_hero = get_node_or_null(hero_path)
-	_build_all_interiors()
+	_pending_defs = _interior_defs()
 	_create_hud_ui()
+	_update_pending_builds() # builds immediately if spawned next to one
 
 ## -----------------------------------------------------------------------------
 ## 1. SPAWN 4 ACCESSIBLE INTERIORS IN WORLD SPACE
 ## -----------------------------------------------------------------------------
-func _build_all_interiors() -> void:
-	var defs := [
+func _interior_defs() -> Array:
+	return [
 		{
-			"type": InteractiveInteriorScript.InteriorType.CAFE,
+			"type": 0,
 			"name": "مقهى الشاطئ (Coastal Cafe)",
 			"pos": Vector3(-434.6, 0.22, -921.0),
 			"rot_y": -90.0
 		},
 		{
-			"type": InteractiveInteriorScript.InteriorType.RESTAURANT,
+			"type": 1,
 			"name": "مطعم المأكولات البحرية (Seafood Restaurant)",
 			"pos": Vector3(-534.6, 0.22, -921.0),
 			"rot_y": -90.0
 		},
 		{
-			"type": InteractiveInteriorScript.InteriorType.GROCERY,
+			"type": 2,
 			"name": "سوبرماركت التموينات (Fresh Market & Grocery)",
 			"pos": Vector3(-165.4, 0.24, -179.0),
 			"rot_y": 90.0
 		},
 		{
-			"type": InteractiveInteriorScript.InteriorType.BOUTIQUE,
+			"type": 3,
 			"name": "بوتيك الأزياء العصرية (Fashion Boutique)",
 			"pos": Vector3(-134.6, 0.24, -179.0),
 			"rot_y": -90.0
 		}
 	]
 
-	for d in defs:
-		var interior: Node3D = InteractiveInteriorScript.new()
-		interior.name = "Interior_" + str(d["name"])
-		interior.interior_type = d["type"]
-		interior.interior_name_ar = d["name"]
-		interior.position = d["pos"]
-		interior.rotation_degrees.y = d["rot_y"]
-		add_child(interior)
-		_interiors.append(interior)
+func _build_interior(d: Dictionary) -> void:
+	if _interior_script == null:
+		_interior_script = load(_INTERIOR_SCRIPT_PATH)
+	var interior: Node3D = _interior_script.new()
+	interior.name = "Interior_" + str(d["name"])
+	interior.interior_type = d["type"]
+	interior.interior_name_ar = d["name"]
+	interior.position = d["pos"]
+	interior.rotation_degrees.y = d["rot_y"]
+	add_child(interior)
+	_interiors.append(interior)
+
+func _update_pending_builds() -> void:
+	if _pending_defs.is_empty() or not is_instance_valid(_hero):
+		return
+	var hero_pos: Vector3 = _hero.global_position
+	var still_pending: Array = []
+	for d in _pending_defs:
+		if hero_pos.distance_to(d["pos"]) <= _BUILD_DIST:
+			_build_interior(d)
+		else:
+			still_pending.append(d)
+	_pending_defs = still_pending
+
+## Synchronous completion (auto-test harnesses): the old _ready world.
+func build_all_now() -> void:
+	for d in _pending_defs:
+		_build_interior(d)
+	_pending_defs.clear()
 
 ## -----------------------------------------------------------------------------
 ## 2. HUD PROMPTS & TOUCH INTERACTION UI
@@ -177,6 +211,11 @@ func _process(delta: float) -> void:
 		return
 
 	var hero_pos: Vector3 = _hero.global_position
+
+	_build_check_timer -= delta
+	if _build_check_timer <= 0.0:
+		_build_check_timer = 0.25
+		_update_pending_builds()
 
 	# 1. Update Interior Streaming (35m activate / 45m deactivate)
 	for interior: Node3D in _interiors:

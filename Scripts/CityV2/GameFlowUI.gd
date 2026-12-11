@@ -15,6 +15,14 @@ var _atm_sys: Node = null
 var _touch_ui: Control = null
 
 var _main_menu: PanelContainer
+# Polish item 1 (slow start): loading overlay shown from setup() until
+# CoastalTestRoot reports the staged boot complete. Before this, the
+# player stared at a frozen/black window for the whole synchronous
+# startup cascade and the menu only appeared at the very end.
+var _loading_overlay: ColorRect = null
+var _loading_bar: ProgressBar = null
+var _loading_lbl: Label = null
+var _loading_done: bool = false
 var _pause_menu: PanelContainer
 var _settings_menu: PanelContainer
 var _shop_menu: PanelContainer
@@ -40,7 +48,7 @@ func setup(p_hero: Node3D, p_bike: Node3D, p_state: Node, p_svc: Node, p_crime: 
 	_atm_sys = p_atm
 	_touch_ui = p_touch
 
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT) # polish item 1: anchors alone left this rect tiny at top-left, so menus/loading never centred
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	process_mode = Node.PROCESS_MODE_ALWAYS
 
@@ -48,9 +56,10 @@ func setup(p_hero: Node3D, p_bike: Node3D, p_state: Node, p_svc: Node, p_crime: 
 	_load_settings()
 
 	if auto_start:
+		_loading_done = true
 		start_new_game()
 	else:
-		show_main_menu()
+		show_loading()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
@@ -176,6 +185,74 @@ func _add_menu_btn(parent: Node, text: String, cb: Callable) -> void:
 	b.pressed.connect(cb)
 	parent.add_child(b)
 
+func _build_loading_overlay() -> void:
+	_loading_overlay = ColorRect.new()
+	_loading_overlay.name = "LoadingOverlay"
+	_loading_overlay.color = Color(0.03, 0.05, 0.09, 1.0)
+	_loading_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_loading_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_loading_overlay)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_loading_overlay.add_child(center)
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 14)
+	center.add_child(vbox)
+	var title := Label.new()
+	title.text = "MOTO RUNNER 3D"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 34)
+	vbox.add_child(title)
+	_loading_lbl = Label.new()
+	_loading_lbl.text = "Loading city..."
+	_loading_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_loading_lbl.add_theme_font_size_override("font_size", 16)
+	vbox.add_child(_loading_lbl)
+	_loading_bar = ProgressBar.new()
+	_loading_bar.custom_minimum_size = Vector2(420, 22)
+	_loading_bar.min_value = 0.0
+	_loading_bar.max_value = 100.0
+	_loading_bar.value = 0.0
+	_loading_bar.show_percentage = true
+	vbox.add_child(_loading_bar)
+
+func show_loading() -> void:
+	game_started = false
+	is_paused = false
+	get_tree().paused = false
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	if _hero and "control_enabled" in _hero:
+		_hero.control_enabled = false
+	if _touch_ui:
+		_touch_ui.visible = false
+	if _loading_overlay == null:
+		_build_loading_overlay()
+	_loading_overlay.visible = true
+	_main_menu.visible = false
+	_pause_menu.visible = false
+	_settings_menu.visible = false
+	_shop_menu.visible = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+func set_loading_progress(frac: float, status: String) -> void:
+	if _loading_bar:
+		_loading_bar.value = clampf(frac, 0.0, 1.0) * 100.0
+	if _loading_lbl and status != "":
+		_loading_lbl.text = status
+
+func finish_loading() -> void:
+	if _loading_done:
+		return
+	_loading_done = true
+	if _loading_overlay:
+		_loading_overlay.visible = false
+	if not game_started:
+		show_main_menu()
+
+func is_loading() -> bool:
+	return not _loading_done
+
 func show_main_menu() -> void:
 	game_started = false
 	is_paused = false
@@ -195,6 +272,14 @@ func start_new_game() -> void:
 	_enter_gameplay()
 
 func _enter_gameplay() -> void:
+	# Polish item 1: entering gameplay before the staged boot finished
+	# (auto-test harnesses call start_new_game() directly) completes it
+	# synchronously first — same world, no half-built city.
+	if not _loading_done:
+		get_tree().call_group("startup_gate", "finish_startup_now")
+		_loading_done = true
+		if _loading_overlay:
+			_loading_overlay.visible = false
 	game_started = true
 	is_paused = false
 	get_tree().paused = false

@@ -23,13 +23,79 @@ var _cybertruck_node: Node3D = null
 var _yacht_node: Node3D = null
 var _yacht_base_y: float = -0.42
 
+# Polish item 1 (slow start): every piece here is distance-built instead
+# of built inside _ready. Measured: this module cost ~360 ms of startup
+# while NONE of it is visible from the Financial spawn (Atlanta is
+# culled beyond 460 m and sits 516 m away; palms/cybertruck/yacht are
+# 830-1250 m away). Each group now threaded-preloads on approach and
+# builds well before its visibility/collider range, then stays built
+# exactly as before. Gates are driven by update_distance_culling(),
+# which CoastalTestRoot already calls every frame.
+var _built: Dictionary = {}
+var _preloaded: Dictionary = {}
+var _gate_timer: float = 0.0
+
 func _ready() -> void:
-	_build_downtown_atlanta()
-	_build_downtown_plaza_overhaul()
-	_build_coastal_palms_multimesh()
-	_build_arterial_street_lights_multimesh()
-	_build_cybertruck_test()
-	_build_marina_yacht_lod()
+	pass # builds are distance-gated; see _update_build_gates
+
+func _gate(focus: Vector2, centre: Vector2, preload_dist: float, build_dist: float, key: String, path: String) -> bool:
+	var d := focus.distance_to(centre)
+	if d <= preload_dist and path != "" and not _preloaded.has(key):
+		_preloaded[key] = true
+		ResourceLoader.load_threaded_request(path)
+	return d <= build_dist and not _built.has(key)
+
+func _update_build_gates(focus_pos: Vector3) -> void:
+	var f := Vector2(focus_pos.x, focus_pos.z)
+	# Downtown Atlanta + plaza: visible <= 460 m, build at 500 m.
+	if _gate(f, Vector2(DOWNTOWN_PLAZA_POS.x, DOWNTOWN_PLAZA_POS.z), 800.0, 500.0, "downtown", ATLANTA_PATH):
+		_built["downtown"] = true
+		_build_downtown_atlanta()
+		_build_downtown_plaza_overhaul()
+	# Palms: MultiMesh visibility_range 220 m, colliders at the trunks.
+	var palm_d := minf(f.distance_to(Vector2(-350.0, -988.0)), f.distance_to(Vector2(100.0, -875.0)))
+	if palm_d <= 800.0 and not _preloaded.has("palms"):
+		_preloaded["palms"] = true
+		ResourceLoader.load_threaded_request(PALM_PATH)
+	if palm_d <= 560.0 and not _built.has("palms"):
+		_built["palms"] = true
+		_build_coastal_palms_multimesh()
+	# Street lights: visibility_range 260 m in three zones.
+	var light_d := minf(f.distance_to(Vector2(50.0, -250.0)),
+		minf(f.distance_to(Vector2(-150.0, -878.0)), f.distance_to(Vector2(918.0, -380.0))))
+	if light_d <= 800.0 and not _preloaded.has("lights"):
+		_preloaded["lights"] = true
+		ResourceLoader.load_threaded_request(STREET_LIGHT_PATH)
+	if light_d <= 500.0 and not _built.has("lights"):
+		_built["lights"] = true
+		_build_arterial_street_lights_multimesh()
+	# Cybertruck patrol: visible <= 280 m.
+	if _gate(f, Vector2(CYBERTRUCK_POS.x, CYBERTRUCK_POS.z), 700.0, 420.0, "cybertruck", CYBERTRUCK_PATH):
+		_built["cybertruck"] = true
+		_build_cybertruck_test()
+	# Marina yacht: visible <= 440 m.
+	if _gate(f, Vector2(YACHT_POS.x, YACHT_POS.z), 900.0, 600.0, "yacht", YACHT_PATH):
+		_built["yacht"] = true
+		_build_marina_yacht_lod()
+
+## Synchronous completion (auto-test harnesses): the old _ready world.
+func build_all_now() -> void:
+	if not _built.has("downtown"):
+		_built["downtown"] = true
+		_build_downtown_atlanta()
+		_build_downtown_plaza_overhaul()
+	if not _built.has("palms"):
+		_built["palms"] = true
+		_build_coastal_palms_multimesh()
+	if not _built.has("lights"):
+		_built["lights"] = true
+		_build_arterial_street_lights_multimesh()
+	if not _built.has("cybertruck"):
+		_built["cybertruck"] = true
+		_build_cybertruck_test()
+	if not _built.has("yacht"):
+		_built["yacht"] = true
+		_build_marina_yacht_lod()
 
 func _process(_delta: float) -> void:
 	var t := Time.get_ticks_msec() * 0.001
@@ -46,6 +112,10 @@ func _process(_delta: float) -> void:
 		_cybertruck_node.rotation_degrees.y = -90.0 if forward else 90.0
 
 func update_distance_culling(focus_pos: Vector3) -> void:
+	_gate_timer -= 0.016
+	if _gate_timer <= 0.0:
+		_gate_timer = 0.25
+		_update_build_gates(focus_pos)
 	if _atlanta_node:
 		_atlanta_node.visible = Vector2(focus_pos.x - DOWNTOWN_PLAZA_POS.x, focus_pos.z - DOWNTOWN_PLAZA_POS.z).length() <= 460.0
 	if _cybertruck_node:

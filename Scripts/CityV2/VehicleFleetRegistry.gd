@@ -19,7 +19,13 @@ const CAR_SPECS: Dictionary = {
 		"name": "Family Sedan", "glb": "res://Assets/Vehicles/Cars/classic_sedan.glb",
 		"role": 0, "len": 4.65, "max_spd": 29.0, "accel": 14.5, "brake": 28.0, "turn": 2.0, "cam": 5.4,
 		"col": Vector3(1.98, 1.52, 4.65), "seat": Vector3(-0.34, 0.52, 0.05), "door": Vector3(-1.35, 0.0, 0.15),
-		"yaw": 180.0, "tintable": true
+		# Polish item 1 (flagged in item 7): classic_sedan.glb is modelled
+		# nose-+Z, unlike every other fleet GLB (nose--Z before the shared
+		# 180 yaw). With yaw 180 it drove backwards, driver/hero facing the
+		# trunk and the rear plate on the nose. Yaw 0 puts the nose on
+		# vehicle-forward (-Z); seat/door anchors are vehicle-space (left
+		# seat, z near cabin centre) and need no change.
+		"yaw": 0.0, "tintable": true
 	},
 	"luxury": {
 		"name": "Executive Luxury Sedan", "glb": "res://Assets/Vehicles/Cars/vinish_luxury_sedan.glb",
