@@ -27,6 +27,7 @@ var _yellow_decided_clear: bool = false
 var _last_sig_cell: Vector2i = Vector2i(-1, -1)
 var _spawn_age: float = 0.0
 var _rb_wait_timer: float = 0.0
+var _wall_block_timer: float = 0.0 # polish2 item5: head-on barrier contact hold
 var _rb_creep_timer: float = 0.0
 var ped_collision_logs: Array[String] = []
 var max_zero_speed_streak: float = 0.0
@@ -808,7 +809,22 @@ func assign_route(p_cell: Vector2i, p_entry_dir: int, p_travel_dir: int, p_waypo
 	# (V3 assign_route) — never on a protected vehicle.
 	if is_protected_from_pool():
 		return
-	super.assign_route(p_cell, p_entry_dir, p_travel_dir, p_waypoints)
+	# Polish2 item5: contiguous route advance (next cell's start is
+	# ~4 m ahead of the previous cell's end waypoint) must NOT
+	# teleport: the V3 snap popped the car 4 m forward, snapped its
+	# yaw to the next leg and popped its height at every cell
+	# boundary — through bridge rails/embankment edges and tunnel
+	# portals included. Keep position/heading and drive the gap.
+	# True spawns/recycles (start far away) still teleport.
+	if is_active and p_waypoints.size() > 1 and current_speed > 0.05 \
+			and global_position.distance_to(p_waypoints[0]) < 7.0:
+		current_cell = p_cell
+		entry_dir = p_entry_dir
+		travel_dir = p_travel_dir
+		waypoints = p_waypoints
+		wp_index = 1
+	else:
+		super.assign_route(p_cell, p_entry_dir, p_travel_dir, p_waypoints)
 	# Item 7: a routed traffic vehicle always has its driver back
 	# (recycle / return-to-traffic after any empty-seat episode).
 	has_npc_driver = true
@@ -880,10 +896,21 @@ func _physics_process(delta: float) -> void:
 					if d2 < 36.0 and fwd_chk.dot(tp.normalized()) > 0.25: # < 6m immediate emergency guard
 						blocked = true
 						break
+	if _wall_block_timer > 0.0:
+		_wall_block_timer -= delta
+		blocked = true
 	if not blocked and front_ray and front_ray.is_colliding():
 		var col := front_ray.get_collider()
 		if col is CharacterBody3D:
 			blocked = true
+		elif col is StaticBody3D and not _is_ground_collider(col):
+			# Polish2 item5: stop for a real barrier/structure ahead
+			# (sea wall, embankment side, tunnel wall, parked fleet)
+			# instead of grinding through it. Short range only, so
+			# junction furniture across the road never blocks flow;
+			# ground/deck/pad colliders are excluded (ramps!).
+			if front_ray.get_collision_point().distance_to(global_position) < 4.5:
+				blocked = true
 
 	var target_speed := 0.0 if blocked else (_desired_speed_limit if _desired_speed_limit >= 0.0 else cruise_speed)
 	if not blocked and is_instance_valid(_manager) and "_grid" in _manager and _manager._grid != null:
@@ -952,7 +979,37 @@ func _physics_process(delta: float) -> void:
 	velocity.y = (target_y - global_position.y) * 10.0
 
 	move_and_slide()
+	# Polish2 item5: head-on barrier contact kills speed and holds
+	# the car briefly instead of letting the kinematic body grind /
+	# slide through the barrier while current_speed stays at cruise
+	# (the AI branch previously had no wall response at all).
+	if is_on_wall() and current_speed > 0.5:
+		var fwd_h := -global_transform.basis.z
+		fwd_h.y = 0.0
+		if fwd_h.length_squared() > 0.001:
+			fwd_h = fwd_h.normalized()
+			for i in range(get_slide_collision_count()):
+				var sc := get_slide_collision(i)
+				var col := sc.get_collider()
+				if col is StaticBody3D:
+					var n := sc.get_normal()
+					n.y = 0.0
+					if n.length_squared() > 0.001 and fwd_h.dot(n.normalized()) < -0.4:
+						current_speed *= 0.35
+						_wall_block_timer = 0.35
+						break
 	_spin_wheels(delta)
+
+## Ground/deck/pad colliders the AI legitimately drives on or brushes;
+## never treated as barriers (polish2 item5).
+func _is_ground_collider(col: Object) -> bool:
+	var nm := str((col as Node).name) if col is Node else ""
+	# Deck/embankment bodies are NOT excluded: a horizontal front
+	# ray can only meet their side faces (the ramp surface rises
+	# 0.055/m, below ray height over its whole 13 m length), and
+	# meeting a deck/embankment side head-on must stop the car.
+	return nm in ["RoadFloorCol", "DistrictGroundCollider",
+		"SidewalkPadCol", "RoundaboutIslandCol"]
 
 func _spin_wheels(delta: float) -> void:
 	if _wheel_nodes.is_empty() or absf(current_speed) <= 0.05:

@@ -67,6 +67,12 @@ var recycle_count: int = 0
 # builds happen in slot order, placement after all builds, as before.
 var _boot_queue: Array = [] # [{v, cat, is_bike}] initial slots not yet built
 var _boot_done: bool = false
+# Polish2 item4/6: recycle/density placements (which may swap/build the
+# visual model) are queued and processed ONE per frame in _process,
+# never several inside one physics tick. (Prebuilding all 12 slots was
+# measured over the 450 MB residency cap; queued activation spreads
+# the remaining first builds one per frame, far from the player.)
+var _place_queue: Array = [] # [{v, ref, activate}]
 var route_advances: int = 0
 var density_scale_events: int = 0
 
@@ -152,15 +158,35 @@ func _init_pool() -> void:
 ## synchronous _ready), so traffic appears exactly as before — just a
 ## few frames later, behind the loading screen.
 func _process(_delta: float) -> void:
-	if _boot_done:
+	if not _boot_done:
+		var t0 := Time.get_ticks_usec()
+		while not _boot_queue.is_empty():
+			_build_boot_slot(_boot_queue.pop_front())
+			if float(Time.get_ticks_usec() - t0) / 1000.0 >= 6.0:
+				break
+		if _boot_queue.is_empty():
+			_finish_boot()
 		return
-	var t0 := Time.get_ticks_usec()
-	while not _boot_queue.is_empty():
-		_build_boot_slot(_boot_queue.pop_front())
-		if float(Time.get_ticks_usec() - t0) / 1000.0 >= 6.0:
-			break
-	if _boot_queue.is_empty():
-		_finish_boot()
+	# Polish2 item4: at most one queued placement per frame.
+	if not _place_queue.is_empty():
+		var job: Dictionary = _place_queue.pop_front()
+		var v = job["v"]
+		if is_instance_valid(v) and not _is_protected(v):
+			if bool(job["activate"]):
+				v.set_active_in_pool(true)
+			_place_vehicle_near(v, job["ref"])
+			v.visible = v.is_active
+			v.set_physics_process(v.is_active)
+
+func _queue_place(v, ref_pos: Vector3, activate: bool) -> void:
+	for job in _place_queue:
+		if job["v"] == v:
+			job["ref"] = ref_pos
+			job["activate"] = activate or bool(job["activate"])
+			return
+	v.visible = false
+	v.set_physics_process(false)
+	_place_queue.append({"v": v, "ref": ref_pos, "activate": activate})
 
 func _build_boot_slot(job: Dictionary) -> void:
 	var v: TrafficVehicleV4 = job["v"]
@@ -228,7 +254,7 @@ func _physics_process(delta: float) -> void:
 			continue
 		var d := Vector2(v.global_position.x - bpos.x, v.global_position.z - bpos.z).length()
 		if d > RECYCLE_RADIUS or v.waypoints.is_empty():
-			_place_vehicle_near(v, bpos)
+			_queue_place(v, bpos, false)
 			recycle_count += 1
 			continue
 		if v._ai_slice_group == _slice_index:
@@ -256,8 +282,7 @@ func _update_gradual_density(delta: float) -> void:
 		_active_target = i
 		if i < clampi(target_active_cars, 1, pool_capacity) and i < pool_capacity:
 			var v: TrafficVehicleV4 = _pool[i]
-			v.set_active_in_pool(true)
-			_place_vehicle_near(v, bpos)
+			_queue_place(v, bpos, true)
 			_active_target = i + 1
 			density_scale_events += 1
 	elif fps > 0.0 and fps < 22.0 and _active_target > 4:
@@ -284,6 +309,14 @@ func advance_vehicle_route(v: CharacterBody3D) -> void:
 	if c == null or c.road_mask == 0:
 		_recycle_vehicle(v)
 		return
+	# Polish2 item5 safety net: never enter the reserved coastal
+	# district or a bridge/ramp/tunnel cell from its side. The exit
+	# filter in _choose_exit_dir already prevents this in normal
+	# flow (the car U-turns in the approach cell instead); this
+	# catches any legacy/forced route state.
+	if _is_reserved_district(c) or (_is_special_cell(c) and not _special_axis(c).has(_opposite_dir(v.travel_dir))):
+		_recycle_vehicle(v)
+		return
 
 	if is_instance_valid(_bike):
 		var d := Vector2(v.global_position.x - _bike.global_position.x, v.global_position.z - _bike.global_position.z).length()
@@ -304,7 +337,7 @@ func _recycle_vehicle(v: CharacterBody3D) -> void:
 	if _is_protected(v):
 		return
 	var ref_pos := _bike.global_position if is_instance_valid(_bike) else Vector3(-150.0, 0.0, -150.0)
-	_place_vehicle_near(v, ref_pos)
+	_queue_place(v, ref_pos, false)
 	recycle_count += 1
 
 func get_nearest_interactable_vehicle(world_pos: Vector3, max_dist: float = 4.8) -> TrafficVehicleV4:
@@ -387,7 +420,7 @@ func _place_vehicle_near(v: CharacterBody3D, ref_pos: Vector3) -> void:
 	for dx in range(-2, 3):
 		for dz in range(-2, 3):
 			var c := _grid.get_cell(center_cell.x + dx, center_cell.y + dz)
-			if c == null or c.road_mask == 0:
+			if c == null or c.road_mask == 0 or _is_special_cell(c) or _is_reserved_district(c):
 				continue
 			var wc := _grid.cell_to_world_center(c.gx, c.gz)
 			var d := Vector2(wc.x - ref_pos.x, wc.z - ref_pos.z).length()
@@ -399,7 +432,7 @@ func _place_vehicle_near(v: CharacterBody3D, ref_pos: Vector3) -> void:
 		for dx in range(-3, 4):
 			for dz in range(-3, 4):
 				var c := _grid.get_cell(center_cell.x + dx, center_cell.y + dz)
-				if c == null or c.road_mask == 0:
+				if c == null or c.road_mask == 0 or _is_special_cell(c) or _is_reserved_district(c):
 					continue
 				var wc := _grid.cell_to_world_center(c.gx, c.gz)
 				var d := Vector2(wc.x - ref_pos.x, wc.z - ref_pos.z).length()
@@ -422,6 +455,8 @@ func _place_vehicle_near(v: CharacterBody3D, ref_pos: Vector3) -> void:
 			if dirs.size() > 1 and entry_dir == exit_dir:
 				entry_dir = dirs[1]
 
+		if (chosen.road_mask & entry_dir) == 0 or not _exit_allowed(chosen, entry_dir, exit_dir):
+			continue
 		var wps := _build_cell_waypoints(chosen, entry_dir, exit_dir)
 		if wps.is_empty():
 			continue
@@ -525,10 +560,12 @@ func _get_active_peds() -> Array:
 	return []
 
 func _cell_base_elevation(cell: CityGridData.CellData) -> float:
+	# Polish2 item5: match the built geometry exactly. The bridge
+	# deck top is 5.5 (was 6.0: cars floated/popped 0.5 m at every
+	# bridge boundary) and the tunnel is a covered road at y=0
+	# (was -4.5: traffic sank underground through both tunnels).
 	if cell.feature == CityGridData.RoadFeature.BRIDGE:
-		return 6.0
-	if cell.feature == CityGridData.RoadFeature.TUNNEL:
-		return -4.5
+		return 5.5
 	return 0.0
 
 func _edge_elevation(cell: CityGridData.CellData, dir: int, base_elev: float) -> float:
@@ -538,10 +575,54 @@ func _edge_elevation(cell: CityGridData.CellData, dir: int, base_elev: float) ->
 	var nb := _grid.get_cell(nb_pos.x, nb_pos.y)
 	if nb:
 		if nb.feature == CityGridData.RoadFeature.BRIDGE:
-			return 6.0
-		if nb.feature == CityGridData.RoadFeature.TUNNEL:
-			return -4.5
+			return 5.5
 	return 0.0
+
+## Polish2 item5 (traffic penetrates barriers/bridges): barrier-aware
+## route graph. Root causes convicted in test_polish2_item5.gd:
+## - East bridge cell (17,4) has road_mask N|S|W (the gz=4 avenue
+##   touches its side), so exit choice could send bridge traffic
+##   west off the deck through the guardrail (20% of traversals),
+##   and avenue traffic entered the bridge from the side, floating
+##   at deck height through the rail (100% of eastbound avenue cars).
+## - The gz=0 promenade row runs through the reserved coastal
+##   district cells (4..7,0), i.e. across the marina/hotel
+##   forecourt structures instead of on a road.
+## Fix at the graph level: special cells (bridge/ramp/tunnel) may
+## only be traversed along their axis, no exit may lead into a
+## special cell from its side or into the reserved district; when
+## that leaves no forward exit the car U-turns in the approach
+## cell (existing dead-end behaviour) instead of penetrating.
+func _is_special_cell(cell: CityGridData.CellData) -> bool:
+	return cell.feature == CityGridData.RoadFeature.BRIDGE \
+		or cell.feature == CityGridData.RoadFeature.RAMP_ENTRY \
+		or cell.feature == CityGridData.RoadFeature.TUNNEL
+
+func _is_reserved_district(cell: CityGridData.CellData) -> bool:
+	return cell.gx >= 4 and cell.gx <= 7 and cell.gz <= 1
+
+## The two directions along a bridge/ramp/tunnel cell's road axis.
+func _special_axis(cell: CityGridData.CellData) -> Array[int]:
+	for d in [CityGridData.DIR_N, CityGridData.DIR_E, CityGridData.DIR_S, CityGridData.DIR_W]:
+		var npos := _step_cell(Vector2i(cell.gx, cell.gz), d)
+		var nb := _grid.get_cell(npos.x, npos.y)
+		if nb != null and (nb.feature == CityGridData.RoadFeature.BRIDGE or nb.feature == CityGridData.RoadFeature.RAMP_ENTRY):
+			return [d, _opposite_dir(d)]
+	# Tunnel (no bridge/ramp neighbour): axis is its road-mask pair.
+	return _mask_to_dirs(cell.road_mask)
+
+func _exit_allowed(cell: CityGridData.CellData, entry_dir: int, exit_dir: int) -> bool:
+	if _is_special_cell(cell) and not _special_axis(cell).has(exit_dir):
+		return false
+	var npos := _step_cell(Vector2i(cell.gx, cell.gz), exit_dir)
+	var nb := _grid.get_cell(npos.x, npos.y)
+	if nb == null:
+		return false
+	if _is_reserved_district(nb):
+		return false
+	if _is_special_cell(nb) and not _special_axis(nb).has(_opposite_dir(exit_dir)):
+		return false
+	return true
 
 func _choose_exit_dir(cell: CityGridData.CellData, entry_dir: int) -> int:
 	var dirs := _mask_to_dirs(cell.road_mask)
@@ -549,10 +630,12 @@ func _choose_exit_dir(cell: CityGridData.CellData, entry_dir: int) -> int:
 		return 0
 	var non_uturn: Array[int] = []
 	for d in dirs:
-		if d != entry_dir:
+		if d != entry_dir and _exit_allowed(cell, entry_dir, d):
 			non_uturn.append(d)
 	if non_uturn.is_empty():
-		return dirs[0]
+		# Dead end, or every forward exit would penetrate a barrier /
+		# bridge side / reserved district: U-turn back the way we came.
+		return entry_dir if dirs.has(entry_dir) else dirs[0]
 	var straight := _opposite_dir(entry_dir)
 	if non_uturn.has(straight) and _rng.randf() < 0.60:
 		return straight
