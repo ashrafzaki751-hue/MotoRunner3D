@@ -83,6 +83,28 @@ class RealisticPedAgent extends Node3D:
 	var distance_walked: float = 0.0
 	var _fade_in_timer: float = 0.0
 
+	# VRAM round 3: model build deferred until first activation. Each
+	# skinned instance duplicates ~1.5-2.1 MB of geometry buffers, and
+	# only ~10 of the 30 pool agents are active at spawn — building all
+	# 30 at startup held ~36 MB of buffers for invisible people.
+	var _pending_model_path: String = ""
+	var _pending_opt_tex: bool = false
+	var _pending_is_nathan: bool = false
+
+	func defer_model(path: String, opt_tex: bool, is_nathan: bool = false) -> void:
+		_pending_model_path = path
+		_pending_opt_tex = opt_tex
+		_pending_is_nathan = is_nathan
+
+	func _build_pending_model() -> void:
+		if _pending_model_path == "":
+			return
+		var packed: PackedScene = load(_pending_model_path)
+		var opt := _pending_opt_tex
+		var nathan := _pending_is_nathan
+		_pending_model_path = ""
+		setup_model(packed, opt, nathan)
+
 	func setup_model(packed: PackedScene, opt_tex: bool, is_nathan: bool = false) -> void:
 		if packed == null:
 			return
@@ -202,6 +224,7 @@ class RealisticPedAgent extends Node3D:
 				tex.set_image(img)
 
 	func activate(spawn_pos: Vector3, p_target: Vector3, p_speed: float, start_social: bool = false, social_dur: float = 0.0) -> void:
+		_build_pending_model()
 		is_active = true
 		visible = true
 		global_position = spawn_pos
@@ -386,9 +409,11 @@ func _ready() -> void:
 	_traffic = get_node_or_null(traffic_path)
 	_grid = _streamer.grid_data if (_streamer and "grid_data" in _streamer and _streamer.grid_data) else CityGridData.new()
 
-	var m02_sc: PackedScene = load("res://Character_Integration_Test/Models/CHR-M02.glb")
-	var c04_sc: PackedScene = load("res://Character_Integration_Test/Models/CHR-C04.glb")
-	var nathan_sc: PackedScene = load("res://Assets/CityV2_Rehab/Optimized/nathan_animated_003_opt.scn") if enable_nathan_pedestrian else null
+	# VRAM round 3: model paths only — each agent loads/builds on first
+	# activation (see defer_model), so unspawned agents cost nothing.
+	var m02_path := "res://Character_Integration_Test/Models/CHR-M02.glb"
+	var c04_path := "res://Character_Integration_Test/Models/CHR-C04.glb"
+	var nathan_path := "res://Assets/CityV2_Rehab/Optimized/nathan_animated_003_opt.scn" if enable_nathan_pedestrian else ""
 
 	# Phase 6: heights come from a dedicated rng so the shared spawn
 	# stream (_rng) is bit-identical to the pre-Phase-6 sequence.
@@ -400,10 +425,10 @@ func _ready() -> void:
 		ped.ped_id = i
 		ped.height_scale = 0.94 + 0.11 * hs_rng.randf() # 0.94–1.05
 		add_child(ped)
-		if nathan_sc != null and (i % 3 == 2):
-			ped.setup_model(nathan_sc, optimize_textures, true)
+		if nathan_path != "" and (i % 3 == 2):
+			ped.defer_model(nathan_path, optimize_textures, true)
 		else:
-			ped.setup_model(m02_sc if (i % 2 == 0) else c04_sc, optimize_textures, false)
+			ped.defer_model(m02_path if (i % 2 == 0) else c04_path, optimize_textures, false)
 		ped.deactivate()
 		_pool.items.append(ped)
 
