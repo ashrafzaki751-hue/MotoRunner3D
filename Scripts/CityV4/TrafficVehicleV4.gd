@@ -11,6 +11,7 @@ extends TrafficVehicleV3
 const FleetRegistry := preload("res://Scripts/CityV2/VehicleFleetRegistry.gd")
 const InteriorFX := preload("res://Scripts/CityV2/VehicleInteriorAndFX.gd")
 const DriverBuilder := preload("res://Scripts/CityV4/TrafficDriver.gd")
+const WheelRigScript := preload("res://Scripts/CityV2/WheelRig.gd")
 const WHEEL_NAMES := ["wheel-front-left", "wheel-front-right", "wheel-back-left", "wheel-back-right"]
 
 var is_active: bool = true
@@ -20,8 +21,14 @@ var is_active: bool = true
 var _pending_category: String = ""
 var _pending_is_bike: bool = false
 var wheel_radius: float = 0.34
-var _wheel_nodes: Array[Node3D] = []
+var _wheel_nodes: Array[Node3D] = [] # spin pivots (compat for tests)
 var wheel_spin_accum: float = 0.0
+# Program 3 A2: geometric wheel rig (spin = speed/radius, front steer).
+# The old name-match ("wheel-front-left") matched NO fleet model, so no
+# wheel ever rotated. Visual only — driving physics untouched.
+var _wheel_rig: RefCounted = null
+var _wheel_prev_yaw: float = 0.0
+var _wheel_yaw_rate: float = 0.0
 var _desired_speed_limit: float = -1.0
 var _yellow_decided_clear: bool = false
 var _last_sig_cell: Vector2i = Vector2i(-1, -1)
@@ -195,8 +202,7 @@ func apply_fleet_category(cat: String, rng: RandomNumberGenerator) -> void:
 			ch.queue_free()
 		var vis := FleetRegistry.build_normalized_vehicle(cat, false, rng, true)
 		model_root.add_child(vis)
-		_wheel_nodes.clear()
-		_collect_wheel_nodes(model_root)
+		_attach_wheel_rig(vis, false)
 		_setup_brake_lights()
 	_attach_driver_car(spec)
 
@@ -287,8 +293,7 @@ func apply_bike_category(cat: String, rng: RandomNumberGenerator) -> void:
 			ch.queue_free()
 		var vis := FleetRegistry.build_normalized_vehicle(cat, true, rng, false)
 		model_root.add_child(vis)
-		_wheel_nodes.clear()
-		_collect_wheel_nodes(model_root)
+		_attach_wheel_rig(vis, true)
 		_setup_brake_lights()
 	_attach_rider_bike(cat)
 
@@ -537,8 +542,9 @@ func get_speed_kmh() -> float:
 
 func set_visual_scene(packed: PackedScene, model_scale: float = 1.0, yaw_offset_deg: float = 180.0) -> void:
 	super.set_visual_scene(packed, model_scale, yaw_offset_deg)
-	_wheel_nodes.clear()
-	_collect_wheel_nodes(model_root)
+	# Legacy visual path: rig over the whole model_root (holder contract
+	# may not hold for Kenney scenes; detection just finds fewer wheels).
+	_attach_wheel_rig(model_root, is_motorcycle)
 	_setup_brake_lights()
 	# Item 7: legacy visual path (V2/V3 managers) gets a driver too.
 	_attach_driver_car(FleetRegistry.get_car_spec(vehicle_category))
@@ -577,13 +583,18 @@ func _setup_brake_lights() -> void:
 	_brake_lights.visible = false
 	add_child(_brake_lights)
 
-func _collect_wheel_nodes(node: Node) -> void:
-	if node == null:
+func _attach_wheel_rig(holder: Node3D, is_bike: bool) -> void:
+	_wheel_nodes.clear()
+	_wheel_rig = null
+	if holder == null:
 		return
-	if node is Node3D and WHEEL_NAMES.has(node.name):
-		_wheel_nodes.append(node)
-	for ch in node.get_children():
-		_collect_wheel_nodes(ch)
+	_wheel_rig = WheelRigScript.attach(holder, is_bike)
+	if _wheel_rig != null and not _wheel_rig.wheels.is_empty():
+		wheel_radius = _wheel_rig.radius_avg
+		for w in _wheel_rig.wheels:
+			_wheel_nodes.append(w["spin"])
+	_wheel_prev_yaw = rotation.y
+	_wheel_yaw_rate = 0.0
 
 ## VRAM round 3: remember the category without building the model.
 func defer_category(cat: String, is_bike: bool) -> void:
@@ -1011,14 +1022,17 @@ func _is_ground_collider(col: Object) -> bool:
 	return nm in ["RoadFloorCol", "DistrictGroundCollider",
 		"SidewalkPadCol", "RoundaboutIslandCol"]
 
-func _spin_wheels(delta: float) -> void:
-	if _wheel_nodes.is_empty() or absf(current_speed) <= 0.05:
+## Visual only. steer_target < -10 means "derive from AI yaw rate".
+func _spin_wheels(delta: float, steer_target: float = -99.0) -> void:
+	if _wheel_rig == null or _wheel_rig.wheels.is_empty():
 		return
-	var spin_delta := (current_speed / maxf(wheel_radius, 0.1)) * delta
-	wheel_spin_accum += spin_delta
-	for w in _wheel_nodes:
-		if is_instance_valid(w):
-			w.rotation.x = fmod(w.rotation.x + spin_delta, TAU)
+	if steer_target < -10.0:
+		var raw_rate := angle_difference(_wheel_prev_yaw, rotation.y) / maxf(delta, 0.001)
+		_wheel_yaw_rate = lerpf(_wheel_yaw_rate, clampf(raw_rate, -2.5, 2.5), clampf(8.0 * delta, 0.0, 1.0))
+		steer_target = _wheel_rig.steer_from_yaw_rate(_wheel_yaw_rate, current_speed)
+	_wheel_prev_yaw = rotation.y
+	_wheel_rig.update(delta, current_speed, steer_target)
+	wheel_spin_accum = -_wheel_rig.spin_angle # legacy sign: + forward
 
 func _physics_process_player(delta: float) -> void:
 	# ==================================================================
@@ -1150,7 +1164,7 @@ func _physics_process_player(delta: float) -> void:
 			_blinker_lit = not _blinker_lit
 			_apply_blinker_visuals()
 
-	_spin_wheels(delta)
+	_spin_wheels(delta, WheelRigScript.steer_from_input(steer, absf(current_speed), is_motorcycle))
 	_animate_cockpit(steer, throttle, delta)
 
 func _just_pressed(kc: int) -> bool:
