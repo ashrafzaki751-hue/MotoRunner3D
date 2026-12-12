@@ -117,6 +117,7 @@ var _hud_prompt_timer: float = 0.0
 var _pro_hud: ProfessionalHUDScript = null
 var _gameplay: Node = null
 var _debug_hud: bool = false
+var photo_mode: bool = false # P6-10 trend/photo moment: [P] hides HUD
 var _hud_feed_timer: float = 0.0
 var _facing_yaw: float = 0.0
 # Program 4 Phase A1: safe-teleport service + watchdog state.
@@ -629,6 +630,17 @@ func _feed_professional_hud(spd_now: int, focus_pos: Vector3, facing_yaw: float)
 			for st in states:
 				if str(st.get("id", "")) == str(dbg.get("id", "")):
 					banner_title = str(st.get("name_ar", ""))
+		elif missions.has_method("story_banner") \
+				and bool(missions.call("story_banner").get("show", false)):
+			# Phase 9: story objective owns the banner between jobs.
+			var sb: Dictionary = missions.call("story_banner")
+			banner_show = true
+			banner_title = str(sb.get("title", ""))
+			banner_desc = str(sb.get("desc", ""))
+			banner_target = sb.get("target", Vector3.ZERO)
+			banner_timer = float(sb.get("timer", -1.0))
+			has_next = true
+			next_pos = banner_target
 		elif has_next:
 			for st in states:
 				if str(st.get("state", "")) == "available":
@@ -706,6 +718,15 @@ const BIKE_TOUCH_SENS_X: float = 0.0050
 const BIKE_TOUCH_SENS_Y: float = 0.0040
 
 func _unhandled_input(event: InputEvent) -> void:
+	# P6-10 photo mode: [P] hides the whole HUD for clean screenshots
+	# of the living city; press again to restore. Zero cost when off.
+	if event is InputEventKey and event.pressed and not event.echo \
+			and event.keycode == KEY_P:
+		photo_mode = not photo_mode
+		var hud_layer := get_node_or_null("HUD")
+		if hud_layer:
+			hud_layer.visible = not photo_mode
+		return
 	# Item 5: debug HUD (status line) hidden in normal play, F4 toggles.
 	if event is InputEventKey and event.pressed and not event.echo \
 			and event.keycode == KEY_F4:

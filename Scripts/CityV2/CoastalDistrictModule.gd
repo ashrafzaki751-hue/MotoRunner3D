@@ -349,13 +349,21 @@ func _hide_marina_water(marina: Node3D) -> void:
 					mi.visible = false
 
 func _build_drivable_ground_and_promenade(road_b: AABB, city_off: Vector3) -> void:
+	# P6-4: real CC0 asphalt/sidewalk textures (same files as the city
+	# builder) instead of flat blue-grey / blown-white planes.
 	var asphalt := StandardMaterial3D.new()
-	asphalt.albedo_color = Color(0.18, 0.19, 0.21)
+	asphalt.albedo_texture = load("res://Assets/City/Realistic/asphalt_albedo.png")
+	asphalt.albedo_color = Color(0.90, 0.87, 0.81)
+	asphalt.normal_enabled = true
+	asphalt.normal_texture = load("res://Assets/City/Realistic/asphalt_normal.png")
 	asphalt.roughness = 0.88
+	asphalt.uv1_scale = Vector3(72.0, 36.0, 1.0)
 
 	var stone := StandardMaterial3D.new()
-	stone.albedo_color = Color(0.79, 0.74, 0.70)
-	stone.roughness = 0.80
+	stone.albedo_texture = load("res://Assets/CityV2/Textures/city_sidewalk_albedo.png")
+	stone.albedo_color = Color(0.74, 0.73, 0.70)
+	stone.roughness = 0.82
+	stone.uv1_scale = Vector3(76.0, 3.0, 1.0)
 
 	# Continuous drivable asphalt slab spanning all reserved cells (gx=4..7, gz=0..1)
 	# Round-10 Fix 1: centred at local x = -50 so the slab spans world
@@ -431,9 +439,11 @@ func _build_drivable_ground_and_promenade(road_b: AABB, city_off: Vector3) -> vo
 ## (one draw call each) to stay inside the draw-call budget.
 func _dress_promenade_and_forecourt() -> void:
 	var stone := StandardMaterial3D.new()
+	stone.vertex_color_use_as_albedo = true # P6-4 tinted bands/grass/flowers
 	stone.albedo_color = Color(0.79, 0.74, 0.70)
 	stone.roughness = 0.80
 	var metal := StandardMaterial3D.new()
+	metal.vertex_color_use_as_albedo = true
 	metal.albedo_color = Color(0.16, 0.17, 0.19)
 	metal.roughness = 0.55
 	metal.metallic = 0.60
@@ -443,13 +453,16 @@ func _dress_promenade_and_forecourt() -> void:
 	var frond := StandardMaterial3D.new()
 	frond.albedo_texture = load("res://Assets/CityV2/Textures/city_palm_frond_albedo.png")
 	frond.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-	frond.alpha_scissor_threshold = 0.45
+	frond.alpha_scissor_threshold = 0.34
+	frond.vertex_color_use_as_albedo = true # P6-2 frond tint
+	frond.cull_mode = BaseMaterial3D.CULL_DISABLED
 	frond.roughness = 0.85
 	var wood := StandardMaterial3D.new()
 	wood.albedo_color = Color(0.42, 0.30, 0.18)
 	wood.roughness = 0.80
 
 	var st_m := _dst_begin()
+	st_m.set_color(Color.WHITE)
 	var st_led := _dst_begin()
 	# Phase A: prime the LED batch with a vertex colour (SurfaceTool
 	# format lock) — lamp pools mark their vertices dark for the shared
@@ -459,6 +472,7 @@ func _dress_promenade_and_forecourt() -> void:
 	var st_palm := _dst_begin()
 	var st_wd := _dst_begin()
 	var st_band := _dst_begin()
+	st_band.set_color(Color.WHITE)
 
 	# Promenade streetlights (landward edge) + palms (seaward edge) +
 	# benches facing the sea, along the full district frontage.
@@ -493,6 +507,37 @@ func _dress_promenade_and_forecourt() -> void:
 	_dst_box(st_band, Transform3D.IDENTITY, Vector3(-165.0, 0.03, 13.0), Vector3(140.0, 0.06, 10.0))
 	_dst_box(st_band, Transform3D.IDENTITY, Vector3(-50.0, 0.03, 60.0), Vector3(380.0, 0.06, 5.0))
 
+	# P6-4: grass strips + flower dots + parking/lane paint + puddles
+	# + bins so the deck reads as a corniche, not a blank slab.
+	# (st_band tinted; density-gated extras for Low tier.)
+	var dens: float = CityCellBuilder.dressing_density
+	for gx2 in range(-4, 5):
+		var cx3 := float(gx2) * 46.0 - 50.0
+		st_band.set_color(Color(0.42, 0.72, 0.36))
+		_dst_box(st_band, Transform3D.IDENTITY, Vector3(cx3, 0.035, -99.0), Vector3(30.0, 0.07, 4.6))
+		_dst_box(st_band, Transform3D.IDENTITY, Vector3(cx3, 0.035, 24.0), Vector3(26.0, 0.07, 4.2))
+		if dens > 0.5:
+			for fd in range(10):
+				var fx2 := cx3 - 13.0 + float(fd) * 2.9
+				var fcol: Array[Color] = [Color(1.0, 0.42, 0.62), Color(0.98, 0.30, 0.32), Color(1.02, 0.78, 0.30), Color(0.98, 0.95, 0.90)]
+				st_band.set_color(fcol[fd % 4])
+				_dst_box(st_band, Transform3D.IDENTITY, Vector3(fx2, 0.10, -99.0 + (1.2 if fd % 2 == 0 else -1.2)), Vector3(0.85, 0.10, 0.85))
+	st_band.set_color(Color(0.94, 0.95, 0.96))
+	for lx2 in range(-8, 9):
+		_dst_box(st_band, Transform3D.IDENTITY, Vector3(float(lx2) * 22.0 - 50.0, 0.025, 42.0), Vector3(7.0, 0.05, 0.32))
+		_dst_box(st_band, Transform3D.IDENTITY, Vector3(float(lx2) * 22.0 - 50.0, 0.025, -62.0), Vector3(7.0, 0.05, 0.32))
+	for px3 in range(-6, 7):
+		_dst_box(st_band, Transform3D.IDENTITY, Vector3(float(px3) * 30.0 - 50.0, 0.025, 78.0), Vector3(0.30, 0.05, 11.0))
+	st_band.set_color(Color(0.55, 0.68, 0.85))
+	for pud in [Vector3(-150.0, 0.03, -40.0), Vector3(-40.0, 0.03, 30.0), Vector3(70.0, 0.03, -78.0), Vector3(-210.0, 0.03, 66.0)]:
+		_dst_box(st_band, Transform3D.IDENTITY, pud, Vector3(9.0, 0.05, 6.0))
+	st_band.set_color(Color.WHITE)
+	# Litter bins + extra sea-facing benches (activity anchors).
+	for bx2 in [-180.0, -110.0, -20.0, 70.0, 120.0]:
+		st_m.set_color(Color(0.30, 0.85, 0.48))
+		_dst_cylinder(st_m, Vector3(bx2, 0.10, -103.2), 0.32, 0.36, 0.82, 7)
+		st_m.set_color(Color.WHITE)
+		_dst_bench(st_wd, st_m, Vector3(bx2 + 12.0, 0.10, -106.0), 90.0)
 	_dst_commit(st_m, metal, "Dressing_LampPosts", 320.0)
 	# Phase A: the promenade lamp heads use the city's shared LED night
 	# shader (was a local always-on emissive at 1.2; the shader's day
@@ -515,7 +560,8 @@ func _dst_commit(st: SurfaceTool, mat: Material, node_name: String, vis_end: flo
 		mi.name = node_name
 		mi.mesh = mesh
 		mi.material_override = mat
-		mi.visibility_range_end = vis_end
+		mi.set_meta("p6_vis_base", vis_end)
+		mi.visibility_range_end = vis_end * CityCellBuilder.dressing_vis_scale(node_name)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
 
@@ -576,6 +622,7 @@ func _dst_quad(st: SurfaceTool, xf: Transform3D, w: float, h: float) -> void:
 	st.set_uv(Vector2(1, 0)); st.add_vertex(p2)
 
 func _dst_palm(st_bark: SurfaceTool, st_palm: SurfaceTool, pos: Vector3, sc: float) -> void:
+	# P6-2 mirror of CityCellBuilder palm: two-tier crown, coconuts, rings.
 	var seed_hash := fmod(absf(pos.x * 0.37 + pos.z * 0.53), 1.0)
 	var varied_sc := sc * (0.85 + seed_hash * 0.35)
 	var lean_ang := seed_hash * TAU
@@ -584,15 +631,28 @@ func _dst_palm(st_bark: SurfaceTool, st_palm: SurfaceTool, pos: Vector3, sc: flo
 	var p0 := pos
 	var p1 := pos + Vector3(0.0, seg_h, 0.0) + lean_dir * (0.28 * varied_sc)
 	var p2 := pos + Vector3(0.0, seg_h * 2.0, 0.0) + lean_dir * (0.72 * varied_sc)
-	_dst_cylinder(st_bark, p0, 0.24 * varied_sc, 0.19 * varied_sc, seg_h, 6)
-	_dst_cylinder(st_bark, p1, 0.19 * varied_sc, 0.15 * varied_sc, seg_h, 6)
-	_dst_cylinder(st_bark, p2, 0.15 * varied_sc, 0.11 * varied_sc, seg_h * 0.8, 6)
+	_dst_cylinder(st_bark, p0, 0.27 * varied_sc, 0.21 * varied_sc, seg_h, 7)
+	_dst_cylinder(st_bark, p1, 0.21 * varied_sc, 0.17 * varied_sc, seg_h, 7)
+	_dst_cylinder(st_bark, p2, 0.17 * varied_sc, 0.13 * varied_sc, seg_h * 0.8, 7)
+	for ri in range(4):
+		var rp := pos + lean_dir * (0.14 * float(ri) * varied_sc) + Vector3(0.0, (0.9 + float(ri) * 1.45) * varied_sc, 0.0)
+		_dst_cylinder(st_bark, rp, (0.29 - float(ri) * 0.03) * varied_sc, (0.29 - float(ri) * 0.03) * varied_sc, 0.10 * varied_sc, 7)
 	var crown := p2 + Vector3(0.0, seg_h * 0.8, 0.0)
-	for k in range(7):
-		var yaw := float(k) * (360.0 / 7.0)
-		var b := Basis(Vector3.UP, deg_to_rad(yaw)) * Basis(Vector3.RIGHT, deg_to_rad(56.0))
-		var frond_xf := Transform3D(b, crown + b * Vector3(0.0, 1.35 * sc, 0.0))
-		_dst_quad(st_palm, frond_xf, 1.65 * sc, 3.1 * sc)
+	for ci in range(3):
+		var ca := seed_hash * TAU + float(ci) * 2.1
+		_dst_box(st_bark, Transform3D.IDENTITY, crown + Vector3(cos(ca) * 0.30 * sc, -0.28 * sc, sin(ca) * 0.30 * sc), Vector3(0.34, 0.38, 0.34) * sc)
+	for tier in range(2):
+		var count := 6 if tier == 0 else 5
+		var pitch := 64.0 if tier == 0 else 38.0
+		var flen := 3.7 if tier == 0 else 3.3
+		for k in range(count):
+			var yaw := float(k) * (360.0 / float(count)) + float(tier) * 33.0 + seed_hash * 40.0
+			var bright := 0.84 + fmod(absf(pos.x * 2.3 + float(k * 3 + tier) * 13.7), 1.0) * 0.32
+			st_palm.set_color(Color(0.94 * bright, 1.04 * bright, 0.88 * bright))
+			var b := Basis(Vector3.UP, deg_to_rad(yaw)) * Basis(Vector3.RIGHT, deg_to_rad(pitch))
+			var frond_xf := Transform3D(b, crown + b * Vector3(0.0, flen * 0.42 * sc, 0.0))
+			_dst_quad(st_palm, frond_xf, 2.6 * sc, flen * sc)
+	st_palm.set_color(Color.WHITE)
 
 func _dst_streetlight(st_m: SurfaceTool, st_led: SurfaceTool, pos: Vector3, rot_y: float, height: float) -> void:
 	var lxf := Transform3D(Basis(Vector3.UP, deg_to_rad(rot_y)), pos)
@@ -672,7 +732,9 @@ func _build_hotel_row() -> void:
 	var frond := StandardMaterial3D.new()
 	frond.albedo_texture = load("res://Assets/CityV2/Textures/city_palm_frond_albedo.png")
 	frond.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-	frond.alpha_scissor_threshold = 0.45
+	frond.alpha_scissor_threshold = 0.34
+	frond.vertex_color_use_as_albedo = true # P6-2 frond tint
+	frond.cull_mode = BaseMaterial3D.CULL_DISABLED
 	frond.roughness = 0.85
 
 	var st_stone := _dst_begin()

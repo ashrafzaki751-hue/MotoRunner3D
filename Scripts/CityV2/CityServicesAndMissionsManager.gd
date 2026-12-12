@@ -162,7 +162,7 @@ func _build_service_stations() -> void:
 		interact.is_fuel = true
 		interact.mgr = self
 		node.add_child(interact)
-		InteriorMgrScript.register_interactable(interact, "[E] Refuel & Repair Bike (%s)" % st_def["name"])
+		InteriorMgrScript.register_interactable(interact, "[E] Refuel & Repair Bike (%s)" % st_def["name"], 16.0)
 	_update_pending_stations()
 
 func _build_station_model(node: Node3D) -> void:
@@ -297,7 +297,7 @@ func _build_beach_marina_activities() -> void:
 		interact.is_fuel = false
 		interact.mgr = self
 		node.add_child(interact)
-		InteriorMgrScript.register_interactable(interact, act["prompt"])
+		InteriorMgrScript.register_interactable(interact, act["prompt"], 16.0)
 
 func _init_missions() -> void:
 	_missions = [

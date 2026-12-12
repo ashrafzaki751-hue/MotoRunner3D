@@ -75,4 +75,4 @@ func _enhance_traffic_and_peds(_traffic_mgr: Node, ped_mgr: Node) -> void:
 		# the live pedestrian density knob (it overrides the scene export
 		# at runtime). The manager's pool grew 22 -> 30 in the same phase,
 		# so the higher target has headroom for pair/district spawns.
-		ped_mgr.active_ped_target = 22
+		ped_mgr.active_ped_target = 26 # P6-5 street life (pool 30, settings cap still wins)

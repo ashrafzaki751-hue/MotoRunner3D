@@ -247,6 +247,15 @@ func _draw_markers(c: Vector2, r: float) -> void:
 		draw_circle(p, 7.0, Color(0.10, 0.55, 0.85, 0.95))
 		draw_arc(p, 7.0, 0, TAU, 20, Color.WHITE, 1.6, true)
 		draw_circle(p, 2.6, Color.WHITE)
+	# Phase 8 enterable buildings: small coloured door dots.
+	if InteriorManager.markers_enabled:
+		for m in InteriorManager.enterable_map_markers():
+			if Vector2(m["pos"].x - _player_pos.x, m["pos"].z - _player_pos.z).length() > VIEW_RADIUS_M:
+				continue
+			var mp := _world_to_screen(m["pos"], false)
+			# One canvas draw per marker: an antialiased arc measured
+			# ~5 draw calls per marker at the downtown pin (phase 8 A/B).
+			draw_circle(mp, 6.0, m["color"])
 	# Gun shop.
 	if _has_shop:
 		var p := _world_to_screen(_shop_pos, true)

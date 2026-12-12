@@ -134,12 +134,14 @@ func _apply_atmosphere(_delta: float) -> void:
 	var is_day := time_of_day >= 5.5 and time_of_day <= 18.5
 
 	if _sun:
-		var pitch := clampf(sun_angle * 68.0, -45.0, 72.0)
-		_sun.rotation_degrees = Vector3(-pitch, -32.0 + time_of_day * 4.0, 0.0)
+		# Program 6 Phase 1: lower, raking sun (noon pitch ~54deg, was 68)
+		# so facades model and shadows read, Gangstar-style rich daylight.
+		var pitch := clampf(sun_angle * 54.0, -45.0, 60.0)
+		_sun.rotation_degrees = Vector3(-pitch, -48.0 + time_of_day * 5.0, 0.0)
 		_sun.shadow_enabled = (sun_angle > -0.02)
 		if sun_angle > 0.25:
-			_sun.light_color = Color(1.0, 0.95, 0.88)
-			_sun.light_energy = lerpf(0.85, 1.30, sun_angle)
+			_sun.light_color = Color(1.0, 0.93, 0.82)
+			_sun.light_energy = lerpf(0.95, 1.35, sun_angle)
 		elif sun_angle > -0.05:
 			_sun.light_color = Color(1.0, 0.68, 0.42) # Golden sunset/sunrise
 			_sun.light_energy = lerpf(0.25, 0.85, (sun_angle + 0.05) / 0.30)
@@ -153,8 +155,8 @@ func _apply_atmosphere(_delta: float) -> void:
 
 	if _sky_mat:
 		if sun_angle > 0.2:
-			_sky_mat.sky_top_color = Color(0.14, 0.45, 0.80)
-			_sky_mat.sky_horizon_color = Color(0.76, 0.84, 0.90)
+			_sky_mat.sky_top_color = Color(0.04, 0.36, 0.86)
+			_sky_mat.sky_horizon_color = Color(0.58, 0.82, 0.94)
 		elif sun_angle > -0.1:
 			_sky_mat.sky_top_color = Color(0.16, 0.26, 0.48)
 			_sky_mat.sky_horizon_color = Color(0.88, 0.56, 0.42)
@@ -163,9 +165,9 @@ func _apply_atmosphere(_delta: float) -> void:
 			_sky_mat.sky_horizon_color = Color(0.16, 0.24, 0.40)
 
 	if _env:
-		var base_amb := 0.56 if is_day else 0.85
-		_env.ambient_light_color = Color(0.75, 0.82, 0.90) if is_day else Color(0.26, 0.36, 0.54)
-		_env.ambient_light_energy = 0.08 if is_day else 2.0
+		var base_amb := 0.72 if is_day else 0.85
+		_env.ambient_light_color = Color(0.72, 0.82, 0.95) if is_day else Color(0.26, 0.36, 0.54)
+		_env.ambient_light_energy = 0.42 if is_day else 2.0
 		if weather == WeatherState.LIGHT_RAIN:
 			_env.ambient_light_sky_contribution = base_amb * 0.78
 			_env.fog_density = 0.0028
@@ -177,7 +179,7 @@ func _apply_atmosphere(_delta: float) -> void:
 		else:
 			_env.ambient_light_sky_contribution = base_amb
 			_env.fog_density = 0.0012
-			_env.fog_light_color = Color(0.74, 0.83, 0.90) if is_day else Color(0.14, 0.21, 0.34)
+			_env.fog_light_color = Color(0.66, 0.81, 0.93) if is_day else Color(0.14, 0.21, 0.34)
 
 	if _rain_particles:
 		_rain_particles.emitting = (weather == WeatherState.LIGHT_RAIN)
