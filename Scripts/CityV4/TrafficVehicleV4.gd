@@ -169,7 +169,16 @@ const CAB_ANCHOR_OVERRIDE := {
 	"truck": {"seat": Vector3(-0.46, 1.05, -3.55), "door": Vector3(-1.62, 0.0, -3.55)},
 }
 
-func apply_fleet_category(cat: String, rng: RandomNumberGenerator) -> void:
+## Program 5 item 2: adopt_visual is the parked static car's EXISTING
+## visual holder. Promotion used to rebuild from the category alone,
+## which re-rolled the fleet model (variant anti-repeat in
+## VehicleFleetRegistry._pick_model_path actively excludes the model
+## the parked car was wearing) and the tintable paint — Ashraf's
+## "لما ركبت العربيه اتحولت لعربيه خرده" (white BMW M4 became a blue
+## vinish coupe on entry). Adopting the node keeps the exact same
+## model, paint and plate; only spec/collider/driver/wheel-rig are
+## applied around it, exactly as for a traffic build.
+func apply_fleet_category(cat: String, rng: RandomNumberGenerator, adopt_visual: Node3D = null) -> void:
 	is_motorcycle = false
 	var spec: Dictionary = FleetRegistry.get_car_spec(cat)
 	vehicle_category = cat
@@ -200,10 +209,22 @@ func apply_fleet_category(cat: String, rng: RandomNumberGenerator) -> void:
 	if model_root:
 		for ch in model_root.get_children():
 			ch.queue_free()
-		var vis := FleetRegistry.build_normalized_vehicle(cat, false, rng, true)
+		var vis: Node3D
+		if adopt_visual != null and is_instance_valid(adopt_visual):
+			vis = adopt_visual
+			if vis.get_parent():
+				vis.get_parent().remove_child(vis)
+			vis.transform = Transform3D.IDENTITY
+		else:
+			vis = FleetRegistry.build_normalized_vehicle(cat, false, rng, true)
 		model_root.add_child(vis)
 		_attach_wheel_rig(vis, false)
 		_setup_brake_lights()
+	# New identity (adopted parked car or category swap): any cockpit
+	# built for this slot's previous car sampled that car's paint for
+	# the door assembly — force a rebuild against the current visual.
+	_cockpit = {}
+	_cockpit_cat = ""
 	_attach_driver_car(spec)
 
 ## Polish item 7: seat the NPC driver (+ cabin kit) for this category.

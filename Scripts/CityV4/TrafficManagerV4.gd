@@ -383,7 +383,19 @@ func promote_static_car_to_driveable(static_car: StaticBody3D) -> TrafficVehicle
 	chosen.has_npc_driver = false
 	chosen.current_speed = 0.0
 	chosen.velocity = Vector3.ZERO
-	chosen.apply_fleet_category(cat, _rng)
+	# Program 5 item 2: hand the static car's own visual to the
+	# driveable slot instead of rebuilding from the category — a
+	# rebuild re-rolls model variant + paint, so the car visibly
+	# turned into a different (scrap-looking) car on entry. Detach
+	# before static_car.queue_free() below so it survives.
+	var adopt_visual: Node3D = null
+	for ch in static_car.get_children():
+		if ch is Node3D and ch.name.begins_with("VehicleVisual"):
+			adopt_visual = ch
+			break
+	if adopt_visual != null:
+		static_car.remove_child(adopt_visual)
+	chosen.apply_fleet_category(cat, _rng, adopt_visual)
 	chosen.global_transform = target_xf
 	static_car.remove_from_group("enterable_static_cars")
 	for ch in static_car.get_children():
