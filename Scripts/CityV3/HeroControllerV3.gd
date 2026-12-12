@@ -172,6 +172,7 @@ func _load_hero_model(path: String) -> void:
 	inst.scale = Vector3(model_scale, model_scale, model_scale)
 	inst.rotation_degrees.y = 180.0 # GLB faces +Z; Godot forward is -Z
 	model_root.add_child(inst)
+	_polish_hero_materials(inst)
 
 	_skeleton = _find_node_of_class(inst, "Skeleton3D")
 	_anim_player = _find_node_of_class(inst, "AnimationPlayer")
@@ -243,6 +244,60 @@ func _make_stride_variant(base: String, variant: String, leg_amp: float, arm_amp
 				d.y *= hips_amp
 				anim.track_set_key_value(ti, ki, mean_p + d)
 	lib.add_animation(variant, anim)
+
+## Program 6 Phase 6 hero look: material sanity only (rig/proportions/
+## poses untouched, zero new textures, zero residency). Stock GLB values
+## were skin rough=1.0 (chalk), hair 0.65, shirt 0.86 with default 0.5
+## specular (plastic sheen under the Phase-1 sun). Fabric goes matte
+## with a stronger weave normal, skin gets a soft sheen, hair/eyes a
+## healthy specular. Materials are duplicated per surface so the shared
+## GLB resources (also used by CHR-M02 peds) are never mutated.
+var hero_materials_polished: int = 0
+func _polish_hero_materials(root_node: Node) -> void:
+	hero_materials_polished = 0
+	var stack: Array[Node] = [root_node]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for ch in n.get_children():
+			stack.append(ch)
+		if not (n is MeshInstance3D):
+			continue
+		var mi := n as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		for s in range(mi.mesh.get_surface_count()):
+			var mat := mi.mesh.surface_get_material(s)
+			if not (mat is StandardMaterial3D):
+				continue
+			var mname := mat.resource_name.to_lower()
+			var dup := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+			if "skin" in mname:
+				dup.roughness = 0.58
+				dup.metallic_specular = 0.38
+				dup.albedo_color = dup.albedo_color * Color(1.0, 0.97, 0.94)
+			elif "hair" in mname or "beard" in mname:
+				dup.roughness = 0.42
+				dup.metallic_specular = 0.65
+				dup.albedo_color = dup.albedo_color * Color(0.94, 0.92, 0.90)
+			elif "eye" in mname:
+				dup.roughness = 0.10
+				dup.metallic_specular = 0.80
+			elif "shirt" in mname or "shorts" in mname or "sleeve" in mname \
+					or "collar" in mname or "waistband" in mname or "stitching" in mname:
+				# Fabric: matte, weave normal reads at close range.
+				dup.roughness = clampf(dup.roughness + 0.07, 0.0, 0.97)
+				dup.metallic_specular = 0.28
+				if dup.normal_texture != null:
+					dup.normal_scale = 1.30
+			elif "sneaker" in mname or "loafer" in mname or "shoes" in mname:
+				dup.roughness = clampf(dup.roughness, 0.38, 0.80)
+				dup.metallic_specular = 0.55
+				if dup.normal_texture != null:
+					dup.normal_scale = 1.15
+			else:
+				continue
+			mi.set_surface_override_material(s, dup)
+			hero_materials_polished += 1
 
 var _hero_cam_touch_idx: int = -1
 
