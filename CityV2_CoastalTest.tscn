@@ -16,12 +16,12 @@
 [ext_resource type="Script" path="res://Scripts/CityV2/InteriorManager.gd" id="14_interiors"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_c"]
-sky_top_color = Color(0.14, 0.45, 0.80, 1)
-sky_horizon_color = Color(0.76, 0.84, 0.90, 1)
-sky_curve = 0.12
+sky_top_color = Color(0.04, 0.36, 0.86, 1)
+sky_horizon_color = Color(0.58, 0.82, 0.94, 1)
+sky_curve = 0.09
 ground_bottom_color = Color(0.08, 0.25, 0.40, 1)
-ground_horizon_color = Color(0.76, 0.84, 0.90, 1)
-sun_angle_max = 18.0
+ground_horizon_color = Color(0.58, 0.82, 0.94, 1)
+sun_angle_max = 12.0
 sun_curve = 0.08
 
 [sub_resource type="Sky" id="Sky_c"]
@@ -31,9 +31,14 @@ sky_material = SubResource("ProceduralSkyMaterial_c")
 background_mode = 2
 sky = SubResource("Sky_c")
 ambient_light_source = 3
-ambient_light_sky_contribution = 0.56
-tonemap_mode = 3
+ambient_light_sky_contribution = 0.72
+ambient_light_energy = 0.42
+tonemap_mode = 2
 tonemap_exposure = 1.0
+adjustment_enabled = true
+adjustment_brightness = 1.02
+adjustment_contrast = 1.05
+adjustment_saturation = 1.10
 glow_enabled = false
 glow_levels/6 = 0.5
 glow_levels/7 = 0.25
@@ -42,11 +47,11 @@ glow_strength = 1.2
 glow_bloom = 0.1
 fog_enabled = true
 fog_mode = 1
-fog_light_color = Color(0.74, 0.83, 0.90, 1)
+fog_light_color = Color(0.66, 0.81, 0.93, 1)
 fog_density = 0.0014
-fog_sky_affect = 0.18
-fog_depth_begin = 260.0
-fog_depth_end = 620.0
+fog_sky_affect = 0.12
+fog_depth_begin = 340.0
+fog_depth_end = 950.0
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_bike_c"]
 size = Vector3(0.76, 1.15, 2.15)
@@ -62,9 +67,11 @@ transform = Transform3D(0.819152, -0.242362, 0.519837, 0, 0.906308, 0.422618, -0
 light_color = Color(1, 0.94, 0.85, 1)
 light_energy = 1.28
 shadow_enabled = true
-shadow_bias = 0.04
-shadow_opacity = 0.62
-directional_shadow_mode = 0
+shadow_bias = 0.06
+shadow_blur = 1.2
+shadow_opacity = 0.52
+directional_shadow_mode = 1
+directional_shadow_blend_splits = true
 directional_shadow_max_distance = 135.0
 
 [node name="OceanHorizonV2" type="Node3D" parent="."]

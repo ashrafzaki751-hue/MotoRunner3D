@@ -47,3 +47,18 @@ All external 3D assets below were downloaded from Sketchfab after verifying thei
    - **Author:** `dannzjs` (`@dannzjs`)
    - **License:** CC Attribution (`CC-BY 4.0`)
    - **Source:** https://sketchfab.com/3d-models/frickies-yacht-1afd320662384bc0910f1778e9cb5eae
+
+## Program 6 Phase 8 — Interior floor textures (`Assets/Interiors/`)
+
+Downloaded from Poly Haven (all assets CC0 1.0, verified at
+https://polyhaven.com/license), 1K diffuse maps resized to 512² and
+VRAM-compressed in game:
+
+1. **Wood Floor** — Dimitrios Savva — CC0 — https://polyhaven.com/a/wood_floor
+   (`interior_wood_floor.png`)
+2. **Floor Tiles 06** — Rob Tuytel — CC0 — https://polyhaven.com/a/floor_tiles_06
+   (`interior_floor_tiles.png`)
+3. **Marble 01** — Poly Haven — CC0 — https://polyhaven.com/a/marble_01
+   (`interior_marble_floor.png`)
+4. **Smooth Concrete Floor** — Dimitrios Savva — CC0 —
+   https://polyhaven.com/a/smooth_concrete_floor (`interior_concrete_floor.png`)
