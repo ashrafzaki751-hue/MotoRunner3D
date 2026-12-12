@@ -94,6 +94,8 @@ func _ready() -> void:
 
 	car_cam = Camera3D.new()
 	car_cam.name = "CarChaseCamera"
+	car_cam.near = 0.10
+	car_cam.fov = 62.0
 	car_cam.far = 1400.0
 	add_child(car_cam)
 	# Round-10 Fix 2: start the entry camera at the hero instead of the
@@ -176,6 +178,8 @@ func _physics_process(delta: float) -> void:
 			_frame_entry_camera(_hijack_car, delta)
 	elif state == HeroState.EXITING_CAR:
 		_step_exit_car_sequence(delta)
+		if is_instance_valid(_exit_car_ref):
+			_frame_entry_camera(_exit_car_ref, delta)
 
 func _process(_delta: float) -> void:
 	if hero == null or bike == null:
@@ -204,6 +208,16 @@ func _process(_delta: float) -> void:
 		if v_now and not _v_was_pressed:
 			toggle_car_camera()
 		_v_was_pressed = v_now
+
+	# Program 7 item 1: the on-foot camera must never be stolen/stuck
+	# (bike chase cam claims current in its _ready; order changes or a
+	# cutscene return could leave the player watching from elsewhere).
+	# Reclaim only while the player actually controls the hero, so
+	# story cutscenes (control_enabled=false) keep their camera.
+	if state == HeroState.ON_FOOT and hero.control_enabled and hero.camera and not hero.camera.current:
+		hero.camera.current = true
+		if not hero.visible:
+			hero.visible = true
 
 	var f_now := Input.is_key_pressed(KEY_F)
 	if f_now and not _f_was_pressed:
@@ -296,7 +310,7 @@ func _clamp_entry_cam_pos(car: TrafficVehicleV4, pos: Vector3) -> Vector3:
 	if not hit.is_empty():
 		var hp: Vector3 = hit["position"]
 		var dir := (to - from).normalized()
-		var d := maxf(from.distance_to(hp) - 0.30, 1.1)
+		var d := maxf(from.distance_to(hp) - 0.30, 2.2) # keep hero+door framed, never inside the car
 		return from + dir * d
 	return pos
 
@@ -335,12 +349,18 @@ func _update_car_camera(delta: float) -> void:
 			if not hit.is_empty():
 				var hit_pos: Vector3 = hit["position"]
 				var safe_vec := hit_pos - pivot_world
-				var dist := maxf(safe_vec.length() - 0.35, 1.6)
+				# Program 7 item 1: never pull inside the car body
+				# (was 1.6 m from pivot = on the roof/in the cabin).
+				var dist := maxf(safe_vec.length() - 0.35, 3.4)
 				desired = pivot_world + safe_vec.normalized() * dist
-		desired.y = maxf(desired.y, active_car.global_position.y + 0.85)
-		car_cam.global_position = car_cam.global_position.lerp(desired, clampf(12.0 * delta, 0.0, 1.0))
-		car_cam.look_at(active_car.global_position + Vector3(0.0, 1.1, 0.0), Vector3.UP)
-		car_cam.fov = lerpf(car_cam.fov, 64.0, clampf(10.0 * delta, 0.0, 1.0))
+		desired.y = maxf(desired.y, active_car.global_position.y + 1.6)
+		# Asymmetric follow: pull in fast for walls, ease back out.
+		var cur_d := car_cam.global_position.distance_to(pivot_world)
+		var want_d := desired.distance_to(pivot_world)
+		var rate := 16.0 if want_d < cur_d else 7.0
+		car_cam.global_position = car_cam.global_position.lerp(desired, clampf(rate * delta, 0.0, 1.0))
+		car_cam.look_at(active_car.global_position + Vector3(0.0, 1.25, 0.0), Vector3.UP)
+		car_cam.fov = lerpf(car_cam.fov, 62.0, clampf(10.0 * delta, 0.0, 1.0))
 
 ## --- Polish items 2+6: scripted presentation helpers ---
 func _smooth(t: float) -> float:
@@ -710,8 +730,8 @@ func toggle_car_camera() -> bool:
 			car_cam.fov = 72.0
 		else:
 			car_cam.global_position = active_car.global_position + active_car.global_transform.basis.z * active_car.cam_distance + Vector3(0.0, 2.35, 0.0)
-			car_cam.look_at(active_car.global_position + Vector3(0.0, 1.1, 0.0), Vector3.UP)
-			car_cam.fov = 64.0
+			car_cam.look_at(active_car.global_position + Vector3(0.0, 1.25, 0.0), Vector3.UP)
+			car_cam.fov = 62.0
 	return car_interior_cam
 
 func try_exit_car() -> bool:

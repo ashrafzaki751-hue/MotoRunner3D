@@ -60,6 +60,15 @@ const JUMP_BUFFER_TIME := 0.16
 const JUMP_ANTICIPATION_TIME := 0.070
 const LANDING_TIME := 0.14 # dip pose only; movement never blocked
 
+## Late-process camera rig: runs at priority 90, after MeleeSystem's
+## shake writer (55), so nothing can zero the camera into the hero.
+class _CamRig:
+	extends Node3D
+	var hero: Node = null
+	func _process(delta: float) -> void:
+		if hero != null and is_instance_valid(hero):
+			hero.call("_update_hero_camera", delta)
+
 var model_root: Node3D
 var camera_pivot: Node3D
 var spring_arm: SpringArm3D
@@ -99,7 +108,35 @@ var _head_yaw_smooth: float = 0.0
 var _overlay_phys_frame: int = -1
 var _base_spring_length: float = -1.0
 var _cam_yaw: float = 0.0
-var _cam_pitch: float = -0.22
+var _cam_pitch: float = -0.20
+# Program 7 item 1 (WHERE IS THE PLAYER): third-person framing rig.
+# ROOT CAUSE found: MeleeSystem._apply_shake() (process_priority 55)
+# writes cam.position = Vector3.ZERO every frame when not shaking.
+# With the camera a SpringArm3D child, local position zero = camera
+# AT the chest pivot, inside the hero's body — hero invisible, shirt
+# filling a corner, ground-level view at pitch extremes (Ashraf's
+# shots). The spring arm's physics-step placement was overwritten
+# every render frame. Also: 3.6 m arm, pitch allowed +0.35 rad
+# (camera 0.35 m above feet looking up), spring mask included
+# vehicles, and pitch was unclamped against recoil writes.
+# New rig: camera placed every render frame in _update_hero_camera()
+# behind+above the hero, distance/shoulder/FOV smoothed, collision
+# pull-in with a hard minimum distance so it can never enter the
+# hero or the ground. Pitch sign: negative = camera above looking
+# down, positive = camera low looking up.
+const CAM_PITCH_MIN := -0.85 # high camera looking down
+const CAM_PITCH_MAX := 0.12 # low camera, still ~1.0 m above feet
+const CAM_DIST := 4.9
+const CAM_DIST_SPRINT := 5.5
+const CAM_DIST_AIM := 2.7
+const CAM_MIN_DIST := 0.95 # close-up floor: never inside the hero body (~0.35 m deep), never inside the wall behind him
+const CAM_SHOULDER := 0.22
+const CAM_SHOULDER_AIM := 0.55
+const CAM_PIVOT_H := 1.55
+const CAM_MIN_H := 0.55 # camera floor above hero feet
+var _cam_dist_smooth: float = CAM_DIST
+var _cam_shoulder_smooth: float = CAM_SHOULDER
+var _cam_aim_blend: float = 0.0
 
 # Optional scripted/touch/combat inputs
 var use_auto_input: bool = false
@@ -141,25 +178,44 @@ func _ready() -> void:
 
 	camera_pivot = Node3D.new()
 	camera_pivot.name = "HeroCameraPivot"
-	camera_pivot.position = Vector3(0.0, 1.56, 0.0)
+	camera_pivot.position = Vector3(0.0, CAM_PIVOT_H, 0.0)
 	add_child(camera_pivot)
 
 	spring_arm = SpringArm3D.new()
 	spring_arm.name = "HeroSpringArm"
-	spring_arm.position = Vector3(0.32, 0.0, 0.0) # Subtle GTA over-the-shoulder offset
-	spring_arm.spring_length = 4.0
-	spring_arm.margin = 0.28
-	spring_arm.collision_mask = 1 | 2 # Collides with buildings/ground (1) AND vehicles (2)
+	spring_arm.position = Vector3(CAM_SHOULDER, 0.0, 0.0) # subtle over-the-shoulder offset
+	spring_arm.spring_length = CAM_DIST
+	spring_arm.margin = 0.30
+	# Static world only: vehicles (layer 2) passing/parking behind the
+	# hero must never slam the camera into his body.
+	# SpringArm cast disabled: in the full city its sphere cast starts
+	# inside nearby prop/building colliders (bollards, planters, poles
+	# at spawn) and collapses the camera into the hero's body — the
+	# "where is the player" bug. _update_hero_camera() does its own
+	# ray pull-in with a minimum distance instead.
+	spring_arm.collision_mask = 0
 	spring_arm.add_excluded_object(get_rid())
 	spring_arm.rotation.x = _cam_pitch
 	camera_pivot.add_child(spring_arm)
 
 	camera = Camera3D.new()
 	camera.name = "HeroCamera"
-	camera.fov = 62.0
+	camera.fov = 60.0
 	_base_fov = camera.fov
+	camera.near = 0.08
 	camera.far = 900.0
-	spring_arm.add_child(camera)
+	# NOT a spring-arm child: SpringArm3D rewrites its children's
+	# local position every physics step from its cast, which in the
+	# full city collapses into the hero (cast starts inside nearby
+	# prop colliders) and overrides any render-frame placement.
+	# _update_hero_camera() owns this camera's global transform.
+	camera.top_level = true
+	add_child(camera)
+	var rig := _CamRig.new()
+	rig.name = "HeroCameraRig"
+	rig.hero = self
+	rig.process_priority = 90
+	add_child(rig)
 
 func _load_hero_model(path: String) -> void:
 	for ch in model_root.get_children():
@@ -314,14 +370,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			_hero_cam_touch_idx = -1
 	elif event is InputEventScreenDrag and event.index == _hero_cam_touch_idx:
 		_cam_yaw -= event.relative.x * 0.005 * camera_sensitivity
-		_cam_pitch = clampf(_cam_pitch - event.relative.y * 0.004 * camera_sensitivity, -0.78, 0.28)
+		_cam_pitch = clampf(_cam_pitch - event.relative.y * 0.004 * camera_sensitivity, CAM_PITCH_MIN, CAM_PITCH_MAX)
 		_sync_camera_angles()
 	elif event is InputEventMouseMotion and (Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)):
 		_cam_yaw -= event.relative.x * 0.004 * camera_sensitivity
-		_cam_pitch = clampf(_cam_pitch - event.relative.y * 0.0035 * camera_sensitivity, -0.78, 0.28)
+		_cam_pitch = clampf(_cam_pitch - event.relative.y * 0.0035 * camera_sensitivity, CAM_PITCH_MIN, CAM_PITCH_MAX)
 		_sync_camera_angles()
 
 func _sync_camera_angles() -> void:
+	_cam_pitch = clampf(_cam_pitch, CAM_PITCH_MIN, CAM_PITCH_MAX)
 	if camera_pivot:
 		camera_pivot.rotation.y = _cam_yaw
 	if spring_arm:
@@ -477,13 +534,12 @@ func _physics_process(delta: float) -> void:
 	# FOV/camera made even a jog read as slow.
 	var hspd_now := Vector2(velocity.x, velocity.z).length()
 	if camera:
-		var target_fov := _base_fov + 9.0 * smoothstep(3.0, run_speed, hspd_now)
-		camera.fov = lerpf(camera.fov, target_fov, clampf(5.0 * delta, 0.0, 1.0))
+		var target_fov := lerpf(_base_fov + 7.0 * smoothstep(3.0, run_speed, hspd_now), 55.0, _cam_aim_blend)
+		camera.fov = lerpf(camera.fov, target_fov, clampf(6.0 * delta, 0.0, 1.0))
 	if spring_arm:
-		if _base_spring_length < 0.0:
-			_base_spring_length = spring_arm.spring_length
-		var target_len := _base_spring_length + 0.70 * smoothstep(jog_speed, run_speed, hspd_now)
-		spring_arm.spring_length = lerpf(spring_arm.spring_length, target_len, clampf(4.0 * delta, 0.0, 1.0))
+		# Keep the spring arm's own length in step with the rig so any
+		# physics-rate reader (aim ray origin) sees ~the render camera.
+		spring_arm.spring_length = _cam_dist_smooth
 
 	if model_root:
 		# Item 7 turn-in-place: the old exponential lerp (rate 22) snapped
@@ -687,6 +743,75 @@ func _update_locomotion_and_jump_pose(delta: float) -> void:
 ## Guarded to once per physics frame so render-rate > physics-rate can
 ## never accumulate offsets. WeaponRig (priority 60) runs after this and
 ## blends the arms to carry/aim, so arm offsets here only show unarmed.
+## Program 7 item 1: place the on-foot camera every render frame.
+## Position is computed from the hero's CURRENT transform (no positional
+## lag/jitter); only distance/shoulder/aim blend are smoothed, pull-in
+## fast (collision) and push-out slow. Collision is a ray from the
+## chest pivot on the static layer, re-cast past cam_passthrough slabs,
+## clamped to CAM_MIN_DIST so the camera can never enter the hero body
+## (backed against a wall it may clip the wall, never the hero — he
+## stays visible, no fade needed) and floored at CAM_MIN_H above his
+## feet so it can never go under the ground. Orientation is the exact
+## yaw/pitch basis, so movement/aim directions are unchanged.
+func _update_hero_camera(delta: float) -> void:
+	if camera == null or camera_pivot == null or is_seated:
+		return
+	if not camera.current:
+		return
+	if not camera.top_level:
+		camera.top_level = true
+	# Hero must never stay hidden on foot (stuck interior-cam hide).
+	if control_enabled and not visible:
+		visible = true
+	_cam_pitch = clampf(_cam_pitch, CAM_PITCH_MIN, CAM_PITCH_MAX)
+	_cam_yaw = wrapf(_cam_yaw, -PI, PI)
+	var aiming := control_enabled and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+	_cam_aim_blend = move_toward(_cam_aim_blend, 1.0 if aiming else 0.0, delta * 7.0)
+	var hspd := Vector2(velocity.x, velocity.z).length()
+	var want_dist := lerpf(CAM_DIST, CAM_DIST_SPRINT, smoothstep(jog_speed, run_speed, hspd))
+	want_dist = lerpf(want_dist, CAM_DIST_AIM, _cam_aim_blend)
+	var want_shoulder := lerpf(CAM_SHOULDER, CAM_SHOULDER_AIM, _cam_aim_blend)
+	_cam_shoulder_smooth = lerpf(_cam_shoulder_smooth, want_shoulder, clampf(8.0 * delta, 0.0, 1.0))
+	var basis_cam := Basis(Vector3.UP, _cam_yaw) * Basis(Vector3.RIGHT, _cam_pitch)
+	var pivot_world := global_position + Vector3(0.0, CAM_PIVOT_H, 0.0)
+	var desired := pivot_world + basis_cam * Vector3(_cam_shoulder_smooth, 0.0, want_dist)
+	# Collision pull-in (static layer only; vehicles never collapse it).
+	var allowed := want_dist
+	var world := get_world_3d()
+	if world != null:
+		var q := PhysicsRayQueryParameters3D.create(pivot_world, desired, 1)
+		q.exclude = [get_rid()]
+		var hit := world.direct_space_state.intersect_ray(q)
+		var guard := 0
+		while not hit.is_empty() and guard < 3:
+			var col_obj: Object = hit.get("collider")
+			if col_obj is Node and (col_obj as Node).is_in_group("cam_passthrough"):
+				q.exclude.append(hit["rid"])
+				hit = world.direct_space_state.intersect_ray(q)
+				guard += 1
+			else:
+				break
+		if not hit.is_empty():
+			var hit_pos: Vector3 = hit["position"]
+			allowed = clampf(pivot_world.distance_to(hit_pos) - 0.30, CAM_MIN_DIST, want_dist)
+	# Asymmetric smoothing: snap in for walls, ease back out.
+	var rate := 20.0 if allowed < _cam_dist_smooth else 5.0
+	_cam_dist_smooth = lerpf(_cam_dist_smooth, allowed, clampf(rate * delta, 0.0, 1.0))
+	_cam_dist_smooth = clampf(_cam_dist_smooth, CAM_MIN_DIST, CAM_DIST_SPRINT)
+	var cam_pos := pivot_world + basis_cam * Vector3(_cam_shoulder_smooth, 0.0, _cam_dist_smooth)
+	cam_pos.y = maxf(cam_pos.y, global_position.y + CAM_MIN_H)
+	# Preserve melee camera shake: MeleeSystem writes a small random
+	# cam.position offset while shaking (and ZERO otherwise — the
+	# original bug). A near-origin position here is that shake offset.
+	if camera.position.length() > 0.0001 and camera.position.length() < 0.10:
+		cam_pos += basis_cam * camera.position
+	camera.global_transform = Transform3D(basis_cam, cam_pos)
+	if camera_pivot:
+		camera_pivot.rotation.y = _cam_yaw
+	if spring_arm:
+		spring_arm.rotation.x = _cam_pitch
+		spring_arm.position.x = _cam_shoulder_smooth
+
 func _process(delta: float) -> void:
 	if is_seated or jump_phase != JumpPhase.NONE or _skeleton == null:
 		return
@@ -763,6 +888,10 @@ func reset_on_foot_after_exit(facing_yaw: float) -> void:
 	_lean_accel = Vector2.ZERO
 	_last_set_yaw = facing_yaw
 	_cam_yaw = facing_yaw
+	if _cam_pitch < CAM_PITCH_MIN or _cam_pitch > CAM_PITCH_MAX:
+		_cam_pitch = -0.20
+	_cam_aim_blend = 0.0
+	_cam_dist_smooth = 3.2 # ease out to full framing, no snap
 	_sync_camera_angles()
 	if model_root:
 		model_root.rotation = Vector3(0.0, facing_yaw, 0.0)
