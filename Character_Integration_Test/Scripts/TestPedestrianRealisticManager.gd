@@ -84,7 +84,7 @@ class RealisticPedAgent extends Node3D:
 	var height_scale: float = 1.0 # Phase 6: per-agent height variety (0.94–1.05)
 	var is_active: bool = false
 	var on_district_ground: bool = false # Round-10 Fix 4
-	var state: int = 0 # 0=IDLE, 1=WALK, 2=WAIT, 3=AVOID
+	var state: int = 0 # 0=IDLE, 1=WALK, 2=WAIT, 3=AVOID, 4=SOCIAL, 5=RUN/CROSS, 6=PANIC_FLEE (item 7)
 	var walk_speed: float = 1.45
 	var target_pos: Vector3 = Vector3.ZERO
 	var move_dir: Vector3 = Vector3.FORWARD
@@ -95,6 +95,18 @@ class RealisticPedAgent extends Node3D:
 	var _current_anim: String = ""
 	var distance_walked: float = 0.0
 	var _fade_in_timer: float = 0.0
+	# Program 5 item 7 (movement naturalness): smoothed speed (accel/
+	# decel instead of instant full pace), rate-limited turning, panic
+	# reaction (arms up -> sprint away, scatter), idle variety. Bone
+	# signs probed on CHR-M02/C04: arm +X swings forward/up, LeftArm
+	# +Z abducts up, spine +X leans forward, forearm +X flexes.
+	var _cur_speed: float = 0.0
+	var _panic_age: float = 99.0 # seconds since panic trigger
+	var _threat_pos: Vector3 = Vector3.ZERO
+	var _prev_state: int = 0
+	var _phase: float = 0.0 # per-ped idle/gesture phase offset
+	var _bone_cache: Dictionary = {}
+	var _yaw_rate: float = 0.0
 
 	# VRAM round 3: model build deferred until first activation. Each
 	# skinned instance duplicates ~1.5-2.1 MB of geometry buffers, and
@@ -269,6 +281,13 @@ class RealisticPedAgent extends Node3D:
 	func activate(spawn_pos: Vector3, p_target: Vector3, p_speed: float, start_social: bool = false, social_dur: float = 0.0) -> void:
 		_build_pending_model()
 		is_active = true
+		_cur_speed = 0.0
+		_panic_age = 99.0
+		_prev_state = 0
+		_yaw_rate = 0.0
+		_phase = float(ped_id) * 1.618
+		rotation.x = 0.0
+		rotation.z = 0.0
 		visible = true
 		global_position = spawn_pos
 		target_pos = p_target
@@ -339,35 +358,235 @@ class RealisticPedAgent extends Node3D:
 			_fade_in_timer = maxf(0.0, _fade_in_timer - delta)
 			var sc := lerpf(1.0, 0.05, _fade_in_timer / 0.40)
 			scale = Vector3.ONE * sc * height_scale
+		_panic_age += delta
+		# Item 7: gunfire/KO flee arrives from GameplayDirector as
+		# state 5 with walk_speed 3.4 — detect the transition and play
+		# the panic reaction (arms up, then sprint) even though the
+		# director owns the flee target.
+		var fleeing := state == 6 or (state == 5 and walk_speed >= 2.6)
+		var was_fleeing := _prev_state == 6 or (_prev_state == 5 and walk_speed >= 2.6)
+		if fleeing and not was_fleeing and _panic_age > 2.0:
+			_panic_age = 0.0
+		_prev_state = state
 		if state == 0 or state == 2 or state == 4:
+			_cur_speed = move_toward(_cur_speed, 0.0, 7.0 * delta)
 			_play("Idle")
 			return
 		var spd := walk_speed * (1.75 if state == 3 else (1.45 if state == 5 else 1.0))
+		if state == 6:
+			spd = 3.75 # panic sprint, independent of stroll speed
+		# Accel/decel smoothing: peds push off and settle instead of
+		# teleporting between speeds; panic burst accelerates hardest.
+		var accel := 10.0 if (state == 6 or fleeing) else (6.5 if state == 3 else 4.2)
+		if spd < _cur_speed:
+			accel = 7.5
+		_cur_speed = move_toward(_cur_speed, spd, accel * delta)
 		var to_t := target_pos - global_position
 		to_t.y = 0.0
 		var dist := to_t.length()
 		if dist > 0.05:
 			move_dir = to_t / dist
-			var mv := move_dir * minf(spd * delta, dist)
+			var mv := move_dir * minf(_cur_speed * delta, dist)
 			global_position += mv
 			# Round-10 Fix 4: district peds stand on the module deck, not on
 			# the grid sidewalk height.
 			global_position.y = DISTRICT_GROUND_Y if on_district_ground else PedestrianNavigation.SIDEWALK_Y
 			distance_walked += mv.length()
-			if global_position.distance_squared_to(global_position + move_dir) > 0.001:
-				look_at(global_position + move_dir, Vector3.UP)
-			_play("Run" if (state == 3 or state == 5) else "Walk")
+			# Rate-limited turning (was look_at snap): stroll turns are
+			# lazy, panic turns whip around; ease-out near heading.
+			var target_yaw := atan2(-move_dir.x, -move_dir.z)
+			var diff := angle_difference(rotation.y, target_yaw)
+			var max_rate := 6.5 if (state == 6 or fleeing) else (4.5 if state == 3 else 2.9)
+			var want_rate := clampf(diff * 7.0, -max_rate, max_rate)
+			_yaw_rate = move_toward(_yaw_rate, want_rate, 18.0 * delta)
+			var step := clampf(_yaw_rate * delta, -absf(diff), absf(diff)) * signf(diff) if diff != 0.0 else 0.0
+			rotation.y += step
+			_play("Run" if (state == 3 or state == 5 or state == 6) else "Walk")
+			# Cadence follows actual (smoothed) speed, not target speed.
+			if anim_player and spd > 0.01:
+				anim_player.speed_scale *= clampf(_cur_speed / spd, 0.35, 1.12)
+
+	## Item 7: panic flee from a threat (fast car, gunfire via manager
+	## API). Scatter: each ped breaks at its own angle, biased
+	## perpendicular to a vehicle's path so crowds split both ways.
+	func trigger_panic(threat: Vector3, threat_dir: Vector3 = Vector3.ZERO) -> void:
+		if not is_active or state == 6:
+			return
+		_threat_pos = threat
+		_panic_age = 0.0
+		var away := global_position - threat
+		away.y = 0.0
+		away = away.normalized() if away.length_squared() > 0.01 else -move_dir
+		var flee := away
+		if threat_dir.length_squared() > 0.01:
+			var td := threat_dir
+			td.y = 0.0
+			td = td.normalized()
+			var perp := Vector3(-td.z, 0.0, td.x)
+			if perp.dot(away) < 0.0:
+				perp = -perp
+			flee = (perp * 0.85 + away * 0.5).normalized()
+		var scatter := sin(float(ped_id) * 2.399) * 0.55 # golden-angle spread
+		flee = flee.rotated(Vector3.UP, scatter)
+		target_pos = global_position + flee * 15.0
+		target_pos.y = global_position.y
+		state = 6
+		_state_timer = 3.2
+		_is_crossing = false
+
+	func _bone(nm: String) -> int:
+		if _bone_cache.has(nm):
+			return int(_bone_cache[nm])
+		var idx := -1
+		if skeleton != null:
+			idx = skeleton.find_bone(nm)
+			if idx < 0:
+				idx = skeleton.find_bone("mixamorig:" + nm)
+			if idx < 0:
+				for i in skeleton.get_bone_count():
+					if nm in skeleton.get_bone_name(i):
+						idx = i
+						break
+		_bone_cache[nm] = idx
+		return idx
+
+	func _offset(nm: String, e: Vector3) -> void:
+		if skeleton == null:
+			return
+		var idx := _bone(nm)
+		if idx < 0:
+			return
+		var q := skeleton.get_bone_pose_rotation(idx) * Quaternion.from_euler(e)
+		skeleton.set_bone_pose_rotation(idx, q)
+
+	## Procedural pose overlay, called by the manager at priority 40
+	## (after AnimationPlayer, before GameplayDirector's 50 so its
+	## reel/KO poses still win). Adds to the clip pose; when the clip
+	## is paused (Nathan idle) resets first so offsets never accumulate.
+	func apply_overlay(delta: float) -> void:
+		if not is_active or skeleton == null:
+			return
+		if anim_player == null or not anim_player.is_playing():
+			skeleton.reset_bone_poses()
+		var t := float(Time.get_ticks_msec()) * 0.001 + _phase
+		var fleeing := state == 6 or (state == 5 and walk_speed >= 2.6)
+		# Panic arms-up weight: fast raise, hold, melt into sprint pump.
+		var panic_w := 0.0
+		if _panic_age < 1.6:
+			panic_w = clampf(minf(_panic_age / 0.16, (1.6 - _panic_age) / 0.55), 0.0, 1.0)
+		if panic_w > 0.01:
+			# Reference flee: both arms thrown up/forward, palms out,
+			# torso arching away, head turned toward the threat.
+			_offset("LeftArm", Vector3(2.05 * panic_w, 0.0, 0.75 * panic_w))
+			_offset("RightArm", Vector3(2.05 * panic_w, 0.0, -0.75 * panic_w))
+			_offset("LeftForeArm", Vector3(0.55 * panic_w, 0.0, 0.0))
+			_offset("RightForeArm", Vector3(0.55 * panic_w, 0.0, 0.0))
+			_offset("Spine", Vector3(-0.20 * panic_w, 0.0, 0.0))
+			_offset("Head", Vector3(-0.30 * panic_w, 0.45 * panic_w, 0.0))
+			_offset("LeftShoulder", Vector3(0.0, 0.0, 0.30 * panic_w))
+			_offset("RightShoulder", Vector3(0.0, 0.0, -0.30 * panic_w))
+			return
+		if state == 0 or state == 2 or state == 4:
+			_apply_idle_overlay(t)
+			return
+		# Locomotion: forward lean by speed, shoulder counter-rotation,
+		# head looks toward travel; flee adds sprint pump + deeper lean.
+		var phase := 0.0
+		if anim_player and anim_player.current_animation_length > 0.0:
+			phase = anim_player.current_animation_position / anim_player.current_animation_length
+		var stride := sin(phase * TAU + _phase * 0.0)
+		var k := clampf(_cur_speed / 3.6, 0.0, 1.0)
+		var lean := 0.05 + 0.16 * k + (0.10 if fleeing else 0.0)
+		_offset("Spine", Vector3(lean, stride * 0.05 * k, clampf(-_yaw_rate * 0.03, -0.10, 0.10)))
+		_offset("Spine1", Vector3(lean * 0.5, stride * 0.075 * k, 0.0))
+		_offset("Hips", Vector3(0.0, -stride * 0.03 * k, -stride * 0.02 * k))
+		_offset("LeftShoulder", Vector3(stride * (0.10 if fleeing else 0.045) * k, 0.0, 0.0))
+		_offset("RightShoulder", Vector3(-stride * (0.10 if fleeing else 0.045) * k, 0.0, 0.0))
+		# Head leads into turns, glances back while fleeing.
+		var head_yaw := clampf(_yaw_rate * 0.14, -0.5, 0.5)
+		if fleeing and _panic_age < 3.5:
+			head_yaw += sin(t * 2.6) * 0.35
+		_offset("Head", Vector3(-lean * 0.55, head_yaw, 0.0))
+
+	func _apply_idle_overlay(t: float) -> void:
+		# Idle variety by ped_id: look-around / phone / chat gestures /
+		# weight-shift / hands-clasped. Social pairs (state 4) always
+		# gesture-chat. Pose only — no prop meshes (residency budget).
+		var kind := ped_id % 5
+		if state == 4:
+			kind = 2
+		var shift := sin(t * 0.55) + sin(t * 0.21 + 1.3) * 0.5
+		_offset("Hips", Vector3(0.0, shift * 0.02, shift * 0.018))
+		_offset("Spine", Vector3(sin(t * 1.9) * 0.02, shift * 0.025, -shift * 0.012))
+		match kind:
+			0: # look around, occasional glance up the street
+				var look := sin(t * 0.33) * 0.6 + sin(t * 0.83 + 2.0) * 0.3
+				_offset("Head", Vector3(sin(t * 0.47) * 0.06, clampf(look, -0.7, 0.7), 0.0))
+			1: # phone: head down, one hand up holding it, thumb taps
+				_offset("Head", Vector3(0.42 + sin(t * 0.9) * 0.03, sin(t * 0.4) * 0.08, 0.0))
+				_offset("RightArm", Vector3(0.55, 0.0, -0.18))
+				_offset("RightForeArm", Vector3(1.18 + sin(t * 7.0) * 0.04, 0.0, 0.0))
+				_offset("LeftArm", Vector3(0.08, 0.0, 0.10))
+				_offset("Spine", Vector3(0.10, 0.0, 0.0))
+			2: # chat: alternating hand gestures, nods, weight shifts
+				var g := sin(t * 2.3)
+				var g2 := sin(t * 1.7 + 1.9)
+				_offset("RightArm", Vector3(0.35 + g * 0.22, 0.0, -0.25))
+				_offset("RightForeArm", Vector3(0.85 + g2 * 0.30, 0.0, 0.0))
+				_offset("LeftArm", Vector3(0.30 + g2 * 0.20, 0.0, 0.25))
+				_offset("LeftForeArm", Vector3(0.80 + g * 0.28, 0.0, 0.0))
+				_offset("Head", Vector3(sin(t * 2.9) * 0.07, sin(t * 0.61) * 0.16, sin(t * 1.3) * 0.04))
+				_offset("Spine", Vector3(0.05, sin(t * 0.9) * 0.05, 0.0))
+			3: # waiting: look both ways (crossing check), foot tap sway
+				var look2 := sin(t * 0.85)
+				_offset("Head", Vector3(0.02, clampf(look2, -0.85, 0.85), 0.0))
+				_offset("Spine", Vector3(0.0, clampf(look2, -0.85, 0.85) * 0.22, 0.0))
+			4: # hands clasped in front, calm breathing, slow scan
+				_offset("LeftArm", Vector3(0.42, 0.0, -0.38))
+				_offset("RightArm", Vector3(0.42, 0.0, 0.38))
+				_offset("LeftForeArm", Vector3(0.95, 0.0, 0.0))
+				_offset("RightForeArm", Vector3(0.95, 0.0, 0.0))
+				_offset("Head", Vector3(0.10, sin(t * 0.29) * 0.38, 0.0))
 
 	func step_ai(slice_dt: float, grid: CityGridData, rng: RandomNumberGenerator, vehicles: Array, bike_pos: Vector3) -> void:
 		if not is_active:
 			return
-		# 1. Vehicle / Bike avoidance check (within 4.8m)
+		# 1. Vehicle check. Item 7: a FAST vehicle bearing down on the
+		# ped (traffic or, via manager, the player) triggers a panic
+		# scatter — arms up, sprint perpendicular out of the path —
+		# instead of the old polite 2.4 m sidestep at any speed.
 		for v in vehicles:
-			if is_instance_valid(v) and (v as Node3D).global_position.distance_squared_to(global_position) < 23.04:
-				if state != 3:
+			if not is_instance_valid(v):
+				continue
+			var vnode := v as Node3D
+			var d2 := vnode.global_position.distance_squared_to(global_position)
+			if d2 > 324.0:
+				continue
+			var v_speed := 0.0
+			if "current_speed" in v:
+				v_speed = absf(float(v.get("current_speed")))
+			elif "velocity" in v:
+				v_speed = (v.get("velocity") as Vector3).length()
+			var vfwd := -vnode.global_transform.basis.z
+			vfwd.y = 0.0
+			var to_ped := global_position - vnode.global_position
+			to_ped.y = 0.0
+			var approaching := v_speed > 5.5 and to_ped.length_squared() > 0.01 \
+					and vfwd.normalized().dot(to_ped.normalized()) > 0.45
+			# Reaction distance scales with vehicle speed (~1.35 s of
+			# travel, clamped) so fast cars trigger panic in time.
+			var panic_r := clampf(v_speed * 1.35, 9.0, 18.0)
+			if approaching and d2 < panic_r * panic_r:
+				if state != 6:
+					trigger_panic(vnode.global_position, vfwd)
+				return
+			if d2 < 23.04: # within 4.8 m: classic avoidance sidestep
+				if state != 3 and state != 6:
 					state = 3
 					_state_timer = 1.1
-					var away := global_position - (v as Node3D).global_position
+					if v_speed > 3.0 and _panic_age > 2.0:
+						_panic_age = 0.4 # startled flinch, arms half-up
+					var away := global_position - vnode.global_position
 					away.y = 0.0
 					away = away.normalized() if away.length_squared() > 0.01 else -move_dir
 					var evade_pt := global_position + away * 2.4
@@ -375,7 +594,7 @@ class RealisticPedAgent extends Node3D:
 					if PedestrianNavigation.is_safe_sidewalk_point(evade_pt, grid):
 						target_pos = evade_pt
 				return
-		if state == 0 or state == 2 or state == 3 or state == 4:
+		if state == 0 or state == 2 or state == 3 or state == 4 or state == 6:
 			_state_timer -= slice_dt
 			if _state_timer <= 0.0:
 				state = 5 if (_is_crossing or rng.randf() < 0.12) else 1
@@ -444,7 +663,13 @@ class RealisticPedAgent extends Node3D:
 				return r
 		return null
 
+var _prev_player_pos: Vector3 = Vector3.ZERO
+var _player_vel: Vector3 = Vector3.ZERO
+
 func _ready() -> void:
+	# Item 7: overlays must land after AnimationPlayer (0) and before
+	# GameplayDirector (50) so director reel/KO poses still win.
+	process_priority = 40
 	_rng.seed = 20261128
 	_streamer = get_node_or_null(streamer_path)
 	_bike = get_node_or_null(bike_path)
@@ -538,6 +763,14 @@ func _process(delta: float) -> void:
 	var ppos := _focus_anchor.global_position if is_instance_valid(_focus_anchor) else (_bike.global_position if is_instance_valid(_bike) else Vector3(-350, 0, -350))
 	var vehicles: Array = _traffic._pool if (is_instance_valid(_traffic) and "_pool" in _traffic) else []
 
+	# Item 7: player velocity (car/bike/on foot) for panic reactions.
+	if delta > 0.0 and _prev_player_pos != Vector3.ZERO:
+		var raw_vel := (ppos - _prev_player_pos) / delta
+		if raw_vel.length() < 60.0: # ignore teleports/streamer jumps
+			_player_vel = _player_vel.lerp(raw_vel, clampf(6.0 * delta, 0.0, 1.0))
+	_prev_player_pos = ppos
+	var player_spd := Vector2(_player_vel.x, _player_vel.z).length()
+
 	for ped in _pool.items:
 		if not ped.is_active:
 			continue
@@ -545,7 +778,15 @@ func _process(delta: float) -> void:
 			ped.deactivate()
 			total_recycles += 1
 			continue
+		# Fast player vehicle bearing down -> panic scatter.
+		if player_spd > 7.0 and ped.state != 6:
+			var to_ped: Vector3 = ped.global_position - ppos
+			to_ped.y = 0.0
+			var d: float = to_ped.length()
+			if d > 0.5 and d < 10.5 and (_player_vel.normalized()).dot(to_ped / d) > 0.45:
+				ped.trigger_panic(ppos, _player_vel)
 		ped.step_movement(delta)
+		ped.apply_overlay(delta)
 
 	_slice_index = (_slice_index + 1) % AI_SLICE_GROUPS
 	var slice_dt := delta * float(AI_SLICE_GROUPS)
@@ -663,3 +904,15 @@ func get_active_count() -> int:
 
 func get_pool_size() -> int:
 	return _pool.items.size()
+
+## Item 7 public API: panic every ped within radius of a threat point
+## (gunfire, explosion, crash). GameplayDirector's existing gunfire
+## flee also triggers the same reaction via transition detection in
+## step_movement; this is for direct callers that want scatter dirs.
+func panic_at(centre: Vector3, radius: float) -> int:
+	var n := 0
+	for ped in _pool.items:
+		if ped.is_active and ped.global_position.distance_to(centre) <= radius:
+			ped.trigger_panic(centre)
+			n += 1
+	return n
