@@ -42,7 +42,12 @@ const W_PISTOL := 1
 const W_SMG := 2
 const W_SHOTGUN := 3
 const W_BAT := 4
-const WEAPON_AR := ["قبضة", "مسدس", "رشاش خفيف", "بندقية صيد", "مضرب"]
+const W_RIFLE := 5 # Program 7 assault rifle
+const WEAPON_AR := ["قبضة", "مسدس", "رشاش خفيف", "بندقية صيد", "مضرب", "بندقية هجومية"]
+const WEAPON_EN := ["Fists", "Pistol", "Compact SMG", "Shotgun", "Bat", "Assault Rifle"]
+const WEAPON_ICONS := ["fist", "pistol", "smg", "shotgun", "bat", "rifle"]
+# Shop prices by weapon id (buy = unlock + 2 mags reserve; re-buy = ammo).
+const WEAPON_PRICE := {W_BAT: 100, W_SMG: 450, W_SHOTGUN: 600, W_RIFLE: 900}
 const SHOP_POS := Vector3(568.5, 0.0, -158.0)
 const SPAWN_POS := Vector3(561.0, 0.5, -176.0)
 
@@ -74,6 +79,27 @@ var headshots: int = 0
 var _bloom: float = 0.0 # recoil spread bloom, decays
 var _aim_hold_t: float = 0.0 # keep aim pose briefly after firing
 var last_gunshot_pos: Vector3 = Vector3.ZERO
+
+var damage_numbers_shown: int = 0
+var _dmg_numbers: Array = [] # pooled floating Label3D {node,t,vel}
+var _dmg_idx: int = 0
+# Program 7 localization: English-primary, Arabic toggle.
+var _loc_script: GDScript = null
+var _loc_checked: bool = false
+func _t(en: String, ar: String) -> String:
+	if not _loc_checked:
+		_loc_checked = true
+		if ResourceLoader.exists("res://Scripts/Gameplay/Localization.gd"):
+			_loc_script = load("res://Scripts/Gameplay/Localization.gd")
+	if _loc_script != null:
+		return str(_loc_script.call("t", en, ar))
+	return en
+
+func weapon_name(wid: int) -> String:
+	return _t(WEAPON_EN[clampi(wid, 0, 5)], WEAPON_AR[clampi(wid, 0, 5)])
+
+func weapon_icon_path(wid: int) -> String:
+	return "res://Assets/UI/Weapons/%s.png" % WEAPON_ICONS[clampi(wid, 0, 5)]
 
 var _rng := RandomNumberGenerator.new()
 var _skeleton: Skeleton3D = null
@@ -192,12 +218,19 @@ func _find_skeleton(n: Node) -> Skeleton3D:
 
 func _extend_weapon_table() -> void:
 	var weapons: Array = crime.get("weapons")
-	# Bat appended as index 4 so existing indices / shop menu stay valid.
+	# Bat (4) + assault rifle (5) appended so existing indices stay valid.
 	if weapons.size() == 4:
 		weapons.append({"name": "Bat", "unlocked": false, "mag": 0, "mag_size": 0,
-			"reserve": 0, "dmg": 34.0, "rate": 0.55, "range": 2.9})
+			"reserve": 0, "dmg": 34.0, "rate": 0.55, "range": 2.9, "reload_s": 0.0})
+	if weapons.size() == 5:
+		weapons.append({"name": "Assault Rifle", "unlocked": false, "mag": 30,
+			"mag_size": 30, "reserve": 90, "dmg": 26.0, "rate": 0.13,
+			"range": 65.0, "reload_s": 1.45})
 	for i in range(mini(weapons.size(), WEAPON_AR.size())):
 		weapons[i]["name_ar"] = WEAPON_AR[i]
+		weapons[i]["icon"] = weapon_icon_path(i)
+		if not weapons[i].has("reload_s"):
+			weapons[i]["reload_s"] = {1: 0.95, 2: 1.25, 3: 1.9}.get(i, 1.05)
 
 # ---------------------------------------------------------------- helpers
 func player_pos() -> Vector3:
@@ -340,7 +373,7 @@ func snd_block(pos: Vector3) -> void:
 		{0: [], 1: ["soft"], 2: ["soft", pos], 3: ["soft", pos, 0.45]})
 
 func snd_gunshot(wid: int) -> void:
-	var wname: String = ["fist", "pistol", "smg", "shotgun", "bat"][wid]
+	var wname: String = ["fist", "pistol", "smg", "shotgun", "bat", "rifle"][clampi(wid, 0, 5)]
 	audio_call(["play_gunshot", "gunshot", "play_shot", "play_weapon_fire"],
 		{0: [], 1: [wname], 2: [wname, player_pos()]})
 
@@ -378,13 +411,20 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_3: select_weapon(W_SMG)
 			KEY_4: select_weapon(W_SHOTGUN)
 			KEY_5: select_weapon(W_BAT)
+			KEY_6:
+				# At the gun shop 6 keeps its legacy meaning (buy bat);
+				# everywhere else 6 equips the assault rifle.
+				if _at_gun_shop() and on_foot():
+					_shop_buy(6)
+				else:
+					select_weapon(W_RIFLE)
+			KEY_0: _shop_buy(10) # buy assault rifle at the gun shop
 			KEY_Q: cycle_weapon()
 			KEY_R: try_reload()
 			KEY_G: try_interact()
 			KEY_B:
 				if missions and missions.has_method("abandon"):
 					missions.call("abandon")
-			KEY_6: _shop_buy(6)
 			KEY_7: _shop_buy(7)
 			KEY_8: _shop_buy(8)
 			KEY_9: _shop_buy(9)
@@ -394,14 +434,14 @@ func select_weapon(wid: int) -> void:
 		return
 	var w: Dictionary = (crime.get("weapons") as Array)[wid]
 	if not bool(w.get("unlocked", false)):
-		feedback("%s مقفل — اشتريه من محل الأسلحة شمالاً" % WEAPON_AR[wid])
+		feedback(_t("%s locked — buy it at the gun shop", "%s مقفل — اشتريه من محل الأسلحة") % weapon_name(wid))
 		return
 	crime.set("current_weapon", wid)
 	crime.set("_reloading", false)
 	rig.call("set_weapon", wid)
 	_aim_hold_t = 0.35
-	feedback("السلاح: %s" % WEAPON_AR[wid])
-	_log("equip %s" % WEAPON_AR[wid])
+	feedback(_t("Equipped: %s", "السلاح: %s") % weapon_name(wid))
+	_log("equip %s" % WEAPON_EN[wid])
 
 func cycle_weapon() -> void:
 	var weapons: Array = crime.get("weapons")
@@ -421,11 +461,11 @@ func try_reload() -> void:
 		return
 	# Crime system completes the reload in its own _process; we only arm it.
 	crime.set("_reloading", true)
-	crime.set("_reload_timer", 1.05)
+	crime.set("_reload_timer", float(w.get("reload_s", 1.05)))
 	audio_call(["play_reload", "reload"],
 		{0: [], 1: ["pistol" if current_weapon() == W_PISTOL else "clip"],
 		2: ["pistol" if current_weapon() == W_PISTOL else "clip", player_pos()]})
-	feedback("إعادة تعبئة %s..." % WEAPON_AR[current_weapon()])
+	feedback(_t("Reloading %s...", "إعادة تعبئة %s...") % weapon_name(current_weapon()))
 
 func try_interact() -> void:
 	if not can_act():
@@ -433,7 +473,7 @@ func try_interact() -> void:
 	if missions and bool(missions.call("try_interact")):
 		return
 	if player_pos().distance_to(SHOP_POS) < 4.0:
-		feedback("محل الأسلحة: اختر برقم 6-9 من القائمة")
+		feedback(_t("Gun shop: [6] Bat 100 · [7] SMG 450 · [8] Shotgun 600 · [0] Assault Rifle 900 · [9] Ammo 150", "محل الأسلحة: [6] مضرب · [7] رشاش · [8] شوتجن · [0] بندقية هجومية · [9] ذخيرة"))
 		return
 	var ped = nearest_ped(3.2)
 	if ped != null:
@@ -514,7 +554,7 @@ func _shoot(wid: int) -> bool:
 	var w: Dictionary = weapons[wid]
 	if int(w["mag"]) <= 0:
 		try_reload()
-		feedback("الذخيرة فارغة! [R] إعادة تعبئة")
+		feedback(_t("Magazine empty! Press [R] to reload", "الذخيرة فارغة! [R] إعادة تعبئة"))
 		return false
 	w["mag"] = int(w["mag"]) - 1
 	_fire_cd = float(w["rate"])
@@ -523,16 +563,16 @@ func _shoot(wid: int) -> bool:
 	last_gunshot_pos = player_pos()
 	_aim_hold_t = 0.45
 	face_direction(camera_forward(), 0.9)
-	rig.call("play_muzzle_flash")
+	rig.call("play_muzzle_flash", {W_PISTOL: 0.9, W_SMG: 0.8, W_SHOTGUN: 1.45, W_RIFLE: 1.15}.get(wid, 1.0))
 	snd_gunshot(wid)
 	# Per-weapon recoil: camera kick + arm kick + spread bloom.
-	var kick: float = {W_PISTOL: 0.010, W_SMG: 0.006, W_SHOTGUN: 0.026}.get(wid, 0.008)
+	var kick: float = {W_PISTOL: 0.010, W_SMG: 0.006, W_SHOTGUN: 0.026, W_RIFLE: 0.013}.get(wid, 0.008)
 	if "_cam_pitch" in hero:
 		hero.set("_cam_pitch", float(hero.get("_cam_pitch")) + kick)
 	rig.call("add_recoil", kick * 38.0)
-	_bloom = minf(_bloom + (0.010 if wid == W_SMG else 0.006), 0.045)
+	_bloom = minf(_bloom + (0.010 if wid == W_SMG else (0.004 if wid == W_RIFLE else 0.006)), 0.045)
 	var pellets := 7 if wid == W_SHOTGUN else 1
-	var base_spread: float = {W_PISTOL: 0.0035, W_SMG: 0.011, W_SHOTGUN: 0.052}.get(wid, 0.006)
+	var base_spread: float = {W_PISTOL: 0.0035, W_SMG: 0.011, W_SHOTGUN: 0.052, W_RIFLE: 0.0045}.get(wid, 0.006)
 	if not _aiming:
 		base_spread *= 2.1 # hip fire is genuinely inaccurate
 	var spread := base_spread + _bloom
@@ -543,7 +583,7 @@ func _shoot(wid: int) -> bool:
 	var cross := _hitscan(cam_o, cam_d, max_range)
 	var aim_point: Vector3 = cross["pos"]
 	var muzzle: Vector3 = rig.call("muzzle_world")
-	var speed: float = {W_PISTOL: 95.0, W_SMG: 100.0, W_SHOTGUN: 78.0}.get(wid, 90.0)
+	var speed: float = {W_PISTOL: 95.0, W_SMG: 100.0, W_SHOTGUN: 78.0, W_RIFLE: 140.0}.get(wid, 90.0)
 	var dmg := 11.0 if wid == W_SHOTGUN else float(w["dmg"])
 	for i in range(pellets):
 		var dir := (aim_point - muzzle).normalized()
@@ -556,7 +596,7 @@ func _shoot(wid: int) -> bool:
 	var right_dir := Vector3.RIGHT
 	if mr != null and is_instance_valid(mr):
 		right_dir = (mr as Node3D).global_transform.basis.x
-	rig.call("eject_casing", muzzle + Vector3(0, 0.02, 0), right_dir, Vector3.UP)
+	rig.call("eject_casing", muzzle + Vector3(0, 0.02, 0), right_dir, Vector3.UP, wid == W_SHOTGUN)
 	_panic_peds(player_pos(), 26.0)
 	if wanted() < 2:
 		report_crime(1, "إطلاق نار في الشارع", "gunfire", 8.0)
@@ -584,8 +624,8 @@ func _projectile_segment(a: Vector3, b: Vector3, proj: Dictionary) -> bool:
 	var wid := int(proj["wid"])
 	var dmg := float(proj["dmg"])
 	# Falloff: full damage close, tapering to a floor at long range.
-	var fall_start: float = {W_PISTOL: 18.0, W_SMG: 15.0, W_SHOTGUN: 7.0}.get(wid, 15.0)
-	var fall_end: float = {W_PISTOL: 55.0, W_SMG: 48.0, W_SHOTGUN: 26.0}.get(wid, 45.0)
+	var fall_start: float = {W_PISTOL: 18.0, W_SMG: 15.0, W_SHOTGUN: 7.0, W_RIFLE: 30.0}.get(wid, 15.0)
+	var fall_end: float = {W_PISTOL: 55.0, W_SMG: 48.0, W_SHOTGUN: 26.0, W_RIFLE: 85.0}.get(wid, 45.0)
 	if travelled > fall_start:
 		dmg *= clampf(1.0 - 0.75 * (travelled - fall_start) / maxf(fall_end - fall_start, 1.0), 0.25, 1.0)
 	var headshot := false
@@ -597,6 +637,8 @@ func _projectile_segment(a: Vector3, b: Vector3, proj: Dictionary) -> bool:
 			headshots += 1
 	projectile_hits += 1
 	_show_hitmarker()
+	if kind in ["ped", "npc"]:
+		show_damage_number(pos + Vector3(0, 0.25, 0), dmg, headshot)
 	match kind:
 		"ped":
 			rig.call("spawn_impact", pos, hit["normal"], "flesh")
@@ -1289,12 +1331,14 @@ func reset_run_state() -> void:
 			{"name": "Pistol", "unlocked": true, "mag": 12, "mag_size": 12, "reserve": 48, "dmg": 34.0, "rate": 0.30, "range": 42.0},
 			{"name": "Compact SMG", "unlocked": false, "mag": 30, "mag_size": 30, "reserve": 90, "dmg": 18.0, "rate": 0.11, "range": 38.0},
 			{"name": "Shotgun", "unlocked": false, "mag": 6, "mag_size": 6, "reserve": 24, "dmg": 65.0, "rate": 0.75, "range": 22.0},
-			{"name": "Bat", "unlocked": false, "mag": 0, "mag_size": 0, "reserve": 0, "dmg": 34.0, "rate": 0.55, "range": 2.9},
+			{"name": "Bat", "unlocked": false, "mag": 0, "mag_size": 0, "reserve": 0, "dmg": 34.0, "rate": 0.55, "range": 2.9, "reload_s": 0.0},
+			{"name": "Assault Rifle", "unlocked": false, "mag": 30, "mag_size": 30, "reserve": 90, "dmg": 26.0, "rate": 0.13, "range": 65.0, "reload_s": 1.45},
 		]
 		weapons.clear()
 		for i in range(defaults.size()):
 			var w: Dictionary = (defaults[i] as Dictionary).duplicate()
 			w["name_ar"] = WEAPON_AR[i]
+			w["icon"] = weapon_icon_path(i)
 			weapons.append(w)
 		crime.set("current_weapon", W_FIST)
 		crime.set("_reloading", false)
@@ -1415,7 +1459,7 @@ func _build_shop() -> void:
 	# Display weapons on the counter (simple silhouettes).
 	_prop_box(_shop_node, Vector3(0.06, 0.08, 0.55), Vector3(0.45, 1.12, -0.8), _prop_mat(Color(0.08, 0.08, 0.1)))
 	_prop_box(_shop_node, Vector3(0.06, 0.08, 0.85), Vector3(0.45, 1.12, 0.5), _prop_mat(Color(0.30, 0.20, 0.10)))
-	_label3d(_shop_node, "محل أسلحة", Vector3(0.2, 3.25, 0), Color(1.0, 0.80, 0.30), 110)
+	_label3d(_shop_node, _t("GUN SHOP", "محل أسلحة"), Vector3(0.2, 3.25, 0), Color(1.0, 0.80, 0.30), 110)
 	_ring(_shop_node, Vector3(-0.8, 0, 0), 1.7, Color(1.0, 0.72, 0.20))
 
 func _build_pickups() -> void:
@@ -1425,6 +1469,7 @@ func _build_pickups() -> void:
 	_add_pickup("weapon", W_SMG, Vector3(369.0, 0, -18.0), "رشاش خفيف", Color(0.95, 0.35, 0.35))
 	_add_pickup("weapon", W_SHOTGUN, Vector3(847.0, 0, -313.0), "بندقية صيد", Color(0.35, 0.85, 0.80))
 	_add_pickup("armor_cash", 0, Vector3(461.0, 0, -60.0), "نقود", Color(0.75, 0.45, 1.0))
+	_add_pickup("weapon", W_RIFLE, Vector3(847.0, 0, -349.0), "بندقية هجومية", Color(0.95, 0.55, 0.20)) # harbor gang stash
 
 func _add_pickup(kind: String, wid: int, pos: Vector3, label_ar: String, color: Color) -> void:
 	var node := Node3D.new()
@@ -1466,17 +1511,17 @@ func _collect_pickup(pk: Dictionary) -> void:
 			if wid not in [W_FIST, W_BAT]:
 				w["reserve"] = int(w["reserve"]) + int(w["mag_size"]) * 2
 			select_weapon(wid)
-			feedback("التقطت %s%s" % [WEAPON_AR[wid], "!" if was_locked else " + ذخيرة"])
+			feedback(_t("Picked up %s%s", "التقطت %s%s") % [weapon_name(wid), "!" if was_locked else _t(" + ammo", " + ذخيرة")])
 		"ammo":
 			for w in crime.get("weapons"):
 				if int(w["mag_size"]) > 0:
 					w["reserve"] = int(w["reserve"]) + int(w["mag_size"])
-			feedback("التقطت ذخيرة لكل الأسلحة")
+			feedback(_t("Ammo for all weapons", "التقطت ذخيرة لكل الأسلحة"))
 		"health":
 			heal_player(60.0)
-			feedback("استعدت صحتك (+60)")
+			feedback(_t("Health restored (+60)", "استعدت صحتك (+60)"))
 		"armor_cash":
-			add_cash(120, "حقيبة نقود")
+			add_cash(120, _t("Cash bag", "حقيبة نقود"))
 	pickups_taken += 1
 	snd_pickup()
 	pk["active"] = false
@@ -1496,24 +1541,28 @@ func _shop_buy(key_num: int) -> void:
 		6:
 			if bool(crime.call("buy_weapon_or_ammo", W_BAT, 100)):
 				select_weapon(W_BAT)
-				feedback("اشتريت المضرب (-100 CR)")
+				feedback(_t("Bought the Bat (-100 CR)", "اشتريت المضرب (-100 CR)"))
 		7:
 			if bool(crime.call("buy_weapon_or_ammo", W_SMG, 450)):
 				select_weapon(W_SMG)
-				feedback("اشتريت الرشاش الخفيف (-450 CR)")
+				feedback(_t("Bought the Compact SMG (-450 CR)", "اشتريت الرشاش الخفيف (-450 CR)"))
 		8:
 			if bool(crime.call("buy_weapon_or_ammo", W_SHOTGUN, 600)):
 				select_weapon(W_SHOTGUN)
-				feedback("اشتريت بندقية الصيد (-600 CR)")
+				feedback(_t("Bought the Shotgun (-600 CR)", "اشتريت بندقية الصيد (-600 CR)"))
+		10:
+			if bool(crime.call("buy_weapon_or_ammo", W_RIFLE, 900)):
+				select_weapon(W_RIFLE)
+				feedback(_t("Bought the Assault Rifle (-900 CR)", "اشتريت البندقية الهجومية (-900 CR)"))
 		9:
 			if cash() >= 150:
 				add_cash(-150)
 				for w in crime.get("weapons"):
 					if int(w["mag_size"]) > 0 and bool(w["unlocked"]):
 						w["reserve"] = int(w["reserve"]) + int(w["mag_size"]) * 2
-				feedback("ذخيرة كاملة (-150 CR)")
+				feedback(_t("Full ammo (-150 CR)", "ذخيرة كاملة (-150 CR)"))
 			else:
-				feedback("تحتاج 150 CR للذخيرة")
+				feedback(_t("Ammo costs 150 CR", "تحتاج 150 CR للذخيرة"))
 	snd_pickup()
 
 ## Harness/debug helper: grant + equip a weapon without the shop.
@@ -1690,13 +1739,49 @@ func _build_hud(hud: Node) -> void:
 	_overlay_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_overlay_sub.visible = false
 	_hint_lbl = _hud_label(_hud_root,
-		"[G] تفاعل • [1-5] أسلحة • ضرب زر أيسر • [K] صد • [L] مراوغة • [R] تعبئة",
+		Localization.t("[G] Talk • [1-6] Weapons • LMB Attack • [K] Block • [L] Dodge • [R] Reload", "[G] تفاعل • [1-6] أسلحة • ضرب زر أيسر • [K] صد • [L] مراوغة • [R] تعبئة"),
 		20, Color(0.85, 0.90, 1.0, 0.9))
 	_hint_lbl.anchor_top = 1.0
 	_hint_lbl.anchor_bottom = 1.0
 	_hint_lbl.offset_left = 14
 	_hint_lbl.offset_top = -34
 	_hint_lbl.offset_bottom = -10
+
+## Floating damage numbers (pooled Label3D, zero per-hit allocation).
+func show_damage_number(pos: Vector3, dmg: float, headshot: bool = false) -> void:
+	if _dmg_numbers.is_empty():
+		for i in range(14):
+			var l := Label3D.new()
+			l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			l.no_depth_test = true
+			l.font_size = 72
+			l.pixel_size = 0.006
+			l.outline_size = 14
+			l.outline_modulate = Color(0, 0, 0, 0.9)
+			l.visible = false
+			l.top_level = true
+			add_child(l)
+			_dmg_numbers.append({"node": l, "t": 0.0})
+	var slot: Dictionary = _dmg_numbers[_dmg_idx % _dmg_numbers.size()]
+	_dmg_idx += 1
+	var lbl := slot["node"] as Label3D
+	lbl.text = ("-%d!" if headshot else "-%d") % int(round(dmg))
+	lbl.modulate = Color(1.0, 0.30, 0.22) if headshot else Color(1.0, 0.92, 0.55)
+	lbl.font_size = 92 if headshot else 72
+	lbl.global_position = pos + Vector3(_rng.randf_range(-0.15, 0.15), 0, 0)
+	lbl.visible = true
+	slot["t"] = 0.85
+	damage_numbers_shown += 1
+
+func _update_damage_numbers(delta: float) -> void:
+	for slot in _dmg_numbers:
+		if float(slot["t"]) > 0.0:
+			slot["t"] = float(slot["t"]) - delta
+			var lbl := slot["node"] as Label3D
+			lbl.global_position.y += delta * 1.15
+			lbl.modulate.a = clampf(float(slot["t"]) / 0.45, 0.0, 1.0)
+			if float(slot["t"]) <= 0.0:
+				lbl.visible = false
 
 func _show_hitmarker() -> void:
 	_hitmarker_t = 0.16
@@ -1755,22 +1840,22 @@ func _update_hud(delta: float) -> void:
 	var wid := current_weapon()
 	var w: Dictionary = (crime.get("weapons") as Array)[wid]
 	if wid in [W_FIST, W_BAT]:
-		_weapon_lbl.text = WEAPON_AR[wid]
+		_weapon_lbl.text = weapon_name(wid)
 	elif bool(crime.get("_reloading")):
-		_weapon_lbl.text = "%s — تعبئة..." % WEAPON_AR[wid]
+		_weapon_lbl.text = "%s — %s" % [weapon_name(wid), _t("RELOADING", "تعبئة...")]
 	else:
-		_weapon_lbl.text = "%s  %d / %d" % [WEAPON_AR[wid], int(w["mag"]), int(w["reserve"])]
+		_weapon_lbl.text = "%s  %d / %d" % [weapon_name(wid), int(w["mag"]), int(w["reserve"])]
 	_shop_panel.visible = _at_gun_shop() and on_foot()
 	# Prompt priority: mission > shop > talk.
 	var prompt := ""
 	if missions:
 		prompt = str(missions.call("prompt_text"))
 	if prompt == "" and _at_gun_shop() and on_foot():
-		prompt = "[G] محل الأسلحة — اختر 6-9"
+		prompt = _t("[G] Gun shop — [6] Bat [7] SMG [8] Shotgun [0] Rifle [9] Ammo", "[G] محل الأسلحة — اختر 6-9 و0 للبندقية")
 	if prompt == "" and can_act():
 		var ped = nearest_ped(3.2)
 		if ped != null and int(_ped_entry(ped)["mood"]) != 3:
-			prompt = "[G] تحدث مع المواطن"
+			prompt = _t("[G] Talk", "[G] تحدث مع المواطن")
 	_prompt_lbl.text = prompt
 
 # ------------------------------------------------------------------ frame
@@ -1826,6 +1911,7 @@ func _process(delta: float) -> void:
 			and Time.get_ticks_msec() - _last_damage_msec > 6000 and not bool(crime.get("is_jailed")):
 		heal_player(4.0 * delta)
 	_update_hud(delta)
+	_update_damage_numbers(delta)
 
 ## Faction-NPC KO fall: gravity-eased tip-over of the capsule body
 ## (crime system snaps it flat; we rewind and animate), head follows,

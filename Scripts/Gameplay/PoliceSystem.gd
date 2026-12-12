@@ -148,33 +148,8 @@ func _spawn_officer_at(pos: Vector3) -> void:
 	pos.y = 0.25
 	var officer = crime.call("_spawn_faction_npc", 3, 2, pos)
 	officer.set("speed", 4.45)
-	# Cap + hi-vis vest band so officers read as police at a glance.
-	var cap := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(0.38, 0.14, 0.38)
-	cap.mesh = bm
-	var cap_mat := StandardMaterial3D.new()
-	cap_mat.albedo_color = Color(0.06, 0.14, 0.48)
-	cap_mat.emission_enabled = true
-	cap_mat.emission = Color(0.10, 0.25, 0.90)
-	cap_mat.emission_energy_multiplier = 0.55
-	cap.material_override = cap_mat
-	cap.position = Vector3(0, 1.88, 0)
-	cap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	(officer as Node3D).add_child(cap)
-	var vest := MeshInstance3D.new()
-	var vm := BoxMesh.new()
-	vm.size = Vector3(0.52, 0.34, 0.34)
-	vest.mesh = vm
-	var vest_mat := StandardMaterial3D.new()
-	vest_mat.albedo_color = Color(0.85, 0.90, 0.15)
-	vest_mat.emission_enabled = true
-	vest_mat.emission = Color(0.85, 0.90, 0.15)
-	vest_mat.emission_energy_multiplier = 0.35
-	vest.material_override = vest_mat
-	vest.position = Vector3(0, 1.18, 0)
-	vest.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	(officer as Node3D).add_child(vest)
+	# Program 7: downloaded Quaternius SWAT officer model (CC0).
+	_factory.dress_officer(officer)
 	_officers.append(officer)
 	officers_deployed += 1
 	_d.call("_log", "officer deployed at %s" % str(pos))

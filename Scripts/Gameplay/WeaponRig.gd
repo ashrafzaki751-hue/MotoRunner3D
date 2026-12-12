@@ -17,14 +17,23 @@ extends Node3D
 ## muzzle flash + smoke, ejected shell casings, impact dust/sparks and
 ## pooled bullet-hole decals. Damage/spread/falloff live in
 ## GameplayDirector; segment hit resolution is a Callable back into it.
-## Models are detailed procedural builds (shared materials, zero
-## textures, only the equipped one visible) — no downloads needed.
+## Program 7 Item 7: pistol/SMG/shotgun/rifle are DOWNLOADED
+## Quaternius Ultimate Guns models (CC0 via Poly Pizza, see
+## CREDITS.md; 978-1,930 tris, zero textures). Each is re-based
+## numerically into weapon local space (grip top at origin, barrel
+## -Z): model muzzle is +X with the grip at the origin, so a +90
+## degree Y turn plus the per-weapon scale/offset in DOWNLOADED
+## below lands the grip in the palm under the existing solved
+## GRIP_BASIS — carry/aim poses, recoil and icons unchanged.
+## Bat stays procedural; procedural guns remain as load fallback.
 
 const W_FIST := 0
 const W_PISTOL := 1
 const W_SMG := 2
 const W_SHOTGUN := 3
 const W_BAT := 4
+const W_RIFLE := 5 # Program 7: AR-style assault rifle (reference carry)
+const WEAPON_ICONS := ["fist", "pistol", "smg", "shotgun", "bat", "rifle"]
 
 # Solved pose eulers (rest_q * Quaternion.from_euler), Program 4 solver.
 const POSE_R_CARRY := [Vector3(-0.15, 0.36, 0.53), Vector3(-0.61, 0.0, 0.09)]
@@ -53,6 +62,21 @@ const GRIP_BASIS := Basis(
 	Vector3(-0.035503, -0.294341, 0.955041),
 	Vector3(-0.066618, -0.952820, -0.296134))
 const GRIP_OFFSET := Vector3(0.0, 0.085, 0.015)
+# wid -> [path, uniform scale, offset]. Scales from measured GLB
+# lengths (pistol 1.82, SMG 4.04, shotgun 5.78, rifle 5.17 model
+# units) to real lengths (0.20 / 0.73 / 0.98 / 0.96 m); offsets put
+# the grip top at the origin and the barrel line on the procedural
+# muzzle heights, so set_weapon muzzle points stay true.
+const DOWNLOADED := {
+	1: ["res://Assets/Weapons/pistol_quaternius.glb", 0.11,
+		Vector3(0.0, -0.013, 0.020)],
+	2: ["res://Assets/Weapons/smg_quaternius.glb", 0.18,
+		Vector3(0.0, -0.075, -0.016)],
+	3: ["res://Assets/Weapons/shotgun_quaternius.glb", 0.17,
+		Vector3(0.0, 0.052, 0.020)],
+	5: ["res://Assets/Weapons/rifle_quaternius.glb", 0.185,
+		Vector3(0.0, -0.068, 0.039)],
+}
 
 var _hero: Node3D = null
 var _skel: Skeleton3D = null
@@ -72,6 +96,7 @@ var swing_active: bool = false # melee swing overlay owns the arms
 var _pose_weight: float = 0.0
 var _aim_blend: float = 0.0
 var _recoil: float = 0.0
+var _recoil_vel: float = 0.0 # spring recovery (kick + settle, not linear decay)
 var _bob_t: float = 0.0 # item 7: carry bob phase while moving
 
 # FX / projectile pools (fixed, no per-shot allocation).
@@ -96,6 +121,9 @@ var _mat_wood_dark: StandardMaterial3D
 var _mat_grip: StandardMaterial3D
 var _mat_brass: StandardMaterial3D
 var _mat_red: StandardMaterial3D
+var _mat_tan: StandardMaterial3D
+var _mat_lens: StandardMaterial3D
+var _mat_orange: StandardMaterial3D
 
 func setup(p_hero: Node3D, segment_cb: Callable = Callable()) -> void:
 	_hero = p_hero
@@ -109,6 +137,12 @@ func setup(p_hero: Node3D, segment_cb: Callable = Callable()) -> void:
 	_mat_grip = _mat(Color(0.10, 0.09, 0.08), 0.95, 0.0)
 	_mat_brass = _mat(Color(0.72, 0.52, 0.18), 0.35, 0.85)
 	_mat_red = _mat(Color(0.62, 0.10, 0.10), 0.6, 0.1)
+	_mat_tan = _mat(Color(0.55, 0.44, 0.30), 0.85, 0.02) # FDE furniture
+	_mat_orange = _mat(Color(0.85, 0.42, 0.10), 0.7, 0.0)
+	_mat_lens = _mat(Color(0.10, 0.35, 0.42), 0.15, 0.4)
+	_mat_lens.emission_enabled = true
+	_mat_lens.emission = Color(0.15, 0.55, 0.65)
+	_mat_lens.emission_energy_multiplier = 0.8
 	_skel = _find_skeleton(_hero)
 	_build_attach()
 	_build_fx_pools()
@@ -153,6 +187,47 @@ func _cyl(parent: Node3D, r_top: float, r_bot: float, h: float, pos: Vector3, ma
 ## guard, rails, mags, wood furniture, bat tape — silhouettes read at
 ## third-person distance, ~25-40 shared-material primitives each.
 func _build_weapon_model(wid: int) -> Node3D:
+	if DOWNLOADED.has(wid):
+		var spec: Array = DOWNLOADED[wid]
+		if ResourceLoader.exists(str(spec[0])):
+			var scene := load(str(spec[0])) as PackedScene
+			if scene != null:
+				var root := Node3D.new()
+				root.name = "WeaponModel_%d" % wid
+				var holder := Node3D.new()
+				holder.name = "DownloadedGun"
+				holder.rotation.y = PI * 0.5 # model +X muzzle -> -Z
+				holder.scale = Vector3.ONE * float(spec[1])
+				holder.position = spec[2]
+				root.add_child(holder)
+				var model := scene.instantiate() as Node3D
+				holder.add_child(model)
+				_polish_downloaded(model)
+				return root
+	return _build_weapon_model_procedural(wid)
+
+## Downloaded gun materials are near-black linear albedos; lift them
+## toward the procedural palette so the guns read in daylight, and
+## keep shadows off like the procedural builds.
+func _polish_downloaded(n: Node) -> void:
+	if n is MeshInstance3D:
+		var mi := n as MeshInstance3D
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if mi.mesh != null:
+			for si in range(mi.mesh.get_surface_count()):
+				var m := mi.get_active_material(si)
+				if m is StandardMaterial3D:
+					var d := (m as StandardMaterial3D).duplicate() \
+						as StandardMaterial3D
+					d.albedo_color = d.albedo_color.lerp(
+						Color(0.55, 0.57, 0.60), 0.38)
+					d.roughness = clampf(d.roughness, 0.35, 0.8)
+					d.metallic = maxf(d.metallic, 0.35)
+					mi.set_surface_override_material(si, d)
+	for c in n.get_children():
+		_polish_downloaded(c)
+
+func _build_weapon_model_procedural(wid: int) -> Node3D:
 	var root := Node3D.new()
 	root.name = "WeaponModel_%d" % wid
 	match wid:
@@ -169,6 +244,13 @@ func _build_weapon_model(wid: int) -> Node3D:
 			_box(root, Vector3(0.034, 0.020, 0.012), Vector3(0, 0.082, 0.028), _mat_blued) # rear sight
 			_cyl(root, 0.013, 0.013, 0.030, Vector3(0, 0.048, -0.178), _mat_steel, Vector3(90, 0, 0)) # muzzle
 			_box(root, Vector3(0.020, 0.024, 0.030), Vector3(0, 0.040, 0.045), _mat_steel) # hammer/beavertail
+			_box(root, Vector3(0.030, 0.014, 0.120), Vector3(0, -0.006, -0.120), _mat_polymer) # accessory rail
+			for i in range(3):
+				_box(root, Vector3(0.034, 0.010, 0.010), Vector3(0, -0.012, -0.160 + float(i) * 0.040), _mat_steel)
+			_box(root, Vector3(0.006, 0.085, 0.040), Vector3(0.022, -0.052, 0.018), _mat_wood_dark, Vector3(13, 0, 0)) # grip panel R
+			_box(root, Vector3(0.006, 0.085, 0.040), Vector3(-0.022, -0.052, 0.018), _mat_wood_dark, Vector3(13, 0, 0)) # grip panel L
+			_box(root, Vector3(0.008, 0.008, 0.008), Vector3(0, 0.092, -0.158), _mat_orange) # tritium front dot
+			_cyl(root, 0.009, 0.009, 0.050, Vector3(0, 0.020, -0.010), _mat_steel, Vector3(0, 0, 90)) # takedown pin
 		W_SMG:
 			_box(root, Vector3(0.052, 0.082, 0.400), Vector3(0, 0.030, -0.110), _mat_blued) # receiver
 			_box(root, Vector3(0.030, 0.018, 0.300), Vector3(0, 0.080, -0.110), _mat_polymer) # top rail
@@ -186,6 +268,13 @@ func _build_weapon_model(wid: int) -> Node3D:
 			_cyl(root, 0.026, 0.026, 0.055, Vector3(0, 0.108, -0.020), _mat_blued, Vector3(90, 0, 0)) # red-dot body
 			_box(root, Vector3(0.006, 0.006, 0.006), Vector3(0, 0.108, 0.010), _mat_red)
 			_box(root, Vector3(0.010, 0.030, 0.060), Vector3(0, -0.022, 0.005), _mat_blued) # trigger guard
+			_box(root, Vector3(0.008, 0.030, 0.090), Vector3(0.028, 0.045, -0.060), _mat_steel) # ejection port
+			_box(root, Vector3(0.020, 0.014, 0.050), Vector3(0, 0.070, 0.105), _mat_steel) # charging handle
+			_cyl(root, 0.012, 0.012, 0.060, Vector3(0, 0.010, 0.030), _mat_steel, Vector3(0, 0, 90)) # selector
+			for i in range(4): # handguard vents
+				_box(root, Vector3(0.056, 0.012, 0.018), Vector3(0, 0.005, -0.290 + float(i) * 0.045), _mat_grip)
+			for i in range(3): # mag ribs
+				_box(root, Vector3(0.044, 0.012, 0.062), Vector3(0, -0.070 - float(i) * 0.055, -0.078 + float(i) * 0.010), _mat_blued, Vector3(10, 0, 0))
 		W_SHOTGUN:
 			_cyl(root, 0.023, 0.023, 0.600, Vector3(0, 0.052, -0.255), _mat_blued, Vector3(90, 0, 0)) # barrel
 			_cyl(root, 0.027, 0.027, 0.045, Vector3(0, 0.052, -0.545), _mat_steel, Vector3(90, 0, 0)) # choke
@@ -200,6 +289,11 @@ func _build_weapon_model(wid: int) -> Node3D:
 			_box(root, Vector3(0.010, 0.028, 0.058), Vector3(0, -0.030, 0.020), _mat_blued) # trigger guard
 			_cyl(root, 0.007, 0.007, 0.020, Vector3(0, 0.085, -0.520), _mat_brass) # bead sight
 			_box(root, Vector3(0.020, 0.012, 0.300), Vector3(0, 0.080, -0.300), _mat_steel) # vent rib
+			for i in range(4): # side shell carrier, brass shells
+				_cyl(root, 0.013, 0.013, 0.055, Vector3(0.034, 0.020, 0.005 + float(i) * 0.034), _mat_brass)
+			_box(root, Vector3(0.008, 0.070, 0.150), Vector3(0.028, 0.020, 0.055), _mat_grip) # carrier plate
+			_cyl(root, 0.010, 0.010, 0.058, Vector3(0, 0.045, 0.115), _mat_steel, Vector3(0, 0, 90)) # receiver pin
+			_box(root, Vector3(0.030, 0.010, 0.110), Vector3(0, -0.028, -0.020), _mat_steel) # loading port
 		W_BAT:
 			_cyl(root, 0.043, 0.021, 0.780, Vector3(0, 0, -0.365), _mat_wood, Vector3(-90, 0, 0), 14) # barrel
 			_cyl(root, 0.044, 0.044, 0.016, Vector3(0, 0, -0.752), _mat_wood_dark, Vector3(90, 0, 0), 14) # end cap
@@ -207,6 +301,51 @@ func _build_weapon_model(wid: int) -> Node3D:
 				_cyl(root, 0.0245, 0.0245, 0.026, Vector3(0, 0, -0.020 - float(i) * 0.034), _mat_grip, Vector3(90, 0, 0), 12)
 			_cyl(root, 0.027, 0.027, 0.022, Vector3(0, 0, 0.038), _mat_wood_dark, Vector3(90, 0, 0), 12) # knob
 			_cyl(root, 0.039, 0.036, 0.090, Vector3(0, 0, -0.560), _mat_red, Vector3(-90, 0, 0), 14) # brand band
+			for i in range(4): # extra tape wraps up the handle
+				_cyl(root, 0.026, 0.026, 0.020, Vector3(0, 0, -0.185 - float(i) * 0.032), _mat_red if i % 2 == 0 else _mat_grip, Vector3(90, 0, 0), 12)
+			_box(root, Vector3(0.050, 0.012, 0.140), Vector3(0, 0.038, -0.620), _mat_wood_dark) # brand plate
+			for i in range(4): # wood grain bands on barrel
+				_cyl(root, 0.040 - float(i) * 0.004, 0.040 - float(i) * 0.004, 0.010, Vector3(0, 0, -0.430 - float(i) * 0.085), _mat_wood_dark, Vector3(90, 0, 0), 14)
+		W_RIFLE:
+			# AR-style assault rifle, ~0.95 m, reference silhouette:
+			# flat-top receiver, railed handguard, curved mag, collapsible stock.
+			_box(root, Vector3(0.052, 0.075, 0.240), Vector3(0, 0.045, -0.020), _mat_blued) # upper receiver
+			_box(root, Vector3(0.048, 0.070, 0.200), Vector3(0, -0.020, 0.000), _mat_blued) # lower receiver
+			_box(root, Vector3(0.034, 0.016, 0.520), Vector3(0, 0.092, -0.180), _mat_polymer) # top rail
+			for i in range(9): # rail slots
+				_box(root, Vector3(0.038, 0.010, 0.014), Vector3(0, 0.102, -0.400 + float(i) * 0.055), _mat_steel)
+			_box(root, Vector3(0.056, 0.068, 0.300), Vector3(0, 0.038, -0.300), _mat_tan) # handguard
+			for i in range(5): # handguard vents both sides
+				_box(root, Vector3(0.060, 0.014, 0.024), Vector3(0, 0.020, -0.410 + float(i) * 0.055), _mat_grip)
+			_cyl(root, 0.013, 0.013, 0.170, Vector3(0, 0.052, -0.530), _mat_steel, Vector3(90, 0, 0)) # barrel
+			_cyl(root, 0.020, 0.020, 0.070, Vector3(0, 0.052, -0.620), _mat_blued, Vector3(90, 0, 0)) # muzzle brake
+			for i in range(3): # brake slots
+				_box(root, Vector3(0.044, 0.012, 0.010), Vector3(0, 0.052, -0.645 + float(i) * 0.024), _mat_grip)
+			_box(root, Vector3(0.030, 0.055, 0.040), Vector3(0, 0.085, -0.460), _mat_blued) # gas block / front sight base
+			_box(root, Vector3(0.008, 0.045, 0.010), Vector3(0, 0.128, -0.460), _mat_steel) # front post
+			_box(root, Vector3(0.036, 0.030, 0.060), Vector3(0, 0.108, -0.060), _mat_blued) # optic mount
+			_cyl(root, 0.028, 0.028, 0.085, Vector3(0, 0.140, -0.060), _mat_polymer, Vector3(90, 0, 0)) # red-dot body
+			_cyl(root, 0.022, 0.022, 0.006, Vector3(0, 0.140, -0.105), _mat_lens, Vector3(90, 0, 0)) # lens
+			_box(root, Vector3(0.006, 0.006, 0.006), Vector3(0, 0.140, -0.012), _mat_red) # dot
+			_box(root, Vector3(0.008, 0.032, 0.100), Vector3(0.028, 0.055, -0.030), _mat_steel) # ejection port cover
+			_cyl(root, 0.011, 0.011, 0.040, Vector3(0.035, 0.020, 0.055), _mat_steel, Vector3(0, 0, 90)) # forward assist
+			_box(root, Vector3(0.046, 0.016, 0.040), Vector3(0, 0.068, 0.115), _mat_steel) # charging handle
+			_cyl(root, 0.012, 0.012, 0.062, Vector3(0, -0.005, 0.045), _mat_steel, Vector3(0, 0, 90)) # selector
+			_cyl(root, 0.010, 0.010, 0.058, Vector3(0, -0.030, -0.055), _mat_steel, Vector3(0, 0, 90)) # mag release pin
+			_box(root, Vector3(0.042, 0.105, 0.062), Vector3(0, -0.095, -0.045), _mat_polymer, Vector3(8, 0, 0)) # mag upper
+			_box(root, Vector3(0.042, 0.105, 0.062), Vector3(0, -0.185, -0.062), _mat_polymer, Vector3(16, 0, 0)) # mag curve
+			_box(root, Vector3(0.048, 0.020, 0.070), Vector3(0, -0.240, -0.082), _mat_tan, Vector3(16, 0, 0)) # mag baseplate
+			for i in range(3): # mag ribs
+				_box(root, Vector3(0.046, 0.010, 0.066), Vector3(0, -0.120 - float(i) * 0.050, -0.052 - float(i) * 0.009), _mat_blued, Vector3(12, 0, 0))
+			_box(root, Vector3(0.040, 0.120, 0.052), Vector3(0, -0.075, 0.070), _mat_tan, Vector3(18, 0, 0)) # pistol grip
+			_box(root, Vector3(0.010, 0.032, 0.075), Vector3(0, -0.045, 0.005), _mat_blued) # trigger guard
+			_box(root, Vector3(0.008, 0.034, 0.010), Vector3(0, -0.038, 0.020), _mat_steel, Vector3(16, 0, 0)) # trigger
+			_cyl(root, 0.019, 0.019, 0.160, Vector3(0, 0.038, 0.190), _mat_steel, Vector3(90, 0, 0)) # buffer tube
+			_box(root, Vector3(0.046, 0.085, 0.190), Vector3(0, 0.012, 0.320), _mat_tan, Vector3(-4, 0, 0)) # collapsible stock
+			_box(root, Vector3(0.052, 0.120, 0.026), Vector3(0, -0.008, 0.420), _mat_grip, Vector3(-4, 0, 0)) # butt pad
+			_box(root, Vector3(0.050, 0.022, 0.130), Vector3(0, 0.062, 0.315), _mat_polymer) # cheek riser
+			_box(root, Vector3(0.038, 0.105, 0.046), Vector3(0, -0.055, -0.330), _mat_tan, Vector3(-8, 0, 0)) # foregrip
+			_cyl(root, 0.009, 0.009, 0.030, Vector3(0.034, -0.010, -0.180), _mat_steel, Vector3(0, 0, 90)) # QD sling mount
 	return root
 
 func _find_skeleton(n: Node) -> Skeleton3D:
@@ -241,7 +380,7 @@ func _build_attach() -> void:
 	_fill_models(grip)
 
 func _fill_models(parent: Node3D) -> void:
-	for wid in [W_PISTOL, W_SMG, W_SHOTGUN, W_BAT]:
+	for wid in [W_PISTOL, W_SMG, W_SHOTGUN, W_BAT, W_RIFLE]:
 		var m := _build_weapon_model(wid)
 		m.visible = false
 		parent.add_child(m)
@@ -395,9 +534,10 @@ func set_weapon(wid: int) -> void:
 		(_models[k] as Node3D).visible = (int(k) == wid) and _weapon_visible
 	if _muzzle:
 		match wid:
-			W_PISTOL: _muzzle.position = Vector3(0, 0.048, -0.20)
-			W_SMG: _muzzle.position = Vector3(0, 0.042, -0.49)
-			W_SHOTGUN: _muzzle.position = Vector3(0, 0.052, -0.58)
+			W_PISTOL: _muzzle.position = Vector3(0, 0.048, -0.17)
+			W_SMG: _muzzle.position = Vector3(0, 0.042, -0.45)
+			W_SHOTGUN: _muzzle.position = Vector3(0, 0.052, -0.74)
+			W_RIFLE: _muzzle.position = Vector3(0, 0.052, -0.67)
 			_: _muzzle.position = Vector3(0, 0, -0.2)
 
 func set_weapon_visible(v: bool) -> void:
@@ -417,12 +557,14 @@ func barrel_dir_world() -> Vector3:
 		return -_muzzle.global_transform.basis.z.normalized()
 	return Vector3.FORWARD
 
-func play_muzzle_flash() -> void:
+func play_muzzle_flash(strength: float = 1.0) -> void:
 	if _flash == null:
 		return
 	_flash.position = _muzzle.position
 	_flash.rotation_degrees.z = randf_range(0.0, 360.0)
-	_flash.scale = Vector3.ONE * randf_range(0.85, 1.30)
+	_flash.scale = Vector3.ONE * randf_range(0.85, 1.30) * strength
+	_flash_light.light_energy = 2.6 * strength
+	_flash_light.omni_range = 7.0 * strength
 	_flash.visible = true
 	_flash_light.position = _muzzle.position
 	_flash_light.visible = true
@@ -434,7 +576,25 @@ func play_muzzle_flash() -> void:
 	smoke.emitting = true
 
 func add_recoil(amount: float) -> void:
-	_recoil = minf(_recoil + amount, 1.6)
+	# Spring impulse: fast kick, damped settle (overshoot-free).
+	_recoil_vel += amount * 16.0
+
+func weapon_part_count(wid: int) -> int:
+	var m: Node = _models.get(wid)
+	if m == null:
+		return 0
+	var n := 0
+	var stack: Array = [m]
+	while not stack.is_empty():
+		var c: Node = stack.pop_back()
+		for k in c.get_children():
+			stack.append(k)
+		if c is MeshInstance3D:
+			n += 1
+	return n
+
+func weapon_icon_path(wid: int) -> String:
+	return "res://Assets/UI/Weapons/%s.png" % WEAPON_ICONS[clampi(wid, 0, 5)]
 
 ## Spawn a real travelling projectile. Hit resolution is delegated:
 ## _segment_cb(a, b, proj_dict) -> true when the segment hit something
@@ -455,6 +615,7 @@ func spawn_projectile(from_pos: Vector3, dir: Vector3, speed: float,
 		var mi := slot["node"] as MeshInstance3D
 		mi.global_position = from_pos
 		mi.look_at(from_pos + dir, Vector3.UP)
+		mi.scale = Vector3(1, 1, 1.5 if wid == W_RIFLE else (0.55 if wid == W_SHOTGUN else 1.0))
 		mi.visible = true
 		projectiles_fired += 1
 		return
@@ -468,7 +629,7 @@ func spawn_tracer(from_pos: Vector3, to_pos: Vector3) -> void:
 		return
 	spawn_projectile(from_pos, d.normalized(), 95.0, 0.0, -1, d.length())
 
-func eject_casing(from_pos: Vector3, right_dir: Vector3, up_dir: Vector3) -> void:
+func eject_casing(from_pos: Vector3, right_dir: Vector3, up_dir: Vector3, shell: bool = false) -> void:
 	var slot: Dictionary = _casings[_casing_idx % _casings.size()]
 	_casing_idx += 1
 	slot["active"] = true
@@ -479,6 +640,7 @@ func eject_casing(from_pos: Vector3, right_dir: Vector3, up_dir: Vector3) -> voi
 	slot["spin"] = Vector3(randf_range(-14, 14), randf_range(-14, 14), randf_range(-14, 14))
 	var mi := slot["node"] as MeshInstance3D
 	mi.global_position = from_pos
+	mi.scale = Vector3(1.7, 2.1, 1.7) if shell else Vector3.ONE
 	mi.visible = true
 
 ## kind: "dust" | "spark" | "flesh"
@@ -541,7 +703,9 @@ func _process(delta: float) -> void:
 		if _flash_t <= 0.0:
 			if _flash: _flash.visible = false
 			if _flash_light: _flash_light.visible = false
-	_recoil = maxf(0.0, _recoil - delta * 7.0)
+	# Damped spring: stiffness 150, damping 15 -> ~0.35 s settle.
+	_recoil_vel += (-150.0 * _recoil - 15.0 * _recoil_vel) * delta
+	_recoil = clampf(_recoil + _recoil_vel * delta, -0.25, 1.6)
 	# Casings.
 	for slot in _casings:
 		if not bool(slot["active"]):
@@ -585,7 +749,7 @@ func _apply_pose(delta: float) -> void:
 	_aim_blend = move_toward(_aim_blend, 1.0 if aiming else 0.0, delta * 7.0)
 	if _pose_weight <= 0.001:
 		return
-	var is_long := _current in [W_SMG, W_SHOTGUN]
+	var is_long := _current in [W_SMG, W_SHOTGUN, W_RIFLE]
 	var carry: Array = POSE_R_CARRY_BAT if _current == W_BAT else (POSE_R_CARRY_LONG if is_long else POSE_R_CARRY)
 	var aim_r: Array = POSE_R_AIM_LONG if is_long else POSE_R_AIM_PISTOL
 	var aim_l: Array = POSE_L_AIM_LONG if is_long else POSE_L_AIM_PISTOL

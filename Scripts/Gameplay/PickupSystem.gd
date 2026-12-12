@@ -69,11 +69,14 @@ const SPAWNS := [
 	["cash", Vector3(750.0, 0.0, -350.0), 180.0, 0],    # far east
 	["health", Vector3(-350.0, 0.0, -50.0), 60.0, 0],   # west-central streets
 	["weapon", Vector3(-715.0, 0.0, -705.0), 150.0, 1], # pistol, far west coast road
+	["weapon", Vector3(461.0, 0.0, -60.0), 180.0, 5],  # assault rifle, purple gang heart (risk/reward)
+	["ammo", Vector3(566.0, 0.0, -146.0), 75.0, 0],    # rifle ammo by the gun shop
 	["cash", Vector3(850.0, 0.0, 150.0), 180.0, 0],     # far east-south
 ]
 const LABELS := {"health": "علاج +", "armor": "درع", "bribe": "رشوة ★",
 	"ammo": "ذخيرة", "cash": "نقود"}
-const WEAPON_AR := ["قبضة", "مسدس", "رشاش خفيف", "بندقية صيد", "مضرب"]
+const WEAPON_AR := ["قبضة", "مسدس", "رشاش خفيف", "بندقية صيد", "مضرب", "بندقية هجومية"]
+const WEAPON_EN := ["Fists", "Pistol", "Compact SMG", "Shotgun", "Bat", "Assault Rifle"]
 # Vice City colour coding: ring/glow colour per kind, per weapon.
 const COLORS := {
 	"health": Color(1.0, 0.42, 0.55),
@@ -88,6 +91,7 @@ const WEAPON_COLORS := {
 	2: Color(1.0, 0.40, 0.95),  # SMG magenta
 	3: Color(0.30, 0.90, 1.0),  # shotgun cyan
 	4: Color(1.0, 0.55, 0.25),  # bat orange
+	5: Color(0.45, 1.0, 0.55),  # assault rifle green
 }
 const MILESTONE_BONUS := {10: 250, 25: 750, 40: 1500, 50: 5000}
 const TAXI_POINTS := [
@@ -105,6 +109,21 @@ const BANNER_KINDS := {
 	"reward": {"accent": Color(0.45, 1.0, 0.55), "icon": "CR"},
 	"info": {"accent": Color(1.0, 0.80, 0.25), "icon": "★"},
 }
+
+# Program 7 localization: English-primary, Arabic toggle.
+var _loc_script: GDScript = null
+var _loc_checked: bool = false
+func _t(en: String, ar: String) -> String:
+	if not _loc_checked:
+		_loc_checked = true
+		if ResourceLoader.exists("res://Scripts/Gameplay/Localization.gd"):
+			_loc_script = load("res://Scripts/Gameplay/Localization.gd")
+	if _loc_script != null:
+		return str(_loc_script.call("t", en, ar))
+	return en
+
+func weapon_name(wid: int) -> String:
+	return _t(WEAPON_EN[clampi(wid, 0, 5)], WEAPON_AR[clampi(wid, 0, 5)])
 
 var armor: float = 0.0
 var stats := {"pickups": 0, "bribes": 0, "stunts": 0, "taxi_fares": 0,
@@ -341,6 +360,14 @@ func _build_silhouette(kind: String, wid: int, color: Color) -> Node3D:
 					_part(root, _box_mesh(Vector3(0.12, 0.18, 0.42)), dark, Vector3(0, 0.04, 0.28))
 					_part(root, _box_mesh(Vector3(0.11, 0.22, 0.48)), wood, Vector3(0, -0.04, 0.68), Vector3(-10, 0, 0))
 					_part(root, _box_mesh(Vector3(0.13, 0.05, 0.16)), accent, Vector3(0, 0.20, 0.20))
+				5: # assault rifle (long, curved mag, optic, stock)
+					_part(root, _box_mesh(Vector3(0.13, 0.20, 0.70)), dark, Vector3(0, 0.10, -0.05))
+					_part(root, _box_mesh(Vector3(0.11, 0.16, 0.55)), dark, Vector3(0, 0.10, -0.62))
+					_part(root, _cyl_mesh(0.035, 0.30), steel, Vector3(0, 0.12, -1.02), Vector3(90, 0, 0))
+					_part(root, _box_mesh(Vector3(0.10, 0.44, 0.16)), dark, Vector3(0, -0.20, -0.12), Vector3(14, 0, 0))
+					_part(root, _box_mesh(Vector3(0.11, 0.18, 0.42)), dark, Vector3(0, 0.04, 0.52), Vector3(-6, 0, 0))
+					_part(root, _cyl_mesh(0.07, 0.16), steel, Vector3(0, 0.30, -0.05), Vector3(90, 0, 0))
+					_part(root, _box_mesh(Vector3(0.14, 0.06, 0.34)), accent, Vector3(0, 0.23, -0.35))
 				_: # bat
 					_part(root, _cyl_mesh(0.085, 1.05), wood, Vector3(0, 0, 0), Vector3(0, 0, 38))
 					_part(root, _cyl_mesh(0.095, 0.16), accent, Vector3(-0.20, 0.26, 0), Vector3(0, 0, 38))
@@ -387,7 +414,7 @@ func _add_item(kind: String, pos: Vector3, respawn_s: float, wid: int) -> void:
 	var spinner := _build_silhouette(kind, wid, color)
 	spinner.position.y = 1.0
 	node.add_child(spinner)
-	var label_text: String = WEAPON_AR[wid] if kind == "weapon" else str(LABELS.get(kind, kind))
+	var label_text: String = weapon_name(wid) if kind == "weapon" else _t({"health": "Health +", "armor": "Armor", "bribe": "Bribe ★", "ammo": "Ammo", "cash": "Cash"}.get(kind, kind), str(LABELS.get(kind, kind)))
 	var lbl := Label3D.new()
 	lbl.text = label_text
 	lbl.position = Vector3(0, 2.15, 0)
@@ -775,13 +802,13 @@ func _collect(it: Dictionary) -> bool:
 				return false
 			_crime.set("player_hp", minf(hp + 50.0, mx))
 			_last_hp = float(_crime.get("player_hp"))
-			_feedback("علاج +50")
+			_feedback(_t("Health +50", "علاج +50"))
 			_snd_ui()
 		"armor":
 			if armor >= 99.5:
 				return false
 			armor = 100.0
-			_feedback("درع كامل!")
+			_feedback(_t("Full armor!", "درع كامل!"))
 			_snd_ui()
 		"bribe":
 			var w := int(_crime.get("wanted_level"))
@@ -791,7 +818,7 @@ func _collect(it: Dictionary) -> bool:
 			if _crime.has_signal("wanted_changed"):
 				_crime.emit_signal("wanted_changed", w - 1, "Bribe")
 			_stat_inc("bribes")
-			_feedback("رشوة! نجمة مطاردة أقل (%d)" % (w - 1))
+			_feedback(_t("Bribe! Wanted level down (%d)", "رشوة! نجمة مطاردة أقل (%d)") % (w - 1))
 			_snd_ui()
 		"weapon":
 			var weapons: Array = _crime.get("weapons")
@@ -814,12 +841,12 @@ func _collect(it: Dictionary) -> bool:
 			_crime.set("_reloading", false)
 			_stat_inc("weapons")
 			if was_locked:
-				show_banner("سلاح جديد: %s!" % WEAPON_AR[wid],
-					"جهّزناه في إيدك — ذخيرة +%d" % gained if gained > 0 \
-						else "جهّزناه في إيدك", "weapon", 3.4)
+				show_banner(_t("NEW WEAPON: %s!", "سلاح جديد: %s!") % weapon_name(wid),
+					(_t("Equipped — ammo +%d", "جهّزناه في إيدك — ذخيرة +%d") % gained) if gained > 0 \
+							else _t("Equipped in your hands", "جهّزناه في إيدك"), "weapon", 3.4)
 				_snd_stinger(true)
 			else:
-				_feedback("%s +%d ذخيرة" % [WEAPON_AR[wid], gained])
+				_feedback(_t("%s +%d ammo", "%s +%d ذخيرة") % [weapon_name(wid), gained])
 				_snd_ui()
 		"ammo":
 			var weapons2: Array = _crime.get("weapons")
@@ -834,14 +861,14 @@ func _collect(it: Dictionary) -> bool:
 			if not any:
 				return false
 			_stat_inc("ammo")
-			_feedback("ذخيرة لكل الأسلحة +")
+			_feedback(_t("Ammo for all weapons +", "ذخيرة لكل الأسلحة +"))
 			_snd_ui()
 		"cash":
 			var amount := 80 + int(absf((it["pos"] as Vector3).x
 				+ (it["pos"] as Vector3).z)) % 71
 			_add_cash(amount)
 			_stat_inc("cash_pickups")
-			show_banner("حقيبة نقود +%d CR" % amount, "", "reward", 2.6)
+			show_banner(_t("Cash bag +%d CR", "حقيبة نقود +%d CR") % amount, "", "reward", 2.6)
 			_snd_ui()
 		_:
 			return false

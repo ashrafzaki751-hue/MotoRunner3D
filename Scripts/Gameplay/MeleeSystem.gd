@@ -663,11 +663,14 @@ func _apply_shake(delta: float) -> void:
 		return
 	if _shake > 0.0005:
 		_shake = maxf(0.0, _shake - delta * 0.09)
-		(cam as Camera3D).position = Vector3(
-			_rng.randf_range(-_shake, _shake),
-			_rng.randf_range(-_shake, _shake) * 0.7, 0.0)
-	elif (cam as Camera3D).position != Vector3.ZERO:
-		(cam as Camera3D).position = Vector3.ZERO
+		# Program 7: shake via frustum offsets ONLY. Writing
+		# cam.position here zeroed the SpringArm child camera into
+		# the hero's chest every frame (invisible-player bug).
+		(cam as Camera3D).h_offset = _rng.randf_range(-_shake, _shake)
+		(cam as Camera3D).v_offset = _rng.randf_range(-_shake, _shake) * 0.7
+	elif (cam as Camera3D).h_offset != 0.0 or (cam as Camera3D).v_offset != 0.0:
+		(cam as Camera3D).h_offset = 0.0
+		(cam as Camera3D).v_offset = 0.0
 
 # ------------------------------------------------------------- enemy AI
 ## Faction-NPC melee brain, called by CrimePoliceWeaponSystem's ATTACK

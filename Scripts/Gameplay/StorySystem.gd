@@ -54,6 +54,28 @@ const CHAPTER_TITLES := {
 	2: "الفصل الثاني: الخيط بيشد",
 	3: "الفصل الثالث: الحساب الأخير",
 }
+const CHAPTER_TITLES_EN := {
+	1: "Chapter One: Neighborhood Work",
+	2: "Chapter Two: The Thread Tightens",
+	3: "Chapter Three: The Final Account",
+}
+const OBJ_TITLES_EN := {
+	"ch1_jobs": "Neighborhood Work",
+	"ch2_talk": "Haj Mahmoud's Word",
+	"ch2_gunshop": "Visiting Abu Fadi",
+	"ch2_garage": "Downtown Run",
+	"ch2_ambush": "Garage Ambush",
+	"ch2_hotel": "Eyes on the Corniche",
+	"ch2_cafe": "Coffee by the Sea",
+	"ch3_talk": "Uncle Sabir's Warning",
+	"ch3_harbor": "The Harbor Shipment",
+	"ch3_escape": "Run the Ledger",
+	"ch3_house": "Um Sami's House",
+	"ch3_defend": "Defend the House",
+	"ch3_finale": "Al-Moallem Barai",
+	"ch3_chase": "Corniche Chase",
+	"free_roam": "The City Breathes Easier",
+}
 const OBJ_TITLES := {
 	"ch1_jobs": "شغل الحارة",
 	"ch2_talk": "كلام الحاج محمود",
@@ -102,6 +124,27 @@ const SECRET_LINES := {
 	"grocery": "الحاج علي ناسي فلوس في درج قديم. التموينات أمانة.",
 	"boutique": "مدام سحر مخبية ظرف في فستان العرض. الموضة فيها أسرار.",
 }
+
+# Program 7 localization: English-primary, Arabic toggle.
+var _loc_script: GDScript = null
+var _loc_checked: bool = false
+func _t(en: String, ar: String) -> String:
+	if not _loc_checked:
+		_loc_checked = true
+		if ResourceLoader.exists("res://Scripts/Gameplay/Localization.gd"):
+			_loc_script = load("res://Scripts/Gameplay/Localization.gd")
+	if _loc_script != null:
+		return str(_loc_script.call("t", en, ar))
+	return en
+
+func _is_en() -> bool:
+	return _t("en", "ar") == "en"
+
+func chapter_title(ch: int) -> String:
+	return _t(str(CHAPTER_TITLES_EN.get(ch, "")), str(CHAPTER_TITLES.get(ch, "")))
+
+func objective_title(id: String) -> String:
+	return _t(str(OBJ_TITLES_EN.get(id, id)), str(OBJ_TITLES.get(id, id)))
 
 var chapter: int = 1
 var objective: String = "ch1_jobs"
@@ -287,53 +330,45 @@ func _dist_to(target: Vector3) -> int:
 
 func objective_text() -> String:
 	if failed:
-		return "فشل الهدف: %s — اضغط [G] للمحاولة من جديد" % fail_reason
+		return _t("Objective failed: %s — press [G] to retry",
+			"فشل الهدف: %s — اضغط [G] للمحاولة من جديد") % fail_reason
 	var dist := _dist_to(objective_target())
 	var secs := int(ceil(maxf(timer, 0.0)))
 	var inside := InteriorMgrScript.inside_id
+	var en := _is_en()
 	var txt := ""
 	match objective:
 		"ch2_talk":
-			txt = "روح للحاج محمود، عايز يكلمك في حاجة مهمة (%dم)" % dist
+			txt = ("Go to Haj Mahmoud — he needs to talk to you about something important (%d m)" % dist) if en else ("روح للحاج محمود، عايز يكلمك في حاجة مهمة (%dم)" % dist)
 		"ch2_gunshop":
-			txt = "ادخل محل الأسلحة وكلّم أبو فادي عند الكاونتر [E] (%dم)" % dist \
-				if inside != "gunshop" else "كلّم أبو فادي عند الكاونتر [E]"
+			txt = (("Enter the gun shop and talk to Abu Fadi at the counter [E] (%d m)" % dist) if inside != "gunshop" else "Talk to Abu Fadi at the counter [E]") if en else (("ادخل محل الأسلحة وكلّم أبو فادي عند الكاونتر [E] (%dم)" % dist) if inside != "gunshop" else "كلّم أبو فادي عند الكاونتر [E]")
 		"ch2_garage":
-			txt = "سوق لورشة كريم في وسط المدينة وكلّم الأسطى حسن (%dم)" % dist \
-				if inside != "garage" else "كلّم الأسطى حسن عند الكاونتر [E]"
+			txt = (("Drive to Karim's downtown workshop and talk to Master Hassan (%d m)" % dist) if inside != "garage" else "Talk to Master Hassan at the counter [E]") if en else (("سوق لورشة كريم في وسط المدينة وكلّم الأسطى حسن (%dم)" % dist) if inside != "garage" else "كلّم الأسطى حسن عند الكاونتر [E]")
 		"ch2_ambush":
-			txt = "اخرج من الورشة… في حد مستنيك برّه" if inside == "garage" \
-				else "أسقط رجالة العصابة البنفسجية (%d/%d)" % [
-					_attackers_ko(), _attackers.size()]
+			txt = ("Leave the workshop... someone is waiting outside" if inside == "garage" else ("Drop the purple gang's men (%d/%d)" % [_attackers_ko(), _attackers.size()])) if en else ("اخرج من الورشة… في حد مستنيك برّه" if inside == "garage" else ("أسقط رجالة العصابة البنفسجية (%d/%d)" % [_attackers_ko(), _attackers.size()]))
 		"ch2_hotel":
-			txt = "سوق للكورنيش وادخل فندق الكورنيش الكبير (%dم)" % dist \
-				if inside != "hotel" else "كلّم الأستاذ رامي عند الاستقبال [E]"
+			txt = (("Drive to the Corniche and enter the Grand Corniche Hotel (%d m)" % dist) if inside != "hotel" else "Talk to Mr. Rami at reception [E]") if en else (("سوق للكورنيش وادخل فندق الكورنيش الكبير (%dم)" % dist) if inside != "hotel" else "كلّم الأستاذ رامي عند الاستقبال [E]")
 		"ch2_cafe":
-			txt = "قابل كريم عند مقهى الشاطئ على الكورنيش (%dم)" % dist
+			txt = ("Meet Karim at the Seaside Café on the Corniche (%d m)" % dist) if en else ("قابل كريم عند مقهى الشاطئ على الكورنيش (%dم)" % dist)
 		"ch3_talk":
-			txt = "عم صابر عايزك ضروري عند مكانه (%dم)" % dist
+			txt = ("Uncle Sabir needs you urgently at his spot (%d m)" % dist) if en else ("عم صابر عايزك ضروري عند مكانه (%dم)" % dist)
 		"ch3_harbor":
-			txt = "روح لحي عصابة الميناء وخد دفتر الشحنة من الصناديق (%dم)" % dist
+			txt = ("Go to the harbor gang's turf and take the shipment ledger from the crates (%d m)" % dist) if en else ("روح لحي عصابة الميناء وخد دفتر الشحنة من الصناديق (%dم)" % dist)
 		"ch3_escape":
-			txt = "اهرب بالدفتر لمركز شرطة وسط المدينة وسلّمه للنقيب سامح (%dم) — %dث" % [dist, secs]
+			txt = ("Escape with the ledger to the downtown police station and hand it to Captain Samih (%d m) — %d s" % [dist, secs]) if en else ("اهرب بالدفتر لمركز شرطة وسط المدينة وسلّمه للنقيب سامح (%dم) — %dث" % [dist, secs])
 		"ch3_house":
-			txt = "سوق لشقة الضواحي واطمّن على الحاجة أم سامي (%dم)" % dist \
-				if inside != "house" else "كلّم الحاجة أم سامي [E]"
+			txt = (("Drive to the suburban apartment and check on Um Sami (%d m)" % dist) if inside != "house" else "Talk to Um Sami [E]") if en else (("سوق لشقة الضواحي واطمّن على الحاجة أم سامي (%dم)" % dist) if inside != "house" else "كلّم الحاجة أم سامي [E]")
 		"ch3_defend":
-			txt = "اخرج… رجالة برعي وصلوا" if inside == "house" \
-				else "احمِ بيت الحاجة أم سامي وأسقط المهاجمين (%d/%d)" % [
-					_attackers_ko(), _attackers.size()]
+			txt = ("Get outside... Barai's men have arrived" if inside == "house" else ("Protect Um Sami's house and drop the attackers (%d/%d)" % [_attackers_ko(), _attackers.size()])) if en else ("اخرج… رجالة برعي وصلوا" if inside == "house" else ("احمِ بيت الحاجة أم سامي وأسقط المهاجمين (%d/%d)" % [_attackers_ko(), _attackers.size()]))
 		"ch3_finale":
-			txt = "ارجع لفندق الكورنيش وواجه اللي مستنيك هناك (%dم)" % dist \
-				if inside != "hotel" else "كلّم الأستاذ رامي عند الاستقبال [E]"
+			txt = (("Return to the Corniche Hotel and face whoever is waiting for you (%d m)" % dist) if inside != "hotel" else "Talk to Mr. Rami at reception [E]") if en else (("ارجع لفندق الكورنيش وواجه اللي مستنيك هناك (%dم)" % dist) if inside != "hotel" else "كلّم الأستاذ رامي عند الاستقبال [E]")
 		"ch3_chase":
-			txt = "اخرج ورا برعي بسرعة!" if inside == "hotel" \
-				else "الحق المعلم برعي واطرحه قبل ما يهرب (%dم) — %dث" % [dist, secs]
+			txt = ("Get out after Barai, fast!" if inside == "hotel" else ("Chase Al-Moallem Barai and take him down before he escapes (%d m) — %d s" % [dist, secs])) if en else ("اخرج ورا برعي بسرعة!" if inside == "hotel" else ("الحق المعلم برعي واطرحه قبل ما يهرب (%dم) — %dث" % [dist, secs]))
 		_:
 			txt = ""
-	# Optional adventure hint while inside a lore building.
 	if inside != "" and LORE.has(inside) and not lore_found.has(inside):
-		txt += "  •  (اختياري: في ملف مخفي هنا، دور عليه)"
+		txt += _t("  •  (Optional: a hidden file is here — look for it)",
+			"  •  (اختياري: في ملف مخفي هنا، دور عليه)")
 	return txt
 
 ## HUD banner payload for CoastalTestRoot. Hidden during Chapter 1
@@ -344,10 +379,11 @@ func story_banner() -> Dictionary:
 		return {"show": false}
 	return {
 		"show": true,
-		"title": "%s — %s" % [str(CHAPTER_TITLES[chapter]),
-			str(OBJ_TITLES[objective])],
+		"title": ("%s — %s" % [chapter_title(chapter),
+			objective_title(objective)]).to_upper(),
 		"desc": objective_text(),
 		"target": objective_target(),
+		"distance": _dist_to(objective_target()),
 		"timer": timer if objective in ["ch3_escape", "ch3_chase"]
 			and not failed else -1.0,
 	}
@@ -357,6 +393,7 @@ func story_map_markers() -> Array:
 	if not bool(b.get("show", false)):
 		return []
 	return [{"pos": objective_target(),
+		"label": _t("★ Story: ", "★ القصة: ") + objective_title(objective),
 		"label_ar": "★ القصة: " + str(OBJ_TITLES[objective]),
 		"color": Color(1.0, 0.82, 0.25)}]
 
@@ -379,24 +416,24 @@ func prompt_text() -> String:
 	if not _cs.is_empty():
 		return ""
 	if failed:
-		return "[G] حاول تاني: %s" % str(OBJ_TITLES[objective])
+		return _t("[G] Retry: %s", "[G] حاول تاني: %s") % objective_title(objective)
 	if _lore_prop != null and is_instance_valid(_lore_prop) \
 			and _near(_lore_prop.global_position, 2.8):
-		return "[G] خد ملف برعي المخفي"
+		return _t("[G] Take the hidden Barai file", "[G] خد ملف برعي المخفي")
 	match objective:
 		"ch2_talk":
 			if _near(POS_MAHMOUD, 3.8) and bool(_d.call("on_foot")):
-				return "[G] كلّم الحاج محمود — القصة"
+				return _t("[G] Talk to Haj Mahmoud — Story", "[G] كلّم الحاج محمود — القصة")
 		"ch2_cafe":
 			if _near(POS_CAFE + Vector3(0, 0, 6), 5.0) \
 					and bool(_d.call("on_foot")):
-				return "[G] اقعد مع كريم على القهوة — القصة"
+				return _t("[G] Sit with Karim at the café — Story", "[G] اقعد مع كريم على القهوة — القصة")
 		"ch3_talk":
 			if _near(POS_SABIR, 3.8) and bool(_d.call("on_foot")):
-				return "[G] كلّم عم صابر — القصة"
+				return _t("[G] Talk to Uncle Sabir — Story", "[G] كلّم عم صابر — القصة")
 		"ch3_harbor":
 			if _near(POS_HARBOR_CRATE, 3.2) and bool(_d.call("on_foot")):
-				return "[G] خد دفتر الشحنة"
+				return _t("[G] Take the shipment ledger", "[G] خد دفتر الشحنة")
 	return ""
 
 func try_interact() -> bool:
@@ -814,14 +851,14 @@ func _build_beacon() -> void:
 	_beacon = MeshInstance3D.new()
 	_beacon.name = "StoryBeacon"
 	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.9
-	cyl.bottom_radius = 1.7
-	cyl.height = 16.0
+	cyl.top_radius = 0.55
+	cyl.bottom_radius = 1.55
+	cyl.height = 44.0
 	cyl.radial_segments = 18
 	_beacon_mat = StandardMaterial3D.new()
 	_beacon_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_beacon_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_beacon_mat.albedo_color = Color(1.0, 0.82, 0.25, 0.30)
+	_beacon_mat.albedo_color = Color(1.0, 0.82, 0.25, 0.22)
 	_beacon_mat.emission_enabled = true
 	_beacon_mat.emission = Color(1.0, 0.82, 0.25)
 	_beacon_mat.emission_energy_multiplier = 2.2
@@ -866,9 +903,9 @@ func _build_marker() -> void:
 func _refresh_marker() -> void:
 	if _marker == null:
 		return
-	var talk := {"ch2_talk": [POS_MAHMOUD, "★ القصة: الحاج محمود"],
-		"ch3_talk": [POS_SABIR, "★ القصة: عم صابر"],
-		"ch2_cafe": [POS_CAFE + Vector3(0, 0, 6), "★ القصة: كريم"]}
+	var talk := {"ch2_talk": [POS_MAHMOUD, _t("★ Story: Haj Mahmoud", "★ القصة: الحاج محمود")],
+		"ch3_talk": [POS_SABIR, _t("★ Story: Uncle Sabir", "★ القصة: عم صابر")],
+		"ch2_cafe": [POS_CAFE + Vector3(0, 0, 6), _t("★ Story: Karim", "★ القصة: كريم")]}
 	if talk.has(objective) and not failed:
 		_marker.position = talk[objective][0]
 		_marker_label.text = str(talk[objective][1])
@@ -1337,7 +1374,7 @@ func _process(delta: float) -> void:
 			and bool(story_banner().get("show", false)) and not failed
 		_beacon.visible = show
 		if show:
-			_beacon.global_position = objective_target() + Vector3(0, 7, 0)
+			_beacon.global_position = objective_target() + Vector3(0, 21, 0)
 			_beacon.rotate_y(delta * 1.6)
 	_tick_t -= delta
 	if _tick_t > 0.0:

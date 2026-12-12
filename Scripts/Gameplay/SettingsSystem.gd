@@ -46,14 +46,27 @@ func setup(sun: DirectionalLight3D, hero: Node3D, traffic: Node, peds: Node) -> 
 	_traffic = traffic
 	_peds = peds
 	add_to_group("settings")
+	Localization.ensure_loaded() # Program 7: EN default / saved choice
 	current_level = _load_or_detect()
 	_ready_done = true
 	apply_quality(current_level, false)
 	print("[Settings] quality=", current_level, " (", quality_name_en(),
 		") os=", OS.get_name(), " renderer=", RenderingServer.get_current_rendering_method())
 
+## Quality name in the active language (EN primary, Program 7).
 func quality_name() -> String:
-	return str(LEVELS[current_level]["name"])
+	return Localization.t(str(LEVELS[current_level]["name_en"]),
+		str(LEVELS[current_level]["name"]))
+
+## Program 7 language access for menus that hold the settings node.
+func language() -> String:
+	return Localization.lang
+
+func set_language(l: String) -> void:
+	Localization.set_lang(l, get_tree())
+
+func cycle_language() -> String:
+	return Localization.toggle(get_tree())
 
 func quality_name_en() -> String:
 	return str(LEVELS[current_level]["name_en"])

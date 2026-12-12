@@ -86,7 +86,7 @@ const BANNER_SEC: float = 3.2
 
 const STATIONS: Array = [
 	{
-		"name": "راديو المدينة — برنامج حواري",
+		"name": "City Radio — Talk Show", "name_ar": "راديو المدينة — برنامج حواري",
 		"db": TALK_DB,
 		"clips": [
 			"radio_jingle", "talk_kalila_1",
@@ -96,12 +96,12 @@ const STATIONS: Array = [
 		],
 	},
 	{
-		"name": "محطة الموسيقى — إلكتروني",
+		"name": "Music Station — Electronic", "name_ar": "محطة الموسيقى — إلكتروني",
 		"db": MUSIC_DB,
 		"clips": ["music_electronic_1", "music_electronic_2", "music_electronic_3"],
 	},
 	{
-		"name": "محطة الموسيقى — هادئة",
+		"name": "City Radio — Calm", "name_ar": "محطة الموسيقى — هادئة",
 		"db": MUSIC_DB,
 		"clips": ["music_calm_1", "music_calm_2"],
 	},
@@ -183,7 +183,8 @@ func _build_ui() -> void:
 	# (top-right is the minimap; bottom-right is the speed card).
 	_button = Button.new()
 	_button.name = "RadioButton"
-	_button.text = "راديو [R]"
+	_button.text = Localization.t("Radio [R]", "راديو [R]")
+	add_to_group("localization_changed")
 	_button.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	_button.offset_left = 14.0
 	_button.offset_right = 158.0
@@ -241,6 +242,10 @@ func cycle_station() -> void:
 		_station = -1
 	_apply_station(true)
 
+func refresh() -> void:
+	if _button:
+		_button.text = Localization.t("Radio [R]", "راديو [R]")
+
 func set_station(idx: int, show_banner: bool = true) -> void:
 	_station = clampi(idx, -1, STATIONS.size() - 1)
 	_apply_station(show_banner)
@@ -252,11 +257,11 @@ func _apply_station(show_banner: bool) -> void:
 	if _station < 0:
 		_player.stop()
 		if show_banner:
-			_show_banner("الراديو — إيقاف")
+			_show_banner(Localization.t("Radio — Off", "الراديو — إيقاف"))
 		print("[Radio] off")
 		return
 	if show_banner:
-		_show_banner(String(STATIONS[_station]["name"]))
+		_show_banner(Localization.t(String(STATIONS[_station]["name"]), String(STATIONS[_station].get("name_ar", STATIONS[_station]["name"]))))
 	print("[Radio] station=%d name=%s" % [_station, String(STATIONS[_station]["name"])])
 	# Fade the new station in from below its level instead of
 	# snapping: dip ~8 dB under target when switching live, but

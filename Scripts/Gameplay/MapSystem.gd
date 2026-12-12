@@ -32,6 +32,7 @@ const TIER_MEDIUM := 1
 const TIER_HARD := 2
 const TIER_REWARD := [50, 120, 300]
 const TIER_NAME_AR := ["سهل", "متوسط", "صعب"]
+const TIER_NAME_EN := ["Easy", "Medium", "Hard"]
 const TIER_COLOR := [Color(1.0, 0.82, 0.20), Color(1.0, 0.55, 0.15), Color(0.95, 0.30, 0.75)]
 const MILESTONES := {10: 250, 25: 750, 40: 1500, 50: 5000}
 const PICKUP_R := 2.8
@@ -75,6 +76,7 @@ var _map_open := false
 var _canvas: Control = null
 var _compass: Control = null
 var _counter_lbl: Label = null
+var _map_btn: Button = null
 var _redraw_t := 0.0
 var _spin_t := 0.0
 
@@ -93,6 +95,7 @@ class CompassCanvas:
 			sys.call("_draw_compass", self)
 
 func setup(director: Node3D, missions: Node3D, found_ids: Array) -> void:
+	add_to_group("localization_changed") # Program 7: live EN/AR relabel
 	_d = director
 	_missions = missions
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -190,7 +193,8 @@ func _build_ui() -> void:
 	layer.add_child(_counter_lbl)
 	var btn := Button.new()
 	btn.name = "TouchMapBtn"
-	btn.text = "الخريطة"
+	_map_btn = btn
+	btn.text = Localization.t("Map", "الخريطة")
 	btn.position = Vector2(14, 254)
 	btn.custom_minimum_size = Vector2(96, 42)
 	btn.add_theme_font_size_override("font_size", 16)
@@ -224,7 +228,21 @@ func _build_ui() -> void:
 
 func _update_counter() -> void:
 	if _counter_lbl:
-		_counter_lbl.text = "الأهداف: %d/%d" % [_found.size(), COLLECTIBLES.size()]
+		_counter_lbl.text = Localization.t("Objectives: %d/%d",
+			"الأهداف: %d/%d") % [_found.size(), COLLECTIBLES.size()]
+
+## Program 7: language toggled — relabel button/counter, redraw map.
+func refresh() -> void:
+	if _map_btn:
+		_map_btn.text = Localization.t("Map", "الخريطة")
+	_update_counter()
+	if _canvas:
+		_canvas.queue_redraw()
+	if _compass:
+		_compass.queue_redraw()
+
+func _tier_name(tier: int) -> String:
+	return Localization.t(TIER_NAME_EN[tier], TIER_NAME_AR[tier])
 
 # ------------------------------------------------------------------ input
 func _input(event: InputEvent) -> void:
@@ -318,15 +336,19 @@ func _collect(e: Dictionary) -> void:
 	_found[id] = true
 	(e["node"] as Node3D).visible = false
 	var reward := int(TIER_REWARD[tier])
-	_d.call("feedback", "هدف %s! (%d/%d)" % [TIER_NAME_AR[tier],
+	_d.call("feedback", Localization.t("%s objective! (%d/%d)",
+		"هدف %s! (%d/%d)") % [_tier_name(tier),
 		_found.size(), COLLECTIBLES.size()])
-	_d.call("add_cash", reward, "مكافأة هدف")
+	_d.call("add_cash", reward, Localization.t("Objective reward", "مكافأة هدف"))
 	_d.call("snd_pickup")
 	if MILESTONES.has(_found.size()):
 		var bonus := int(MILESTONES[_found.size()])
 		if _found.size() >= COLLECTIBLES.size():
-			_d.call("feedback", "جمعت كل الأهداف! أنت أسطورة المدينة")
-		_d.call("add_cash", bonus, "مكافأة إنجاز %d هدف" % _found.size())
+			_d.call("feedback", Localization.t(
+				"You collected every objective! City legend!",
+				"جمعت كل الأهداف! أنت أسطورة المدينة"))
+		_d.call("add_cash", bonus, Localization.t(
+			"Milestone bonus: %d objectives", "مكافأة إنجاز %d هدف") % _found.size())
 		_d.call("snd_stinger", "mission_complete")
 	_update_counter()
 	if _missions and _missions.has_method("save_progress"):
@@ -397,21 +419,26 @@ func _draw_map(c: Control) -> void:
 	c.draw_rect(rect, Color(0.85, 0.90, 1.0, 0.9), false, 2.5)
 	# District + sea labels (Arabic).
 	var labels := [
-		["الحي المالي", Vector3(700, 0, -480)], ["وسط المدينة", Vector3(-50, 0, 0)],
-		["الصناعية والميناء", Vector3(-580, 0, 520)], ["الكورنيش والمارينا", Vector3(-350, 0, -855)],
-		["الضواحي", Vector3(620, 0, 620)], ["الطريق السريع", Vector3(0, 0, -750)],
-		["البحر", Vector3(-100, 0, -950)], ["البحر", Vector3(950, 0, 300)],
+		["Financial District", "الحي المالي", Vector3(700, 0, -480)],
+		["Downtown", "وسط المدينة", Vector3(-50, 0, 0)],
+		["Industrial & Port", "الصناعية والميناء", Vector3(-580, 0, 520)],
+		["Corniche & Marina", "الكورنيش والمارينا", Vector3(-350, 0, -855)],
+		["Suburbs", "الضواحي", Vector3(620, 0, 620)],
+		["Highway", "الطريق السريع", Vector3(0, 0, -750)],
+		["The Sea", "البحر", Vector3(-100, 0, -950)],
+		["The Sea", "البحر", Vector3(950, 0, 300)],
 	]
 	for item in labels:
-		var p := _w2m(item[1], rect)
-		c.draw_string(font, p + Vector2(-109, 1), item[0],
+		var p := _w2m(item[2], rect)
+		var txt := Localization.t(str(item[0]), str(item[1]))
+		c.draw_string(font, p + Vector2(-109, 1), txt,
 			HORIZONTAL_ALIGNMENT_CENTER, 220, 19, Color(0, 0, 0, 0.75))
-		c.draw_string(font, p + Vector2(-110, 0), item[0], HORIZONTAL_ALIGNMENT_CENTER, 220, 19,
+		c.draw_string(font, p + Vector2(-110, 0), txt, HORIZONTAL_ALIGNMENT_CENTER, 220, 19,
 			Color(0.94, 0.97, 1.0, 0.95))
 	# Gang territories.
-	for t in [["حي العصابة البنفسجية", Vector3(461, 0, -76), Color(0.72, 0.38, 1.0)],
-			["حي العصابة الحمراء", Vector3(369, 0, -32), Color(0.90, 0.22, 0.22)],
-			["حي عصابة الميناء", Vector3(847, 0, -331), Color(0.20, 0.85, 0.78)]]:
+	for t in [[Localization.t("Violet Gang Turf", "حي العصابة البنفسجية"), Vector3(461, 0, -76), Color(0.72, 0.38, 1.0)],
+			[Localization.t("Red Gang Turf", "حي العصابة الحمراء"), Vector3(369, 0, -32), Color(0.90, 0.22, 0.22)],
+			[Localization.t("Harbor Gang Turf", "حي عصابة الميناء"), Vector3(847, 0, -331), Color(0.20, 0.85, 0.78)]]:
 		var p := _w2m(t[1], rect)
 		c.draw_circle(p, 30.0 / 2000.0 * map_size, Color(t[2].r, t[2].g, t[2].b, 0.20))
 		c.draw_arc(p, 30.0 / 2000.0 * map_size, 0, TAU, 32, t[2], 1.6)
@@ -425,15 +452,18 @@ func _draw_map(c: Control) -> void:
 			c.draw_circle(p, 4.4, TIER_COLOR[int(e["tier"])])
 			c.draw_arc(p, 4.4, 0, TAU, 12, Color(0, 0, 0, 0.6), 1.0)
 	# Services.
-	_pin(c, rect, Vector3(568.5, 0, -158), Color(1.0, 0.35, 0.30), "محل الأسلحة", font, Vector2(-86, -12))
+	_pin(c, rect, Vector3(568.5, 0, -158), Color(1.0, 0.35, 0.30),
+		Localization.t("Gun Shop", "محل الأسلحة"), font, Vector2(-86, -12))
 	var svc = _d.get("svc")
 	if svc != null and svc.has_method("get_station_positions"):
 		for pos in svc.call("get_station_positions"):
-			_pin(c, rect, pos, Color(0.20, 0.80, 1.0), "ورشة وخدمة", font)
+			_pin(c, rect, pos, Color(0.20, 0.80, 1.0),
+				Localization.t("Garage & Service", "ورشة وخدمة"), font)
 	# Phase 8 enterable buildings (gun shop/garage/police/hospital pins
 	# above stay as the service markers; these are the actual doors).
 	for m in InteriorManager.enterable_map_markers():
-		_pin(c, rect, m["pos"], m["color"], str(m["label_ar"]), font)
+		_pin(c, rect, m["pos"], m["color"],
+			Localization.pick(m, "label"), font)
 	# Mission starts (state from MissionSystem).
 	if _missions and _missions.has_method("mission_states"):
 		var labelled := false
@@ -449,7 +479,8 @@ func _draw_map(c: Control) -> void:
 			if m["state"] == "available" and not labelled:
 				labelled = true
 				c.draw_string(font, p + Vector2(12, 5),
-					"المهمة التالية: " + str(m["name_ar"]),
+					Localization.t("Next Mission: ", "المهمة التالية: ")
+						+ Localization.pick(m, "name"),
 					HORIZONTAL_ALIGNMENT_LEFT, 240, 16, Color(1.0, 0.92, 0.55))
 	# Phase 9 story objective pin (gold diamond + label).
 	if _missions and _missions.has_method("story_map_markers"):
@@ -462,7 +493,7 @@ func _draw_map(c: Control) -> void:
 			c.draw_polyline(PackedVector2Array([
 				p + Vector2(0, -11), p + Vector2(9, 0), p + Vector2(0, 11),
 				p + Vector2(-9, 0), p + Vector2(0, -11)]), Color.WHITE, 1.8)
-			c.draw_string(font, p + Vector2(14, 5), str(m["label_ar"]),
+			c.draw_string(font, p + Vector2(14, 5), Localization.pick(m, "label"),
 				HORIZONTAL_ALIGNMENT_LEFT, 300, 16, Color(1.0, 0.92, 0.55))
 	# Player arrow (rotates with heading).
 	var pp: Vector3 = _d.call("player_pos")
@@ -482,31 +513,34 @@ func _draw_map(c: Control) -> void:
 	c.draw_circle(np, 17.0, Color(0.05, 0.08, 0.13, 0.85))
 	c.draw_colored_polygon(PackedVector2Array([np + Vector2(0, -12),
 		np + Vector2(5, 4), np + Vector2(-5, 4)]), Color(1.0, 0.85, 0.30))
-	c.draw_string(font, np + Vector2(-30, 15), "شمال", HORIZONTAL_ALIGNMENT_CENTER,
+	c.draw_string(font, np + Vector2(-30, 15),
+		Localization.t("N", "شمال"), HORIZONTAL_ALIGNMENT_CENTER,
 		60, 13, Color(1.0, 0.92, 0.55))
 	# Title + legend panel (right).
 	var lx := rect.position.x + rect.size.x + 28.0
-	c.draw_string(font, Vector2(lx, rect.position.y + 30), "خريطة المدينة",
+	c.draw_string(font, Vector2(lx, rect.position.y + 30),
+		Localization.t("City Map", "خريطة المدينة"),
 		HORIZONTAL_ALIGNMENT_LEFT, 340, 34, Color(1.0, 0.88, 0.40))
 	c.draw_string(font, Vector2(lx, rect.position.y + 62),
-		"الأهداف: %d/%d   •   مهام مكتملة: %d" % [_found.size(),
+		Localization.t("Objectives: %d/%d   •   Missions done: %d",
+			"الأهداف: %d/%d   •   مهام مكتملة: %d") % [_found.size(),
 		COLLECTIBLES.size(), int(_missions.get("completed")) if _missions else 0],
 		HORIZONTAL_ALIGNMENT_LEFT, 340, 18, Color(0.90, 0.94, 1.0))
 	var legend := [
-		[Color(1.0, 0.25, 0.20), "موقعك واتجاهك"],
-		[Color(1.0, 0.85, 0.25), "مهمة متاحة"],
-		[Color(0.45, 0.45, 0.48), "مهمة مقفلة"],
-		[Color(0.35, 0.95, 0.45), "مهمة مكتملة"],
-		[Color(1.0, 0.35, 0.30), "محل الأسلحة"],
-		[Color(0.20, 0.80, 1.0), "ورشة وخدمة"],
-		[Color(0.30, 0.55, 1.0), "مركز الشرطة"],
-		[Color(0.35, 0.95, 0.55), "المستشفى"],
-		[Color(0.95, 0.75, 0.35), "مبنى قابل للدخول [E]"],
-		[Color(1.0, 0.82, 0.25), "هدف القصة ★"],
-		[TIER_COLOR[0], "هدف سهل: 50 CR"],
-		[TIER_COLOR[1], "هدف متوسط: 120 CR"],
-		[TIER_COLOR[2], "هدف صعب: 300 CR"],
-		[Color(0.5, 0.9, 0.5), "هدف تم جمعه ✓"],
+		[Color(1.0, 0.25, 0.20), Localization.t("You & your heading", "موقعك واتجاهك")],
+		[Color(1.0, 0.85, 0.25), Localization.t("Mission available", "مهمة متاحة")],
+		[Color(0.45, 0.45, 0.48), Localization.t("Mission locked", "مهمة مقفلة")],
+		[Color(0.35, 0.95, 0.45), Localization.t("Mission complete", "مهمة مكتملة")],
+		[Color(1.0, 0.35, 0.30), Localization.t("Gun Shop", "محل الأسلحة")],
+		[Color(0.20, 0.80, 1.0), Localization.t("Garage & Service", "ورشة وخدمة")],
+		[Color(0.30, 0.55, 1.0), Localization.t("Police Station", "مركز الشرطة")],
+		[Color(0.35, 0.95, 0.55), Localization.t("Hospital", "المستشفى")],
+		[Color(0.95, 0.75, 0.35), Localization.t("Enterable building [E]", "مبنى قابل للدخول [E]")],
+		[Color(1.0, 0.82, 0.25), Localization.t("Story objective ★", "هدف القصة ★")],
+		[TIER_COLOR[0], Localization.t("Easy objective: 50 CR", "هدف سهل: 50 CR")],
+		[TIER_COLOR[1], Localization.t("Medium objective: 120 CR", "هدف متوسط: 120 CR")],
+		[TIER_COLOR[2], Localization.t("Hard objective: 300 CR", "هدف صعب: 300 CR")],
+		[Color(0.5, 0.9, 0.5), Localization.t("Objective collected ✓", "هدف تم جمعه ✓")],
 	]
 	var ly := rect.position.y + 104.0
 	for item in legend:
@@ -514,14 +548,18 @@ func _draw_map(c: Control) -> void:
 		c.draw_string(font, Vector2(lx + 26, ly), item[1],
 			HORIZONTAL_ALIGNMENT_LEFT, 300, 17, Color(0.92, 0.95, 1.0))
 		ly += 30.0
-	c.draw_string(font, Vector2(lx, ly + 16), "مكافآت الإنجاز:",
+	c.draw_string(font, Vector2(lx, ly + 16),
+		Localization.t("Milestone bonuses:", "مكافآت الإنجاز:"),
 		HORIZONTAL_ALIGNMENT_LEFT, 320, 16, Color(1.0, 0.85, 0.45))
-	c.draw_string(font, Vector2(lx, ly + 40), "10 أهداف: 250 • 25: 750",
+	c.draw_string(font, Vector2(lx, ly + 40),
+		Localization.t("10 objectives: 250 • 25: 750", "10 أهداف: 250 • 25: 750"),
 		HORIZONTAL_ALIGNMENT_LEFT, 320, 16, Color(1.0, 0.85, 0.45))
-	c.draw_string(font, Vector2(lx, ly + 64), "40: 1500 • الكل: 5000 CR",
+	c.draw_string(font, Vector2(lx, ly + 64),
+		Localization.t("40: 1500 • All: 5000 CR", "40: 1500 • الكل: 5000 CR"),
 		HORIZONTAL_ALIGNMENT_LEFT, 320, 16, Color(1.0, 0.85, 0.45))
 	c.draw_string(font, Vector2(rect.position.x, vp.y - 18),
-		"[M] أو [Esc] إغلاق الخريطة", HORIZONTAL_ALIGNMENT_LEFT, 400, 16,
+		Localization.t("[M] or [Esc] close map", "[M] أو [Esc] إغلاق الخريطة"),
+		HORIZONTAL_ALIGNMENT_LEFT, 400, 16,
 		Color(0.75, 0.82, 0.92))
 
 func _pin(c: Control, rect: Rect2, pos: Vector3, col: Color, label: String, font: Font, label_off: Vector2 = Vector2(10, 5)) -> void:
@@ -546,8 +584,10 @@ func _draw_compass(c: Control) -> void:
 	var heading := atan2(cam_fwd.x, -cam_fwd.z) # 0 = north (-Z)
 	var pp: Vector3 = _d.call("player_pos")
 	# Cardinals: bearing 0 N, PI/2 E, PI S, -PI/2 W.
-	for item in [[0.0, "شمال", Color(1.0, 0.85, 0.30)], [PI * 0.5, "شرق", Color.WHITE],
-			[PI, "جنوب", Color.WHITE], [-PI * 0.5, "غرب", Color.WHITE]]:
+	for item in [[0.0, Localization.t("N", "شمال"), Color(1.0, 0.85, 0.30)],
+			[PI * 0.5, Localization.t("E", "شرق"), Color.WHITE],
+			[PI, Localization.t("S", "جنوب"), Color.WHITE],
+			[-PI * 0.5, Localization.t("W", "غرب"), Color.WHITE]]:
 		var rel := wrapf(float(item[0]) - heading, -PI, PI)
 		if absf(rel) > 1.25:
 			continue
@@ -560,10 +600,10 @@ func _draw_compass(c: Control) -> void:
 	if _missions and _missions.has_method("objective_target"):
 		target = _missions.call("objective_target")
 		if target != Vector3.ZERO:
-			label = "المهمة"
+			label = Localization.t("Mission", "المهمة")
 	if target == Vector3.ZERO and _found.size() < COLLECTIBLES.size():
 		target = nearest_remaining()
-		label = "أقرب هدف"
+		label = Localization.t("Nearest objective", "أقرب هدف")
 	if target != Vector3.ZERO:
 		var d := target - pp
 		var dist := int(Vector2(d.x, d.z).length())
@@ -575,7 +615,8 @@ func _draw_compass(c: Control) -> void:
 			ctr + Vector2(6, 0), ctr + Vector2(0, 8), ctr + Vector2(-6, 0)]),
 			Color(1.0, 0.82, 0.20))
 		c.draw_string(font, Vector2(x0 + w * 0.5 - 100, y + 48),
-			"%s: %dم" % [label, dist], HORIZONTAL_ALIGNMENT_CENTER, 200, 15,
+			Localization.t("%s: %d m", "%s: %dم") % [label, dist],
+			HORIZONTAL_ALIGNMENT_CENTER, 200, 15,
 			Color(1.0, 0.88, 0.45))
 	# Centre tick.
 	c.draw_line(Vector2(x0 + w * 0.5, y + 2), Vector2(x0 + w * 0.5, y + 10),

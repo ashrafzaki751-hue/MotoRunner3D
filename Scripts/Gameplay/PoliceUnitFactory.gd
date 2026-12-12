@@ -1,4 +1,8 @@
 extends RefCounted
+## Program 7 Item 7 — DOWNLOADED professional police models (CC0):
+## patrol car + SWAT officer by Quaternius via Poly Pizza (see
+## CREDITS.md), dressed with our strobes / POLICE + شرطة markings /
+## ground-glow pools. Procedural car kept as load-failure fallback.
 ## Program 4 / Phase C — procedural marked police units.
 ## Zero textures, zero real lights (glow stays OFF): livery is shared-
 ## material geometry (white body, black doors/hood, blue band, flat
@@ -14,6 +18,44 @@ var _cyl_mesh: CylinderMesh
 var _quad_mesh: QuadMesh
 var _cone_mesh: CylinderMesh
 var _mats: Dictionary = {}
+var _car_scene: PackedScene = null
+var _officer_scene: PackedScene = null
+
+const CAR_PATH := "res://Assets/Police/police_car_quaternius.glb"
+const OFFICER_PATH := "res://Assets/Police/police_officer_swat_quaternius.glb"
+
+## Drives a dressed officer's downloaded clips from its parent NPC's
+## ground speed (the NPC system moves the parent node directly).
+class OfficerDriver:
+	extends Node3D
+	var anim: AnimationPlayer = null
+	var _last := Vector3.ZERO
+	var _started := false
+	var _cur := ""
+	var _speed := 0.0
+	func _process(delta: float) -> void:
+		if anim == null or delta <= 0.0:
+			return
+		var p := global_position
+		if _started:
+			var v := Vector2(p.x - _last.x, p.z - _last.z).length() / delta
+			_speed = lerpf(_speed, v, clampf(delta * 6.0, 0.0, 1.0))
+		_last = p
+		_started = true
+		var want := "CharacterArmature|Idle_Gun_Pointing"
+		if _speed > 3.1:
+			want = "CharacterArmature|Run"
+		elif _speed > 0.45:
+			want = "CharacterArmature|Walk"
+		if want != _cur and anim.has_animation(want):
+			_cur = want
+			anim.play(want, 0.25)
+		if _cur.ends_with("Walk"):
+			anim.speed_scale = clampf(_speed / 1.6, 0.7, 1.7)
+		elif _cur.ends_with("Run"):
+			anim.speed_scale = clampf(_speed / 4.4, 0.8, 1.4)
+		else:
+			anim.speed_scale = 1.0
 
 func _init() -> void:
 	_box_mesh = BoxMesh.new()
@@ -108,7 +150,174 @@ func _label(parent: Node3D, text: String, pos: Vector3, rot_y: float,
 
 ## Marked pursuit car, forward = -Z. Returns node + strobe materials +
 ## wheel spin/steer pivots for the driving animation.
+## Program 7 Item 7: downloaded Quaternius patrol car (CC0, 3,232 tris,
+## no textures). Model front is +Z and it measures 1.78x1.24x3.73 m,
+## so the holder flips it to -Z and stretches to 1.87x1.43x4.48 m.
+## Its front wheels are separate meshes and the rear pair is one mesh;
+## all three are re-pivoted onto their axles so PoliceSystem's
+## spin/steer animation rolls them correctly.
 func build_car() -> Dictionary:
+	if _car_scene == null and ResourceLoader.exists(CAR_PATH):
+		_car_scene = load(CAR_PATH)
+	if _car_scene == null:
+		return _build_car_procedural()
+	var node := Node3D.new()
+	node.name = "PolicePursuitCar"
+	var holder := Node3D.new()
+	holder.name = "DownloadedPatrolCar"
+	holder.rotation.y = PI
+	holder.scale = Vector3(1.05, 1.15, 1.20)
+	node.add_child(holder)
+	var model := _car_scene.instantiate() as Node3D
+	holder.add_child(model)
+	var spins: Array = []
+	var steers: Array = []
+	# Axle centres measured from the GLB wheel AABBs (model space).
+	var wheel_specs := [
+		["FrontLeft", Vector3(0.712, 0.259, 1.141), true],
+		["FrontRight", Vector3(-0.712, 0.259, 1.141), true],
+		["BackWheels", Vector3(0.0, 0.259, -1.154), false],
+	]
+	for spec in wheel_specs:
+		var wheel := _find_mesh(model, str(spec[0]))
+		if wheel == null:
+			continue
+		var axle: Vector3 = spec[1]
+		var steer := Node3D.new()
+		steer.position = axle
+		holder.add_child(steer)
+		var spin := Node3D.new()
+		steer.add_child(spin)
+		wheel.get_parent().remove_child(wheel)
+		wheel.position = -axle # mesh vertices are in model space
+		spin.add_child(wheel)
+		spins.append(spin)
+		if bool(spec[2]):
+			steers.append(steer)
+	for mi in _all_meshes(model):
+		(mi as MeshInstance3D).cast_shadow = \
+			GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Markings over the downloaded livery.
+	for sx in [-1.0, 1.0]:
+		_label(node, "POLICE", Vector3(sx * 0.955, 0.74, 0.05),
+			sx * PI * 0.5, Color(0.10, 0.25, 0.85))
+		_cyl(node, 0.07, 0.03, Vector3(sx * 0.95, 0.74, -0.80), "amber",
+			Vector3(0, 0, PI * 0.5))
+	_label(node, "شرطة", Vector3(0, 0.78, 2.26), 0.0,
+		Color(0.15, 0.35, 0.95), 0.005)
+	_label(node, "POLICE", Vector3(0, 0.74, -2.30), PI,
+		Color(0.10, 0.25, 0.85), 0.0028)
+	# Push bumper + antenna (pursuit dressing).
+	_box(node, Vector3(1.20, 0.26, 0.09), Vector3(0, 0.42, -2.29), "black")
+	_box(node, Vector3(1.20, 0.08, 0.12), Vector3(0, 0.60, -2.29), "black")
+	_cyl(node, 0.012, 0.45, Vector3(0.62, 1.28, 1.92), "black")
+	# Strobing light bar over the model's own bar (roof y~1.40, z~0.48).
+	_box(node, Vector3(0.96, 0.06, 0.34), Vector3(0, 1.41, 0.48), "black")
+	var red_mat := _mat(Color(1.0, 0.10, 0.10), 0.25, 3.4)
+	var blue_mat := _mat(Color(0.15, 0.35, 1.0), 0.25, 0.35)
+	for i in range(2):
+		for spec2 in [[red_mat, -0.33 + 0.21 * float(i)],
+				[blue_mat, 0.12 + 0.21 * float(i)]]:
+			var seg := MeshInstance3D.new()
+			seg.mesh = _box_mesh
+			seg.material_override = spec2[0]
+			seg.scale = Vector3(0.19, 0.16, 0.32)
+			seg.position = Vector3(float(spec2[1]), 1.52, 0.48)
+			seg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			node.add_child(seg)
+	_box(node, Vector3(0.16, 0.16, 0.32), Vector3(0, 1.52, 0.48), "head")
+	var red_glow := _glow_mat(Color(1.0, 0.12, 0.12), 0.34)
+	var blue_glow := _glow_mat(Color(0.18, 0.38, 1.0), 0.05)
+	for spec3 in [[-1.35, red_glow], [1.35, blue_glow]]:
+		var q := MeshInstance3D.new()
+		q.mesh = _quad_mesh
+		q.material_override = spec3[1]
+		q.scale = Vector3(3.4, 1.0, 5.6)
+		q.position = Vector3(float(spec3[0]), 0.06, 0)
+		q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.add_child(q)
+	return {"node": node, "red": red_mat, "blue": blue_mat,
+		"red_glow": red_glow, "blue_glow": blue_glow,
+		"spins": spins, "steers": steers, "downloaded": true}
+
+func _find_mesh(n: Node, name_part: String) -> MeshInstance3D:
+	if n is MeshInstance3D and n.name.contains(name_part):
+		return n as MeshInstance3D
+	for c in n.get_children():
+		var r := _find_mesh(c, name_part)
+		if r != null:
+			return r
+	return null
+
+func _all_meshes(n: Node) -> Array:
+	var out: Array = []
+	if n is MeshInstance3D:
+		out.append(n)
+	for c in n.get_children():
+		out.append_array(_all_meshes(c))
+	return out
+
+## Downloaded uniformed officer (Quaternius SWAT, CC0, 7,752 tris,
+## 62-bone rig, 24 clips incl. Idle_Gun_Pointing/Walk/Run/Gun_Shoot).
+## The foot-officer NPCs are spawned by CrimePoliceWeaponSystem with
+## the Nathan model, whose rig/clips are incompatible with this one,
+## so the officer ships as a self-animated replacement visual:
+## dress_officer() hides the NPC's meshes and attaches this model +
+## a speed-driven clip driver. One-line hook in PoliceSystem
+## _spawn_officer_at (replacing the cap/vest boxes) enables it live.
+func build_officer() -> Dictionary:
+	if _officer_scene == null and ResourceLoader.exists(OFFICER_PATH):
+		_officer_scene = load(OFFICER_PATH)
+	var node := Node3D.new()
+	node.name = "PoliceOfficer"
+	if _officer_scene == null:
+		return {"node": node, "anim": null, "downloaded": false}
+	var model := _officer_scene.instantiate() as Node3D
+	model.rotation.y = PI # model faces +Z; game forward is -Z
+	model.scale = Vector3.ONE * 0.97 # 1.85 m -> 1.80 m
+	node.add_child(model)
+	var anim: AnimationPlayer = null
+	var skel: Skeleton3D = null
+	var stack: Array = [model]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		if n is AnimationPlayer:
+			anim = n
+		if n is Skeleton3D:
+			skel = n
+		if n is MeshInstance3D:
+			(n as MeshInstance3D).cast_shadow = \
+				GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# POLICE back patch + شرطة chest patch (node-space: the armature
+	# carries a 100x scale, so bone-attached labels would inherit it).
+	_label(node, "POLICE", Vector3(0, 1.36, 0.19), 0.0,
+		Color(0.95, 0.96, 1.0), 0.0016)
+	_label(node, "شرطة", Vector3(0, 1.36, -0.19), PI,
+		Color(0.95, 0.96, 1.0), 0.0016)
+	if anim != null and anim.has_animation("CharacterArmature|Idle_Gun_Pointing"):
+		anim.play("CharacterArmature|Idle_Gun_Pointing")
+	return {"node": node, "anim": anim, "skeleton": skel,
+		"downloaded": true}
+
+## Swap an existing foot-officer NPC's visual for the downloaded
+## officer. Keeps the NPC node/AI/hitbox; hides its old meshes.
+func dress_officer(officer: Node3D) -> bool:
+	var built := build_officer()
+	if not bool(built.get("downloaded", false)):
+		return false
+	for mi in _all_meshes(officer):
+		(mi as MeshInstance3D).visible = false
+	var driver: Node3D = OfficerDriver.new()
+	driver.name = "OfficerAnimDriver"
+	driver.set("anim", built["anim"])
+	driver.add_child(built["node"])
+	officer.add_child(driver)
+	return true
+
+## Procedural fallback (pre-Item-7 car), forward = -Z.
+func _build_car_procedural() -> Dictionary:
 	var node := Node3D.new()
 	node.name = "PolicePursuitCar"
 	# Body: white shell, black hood + trunk band, blue side band.

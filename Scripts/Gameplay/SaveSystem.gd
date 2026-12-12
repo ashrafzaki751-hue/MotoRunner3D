@@ -106,6 +106,9 @@ func collect_state() -> Dictionary:
 		"weapons": weapons,
 		"stats": pickups.get("stats") if pickups else {},
 		"quality_level": int(settings.get("current_level")) if settings else 1,
+		# Program 7: UI language mirrors into the save (v2-compatible
+		# extra field; Localization's own cfg remains the boot source).
+		"language": Localization.lang,
 		# --- Phase 9 story campaign + interior secrets ---
 		"story": story.call("collect_save") if story else {},
 		"secrets_found": InteriorMgrScript.secrets_found_ids(),
@@ -121,7 +124,8 @@ func save_game(quiet: bool = false) -> bool:
 			"missions_completed": data["missions_completed"]})
 		_armed = true
 		if not quiet:
-			InteriorMgrScript.show_feedback("تم حفظ اللعبة ✓")
+			InteriorMgrScript.show_feedback(
+				Localization.t("Game saved ✓", "تم حفظ اللعبة ✓"))
 		print("[Save] saved cash=", data["cash"], " weapons=", data["weapons"].size(),
 			" collectibles=", (data["collectibles_found"] as Array).size(),
 			" missions=", (data["missions_completed"] as Array).size())
@@ -191,8 +195,12 @@ func load_game() -> bool:
 	if _bike and bp_arr.size() == 3:
 		_bike.global_position = Vector3(float(bp_arr[0]), float(bp_arr[1]), float(bp_arr[2]))
 	_armed = true
+	# Program 7: restore the saved UI language, if present.
+	if data.has("language"):
+		Localization.set_lang(str(data["language"]), get_tree())
 	last_load_ok = true
-	InteriorMgrScript.show_feedback("تم تحميل اللعبة ✓")
+	InteriorMgrScript.show_feedback(
+		Localization.t("Game loaded ✓", "تم تحميل اللعبة ✓"))
 	print("[Save] loaded cash=", data.get("cash"), " hp=", data.get("player_hp"),
 		" armor=", data.get("armor"), " version=", data.get("version", 1))
 	return true

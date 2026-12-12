@@ -60,6 +60,37 @@ const MISSIONS := [
 		"fail_ar": "يفشل لو: اتقبض عليك، سقطت، أو انتهى وقت الهرب بعد أخد الشنطة."},
 ]
 
+
+# Program 7: English-primary mission text (global-standard briefings).
+# Arabic originals stay in MISSIONS; _mfield() picks via Localization.
+const MISSION_EN := {
+	"delivery": {"name": "Haj Mahmoud's Shipment", "giver": "Haj Mahmoud",
+		"difficulty": "Easy \u2605",
+		"brief": "Haj Mahmoud: \"My nephew Samih is waiting at the north-west corner with a crate of spare parts. Um Karim needs it down south before her workshop closes.\"\nYou: \"What's in the crate, Haj?\"\nHaj Mahmoud: \"Sensitive parts. One hard hit and they're scrap. Deliver it yourself, bring me the receipt, and I'll make it worth your while.\"",
+		"objective": "Pick up the crate from Samih, deliver it to Um Karim in the south, then return the receipt to Haj Mahmoud.",
+		"fail": "Fails if: time runs out, the crate is wrecked by impacts, or you get arrested."},
+	"race": {"name": "Karim's Street Race", "giver": "Karim the Mechanic",
+		"difficulty": "Medium \u2605\u2605",
+		"brief": "Karim: \"The boys bet nobody can beat my time around this block, and my car is in the shop. Grab a car and break the record.\"\nYou: \"And the police?\"\nKarim: \"Get busted and the bet is gone. And don't wreck the car — it isn't yours!\"",
+		"objective": "Get a car, clear all five checkpoints around the block, and finish back at Karim.",
+		"fail": "Fails if: time runs out, the car is wrecked, or you get arrested."},
+	"chase": {"name": "Uncle Reda's Money Bag", "giver": "Uncle Reda, Kiosk Owner",
+		"difficulty": "Medium \u2605\u2605",
+		"brief": "Uncle Reda: \"Thief! He snatched the money bag from my kiosk and ran south — that's the rent money!\"\nYou: \"Where is he headed?\"\nUncle Reda: \"His hideout, south-west corner. Take him down and bring the bag back — but don't kill him!\"",
+		"objective": "Chase the thief down before he reaches his hideout, recover the bag, and return it to Uncle Reda.",
+		"fail": "Fails if: the thief reaches his hideout, you kill him, or you get arrested."},
+	"escort": {"name": "Protect the Witness", "giver": "Uncle Sabir, the Witness",
+		"difficulty": "Hard \u2605\u2605\u2605",
+		"brief": "Uncle Sabir: \"I'm a witness in a big case, and the gang wants me silent before I reach my lawyer in the south.\"\nYou: \"Shall we take a car?\"\nUncle Sabir: \"No — a car draws attention. We walk, and you stay at my side. Don't leave me alone.\"",
+		"objective": "Walk with Uncle Sabir to the lawyer's office in the south and protect him from attackers.",
+		"fail": "Fails if: Uncle Sabir goes down, you abandon him for too long, or you get arrested."},
+	"gang": {"name": "Old Scores", "giver": "Abu Sami, Workshop Owner",
+		"difficulty": "Very Hard \u2605\u2605\u2605\u2605",
+		"brief": "Abu Sami: \"The purple gang shakes down every workshop on the street. Yesterday they took my money bag and stashed it in the heart of their turf, west of here.\"\nYou: \"You want me to walk in and take it back?\"\nAbu Sami: \"Drop the guards, grab the bag, and run. The moment you take it, the police will move.\"",
+		"objective": "Enter the purple gang's turf, drop 3 of its guards, take the money bag, and return to Abu Sami.",
+		"fail": "Fails if: you get arrested, you go down, or the escape timer runs out after grabbing the bag."},
+}
+
 # Authored stage locations (all previously proven reachable streets).
 const DELIVERY_PICKUP := Vector3(538, 0, -150)   # Samih, NW corner
 const DELIVERY_DROP := Vector3(568, 0, -292)     # Um Karim, south sidewalk
@@ -109,6 +140,29 @@ var _marker_nodes: Dictionary = {} # id -> {node, mat, label}
 var _briefing_id: String = ""
 var _brief_panel: PanelContainer = null
 var _brief_lbl: Label = null
+var _beacon_label: Label3D = null
+var _beacon_ring: MeshInstance3D = null
+var _route_dashes: Array = [] # pooled GPS route dashes
+var _last_failed_id: String = ""
+var _last_fail_reason: String = ""
+var _last_reward: Dictionary = {}
+var _pulse_t: float = 0.0
+# Program 7 localization: English-primary, Arabic toggle.
+var _loc_script: GDScript = null
+var _loc_checked: bool = false
+func _t(en: String, ar: String) -> String:
+	if not _loc_checked:
+		_loc_checked = true
+		if ResourceLoader.exists("res://Scripts/Gameplay/Localization.gd"):
+			_loc_script = load("res://Scripts/Gameplay/Localization.gd")
+	if _loc_script != null:
+		return str(_loc_script.call("t", en, ar))
+	return en
+
+func _mfield(m: Dictionary, key: String) -> String:
+	var en: Dictionary = MISSION_EN.get(str(m.get("id", "")), {})
+	return _t(str(en.get(key, m.get(key + "_ar", ""))), str(m.get(key + "_ar", "")))
+
 var map_system: Node3D = null
 var story: Node3D = null # Program 6 Phase 9 campaign layer
 
@@ -190,9 +244,12 @@ func mission_states() -> Array:
 			state = "done"
 		elif not is_unlocked(id):
 			state = "locked"
-		out.append({"id": id, "name_ar": m["name_ar"], "pos": m["pos"],
-			"color": m["color"], "state": state, "giver_ar": m["giver_ar"],
-			"difficulty_ar": m["difficulty_ar"], "reward": m["reward"]})
+		out.append({"id": id, "name": _mfield(m, "name"), "name_ar": m["name_ar"],
+			"pos": m["pos"], "color": m["color"], "state": state,
+			"giver": _mfield(m, "giver"), "giver_ar": m["giver_ar"],
+			"difficulty": _mfield(m, "difficulty"),
+			"difficulty_ar": m["difficulty_ar"], "reward": m["reward"],
+			"bonus_max": m["bonus_max"]})
 	return out
 
 func objective_target() -> Vector3:
@@ -243,7 +300,7 @@ func _refresh_markers() -> void:
 		mat.albedo_color = Color(col.r, col.g, col.b, 0.9)
 		mat.emission = col
 		var label: Label3D = e["label"]
-		label.text = "★ %s%s" % [str(m["giver_ar"]), suffix]
+		label.text = "★ %s%s" % [_mfield(m, "giver"), suffix]
 		label.modulate = col
 
 func _build_start_marker(m: Dictionary) -> void:
@@ -270,7 +327,7 @@ func _build_start_marker(m: Dictionary) -> void:
 	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.add_child(ring)
 	var label := Label3D.new()
-	label.text = "★ %s" % str(m["giver_ar"])
+	label.text = "★ %s" % _mfield(m, "giver")
 	label.position = Vector3(0, 3.1, 0)
 	label.font_size = 64
 	label.pixel_size = 0.0072
@@ -301,17 +358,18 @@ func _build_briefing_panel() -> void:
 	layer.add_child(_brief_panel)
 	_brief_lbl = Label.new()
 	_brief_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_brief_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_brief_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_brief_lbl.add_theme_font_size_override("font_size", 19)
 	_brief_lbl.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0))
 	_brief_panel.add_child(_brief_lbl)
 
 func _show_briefing(m: Dictionary) -> void:
 	_briefing_id = str(m["id"])
-	_brief_lbl.text = "%s — %s\n%s\n\nالهدف: %s\n%s\nالمكافأة: %d CR + مكافأة أداء لحد %d CR   •   الصعوبة: %s\n\n[G] ابدأ الشغل        [B] مش دلوقتي" % [
-		str(m["name_ar"]), str(m["giver_ar"]), str(m["brief_ar"]),
-		str(m["objective_ar"]), str(m["fail_ar"]), int(m["reward"]),
-		int(m["bonus_max"]), str(m["difficulty_ar"])]
+	_brief_lbl.text = _t("%s — %s\n%s\n\nOBJECTIVE: %s\n%s\nREWARD: %d CR + performance bonus up to %d CR   •   %s\n\n[G] Start job        [B] Not now",
+		"%s — %s\n%s\n\nالهدف: %s\n%s\nالمكافأة: %d CR + مكافأة أداء لحد %d CR   •   الصعوبة: %s\n\n[G] ابدأ الشغل        [B] مش دلوقتي") % [
+		_mfield(m, "name"), _mfield(m, "giver"), _mfield(m, "brief"),
+		_mfield(m, "objective"), _mfield(m, "fail"), int(m["reward"]),
+		int(m["bonus_max"]), _mfield(m, "difficulty")]
 	_brief_panel.visible = true
 	_d.call("audio_call", ["play_ui"], {1: ["click"]})
 
@@ -321,12 +379,14 @@ func _hide_briefing() -> void:
 		_brief_panel.visible = false
 
 func _build_beacon() -> void:
+	# Program 7: tall vertical light beam (visible across the district,
+	# like the reference) + ground ring + floating distance readout.
 	_beacon = MeshInstance3D.new()
 	_beacon.name = "GameplayMissionBeacon"
 	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.9
-	cyl.bottom_radius = 1.7
-	cyl.height = 16.0
+	cyl.top_radius = 0.55
+	cyl.bottom_radius = 1.55
+	cyl.height = 44.0
 	cyl.radial_segments = 18
 	_beacon_mat = StandardMaterial3D.new()
 	_beacon_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -339,10 +399,49 @@ func _build_beacon() -> void:
 	_beacon.visible = false
 	add_child(_beacon)
 	_set_beacon_color(Color(1.0, 0.80, 0.20))
+	_beacon_ring = MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 1.85
+	tm.outer_radius = 2.15
+	tm.rings = 36
+	tm.ring_segments = 6
+	_beacon_ring.mesh = tm
+	_beacon_ring.material_override = _beacon_mat
+	_beacon_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_beacon_ring.visible = false
+	add_child(_beacon_ring)
+	_beacon_label = Label3D.new()
+	_beacon_label.font_size = 96
+	_beacon_label.pixel_size = 0.010
+	_beacon_label.modulate = Color(1.0, 0.88, 0.40)
+	_beacon_label.outline_size = 16
+	_beacon_label.outline_modulate = Color(0, 0, 0, 0.9)
+	_beacon_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_beacon_label.no_depth_test = true
+	_beacon_label.visible = false
+	add_child(_beacon_label)
+	# GPS route: pooled glowing dashes along a Manhattan route.
+	var dash_mat := StandardMaterial3D.new()
+	dash_mat.albedo_color = Color(0.25, 0.85, 1.0, 0.55)
+	dash_mat.emission_enabled = true
+	dash_mat.emission = Color(0.25, 0.85, 1.0)
+	dash_mat.emission_energy_multiplier = 1.6
+	dash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	dash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var dash_mesh := BoxMesh.new()
+	dash_mesh.size = Vector3(0.34, 0.06, 1.5)
+	for i in range(30):
+		var d := MeshInstance3D.new()
+		d.mesh = dash_mesh
+		d.material_override = dash_mat
+		d.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		d.visible = false
+		add_child(d)
+		_route_dashes.append(d)
 
 func _set_beacon_color(c: Color) -> void:
 	if _beacon_mat:
-		_beacon_mat.albedo_color = Color(c.r, c.g, c.b, 0.30)
+		_beacon_mat.albedo_color = Color(c.r, c.g, c.b, 0.22)
 		_beacon_mat.emission = c
 
 # ------------------------------------------------------------ dialogue
@@ -535,12 +634,17 @@ func prompt_text() -> String:
 		return ""
 	if not is_unlocked(str(m["id"])):
 		var idx := _mission_index(str(m["id"]))
-		return "🔒 %s مش هيشتغل معاك لسه — خلّص «%s» الأول" % [
-			str(m["giver_ar"]), str(MISSIONS[idx - 1]["name_ar"])]
+		return _t("🔒 %s won't work with you yet — finish \"%s\" first",
+			"🔒 %s مش هيشتغل معاك لسه — خلّص «%s» الأول") % [
+			_mfield(m, "giver"), _mfield(MISSIONS[idx - 1], "name")]
+	if str(m["id"]) == _last_failed_id:
+		return _t("[G] Retry: %s — %s", "[G] حاول تاني: %s — %s") % [
+			_mfield(m, "name"), _mfield(m, "giver")]
 	if _completed_ids.has(str(m["id"])):
-		return "[G] كلّم %s — «%s» (تتعاد)" % [str(m["giver_ar"]), str(m["name_ar"])]
-	return "[G] كلّم %s — %s (%s)" % [str(m["giver_ar"]),
-		str(m["name_ar"]), str(m["difficulty_ar"])]
+		return _t("[G] Talk to %s — \"%s\" (replay)", "[G] كلّم %s — «%s» (تتعاد)") % [
+			_mfield(m, "giver"), _mfield(m, "name")]
+	return _t("[G] Talk to %s — %s (%s)", "[G] كلّم %s — %s (%s)") % [
+		_mfield(m, "giver"), _mfield(m, "name"), _mfield(m, "difficulty")]
 
 func try_interact() -> bool:
 	if story != null and bool(story.call("try_interact")):
@@ -555,6 +659,8 @@ func try_interact() -> bool:
 	var m := _nearest_start()
 	if m.is_empty():
 		return false
+	if str(m["id"]) == _last_failed_id and is_unlocked(str(m["id"])):
+		return retry_mission()
 	if not is_unlocked(str(m["id"])):
 		_d.call("feedback", prompt_text())
 		return true
@@ -569,13 +675,15 @@ func _unhandled_input(event: InputEvent) -> void:
 # ------------------------------------------------------------ lifecycle
 func start_mission(id: String, force: bool = false) -> bool:
 	if is_active():
-		_d.call("feedback", "خلّص الشغل اللي في إيدك الأول أو اضغط [B] للإلغاء")
+		_d.call("feedback", _t("Finish the job in hand first, or press [B] to abandon it",
+			"خلّص الشغل اللي في إيدك الأول أو اضغط [B] للإلغاء"))
 		return false
 	if not force and not is_unlocked(id):
 		var idx := _mission_index(id)
 		if idx > 0:
-			_d.call("feedback", "🔒 لسه بدري على الشغل ده — خلّص «%s» الأول" %
-				str(MISSIONS[idx - 1]["name_ar"]))
+			_d.call("feedback", _t("🔒 Too early for this job — finish \"%s\" first",
+				"🔒 لسه بدري على الشغل ده — خلّص «%s» الأول") %
+				_mfield(MISSIONS[idx - 1], "name"))
 		return false
 	_hide_briefing()
 	var m := _mission(id)
@@ -598,6 +706,7 @@ func start_mission(id: String, force: bool = false) -> bool:
 		"chase": _setup_chase()
 		"escort": _setup_escort()
 		"gang": _setup_gang()
+	_last_failed_id = "" if _last_failed_id == id else _last_failed_id
 	_refresh_objective()
 	return true
 
@@ -681,6 +790,7 @@ func _complete(closing_speaker: String, closing_line: String) -> void:
 	var bonus := _bonus()
 	var name_ar := str(_active.get("name_ar", ""))
 	var done_id := active_id()
+	var done_name := _mfield(_active, "name")
 	_completed_ids[done_id] = true
 	completed = _completed_ids.size()
 	last_result = "complete:" + done_id
@@ -689,26 +799,97 @@ func _complete(closing_speaker: String, closing_line: String) -> void:
 	save_progress()
 	if closing_line != "":
 		_say(closing_speaker, closing_line)
-	_toast("اكتملت مهمة %s! الأجر %d CR + مكافأة أداء %d CR" % [name_ar, base, bonus])
+	_last_reward = {"id": done_id, "name": done_name, "base": base,
+		"bonus": bonus, "total": base + bonus, "show": true}
+	_toast(_t("MISSION PASSED — %s!  +%d CR (pay %d + bonus %d)",
+		"اكتملت مهمة %s! الأجر %d CR + مكافأة أداء %d CR") % [done_name, base + bonus, base, bonus]
+		if _t("en", "ar") == "en" else
+		"اكتملت مهمة %s! الأجر %d CR + مكافأة أداء %d CR" % [name_ar, base, bonus])
+	_show_reward_banner()
 	var idx := _mission_index(done_id)
 	if idx >= 0 and idx + 1 < MISSIONS.size():
 		var nxt: Dictionary = MISSIONS[idx + 1]
-		_toast("🔓 شغل جديد عند %s: «%s» — مكانه على الخريطة [M]" % [
-			str(nxt["giver_ar"]), str(nxt["name_ar"])])
+		_toast(_t("🔓 New job with %s: \"%s\" — marked on the map [M]",
+			"🔓 شغل جديد عند %s: «%s» — مكانه على الخريطة [M]") % [
+			_mfield(nxt, "giver"), _mfield(nxt, "name")])
 	elif idx == MISSIONS.size() - 1:
-		_toast("🏆 خلّصت كل الشغل! تبقّى جمع الأهداف الذهبية في المدينة")
+		_toast(_t("🏆 All jobs done! The city's golden collectibles remain",
+			"🏆 خلّصت كل الشغل! تبقّى جمع الأهداف الذهبية في المدينة"))
 	_d.call("add_cash", base + bonus) # no toast: the queue owns the slot
 	_d.call("snd_stinger", "mission_complete")
 	_d.call("_log", "mission complete %s base=%d bonus=%d" % [done_id, base, bonus])
 
 func _fail(msg_ar: String) -> void:
 	var name_ar := str(_active.get("name_ar", ""))
+	var fail_id := active_id()
+	var fail_name := _mfield(_active, "name")
 	failed += 1
-	last_result = "fail:" + active_id()
+	last_result = "fail:" + fail_id
+	_last_failed_id = fail_id
+	_last_fail_reason = msg_ar
 	_cleanup()
-	_toast("فشلت مهمة %s: %s" % [name_ar, msg_ar])
+	_toast((_t("MISSION FAILED — %s. Return to the giver and press [G] to retry.",
+		"فشلت مهمة %s: %s — ارجع لصاحب الشغل واضغط [G] للمحاولة تاني") % fail_name)
+		if _t("en", "ar") == "en" else
+		"فشلت مهمة %s: %s — ارجع لصاحب الشغل واضغط [G] للمحاولة تاني" % [name_ar, msg_ar])
 	_d.call("snd_stinger", "mission_fail")
 	_d.call("_log", "mission fail %s: %s" % [name_ar, msg_ar])
+
+## Program 7 guidance APIs for HUD/map agents.
+func retry_id() -> String:
+	return _last_failed_id
+
+func retry_mission() -> bool:
+	if _last_failed_id == "" or is_active():
+		return false
+	var id := _last_failed_id
+	_last_failed_id = ""
+	return start_mission(id, true)
+
+func last_reward_banner() -> Dictionary:
+	return _last_reward.duplicate()
+
+func _show_reward_banner() -> void:
+	var banners := get_tree().get_first_node_in_group("promo_banners")
+	if banners != null and banners.has_method("show_banner"):
+		banners.call("show_banner",
+			_t("MISSION PASSED", "اكتملت المهمة"),
+			"%s  +%d CR" % [str(_last_reward.get("name", "")),
+				int(_last_reward.get("total", 0))],
+			"mission_complete", 4.0)
+
+func _direction_arrow(target: Vector3) -> String:
+	var pp: Vector3 = _d.call("player_pos")
+	var to := target - pp
+	to.y = 0.0
+	if to.length() < 2.0:
+		return "◎"
+	var fwd: Vector3 = _d.call("hero_forward")
+	var ang := rad_to_deg(fwd.signed_angle_to(to.normalized(), Vector3.UP))
+	var arrows := ["↑", "↗", "→", "↘", "↓", "↙", "←", "↖"]
+	return arrows[((int(round(-ang / 45.0)) % 8) + 8) % 8]
+
+func gps_route_points() -> Array:
+	if not is_active():
+		return []
+	var pp: Vector3 = _d.call("player_pos")
+	var target := _objective_target()
+	# Manhattan route: run north/south first, then east/west (city grid).
+	return [pp, Vector3(pp.x, pp.y, target.z), target]
+
+func mission_banner() -> Dictionary:
+	if not is_active():
+		return {"show": false}
+	var target := _objective_target()
+	var pp: Vector3 = _d.call("player_pos")
+	var dist := int(Vector2(pp.x - target.x, pp.z - target.z).length())
+	return {"show": true, "id": active_id(),
+		"title": _mfield(_active, "name").to_upper(),
+		"desc": _objective_text(), "target": target,
+		"distance": dist, "direction": _direction_arrow(target),
+		"timer": _timer, "stage": _stage, "step": _step,
+		"reward": int(_active.get("reward", 0)),
+		"giver": _mfield(_active, "giver")}
 
 func _cleanup() -> void:
 	for a in _attackers:
@@ -729,6 +910,10 @@ func _cleanup() -> void:
 	_stage = 0
 	_step = 0
 	_beacon.visible = false
+	if _beacon_ring: _beacon_ring.visible = false
+	if _beacon_label: _beacon_label.visible = false
+	for d in _route_dashes:
+		(d as MeshInstance3D).visible = false
 	_d.call("set_objective", "")
 
 # ------------------------------------------------------------ setups
@@ -831,32 +1016,32 @@ func _objective_text() -> String:
 	var player_pos: Vector3 = _d.call("player_pos")
 	var dist := int(Vector2(player_pos.x - target.x, player_pos.z - target.z).length())
 	var secs := int(ceil(_timer))
+	var arrow := _direction_arrow(target)
 	match active_id():
 		"delivery":
 			match _stage:
-				0: return "روح لسامح عند الناصية الشمالية الغربية واستلم الطرد (%dم) — %dث" % [dist, secs]
-				1: return "سلّم الطرد لأم كريم جنوباً (%dم) — حالة الطرد %d%% — %dث" % [dist, int(_condition), secs]
-				_: return "ارجع بالإيصال للحاج محمود (%dم) — %dث" % [dist, secs]
+				0: return _t("%s Go to Samih at the north-west corner and collect the crate (%d m) — %d s", "روح لسامح عند الناصية الشمالية الغربية واستلم الطرد (%dم) — %dث") % [arrow, dist, secs] if _t("en", "ar") == "en" else "روح لسامح عند الناصية الشمالية الغربية واستلم الطرد (%dم) — %dث" % [dist, secs]
+				1: return _t("%s Deliver the crate to Um Karim in the south (%d m) — crate condition %d%% — %d s", "سلّم الطرد لأم كريم جنوباً (%dم) — حالة الطرد %d%% — %dث") % [arrow, dist, int(_condition), secs] if _t("en", "ar") == "en" else "سلّم الطرد لأم كريم جنوباً (%dم) — حالة الطرد %d%% — %dث" % [dist, int(_condition), secs]
+				_: return _t("%s Return the receipt to Haj Mahmoud (%d m) — %d s", "ارجع بالإيصال للحاج محمود (%dم) — %dث") % [arrow, dist, secs] if _t("en", "ar") == "en" else "ارجع بالإيصال للحاج محمود (%dم) — %dث" % [dist, secs]
 		"race":
 			if _stage == 0:
-				return "هات عربية وارجع لخط البداية عند كريم (%dم) — %dث" % [dist, secs]
-			return "بوابة %d/5 (%dم) — حالة العربية %d%% — %dث" % [
-				_step + 1, dist, int(_condition), secs]
+				return _t("%s Get a car and return to the start line at Karim (%d m) — %d s", "هات عربية وارجع لخط البداية عند كريم (%dم) — %dث") % [arrow, dist, secs] if _t("en", "ar") == "en" else "هات عربية وارجع لخط البداية عند كريم (%dم) — %dث" % [dist, secs]
+			return _t("%s Checkpoint %d/5 (%d m) — car condition %d%% — %d s", "بوابة %d/5 (%dم) — حالة العربية %d%% — %dث") % [arrow, _step + 1, dist, int(_condition), secs] if _t("en", "ar") == "en" else "بوابة %d/5 (%dم) — حالة العربية %d%% — %dث" % [_step + 1, dist, int(_condition), secs]
 		"chase":
 			match _stage:
-				0: return "الحق اللص واطرحه قبل مخبأه (%dم) — %dث" % [dist, secs]
-				1: return "خد شنطة الفلوس من الأرض (%dم)" % dist
-				_: return "ارجع بالشنطة لعم رضا عند الكشك (%dم)" % dist
+				0: return _t("%s Chase the thief and take him down before his hideout (%d m) — %d s", "الحق اللص واطرحه قبل مخبأه (%dم) — %dث") % [arrow, dist, secs] if _t("en", "ar") == "en" else "الحق اللص واطرحه قبل مخبأه (%dم) — %dث" % [dist, secs]
+				1: return _t("%s Pick up the money bag (%d m)", "خد شنطة الفلوس من الأرض (%dم)") % [arrow, dist] if _t("en", "ar") == "en" else "خد شنطة الفلوس من الأرض (%dم)" % dist
+				_: return _t("%s Return the bag to Uncle Reda at the kiosk (%d m)", "ارجع بالشنطة لعم رضا عند الكشك (%dم)") % [arrow, dist] if _t("en", "ar") == "en" else "ارجع بالشنطة لعم رضا عند الكشك (%dم)" % dist
 		"escort":
 			var vip = _actors.get("vip")
 			var hp := int(vip.get("hp")) if is_instance_valid(vip) else 0
-			return "وصّل عم صابر للمحامي جنوباً (%dم) — صحته %d — خليك جنبه" % [dist, hp]
+			return _t("%s Escort Uncle Sabir to the lawyer in the south (%d m) — his health %d — stay close", "وصّل عم صابر للمحامي جنوباً (%dم) — صحته %d — خليك جنبه") % [arrow, dist, hp] if _t("en", "ar") == "en" else "وصّل عم صابر للمحامي جنوباً (%dم) — صحته %d — خليك جنبه" % [dist, hp]
 		"gang":
 			match _stage:
-				0: return "روح لحي العصابة البنفسجية غرباً (%dم)" % dist
-				1: return "أسقط حراس العصابة (%d/3) — الشنطة في قلب الحي (%dم)" % [_step, dist]
-				2: return "خد شنطة الفلوس من قلب الحي (%dم)" % dist
-				_: return "اهرب وارجع بالشنطة لأبو سامي (%dم) — الشرطة وراك، %dث" % [dist, secs]
+				0: return _t("%s Go to the purple gang's turf in the west (%d m)", "روح لحي العصابة البنفسجية غرباً (%dم)") % [arrow, dist] if _t("en", "ar") == "en" else "روح لحي العصابة البنفسجية غرباً (%dم)" % dist
+				1: return _t("%s Drop the gang guards (%d/3) — the bag is in the heart of the turf (%d m)", "أسقط حراس العصابة (%d/3) — الشنطة في قلب الحي (%dم)") % [arrow, _step, dist] if _t("en", "ar") == "en" else "أسقط حراس العصابة (%d/3) — الشنطة في قلب الحي (%dم)" % [_step, dist]
+				2: return _t("%s Take the money bag from the heart of the turf (%d m)", "خد شنطة الفلوس من قلب الحي (%dم)") % [arrow, dist] if _t("en", "ar") == "en" else "خد شنطة الفلوس من قلب الحي (%dم)" % dist
+				_: return _t("%s Escape and return the bag to Abu Sami (%d m) — police on you, %d s", "اهرب وارجع بالشنطة لأبو سامي (%dم) — الشرطة وراك، %dث") % [arrow, dist, secs] if _t("en", "ar") == "en" else "اهرب وارجع بالشنطة لأبو سامي (%dم) — الشرطة وراك، %dث" % [dist, secs]
 	return ""
 
 func _refresh_objective() -> void:
@@ -864,8 +1049,18 @@ func _refresh_objective() -> void:
 		return
 	_d.call("set_objective", _objective_text())
 	var target := _objective_target()
-	_beacon.global_position = target + Vector3(0, 7.0, 0)
+	_beacon.global_position = target + Vector3(0, 21.0, 0)
 	_beacon.visible = true
+	if _beacon_ring:
+		_beacon_ring.global_position = target + Vector3(0, 0.18, 0)
+		_beacon_ring.visible = true
+	if _beacon_label:
+		var pp: Vector3 = _d.call("player_pos")
+		var dist := int(Vector2(pp.x - target.x, pp.z - target.z).length())
+		_beacon_label.text = "%s %d m" % [_direction_arrow(target), dist]
+		_beacon_label.global_position = target + Vector3(0, 5.2, 0)
+		_beacon_label.visible = dist > 4
+	_update_route_dashes(target)
 	# Gold = go/do, red = danger/escape, green = bring it back.
 	var returning := (active_id() == "delivery" and _stage == 2) \
 		or (active_id() == "chase" and _stage == 2)
@@ -873,6 +1068,35 @@ func _refresh_objective() -> void:
 		or (active_id() == "gang" and _stage == 3)
 	_set_beacon_color(Color(0.40, 0.95, 0.45) if returning else
 		(Color(1.0, 0.35, 0.25) if danger else Color(1.0, 0.80, 0.20)))
+
+func _update_route_dashes(target: Vector3) -> void:
+	var pts := gps_route_points()
+	if pts.size() < 3:
+		return
+	var idx := 0
+	for seg in range(2):
+		var a: Vector3 = pts[seg]
+		var b: Vector3 = pts[seg + 1]
+		var length := Vector2(b.x - a.x, b.z - a.z).length()
+		var steps := int(length / 7.0)
+		for i in range(steps):
+			if idx >= _route_dashes.size():
+				break
+			var t := (float(i) + 0.5) / maxf(float(steps), 1.0)
+			var pos := a.lerp(b, t)
+			var d := _route_dashes[idx] as MeshInstance3D
+			idx += 1
+			# Only draw the near route (readable, cheap, no clutter far away).
+			var pp: Vector3 = _d.call("player_pos")
+			if Vector2(pos.x - pp.x, pos.z - pp.z).length() > 130.0:
+				d.visible = false
+				continue
+			d.global_position = Vector3(pos.x, 0.32, pos.z)
+			d.rotation.y = atan2(b.x - a.x, b.z - a.z)
+			d.visible = true
+	while idx < _route_dashes.size():
+		(_route_dashes[idx] as MeshInstance3D).visible = false
+		idx += 1
 
 # ------------------------------------------------------------ condition
 ## Hard impacts wreck the package / the race car. Read-only on the
@@ -955,6 +1179,11 @@ func _process(delta: float) -> void:
 			_fail("انتهى الوقت")
 			return
 	_beacon.rotate_y(delta * 1.6)
+	_pulse_t += delta
+	var pulse := 1.0 + sin(_pulse_t * 3.2) * 0.10
+	_beacon.scale = Vector3(pulse, 1.0, pulse)
+	if _beacon_ring:
+		_beacon_ring.scale = Vector3.ONE * (1.0 + sin(_pulse_t * 3.2) * 0.07)
 	_hud_t -= delta
 	if _hud_t <= 0.0:
 		_hud_t = 0.2
