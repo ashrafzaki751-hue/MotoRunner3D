@@ -3,19 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dev2x4gfkh3sg"
-path="res://.godot/imported/variation-a.png-2f9e6e1fc4f8c4e36e07d2eca57f30ef.ctex"
+path.s3tc="res://.godot/imported/variation-a.png-2f9e6e1fc4f8c4e36e07d2eca57f30ef.s3tc.ctex"
+path.etc2="res://.godot/imported/variation-a.png-2f9e6e1fc4f8c4e36e07d2eca57f30ef.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://Assets/City/Textures/variation-a.png"
-dest_files=["res://.godot/imported/variation-a.png-2f9e6e1fc4f8c4e36e07d2eca57f30ef.ctex"]
+dest_files=["res://.godot/imported/variation-a.png-2f9e6e1fc4f8c4e36e07d2eca57f30ef.s3tc.ctex", "res://.godot/imported/variation-a.png-2f9e6e1fc4f8c4e36e07d2eca57f30ef.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -23,7 +25,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""
