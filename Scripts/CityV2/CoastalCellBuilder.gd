@@ -84,6 +84,9 @@ func _init_coastal_materials() -> void:
 	_boardwalk_mat.uv1_scale = Vector3(6.0, 2.0, 1.0)
 
 	_umbrella_mat = StandardMaterial3D.new()
+	# Item 6: vertex colours tint promenade flower carpets in the
+	# umbrella batch; umbrellas themselves stay white-tinted red.
+	_umbrella_mat.vertex_color_use_as_albedo = true
 	_umbrella_mat.albedo_color = Color(0.86, 0.30, 0.22)
 	_umbrella_mat.roughness = 0.72
 	_umbrella_mat.metallic_specular = 0.15
@@ -502,6 +505,20 @@ func _build_reachable_beach_cell(cell: CityGridData.CellData, world_center: Vect
 	return root
 
 ## Adds a continuous boardwalk + sloped beach + palms on North (gz == 0) & East (gx == 19) coastal road cells.
+
+## Item 6: promenade flower planter — wooden box (wood batch), green
+## foliage carpet + tinted flower quads (umbrella batch, vertex colour).
+func _p6_promenade_flowers(cell: CityGridData.CellData, st_wd: SurfaceTool, st_umb: SurfaceTool, center: Vector3, size: Vector2) -> void:
+	_add_box_xf(st_wd, Transform3D.IDENTITY, center + Vector3(0.0, 0.22, 0.0), Vector3(size.x, 0.44, size.y))
+	_p6_tint_quad(st_umb, center + Vector3(0.0, 0.47, 0.0), size.x - 0.2, size.y - 0.2, 0.0, Color(0.25, 1.15, 0.35))
+	for d in range(14):
+		var hx := _p5_hash01(cell.gx, cell.gz, d + int(center.x + center.z), 731)
+		var hz := _p5_hash01(cell.gx, cell.gz, d + int(center.x + center.z), 732)
+		var p := center + Vector3((hx - 0.5) * (size.x - 0.35), 0.54 + hx * 0.08, (hz - 0.5) * (size.y - 0.35))
+		var col: Color = _P6_FLOWERS[int(hz * 5.0) % 5]
+		# Umbrella albedo is red; divide it out so tints read true.
+		_p6_tint_quad(st_umb, p, 0.38, 0.38, hx * 90.0, Color(col.r / 0.86, col.g / 0.30, col.b / 0.22))
+
 func _add_coastal_promenade_strip(root: Node3D, cell: CityGridData.CellData) -> void:
 	# Clear any inland grass pads (y=0.12), villa meshes/colliders on seaward half,
 	# and cell-origin wall AC/balcony batches whose seaward buildings were removed.
@@ -531,6 +548,9 @@ func _add_coastal_promenade_strip(root: Node3D, cell: CityGridData.CellData) -> 
 	var st_bark := _begin_st()
 	var st_palm := _begin_st()
 	var st_umb := _begin_st()
+	# Item 6: prime vertex-colour format for flower/railing tints.
+	st_m.set_color(Color.WHITE)
+	st_umb.set_color(Color.WHITE)
 
 	if cell.gz == 0:
 		# North coastal road edge (z = -9 to -21 boardwalk, z = -21 to -50 sloped sandy beach)
@@ -564,6 +584,13 @@ func _add_coastal_promenade_strip(root: Node3D, cell: CityGridData.CellData) -> 
 			# Pair of wooden beach loungers beside each umbrella
 			_add_box_xf(st_wd, Transform3D.IDENTITY, Vector3(ux - 1.1, 0.20, -30.5), Vector3(0.75, 0.22, 1.9))
 			_add_box_xf(st_wd, Transform3D.IDENTITY, Vector3(ux + 1.1, 0.20, -30.5), Vector3(0.75, 0.22, 1.9))
+		# Item 6: flower planters flanking the pergola (clear of the
+		# benches at x=+-14 and palm planters at x=+-20) + iron railing
+		# segments along the seaward boardwalk edge, gap at the walkway.
+		for fx in [-7.5, 7.5]:
+			_p6_promenade_flowers(cell, st_wd, st_umb, Vector3(fx, 0.28, -13.8), Vector2(3.4, 1.3))
+		_p6_railing(st_m, Vector3(-7.0, 0.28, -20.3), 90.0, 6.0)
+		_p6_railing(st_m, Vector3(7.0, 0.28, -20.3), 90.0, 6.0)
 		# Wooden beach access walkway from boardwalk onto sand
 		_add_textured_box_xf(st_bw, Transform3D.IDENTITY, Vector3(0.0, 0.12, -25.0), Vector3(3.2, 0.14, 10.0))
 		# Coastal promenade shade pergola every 2nd North coast cell
@@ -599,6 +626,11 @@ func _add_coastal_promenade_strip(root: Node3D, cell: CityGridData.CellData) -> 
 			_add_box_xf(st_wd, Transform3D.IDENTITY, Vector3(13.8, 0.50, pz), Vector3(2.6, 0.44, 2.6))
 			_append_palm_tree(st_bark, st_palm, Vector3(13.8, 0.66, pz), 1.0)
 
+		# Item 6: east mirror of the north flower planters + railing.
+		for fz in [-7.5, 7.5]:
+			_p6_promenade_flowers(cell, st_wd, st_umb, Vector3(13.8, 0.28, fz), Vector2(1.3, 3.4))
+		_p6_railing(st_m, Vector3(20.3, 0.28, -7.0), 0.0, 6.0)
+		_p6_railing(st_m, Vector3(20.3, 0.28, 7.0), 0.0, 6.0)
 		_add_oriented_col(root, Vector3(15.0, -0.20, 0.0), 0.0, Vector3(12.0, 0.96, 100.0), "PromenadeColE")
 		_add_oriented_col(root, Vector3(35.5, -0.32, 0.0), 0.0, Vector3(29.0, 0.80, 100.0), "BeachColE")
 		_add_oriented_col(root, Vector3(49.0, 0.80, 0.0), 0.0, Vector3(2.0, 2.6, 100.0), "DeepWaterEdgeE")

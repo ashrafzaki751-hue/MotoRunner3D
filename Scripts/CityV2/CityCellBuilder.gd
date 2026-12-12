@@ -333,6 +333,10 @@ func _init_materials() -> void:
 	_signage_mat.emission_energy_multiplier = 1.1
 
 	_metal_mat = StandardMaterial3D.new()
+	# Item 6: vertex colours tint dressing in the shared metal batch
+	# (wet road patches, green railings/bins). Uncoloured geometry is
+	# white by default, so existing furniture renders unchanged.
+	_metal_mat.vertex_color_use_as_albedo = true
 	_metal_mat.albedo_color = Color(0.16, 0.18, 0.20)
 	_metal_mat.metallic = 0.72
 	_metal_mat.roughness = 0.36
@@ -346,6 +350,9 @@ func _init_materials() -> void:
 	_yellow_line_mat.roughness = 0.65
 
 	_white_line_mat = StandardMaterial3D.new()
+	# Item 6: vertex colours tint flower carpets / plaza paving /
+	# banners in the shared white batch; markings stay white.
+	_white_line_mat.vertex_color_use_as_albedo = true
 	_white_line_mat.albedo_color = Color(0.90, 0.92, 0.94)
 	_white_line_mat.roughness = 0.65
 
@@ -634,7 +641,11 @@ func step_cell_build(job: Dictionary) -> bool:
 			# 3. Per-Cell Batched SurfaceTools (1 ArrayMesh per shared material!)
 			var st_yellow := _begin_st()
 			var st_white := _begin_st()
+			# Item 6: prime vertex-colour format (see foliage note below)
+			# so dressing tints later in the build are not dropped.
+			st_white.set_color(Color.WHITE)
 			var st_metal := _begin_st()
+			st_metal.set_color(Color.WHITE)
 			var st_concrete := _begin_st()
 			var st_tunnel := _begin_st()
 			var st_led := _begin_st()
@@ -766,6 +777,10 @@ func step_cell_build(job: Dictionary) -> bool:
 					_populate_highway_corridor(root, cell, st_concrete, st_metal, st_led, st_bark, st_leaf)
 				CityGridData.District.SUBURBS_COASTAL:
 					_populate_suburbs_coastal_quadrants(root, cell, grid_data, quad_centers, st_metal, st_concrete, st_led, st_bark, st_leaf, st_palm, st_wood, st_storefront, st_awning, st_roof_equip, st_balcony_glass, st_wall_ac)
+			# Item 6 (city realism): flower beds, hedges, railings, bins,
+			# banners, plaza paving, wet/tar road patches — all appended
+			# to the EXISTING per-cell batches (0 new draw calls/textures).
+			_p6_city_dressing(cell, st_metal, st_white, st_leaf)
 
 		2:
 			var root: Node3D = job["root"]
@@ -2721,8 +2736,10 @@ func _populate_suburbs_coastal_quadrants(root: Node3D, cell: CityGridData.CellDa
 
 func _append_shrub_tuft(st_leaf: SurfaceTool, pos: Vector3, sc: float) -> void:
 	var seed_rot := fmod(absf(pos.x * 19.1 + pos.z * 11.7), 180.0)
-	for k in range(4):
-		var ang := seed_rot + float(k) * 45.0
+	# Item 6 trim: 3 cards at 60-degree steps (was 4 at 45) — same
+	# silhouette, offsets flower-bed/hedge geometry.
+	for k in range(3):
+		var ang := seed_rot + float(k) * 60.0
 		_add_textured_quad_xf(st_leaf, Transform3D(Basis(Vector3.UP, deg_to_rad(ang)), pos + Vector3(0.0, 0.50 * sc, 0.0)), 1.45 * sc, 1.05 * sc)
 
 func _append_broadleaf_tree(st_c: SurfaceTool, st_bark: SurfaceTool, st_leaf: SurfaceTool, pos: Vector3, sc: float, with_planter: bool, species: int = 0) -> void:
@@ -2739,9 +2756,10 @@ func _append_broadleaf_tree(st_c: SurfaceTool, st_bark: SurfaceTool, st_leaf: Su
 		var br_basis := Basis(Vector3.UP, deg_to_rad(b_rot)) * Basis(Vector3.FORWARD, deg_to_rad(28.0 * br))
 		var br_xf := Transform3D(br_basis, pos + Vector3(0.0, 2.5 * sc, 0.0))
 		_add_box_xf(st_bark, br_xf, Vector3(0.0, 0.75 * sc, 0.0), Vector3(0.14 * sc, 1.5 * sc, 0.14 * sc))
-	# 9 crossed vertical organic alpha-cutout foliage cards with varied heights & widths
-	for k in range(9):
-		var ang := b_rot + float(k) * 20.0
+	# 8 crossed vertical organic alpha-cutout foliage cards with varied heights & widths
+	# (Item 6 trim from 9 cards; offsets the new street dressing.)
+	for k in range(8):
+		var ang := b_rot + float(k) * 22.5
 		var y_off := (3.2 + float(k % 3) * 0.55) * sc
 		var w := (4.1 - float(k % 2) * 0.65) * sc
 		var h := (3.7 - float(k % 2) * 0.45) * sc
@@ -2796,13 +2814,13 @@ func _append_tree_species(st_c: SurfaceTool, st_bark: SurfaceTool, st_leaf: Surf
 		1: # Round canopy
 			tint = Color(0.94, 1.07, 0.88)
 			_add_tapered_cylinder(st_bark, pos, 0.26 * sc, 0.14 * sc, 2.7 * sc, 6)
-			for bi in range(3):
-				var br_basis := Basis(Vector3.UP, deg_to_rad(rot + float(bi) * 120.0)) * Basis(Vector3.FORWARD, deg_to_rad(32.0))
+			for bi in range(2):
+				var br_basis := Basis(Vector3.UP, deg_to_rad(rot + float(bi) * 150.0)) * Basis(Vector3.FORWARD, deg_to_rad(32.0))
 				var br_xf := Transform3D(br_basis, pos + Vector3(0.0, 2.0 * sc, 0.0))
 				_add_box_xf(st_bark, br_xf, Vector3(0.0, 0.65 * sc, 0.0), Vector3(0.13 * sc, 1.3 * sc, 0.13 * sc))
 			st_leaf.set_color(tint * bright)
-			for k in range(10):
-				var ang := rot + float(k) * 36.0
+			for k in range(9):
+				var ang := rot + float(k) * 40.0
 				var upper := k >= 5
 				var y_off := (4.15 if upper else 3.05) * sc
 				var w := (3.4 if upper else 4.3) * sc
@@ -2817,21 +2835,21 @@ func _append_tree_species(st_c: SurfaceTool, st_bark: SurfaceTool, st_leaf: Surf
 				var br_xf2 := Transform3D(br_basis2, pos + Vector3(0.0, 3.4 * sc, 0.0))
 				_add_box_xf(st_bark, br_xf2, Vector3(0.0, 0.55 * sc, 0.0), Vector3(0.11 * sc, 1.1 * sc, 0.11 * sc))
 			st_leaf.set_color(tint * bright)
-			for k in range(8):
-				var ang := rot + float(k) * 22.5
+			for k in range(7):
+				var ang := rot + float(k) * 25.7
 				var y_off := (3.6 + float(k % 4) * 0.75) * sc
 				_add_textured_quad_xf(st_leaf, Transform3D(Basis(Vector3.UP, deg_to_rad(ang)), pos + Vector3(0.0, y_off, 0.0)), 2.0 * sc, 4.6 * sc)
 			st_leaf.set_color(Color.WHITE)
 		3: # Spreading shade tree — wide flat umbrella canopy
 			tint = Color(0.90, 1.02, 0.90)
 			_add_tapered_cylinder(st_bark, pos, 0.30 * sc, 0.17 * sc, 2.5 * sc, 6)
-			for bi in range(3):
-				var br_basis3 := Basis(Vector3.UP, deg_to_rad(rot + float(bi) * 120.0)) * Basis(Vector3.FORWARD, deg_to_rad(42.0))
+			for bi in range(2):
+				var br_basis3 := Basis(Vector3.UP, deg_to_rad(rot + float(bi) * 150.0)) * Basis(Vector3.FORWARD, deg_to_rad(42.0))
 				var br_xf3 := Transform3D(br_basis3, pos + Vector3(0.0, 1.9 * sc, 0.0))
 				_add_box_xf(st_bark, br_xf3, Vector3(0.0, 0.85 * sc, 0.0), Vector3(0.14 * sc, 1.7 * sc, 0.14 * sc))
 			st_leaf.set_color(tint * bright)
-			for k in range(10):
-				var ang := rot + float(k) * 36.0
+			for k in range(9):
+				var ang := rot + float(k) * 40.0
 				var upper := k >= 5
 				var y_off := (3.75 if upper else 3.0) * sc
 				var w := (4.4 if upper else 5.2) * sc
@@ -2902,7 +2920,6 @@ func _append_streetlight(st_m: SurfaceTool, st_led: SurfaceTool, pos: Vector3, r
 	_add_tapered_cylinder(st_m, pos + Vector3(0.0, 0.50, 0.0), 0.16, 0.10, height - 0.50, 6, false)
 	# Roadside curved cantilever arm
 	_add_box_xf(st_m, lxf, Vector3(1.15, height - 0.12, 0.0), Vector3(2.3, 0.12, 0.12))
-	_add_box_xf(st_m, lxf, Vector3(0.70, height - 0.35, 0.0), Vector3(1.1, 0.08, 0.08))
 	# Aerodynamic luminaire fixture head
 	_add_box_xf(st_m, lxf, Vector3(2.15, height - 0.10, 0.0), Vector3(0.95, 0.12, 0.38))
 	_add_box_xf(st_led, lxf, Vector3(2.15, height - 0.17, 0.0), Vector3(0.85, 0.04, 0.30))
@@ -2915,19 +2932,154 @@ func _append_streetlight(st_m: SurfaceTool, st_led: SurfaceTool, pos: Vector3, r
 	_append_light_pool(st_led, lxf * Vector3(2.15, 0.035, 0.0), rot_y, Vector2(3.4, 4.6) * pool_scale)
 	_append_light_pool(st_led, lxf * Vector3(-0.95, 0.035, 0.0), rot_y, Vector2(1.9, 2.4) * pool_scale)
 
+# ==============================================================================
+# ITEM 6 (PROGRAM 5) — CITY REALISM / DIVERSITY DRESSING
+# Reference feel (Gangstar New Orleans + Vice City video): lush flower
+# beds, clipped hedges, iron railings, litter bins, avenue banners,
+# terracotta plaza paving, wet-look road patches + tar repairs.
+# Budget rules: NO new textures/materials/draw calls — every element is
+# appended to the existing per-cell batches (metal / white / foliage)
+# and coloured by vertex tint; placement is a pure (gx,gz,quadrant)
+# hash (no rng draws, so no existing stream shifts); visual only, no
+# colliders, nothing in the carriageway or across a walking line.
+# Geometry added is offset by the card/slat trims in the tree, shrub
+# and bench builders above. Census delta is reported in item6.md.
+# ==============================================================================
+
+const _P6_FLOWERS: Array[Color] = [Color(1.05, 0.30, 0.55), Color(0.95, 0.16, 0.20), Color(1.05, 0.72, 0.18), Color(1.0, 0.55, 0.80), Color(0.98, 0.95, 0.90)]
+const _P6_BANNERS: Array[Color] = [Color(0.10, 0.55, 0.62), Color(0.92, 0.42, 0.14), Color(0.16, 0.42, 0.85), Color(0.85, 0.18, 0.32), Color(0.20, 0.62, 0.34)]
+
+func _p6_tint_quad(st: SurfaceTool, center: Vector3, w: float, l: float, rot_y: float, tint: Color) -> void:
+	st.set_color(tint)
+	_add_flat_quad(st, center, w, l, rot_y)
+	st.set_color(Color.WHITE)
+
+func _p6_tint_box(st: SurfaceTool, xf: Transform3D, c: Vector3, size: Vector3, tint: Color) -> void:
+	st.set_color(tint)
+	_add_box_xf(st, xf, c, size)
+	st.set_color(Color.WHITE)
+
+## Raised flower bed: soil block (white batch tinted), foliage mound
+## cards, flat flower-carpet quads. size = footprint (x, z).
+func _p6_flower_bed(cell: CityGridData.CellData, st_w: SurfaceTool, st_leaf: SurfaceTool, center: Vector3, size: Vector2, seed_i: int) -> void:
+	_p6_tint_box(st_w, Transform3D.IDENTITY, center + Vector3(0.0, 0.17, 0.0), Vector3(size.x, 0.34, size.y), Color(0.30, 0.22, 0.18))
+	var long_z := size.y >= size.x
+	for k in range(2):
+		var t := -0.25 if k == 0 else 0.25
+		var p := center + (Vector3(0.0, 0.60, t * size.y) if long_z else Vector3(t * size.x, 0.60, 0.0))
+		st_leaf.set_color(Color(0.62, 0.92, 0.58))
+		_add_textured_quad_xf(st_leaf, Transform3D(Basis(Vector3.UP, deg_to_rad(20.0 + float(k) * 65.0)), p), 1.25, 0.60)
+		st_leaf.set_color(Color.WHITE)
+	for d in range(12):
+		var hx := _p5_hash01(cell.gx, cell.gz, seed_i * 31 + d, 701)
+		var hz := _p5_hash01(cell.gx, cell.gz, seed_i * 31 + d, 702)
+		var p := center + Vector3((hx - 0.5) * (size.x - 0.30), 0.76 + hx * 0.10, (hz - 0.5) * (size.y - 0.30))
+		var col: Color = _P6_FLOWERS[int(_p5_hash01(cell.gx, cell.gz, seed_i * 31 + d, 703) * 5.0) % 5]
+		_p6_tint_quad(st_w, p, 0.48 + hz * 0.28, 0.48 + hx * 0.28, hx * 90.0, col)
+
+## Clipped hedge in a stone planter: dense dark-tinted leaf cards.
+func _p6_hedge(st_w: SurfaceTool, st_leaf: SurfaceTool, center: Vector3, size: Vector2) -> void:
+	_p6_tint_box(st_w, Transform3D.IDENTITY, center + Vector3(0.0, 0.14, 0.0), Vector3(size.x + 0.16, 0.28, size.y + 0.16), Color(0.88, 0.84, 0.78))
+	var long_z := size.y >= size.x
+	var length := maxf(size.x, size.y)
+	st_leaf.set_color(Color(0.48, 0.78, 0.46))
+	for k in range(4):
+		var t := float(k) / 3.0 - 0.5
+		var p := center + (Vector3(0.0, 0.66, t * (length - 0.8)) if long_z else Vector3(t * (length - 0.8), 0.66, 0.0))
+		_add_textured_quad_xf(st_leaf, Transform3D(Basis(Vector3.UP, deg_to_rad(0.0 if long_z else 90.0)), p), 1.15, 0.92)
+	for e in [-0.5, 0.5]:
+		var p := center + (Vector3(0.0, 0.66, e * (length - 0.3)) if long_z else Vector3(e * (length - 0.3), 0.66, 0.0))
+		_add_textured_quad_xf(st_leaf, Transform3D(Basis(Vector3.UP, deg_to_rad(90.0 if long_z else 0.0)), p), minf(size.x, size.y) + 0.3, 0.92)
+	st_leaf.set_color(Color.WHITE)
+
+## Iron railing along local +Z (posts + two rails, deep-green tint).
+func _p6_railing(st_m: SurfaceTool, pos: Vector3, rot_y: float, length: float) -> void:
+	var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(rot_y)), pos)
+	var tint := Color(0.55, 1.05, 0.72)
+	_p6_tint_box(st_m, xf, Vector3(0.0, 1.02, 0.0), Vector3(0.06, 0.07, length), tint)
+	_p6_tint_box(st_m, xf, Vector3(0.0, 0.55, 0.0), Vector3(0.05, 0.05, length), tint)
+	for t in [-0.5, 0.0, 0.5]:
+		_p6_tint_box(st_m, xf, Vector3(0.0, 0.52, t * (length - 0.2)), Vector3(0.09, 1.04, 0.09), tint)
+
+func _p6_city_dressing(cell: CityGridData.CellData, st_m: SurfaceTool, st_w: SurfaceTool, st_leaf: SurfaceTool) -> void:
+	if cell.road_mask == 0:
+		return
+	var dist: int = cell.district
+	var urban := dist == CityGridData.District.DOWNTOWN or dist == CityGridData.District.FINANCIAL
+	# ---- Road surface detail per arm: wet patch + tar repair ----
+	var arms: Array[Vector3] = []
+	if cell.road_mask & CityGridData.DIR_N: arms.append(Vector3(0.0, 0.0, -1.0))
+	if cell.road_mask & CityGridData.DIR_S: arms.append(Vector3(0.0, 0.0, 1.0))
+	if cell.road_mask & CityGridData.DIR_E: arms.append(Vector3(1.0, 0.0, 0.0))
+	if cell.road_mask & CityGridData.DIR_W: arms.append(Vector3(-1.0, 0.0, 0.0))
+	for ai in range(arms.size()):
+		var dir: Vector3 = arms[ai]
+		var side := Vector3(-dir.z, 0.0, dir.x)
+		var h1 := _p5_hash01(cell.gx, cell.gz, ai, 711)
+		if h1 < 0.82:
+			var lane := (1.9 if h1 < 0.41 else -3.6) + (h1 - 0.5) * 1.6
+			var c := dir * (16.0 + h1 * 26.0) + side * lane + Vector3(0.0, 0.012, 0.0)
+			var rot := rad_to_deg(atan2(dir.x, dir.z)) + (h1 - 0.5) * 24.0
+			# Wet-look patch: metal batch (low roughness) tinted
+			# sky blue-grey so it sheens against the matte asphalt.
+			_p6_tint_quad(st_m, c, 2.6 + h1 * 2.2, 3.6 + h1 * 3.0, rot, Color(2.0, 2.5, 3.3))
+			_p6_tint_quad(st_m, c + side * 1.3 + dir * 1.8, 1.7, 2.4, rot + 18.0, Color(1.7, 2.1, 2.8))
+		var h2 := _p5_hash01(cell.gx, cell.gz, ai, 712)
+		if h2 < 0.75:
+			var c2 := dir * (13.0 + h2 * 30.0) + side * ((h2 - 0.5) * 7.0) + Vector3(0.0, 0.013, 0.0)
+			var rot2 := rad_to_deg(atan2(dir.x, dir.z)) + 90.0 + (h2 - 0.5) * 16.0
+			_p6_tint_quad(st_m, c2, 0.55, 5.5 + h2 * 3.0, rot2, Color(0.85, 0.85, 0.95))
+	if dist == CityGridData.District.HIGHWAY or dist == CityGridData.District.INDUSTRIAL:
+		return
+	# ---- Quadrant dressing (sidewalk band only) ----
+	for i in range(4):
+		var sx := -1.0 if i % 2 == 0 else 1.0
+		var sz := -1.0 if i < 2 else 1.0
+		# Never dress the seaward beach half of coastal-strip cells.
+		if dist == CityGridData.District.SUBURBS_COASTAL and ((cell.gz == 0 and sz < 0.0) or (cell.gx == 19 and sx > 0.0)):
+			continue
+		var h := _p5_hash01(cell.gx, cell.gz, i, 721)
+		if h < 0.50:
+			# Terracotta plaza paving at the junction corner.
+			_p6_tint_quad(st_w, Vector3(sx * 12.6, 0.246, sz * 12.6), 7.4, 7.4, 0.0, Color(1.18, 0.50, 0.38))
+		if _p5_hash01(cell.gx, cell.gz, i, 722) < 0.65:
+			_p6_flower_bed(cell, st_w, st_leaf, Vector3(sx * 10.9, 0.24, sz * 18.4), Vector2(1.35, 3.2), i)
+		if _p5_hash01(cell.gx, cell.gz, i, 723) < 0.60:
+			_p6_hedge(st_w, st_leaf, Vector3(sx * 18.7, 0.24, sz * 10.9), Vector2(3.6, 1.25))
+		if _p5_hash01(cell.gx, cell.gz, i, 724) < (0.32 if urban else 0.48):
+			_p6_railing(st_m, Vector3(sx * 13.6, 0.24, sz * 27.0), 0.0, 7.0)
+		if _p5_hash01(cell.gx, cell.gz, i, 725) < 0.55:
+			st_m.set_color(Color(0.5, 1.6, 0.85))
+			_add_tapered_cylinder(st_m, Vector3(sx * 12.9, 0.24, sz * 9.9), 0.30, 0.34, 0.78, 7, false)
+			st_m.set_color(Color.WHITE)
+		if _p5_hash01(cell.gx, cell.gz, i, 726) < 0.45:
+			# Flowering shrub (Vice-City red/pink) at the plaza corner.
+			var p := Vector3(sx * 15.8, 0.24, sz * 15.8)
+			st_leaf.set_color(Color(1.35, 0.62, 0.72))
+			for k in range(3):
+				_add_textured_quad_xf(st_leaf, Transform3D(Basis(Vector3.UP, deg_to_rad(float(k) * 60.0 + h * 40.0)), p + Vector3(0.0, 0.55, 0.0)), 1.5, 1.1)
+			st_leaf.set_color(Color.WHITE)
+		if urban and _p5_hash01(cell.gx, cell.gz, i, 727) < 0.45:
+			# Avenue banner pole: district-colour flag on the sidewalk.
+			var bp := Vector3(sx * 10.2, 0.24, sz * 31.0)
+			_p6_tint_box(st_m, Transform3D.IDENTITY, bp + Vector3(0.0, 2.6, 0.0), Vector3(0.09, 5.2, 0.09), Color.WHITE)
+			var col: Color = _P6_BANNERS[int(h * 5.0) % 5]
+			_p6_tint_box(st_w, Transform3D.IDENTITY, bp + Vector3(sx * 0.55, 4.15, 0.0), Vector3(1.0, 1.9, 0.06), col)
+
 func _append_bench(st_wd: SurfaceTool, st_m: SurfaceTool, pos: Vector3, rot_y: float) -> void:
 	var b_xf := Transform3D(Basis(Vector3.UP, deg_to_rad(rot_y)), pos)
-	# Teak wood seat slats
-	for s in range(4):
-		_add_box_xf(st_wd, b_xf, Vector3(-0.24 + float(s) * 0.16, 0.46, 0.0), Vector3(0.12, 0.04, 2.3))
-	# Teak wood backrest slats
-	for b in range(3):
-		_add_box_xf(st_wd, b_xf, Vector3(-0.36, 0.62 + float(b) * 0.15, 0.0), Vector3(0.04, 0.11, 2.3))
+	# Teak wood seat slats (Item 6 trim: 3 wider slats, was 4)
+	for s in range(3):
+		_add_box_xf(st_wd, b_xf, Vector3(-0.22 + float(s) * 0.22, 0.46, 0.0), Vector3(0.17, 0.04, 2.3))
+	# Teak wood backrest slats (Item 6 trim: 2, was 3)
+	for b in range(2):
+		_add_box_xf(st_wd, b_xf, Vector3(-0.36, 0.66 + float(b) * 0.24, 0.0), Vector3(0.04, 0.15, 2.3))
 	# Cast iron end supports & armrests
 	for end_z in [-0.95, 0.95]:
-		_add_box_xf(st_m, b_xf, Vector3(0.0, 0.23, end_z), Vector3(0.65, 0.46, 0.08))
-		_add_box_xf(st_m, b_xf, Vector3(-0.36, 0.55, end_z), Vector3(0.08, 0.55, 0.08))
-		_add_box_xf(st_m, b_xf, Vector3(-0.05, 0.62, end_z), Vector3(0.55, 0.06, 0.08))
+		# Item 6 trim: support + back post merged into one taller block
+		# with the armrest bar (was 3 boxes per end).
+		_add_box_xf(st_m, b_xf, Vector3(-0.10, 0.31, end_z), Vector3(0.62, 0.62, 0.08))
+		_add_box_xf(st_m, b_xf, Vector3(-0.05, 0.65, end_z), Vector3(0.55, 0.06, 0.08))
 
 func _add_box_collider(root: Node3D, pos: Vector3, shape: Shape3D) -> void:
 	var b_body := StaticBody3D.new()

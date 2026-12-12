@@ -59,6 +59,29 @@ const STINGER_DB: float = -12.0
 const UI_DB: float = -16.0
 const PASSBY_DB: float = -12.0
 
+# ------------------------------------------------- radio/engine mix balance
+# Program 5 Item 1 (Ashraf: radio clashed with the engine; balance
+# them). RadioSystem owns the sidechain curves/levels; GameAudio
+# feeds it engine effort + siren activity and ducks the engine
+# slightly under the programme. Effort 0..1 blends RPM fraction,
+# throttle load and speed: idle ~0, light cruise ~0.6, full
+# throttle at speed ~1. Bike/scooter get a bias (open air: the
+# engine/wind should win sooner than inside a car).
+const MIX_EFFORT_RPM_W: float = 0.35
+const MIX_EFFORT_LOAD_W: float = 0.45
+const MIX_EFFORT_SPEED_W: float = 0.20
+const MIX_EFFORT_SPEED_REF: float = 32.0 # m/s at full speed weight
+const MIX_BIKE_EFFORT_BIAS: float = 0.12
+const MIX_SCOOTER_EFFORT_BIAS: float = 0.06
+# Engine duck under radio talk/music: depth comes from RadioSystem
+# (ENGINE_UNDER_*_DB), slewed here slowly both ways so programme
+# changes never make the engine pump.
+const ENG_PROGRAM_DUCK_SLEW_DB_S: float = 1.2
+# Event-duck depths passed to radio.duck() (gunfire uses the radio's
+# EVENT_DUCK_DB default).
+const CRASH_RADIO_DUCK_DB: float = -10.0
+const HORN_RADIO_DUCK_DB: float = -6.0
+
 # ------------------------------------------------------------------- engine
 const CAR_IDLE_RPM: float = 800.0
 const CAR_REDLINE_RPM: float = 5500.0
@@ -122,6 +145,9 @@ var _engine_active: bool = false
 var _rpm: float = 0.0
 var _load: float = 0.0
 var _eng_gain: float = 0.0 # linear smoothed, for fade-out telemetry
+var _mix_effort: float = 0.0 # engine effort 0..1 fed to the radio
+var _mix_in_vehicle: bool = false
+var _eng_program_duck_db: float = 0.0 # smoothed engine-under-radio duck
 var dbg_rpm: float = 0.0
 var dbg_firing_hz: float = 0.0
 var dbg_cutoff_hz: float = 0.0
@@ -291,6 +317,7 @@ func _process(delta: float) -> void:
 	var state: int = int(_hero_state.get("state")) if _hero_state else ST_ON_FOOT
 	_update_footsteps(delta, state)
 	_update_player_engine(delta, state)
+	_update_mix(delta)
 	_update_traffic(delta)
 	for s in _sirens:
 		if s["active"] and is_instance_valid(s["follow"]):
@@ -411,7 +438,10 @@ func _update_player_engine(delta: float, state: int) -> void:
 			vehicle = sc
 			speed = absf(float(sc.get("current_speed")))
 
+	_mix_in_vehicle = state == ST_ON_CAR or state == ST_ON_BIKE \
+			or state == ST_ON_SCOOTER
 	if kind == -1 or not engine_on:
+		_mix_effort = 0.0 # parked/on foot: radio unducked, trim decides
 		_load = move_toward(_load, 0.0, 3.0 * delta)
 		_eng_gain = move_toward(_eng_gain, 0.0, 2.5 * delta)
 		dbg_engine_db = -60.0 if _eng_gain <= 0.0001 else linear_to_db(_eng_gain)
@@ -457,6 +487,14 @@ func _update_player_engine(delta: float, state: int) -> void:
 	_rpm = move_toward(_rpm, rpm_target, rpm_rate * delta)
 	var rpm_frac := clampf((_rpm - idle) / (redline - idle), 0.0, 1.0)
 	var decel := _load < 0.05 and rpm_frac > 0.18 and speed > 3.0
+	# Engine effort for the radio sidechain (Program 5 Item 1).
+	# _load/_rpm are already smoothed, and RadioSystem slew-limits
+	# the duck itself, so this cannot pump with throttle wiggles.
+	_mix_effort = clampf(MIX_EFFORT_RPM_W * rpm_frac \
+			+ MIX_EFFORT_LOAD_W * _load \
+			+ MIX_EFFORT_SPEED_W * clampf(speed / MIX_EFFORT_SPEED_REF, 0.0, 1.0) \
+			+ (MIX_SCOOTER_EFFORT_BIAS if scooter else \
+				MIX_BIKE_EFFORT_BIAS if kind == 1 else 0.0), 0.0, 1.0)
 
 	var pitch_idle := CAR_PITCH_IDLE if kind == 0 else BIKE_PITCH_IDLE
 	var pitch_full := CAR_PITCH_FULL if kind == 0 else (SCOOTER_PITCH_FULL if scooter else BIKE_PITCH_FULL)
@@ -467,6 +505,9 @@ func _update_player_engine(delta: float, state: int) -> void:
 	var target_db := lerpf(idle_db, full_db, clampf(rpm_frac * 0.7 + _load * 0.45, 0.0, 1.0))
 	if decel:
 		target_db += DECEL_DUCK_DB
+	# Engine gives way slightly under radio talk/music (smoothed in
+	# _update_mix); the drive/rasp layers below inherit it too.
+	target_db += _eng_program_duck_db
 	_eng_gain = move_toward(_eng_gain, db_to_linear(target_db), 1.8 * delta)
 	_engine_player.pitch_scale = pitch
 	_engine_player.volume_db = linear_to_db(maxf(_eng_gain, 0.0001)) + MASTER_VOLUME_DB
@@ -476,7 +517,8 @@ func _update_player_engine(delta: float, state: int) -> void:
 	if kind == 0:
 		var drive_frac := clampf((speed - 5.0) / 14.0, 0.0, 1.0)
 		_engine_layer.pitch_scale = lerpf(0.85, 1.35, clampf(speed / 34.0, 0.0, 1.0))
-		_engine_layer.volume_db = lerpf(-40.0, CAR_DRIVE_DB, drive_frac) + MASTER_VOLUME_DB
+		_engine_layer.volume_db = lerpf(-40.0, CAR_DRIVE_DB, drive_frac) \
+				+ _eng_program_duck_db * drive_frac + MASTER_VOLUME_DB
 		_engine_player.volume_db -= drive_frac * 5.0
 	else:
 		var rasp_frac := clampf((rpm_frac - 0.45) / 0.55, 0.0, 1.0)
@@ -488,6 +530,26 @@ func _update_player_engine(delta: float, state: int) -> void:
 	dbg_load = _load
 	dbg_engine_db = target_db
 	dbg_engine_pitch = pitch
+
+# ------------------------------------------------------- radio/engine mix
+## Program 5 Item 1: feed the radio sidechain (engine effort, siren
+## activity) and smooth the engine's duck under the programme.
+## Split out of _process so harnesses can step the mix directly.
+func _update_mix(delta: float) -> void:
+	if radio == null:
+		_eng_program_duck_db = move_toward(_eng_program_duck_db, 0.0,
+				ENG_PROGRAM_DUCK_SLEW_DB_S * delta)
+		return
+	radio.set_engine_context(_mix_effort, _mix_in_vehicle)
+	var siren_on := false
+	for s in _sirens:
+		if s["active"]:
+			siren_on = true
+			break
+	radio.set_siren_active(siren_on)
+	_eng_program_duck_db = move_toward(_eng_program_duck_db,
+			radio.engine_duck_target_db(),
+			ENG_PROGRAM_DUCK_SLEW_DB_S * delta)
 
 # ------------------------------------------------------------------ traffic
 func _focus_pos() -> Vector3:
@@ -594,6 +656,8 @@ func play_punch(pos = null, heavy: bool = false) -> void:
 ## kind: "soft" (body fall), "metal" (car/prop hit), "crash" (vehicle).
 func play_impact(kind: String = "soft", pos = null, strength: float = 1.0) -> void:
 	_count("impact_" + kind)
+	if kind == "crash" and radio:
+		radio.duck(1.2, CRASH_RADIO_DUCK_DB)
 	var db := CRASH_DB if kind == "crash" else PUNCH_DB
 	db += clampf(strength, 0.0, 1.0) * 4.0 - 2.0
 	_play_one("impact_" + kind if kind != "crash" else "crash", db, pos, _rng.randf_range(0.94, 1.06))
@@ -622,8 +686,8 @@ func play_empty_click(pos = null) -> void:
 ## for stop_siren(), or -1 if the pool is full / muted.
 func start_siren(follow: Node3D = null, pos: Vector3 = Vector3.ZERO) -> int:
 	_count("siren_start")
-	if radio:
-		radio.duck(2.5)
+	# No one-shot duck here: _update_mix reports siren activity every
+	# frame, so the radio stays ducked for the whole pursuit.
 	if _muted or not _ready_done:
 		return -1
 	var s := _stream("siren_wail")
@@ -662,6 +726,8 @@ func play_ui(kind: String = "click") -> void:
 
 func play_horn(pos = null, long_horn: bool = false) -> void:
 	_count("horn")
+	if radio:
+		radio.duck(0.5, HORN_RADIO_DUCK_DB)
 	_play_one("horn_long" if long_horn else "horn", HORN_DB, pos, _rng.randf_range(0.97, 1.03))
 
 func play_crash(pos = null, strength: float = 1.0) -> void:
@@ -717,6 +783,9 @@ func get_debug_state() -> Dictionary:
 		"traffic_assigned": traffic_assigned,
 		"traffic_playing": traffic_playing,
 		"sirens_active": sirens_active,
+		"mix_effort": _mix_effort,
+		"mix_in_vehicle": _mix_in_vehicle,
+		"eng_program_duck_db": _eng_program_duck_db,
 		"api_calls": api_calls.duplicate(),
 	}
 

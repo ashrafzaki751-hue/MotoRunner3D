@@ -260,9 +260,14 @@ static func build_car_cockpit(car: Node3D, spec: Dictionary) -> Dictionary:
 	_add_box(door_pivot, "DoorMirror", Vector3(0.05, 0.11, 0.16), Vector3(-0.10, 0.38, 0.04), paint)
 
 	# 7. Front Headlights & Left/Right Blinker Pods
+	# Program 5 item 2: pods are inset from the collider corners —
+	# at the old corner positions they floated outside the tapered
+	# nose/tail of most models and appeared on entry as scrap boxes
+	# stuck to the car (screenshot-verified on the luxury sedan and
+	# sports coupe). Inset, they read as flush lamp clusters.
 	var hl_meshes: Array[MeshInstance3D] = []
-	for sx in [-half_w * 0.68, half_w * 0.68]:
-		hl_meshes.append(_add_box(rig, "Headlight", Vector3(0.22, 0.10, 0.05), Vector3(sx, 0.62, -half_l + 0.04), _mat_headlight_off))
+	for sx in [-half_w * 0.60, half_w * 0.60]:
+		hl_meshes.append(_add_box(rig, "Headlight", Vector3(0.22, 0.10, 0.05), Vector3(sx, 0.62, -half_l + 0.30), _mat_headlight_off))
 	var hl_spot := SpotLight3D.new()
 	hl_spot.name = "HeadlightSpot"
 	hl_spot.position = Vector3(0.0, 0.70, -half_l)
@@ -294,9 +299,9 @@ static func build_car_cockpit(car: Node3D, spec: Dictionary) -> Dictionary:
 
 	var left_blinkers: Array[MeshInstance3D] = []
 	var right_blinkers: Array[MeshInstance3D] = []
-	for bz in [-half_l + 0.06, half_l - 0.06]:
-		left_blinkers.append(_add_box(rig, "BlinkL", Vector3(0.12, 0.08, 0.06), Vector3(-half_w * 0.82, 0.58, bz), _mat_blinker_off))
-		right_blinkers.append(_add_box(rig, "BlinkR", Vector3(0.12, 0.08, 0.06), Vector3(half_w * 0.82, 0.58, bz), _mat_blinker_off))
+	for bz in [-half_l + 0.30, half_l - 0.30]:
+		left_blinkers.append(_add_box(rig, "BlinkL", Vector3(0.12, 0.08, 0.06), Vector3(-half_w * 0.68, 0.58, bz), _mat_blinker_off))
+		right_blinkers.append(_add_box(rig, "BlinkR", Vector3(0.12, 0.08, 0.06), Vector3(half_w * 0.68, 0.58, bz), _mat_blinker_off))
 
 	return {
 		"rig": rig,

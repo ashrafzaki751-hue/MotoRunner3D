@@ -1,7 +1,14 @@
 class_name MobileTouchControls
 extends Control
 
-## Android & Touch Virtual Joystick + Action Buttons for On-Foot, Bike, Car & Combat.
+## Program 5 Item 5 — reference-layout touch controls (Gangstar feel):
+##  On foot: translucent joystick bottom-left; big FIRE disc
+##  bottom-right with RUN / JUMP / AIM around it; ENTER, INTERACT,
+##  WEAPON-swap and RELOAD as smaller discs.
+##  Driving: steering discs bottom-left, BRAKE / GAS pedals
+##  bottom-right, EXIT disc above the pedals (reference layout).
+## All buttons are translucent dark discs with white Arabic labels;
+## behaviour calls the same systems the old grid called.
 
 var _hero: Node3D = null
 var _bike: Node3D = null
@@ -15,6 +22,15 @@ var _joy_knob: Vector2 = Vector2.ZERO
 var _joy_touch_idx: int = -1
 var _joy_vec: Vector2 = Vector2.ZERO
 
+var _foot_btns: Array[Button] = []
+var _veh_btns: Array[Button] = []
+var _in_vehicle: bool = false
+var _fire_held: bool = false
+var _fire_t: float = 0.0
+var _steer_held: float = 0.0
+var _gas_held: bool = false
+var _brake_held: bool = false
+
 func setup(p_hero: Node3D, p_bike: Node3D, p_state: Node, p_crime: Node, p_ui: Node) -> void:
 	_hero = p_hero
 	_bike = p_bike
@@ -24,61 +40,199 @@ func setup(p_hero: Node3D, p_bike: Node3D, p_state: Node, p_crime: Node, p_ui: N
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_build_buttons()
+	resized.connect(_layout)
+	_layout()
+
+func _disc_style(alpha: float) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.08, 0.10, 0.14, alpha)
+	sb.border_color = Color(1, 1, 1, 0.35)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(999)
+	sb.anti_aliasing = true
+	return sb
+
+func _add_disc(name: String, text: String, radius: float, font_sz: int,
+		vehicle: bool) -> Button:
+	var b := Button.new()
+	b.name = name
+	b.text = text
+	b.custom_minimum_size = Vector2(radius * 2.0, radius * 2.0)
+	b.size = Vector2(radius * 2.0, radius * 2.0)
+	b.add_theme_font_size_override("font_size", font_sz)
+	b.add_theme_color_override("font_color", Color(1, 1, 1, 0.92))
+	b.add_theme_color_override("font_pressed_color", Color.WHITE)
+	b.add_theme_color_override("font_hover_color", Color.WHITE)
+	b.add_theme_stylebox_override("normal", _disc_style(0.42))
+	b.add_theme_stylebox_override("hover", _disc_style(0.50))
+	b.add_theme_stylebox_override("pressed", _disc_style(0.68))
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	b.focus_mode = Control.FOCUS_NONE
+	add_child(b)
+	if vehicle:
+		_veh_btns.append(b)
+	else:
+		_foot_btns.append(b)
+	return b
 
 func _build_buttons() -> void:
-	var btn_box := GridContainer.new()
-	btn_box.columns = 2
-	btn_box.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	btn_box.offset_left = -220.0
-	btn_box.offset_top = -340.0
-	btn_box.offset_right = -18.0
-	btn_box.offset_bottom = -190.0
-	btn_box.add_theme_constant_override("h_separation", 8)
-	btn_box.add_theme_constant_override("v_separation", 8)
-	add_child(btn_box)
+	# ---- on foot cluster (bottom-right, reference arrangement)
+	var fire := _add_disc("TouchFire", "◎\nإطلاق", 54, 17, false)
+	fire.button_down.connect(func() -> void:
+		_fire_held = true
+		_fire_t = 0.0
+		if _crime_sys: _crime_sys.try_attack())
+	fire.button_up.connect(func() -> void: _fire_held = false)
+	var run := _add_disc("TouchRun", "جري", 42, 17, false)
+	run.button_down.connect(func() -> void:
+		if _hero: _hero.touch_sprint = true)
+	run.button_up.connect(func() -> void:
+		if _hero: _hero.touch_sprint = false)
+	var jump := _add_disc("TouchJump", "قفز", 42, 17, false)
+	jump.button_down.connect(func() -> void:
+		if _hero: _hero.touch_jump = true)
+	var aim := _add_disc("TouchAim", "تصويب", 38, 15, false)
+	aim.button_down.connect(func() -> void: _send_rmb(true))
+	aim.button_up.connect(func() -> void: _send_rmb(false))
+	var enter := _add_disc("TouchEnter", "ركوب", 38, 15, false)
+	enter.pressed.connect(func() -> void:
+		if _hero_state: _hero_state.try_toggle_mount())
+	var interact := _add_disc("TouchInteract", "تفاعل", 36, 15, false)
+	interact.pressed.connect(func() -> void: _send_key(KEY_G))
+	var weapon := _add_disc("TouchWeapon", "سلاح", 32, 14, false)
+	weapon.pressed.connect(func() -> void:
+		if _crime_sys: _crime_sys.cycle_weapon())
+	var reload_b := _add_disc("TouchReload", "تعبئة", 30, 13, false)
+	reload_b.pressed.connect(func() -> void:
+		if _crime_sys: _crime_sys.try_reload())
+	# ---- driving cluster
+	var steer_l := _add_disc("TouchSteerLeft", "◀", 56, 30, true)
+	steer_l.button_down.connect(func() -> void: _steer_held = -1.0)
+	steer_l.button_up.connect(func() -> void:
+		if _steer_held < 0.0: _steer_held = 0.0)
+	var steer_r := _add_disc("TouchSteerRight", "▶", 56, 30, true)
+	steer_r.button_down.connect(func() -> void: _steer_held = 1.0)
+	steer_r.button_up.connect(func() -> void:
+		if _steer_held > 0.0: _steer_held = 0.0)
+	var gas := _add_disc("TouchGas", "بنزين", 46, 17, true)
+	gas.button_down.connect(func() -> void: _gas_held = true)
+	gas.button_up.connect(func() -> void: _gas_held = false)
+	var brake := _add_disc("TouchBrake", "فرامل", 44, 16, true)
+	brake.button_down.connect(func() -> void: _brake_held = true)
+	brake.button_up.connect(func() -> void: _brake_held = false)
+	var exit_b := _add_disc("TouchExit", "نزول", 40, 15, true)
+	exit_b.pressed.connect(func() -> void:
+		if _hero_state: _hero_state.try_toggle_mount())
 
-	_add_btn(btn_box, "JUMP/BRK", func():
-		if _hero_state and _hero_state.state == HeroStateController.HeroState.ON_FOOT and _hero:
-			_hero.touch_jump = true
-		elif _hero_state and _hero_state.state == HeroStateController.HeroState.ON_BIKE and _bike:
-			_bike.touch_brake = true
-		elif _hero_state and _hero_state.state == HeroStateController.HeroState.ON_CAR and _hero_state.active_car:
-			_hero_state.active_car.touch_brake = true
-	, func():
-		if _bike: _bike.touch_brake = false
-		if _hero_state and _hero_state.active_car: _hero_state.active_car.touch_brake = false
-	)
-	_add_btn(btn_box, "MOUNT/CAR", func():
-		if _hero_state: _hero_state.try_toggle_mount()
-	)
-	_add_btn(btn_box, "ATTACK", func():
-		if _crime_sys: _crime_sys.try_attack()
-	)
-	_add_btn(btn_box, "WEAPON", func():
-		if _crime_sys: _crime_sys.cycle_weapon()
-	)
-	_add_btn(btn_box, "RELOAD", func():
-		if _crime_sys: _crime_sys.try_reload()
-	)
-	_add_btn(btn_box, "PAUSE", func():
-		if _game_ui and _game_ui.has_method("toggle_pause"):
-			_game_ui.toggle_pause()
-	)
+func _place(b: Button, centre: Vector2) -> void:
+	b.position = centre - b.size * 0.5
 
-func _add_btn(parent: Node, label: String, on_down: Callable, on_up: Callable = Callable()) -> void:
-	var b := Button.new()
-	b.text = label
-	b.custom_minimum_size = Vector2(92, 40)
-	b.button_down.connect(on_down)
-	if on_up.is_valid():
-		b.button_up.connect(on_up)
-	parent.add_child(b)
+func _layout() -> void:
+	var w := size.x
+	var h := size.y
+	if w < 10.0:
+		var vp := get_viewport_rect().size
+		w = vp.x
+		h = vp.y
+	# Foot: fire big bottom-right, run left of it, jump above fire,
+	# aim above run, enter/interact further left, weapon+reload discs
+	# tucked under the weapon disc top-right.
+	_place(get_node("TouchFire") as Button, Vector2(w - 96, h - 104))
+	_place(get_node("TouchRun") as Button, Vector2(w - 216, h - 84))
+	_place(get_node("TouchJump") as Button, Vector2(w - 88, h - 232))
+	_place(get_node("TouchAim") as Button, Vector2(w - 208, h - 196))
+	_place(get_node("TouchEnter") as Button, Vector2(w - 324, h - 88))
+	_place(get_node("TouchInteract") as Button, Vector2(w - 320, h - 196))
+	_place(get_node("TouchWeapon") as Button, Vector2(w - 196, 112))
+	_place(get_node("TouchReload") as Button, Vector2(w - 196, 188))
+	# Driving: steering bottom-left, pedals bottom-right, exit above.
+	_place(get_node("TouchSteerLeft") as Button, Vector2(96, h - 104))
+	_place(get_node("TouchSteerRight") as Button, Vector2(240, h - 104))
+	var gas := get_node("TouchGas") as Button
+	gas.size = Vector2(92, 168)
+	_place(gas, Vector2(w - 84, h - 118))
+	var brake := get_node("TouchBrake") as Button
+	brake.size = Vector2(88, 124)
+	_place(brake, Vector2(w - 196, h - 96))
+	_place(get_node("TouchExit") as Button, Vector2(w - 92, h - 272))
+	_apply_visibility()
+	queue_redraw()
+
+func _apply_visibility() -> void:
+	for b in _foot_btns:
+		b.visible = not _in_vehicle
+	for b in _veh_btns:
+		b.visible = _in_vehicle
+
+func _send_rmb(pressed: bool) -> void:
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_RIGHT
+	ev.pressed = pressed
+	Input.parse_input_event(ev)
+
+func _send_key(keycode: Key) -> void:
+	var ev := InputEventKey.new()
+	ev.keycode = keycode
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	var ev2 := InputEventKey.new()
+	ev2.keycode = keycode
+	ev2.pressed = false
+	Input.parse_input_event(ev2)
+
+func _process(delta: float) -> void:
+	var in_veh := _hero_state != null \
+		and int(_hero_state.get("state")) != 0 # HeroState.ON_FOOT
+	if in_veh != _in_vehicle:
+		_in_vehicle = in_veh
+		_fire_held = false
+		_steer_held = 0.0
+		_gas_held = false
+		_brake_held = false
+		if _in_vehicle:
+			_reset_joy()
+		_apply_visibility()
+		queue_redraw()
+	if _fire_held and _crime_sys:
+		_fire_t -= delta
+		if _fire_t <= 0.0:
+			_fire_t = 0.13
+			_crime_sys.try_attack()
+	if _in_vehicle:
+		_push_vehicle_input()
+
+func _active_vehicle() -> Node:
+	if _hero_state == null:
+		return null
+	var st := int(_hero_state.get("state"))
+	# HeroState: ON_FOOT 0, ON_BIKE 1, ON_CAR 2, ... scooter/boat later.
+	if st == 1:
+		return _bike
+	if st == 2 and is_instance_valid(_hero_state.get("active_car")):
+		return _hero_state.get("active_car")
+	if st == 5 and is_instance_valid(_hero_state.get("scooter")):
+		return _hero_state.get("scooter")
+	if st == 6 and is_instance_valid(_hero_state.get("boat")):
+		return _hero_state.get("boat")
+	return null
+
+func _push_vehicle_input() -> void:
+	var v := _active_vehicle()
+	if v == null:
+		return
+	if "touch_steer" in v:
+		v.set("touch_steer", -_steer_held)
+	if "touch_throttle" in v:
+		v.set("touch_throttle",
+			1.0 if _gas_held else (-1.0 if _brake_held else 0.0))
+	if "touch_brake" in v:
+		v.set("touch_brake", _brake_held)
 
 func _input(event: InputEvent) -> void:
-	if not visible:
+	if not visible or _in_vehicle:
 		return
 	var vp_h := get_viewport_rect().size.y
-	_joy_center = Vector2(115.0, vp_h - 115.0)
+	_joy_center = Vector2(118.0, vp_h - 118.0)
 	if event is InputEventScreenTouch:
 		if event.pressed:
 			if _joy_touch_idx == -1 and event.position.distance_to(_joy_center) <= _joy_radius * 1.8:
@@ -111,22 +265,17 @@ func _reset_joy() -> void:
 func _push_joy() -> void:
 	if _hero:
 		_hero.touch_move_input = _joy_vec
-	if _bike:
-		_bike.touch_steer = -_joy_vec.x
-		_bike.touch_throttle = -_joy_vec.y
-	if _hero_state and "active_car" in _hero_state and _hero_state.active_car:
-		_hero_state.active_car.touch_steer = -_joy_vec.x
-		_hero_state.active_car.touch_throttle = -_joy_vec.y
-	if _hero_state and "scooter" in _hero_state and _hero_state.scooter:
-		_hero_state.scooter.touch_steer = -_joy_vec.x
-		_hero_state.scooter.touch_throttle = -_joy_vec.y
-	if _hero_state and "boat" in _hero_state and _hero_state.boat:
-		_hero_state.boat.touch_steer = -_joy_vec.x
-		_hero_state.boat.touch_throttle = -_joy_vec.y
 
 func _draw() -> void:
+	if _in_vehicle:
+		return
 	var vp_h := get_viewport_rect().size.y
-	_joy_center = Vector2(115.0, vp_h - 115.0)
-	draw_circle(_joy_center, _joy_radius, Color(0.08, 0.12, 0.18, 0.45))
-	draw_arc(_joy_center, _joy_radius, 0.0, TAU, 28, Color(0.55, 0.78, 1.0, 0.65), 2.0)
-	draw_circle(_joy_center + _joy_knob, 26.0, Color(0.35, 0.72, 1.0, 0.78))
+	_joy_center = Vector2(118.0, vp_h - 118.0)
+	draw_circle(_joy_center, _joy_radius, Color(0.08, 0.10, 0.14, 0.38))
+	draw_arc(_joy_center, _joy_radius, 0.0, TAU, 40,
+		Color(1, 1, 1, 0.35), 2.0, true)
+	draw_arc(_joy_center, _joy_radius * 0.62, 0.0, TAU, 32,
+		Color(1, 1, 1, 0.14), 1.5, true)
+	draw_circle(_joy_center + _joy_knob, 27.0, Color(1, 1, 1, 0.42))
+	draw_arc(_joy_center + _joy_knob, 27.0, 0.0, TAU, 32,
+		Color(1, 1, 1, 0.55), 2.0, true)

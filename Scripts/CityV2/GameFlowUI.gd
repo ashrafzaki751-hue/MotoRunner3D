@@ -338,10 +338,23 @@ func _add_menu_btn(parent: Node, text: String, cb: Callable) -> Button:
 func _build_touch_pause_btn() -> void:
 	_touch_pause_btn = Button.new()
 	_touch_pause_btn.name = "TouchPauseBtn"
-	_touch_pause_btn.text = "إيقاف ⏸"
-	_touch_pause_btn.position = Vector2(16, 142)
-	_touch_pause_btn.custom_minimum_size = Vector2(110, 40)
+	_touch_pause_btn.text = "إيقاف"
+	_touch_pause_btn.position = Vector2(118, 254)
+	_touch_pause_btn.custom_minimum_size = Vector2(94, 42)
 	_touch_pause_btn.add_theme_font_size_override("font_size", 16)
+	_touch_pause_btn.add_theme_color_override("font_color", Color(1, 1, 1, 0.92))
+	_touch_pause_btn.add_theme_color_override("font_hover_color", Color.WHITE)
+	_touch_pause_btn.add_theme_color_override("font_pressed_color", Color.WHITE)
+	for state_name in ["normal", "hover", "pressed"]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.08, 0.10, 0.14, 0.42 if state_name == "normal" else 0.62)
+		sb.border_color = Color(1, 1, 1, 0.35)
+		sb.set_border_width_all(2)
+		sb.set_corner_radius_all(999)
+		sb.anti_aliasing = true
+		_touch_pause_btn.add_theme_stylebox_override(state_name, sb)
+	_touch_pause_btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	_touch_pause_btn.focus_mode = Control.FOCUS_NONE
 	_touch_pause_btn.visible = false
 	_touch_pause_btn.pressed.connect(func():
 		if game_started and not (_game_over_menu and _game_over_menu.visible):

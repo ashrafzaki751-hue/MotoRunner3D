@@ -20,6 +20,7 @@ const HeroStateControllerScript := preload("res://Scripts/CityV3/HeroStateContro
 const CrimeSystemScript := preload("res://Scripts/CityV2/CrimePoliceWeaponSystem.gd")
 const MobileTouchScript := preload("res://Scripts/CityV2/MobileTouchControls.gd")
 const GameFlowUIScript := preload("res://Scripts/CityV2/GameFlowUI.gd")
+const ProfessionalHUDScript := preload("res://Scripts/CityV2/ProfessionalHUD.gd")
 const DriveableBoatScript := preload("res://Scripts/CityV2/DriveableBoatV2.gd")
 const DriveableScooterScript := preload("res://Scripts/CityV2/DriveableScooterV2.gd")
 
@@ -94,12 +95,6 @@ var prewarm_ms: float = 0.0
 var _boot_done: bool = false
 var _game_audio: Node = null
 var _boot_t0_ms: int = 0
-var _hud_speed_lbl: Label = null
-var _hud_fuel_bar: ProgressBar = null
-var _hud_hp_bar: ProgressBar = null
-var _hud_mission_lbl: Label = null
-var _hud_cash_lbl: Label = null
-var _hud_combat_lbl: Label = null
 var _hud_veh_prompt_lbl: Label = null
 var _crime_sys: CrimeSystemScript = null
 var _touch_controls: MobileTouchScript = null
@@ -118,6 +113,12 @@ var _car_headlight_manual := false
 var _car_l_pressed_prev := false
 var _car_headlight_last_night := false
 var _hud_prompt_timer: float = 0.0
+# Program 5 Item 5: professional HUD overlay + debug toggle (F4).
+var _pro_hud: ProfessionalHUDScript = null
+var _gameplay: Node = null
+var _debug_hud: bool = false
+var _hud_feed_timer: float = 0.0
+var _facing_yaw: float = 0.0
 # Program 4 Phase A1: safe-teleport service + watchdog state.
 var teleport_service: Node = null
 # Program 4 Phase G systems (quality / pickups+side jobs / unified save).
@@ -251,6 +252,7 @@ func _ready() -> void:
 	# services / ped systems above; see Scripts/Gameplay/GameplayDirector.gd.
 	var gameplay = preload("res://Scripts/Gameplay/GameplayDirector.gd").new()
 	gameplay.name = "GameplayDirector"
+	_gameplay = gameplay
 	add_child(gameplay)
 	gameplay.setup(hero, hero_state, _crime_sys, _services_missions, ped_mgr, traffic_mgr, _game_audio, hud)
 
@@ -531,95 +533,167 @@ func _threaded_ready(paths: Array, dist: float, force_dist: float) -> bool:
 	return true
 
 func _build_modern_hud() -> void:
+	# Program 5 Item 5: professional HUD replaces the old bottom-right
+	# debug card. Circular minimap top-left, mission banner top-centre,
+	# weapon disc + money/stars top-right, speedo while driving.
+	# The scene Panel/InfoLabel status line is debug-only now (F4).
 	var hud := get_node_or_null("HUD")
 	if hud == null:
 		return
-	var card := PanelContainer.new()
-	card.name = "MotoRunnerHUDCard"
-	card.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	card.offset_left = -310.0
-	card.offset_top = -178.0
-	card.offset_right = -18.0
-	card.offset_bottom = -18.0
-
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.06, 0.09, 0.14, 0.84)
-	sb.border_color = Color(0.25, 0.65, 0.95, 0.75)
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(10)
-	sb.set_content_margin_all(12)
-	card.add_theme_stylebox_override("panel", sb)
-	hud.add_child(card)
-
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 5)
-	card.add_child(vbox)
-
-	var top_row := HBoxContainer.new()
-	vbox.add_child(top_row)
-	_hud_speed_lbl = Label.new()
-	_hud_speed_lbl.text = "0 km/h"
-	_hud_speed_lbl.add_theme_font_size_override("font_size", 22)
-	_hud_speed_lbl.add_theme_color_override("font_color", Color(0.95, 0.98, 1.0))
-	_hud_speed_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top_row.add_child(_hud_speed_lbl)
-
-	_hud_cash_lbl = Label.new()
-	_hud_cash_lbl.text = "250 CR"
-	_hud_cash_lbl.add_theme_font_size_override("font_size", 16)
-	_hud_cash_lbl.add_theme_color_override("font_color", Color(1.0, 0.84, 0.25))
-	top_row.add_child(_hud_cash_lbl)
-
-	var fuel_row := HBoxContainer.new()
-	vbox.add_child(fuel_row)
-	var fl := Label.new(); fl.text = "FUEL "; fl.custom_minimum_size.x = 46
-	fuel_row.add_child(fl)
-	_hud_fuel_bar = ProgressBar.new()
-	_hud_fuel_bar.max_value = 100.0; _hud_fuel_bar.value = 100.0
-	_hud_fuel_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_hud_fuel_bar.custom_minimum_size.y = 16
-	fuel_row.add_child(_hud_fuel_bar)
-
-	var hp_row := HBoxContainer.new()
-	vbox.add_child(hp_row)
-	var hl := Label.new(); hl.text = "BIKE "; hl.custom_minimum_size.x = 46
-	hp_row.add_child(hl)
-	_hud_hp_bar = ProgressBar.new()
-	_hud_hp_bar.max_value = 100.0; _hud_hp_bar.value = 100.0
-	_hud_hp_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_hud_hp_bar.custom_minimum_size.y = 16
-	hp_row.add_child(_hud_hp_bar)
-
-	_hud_mission_lbl = Label.new()
-	_hud_mission_lbl.text = "Free Ride | [M] Map"
-	_hud_mission_lbl.add_theme_font_size_override("font_size", 13)
-	_hud_mission_lbl.add_theme_color_override("font_color", Color(0.75, 0.90, 1.0))
-	vbox.add_child(_hud_mission_lbl)
-
-	_hud_combat_lbl = Label.new()
-	_hud_combat_lbl.text = "HP:100 | Fists | Wanted: 0"
-	_hud_combat_lbl.add_theme_font_size_override("font_size", 12)
-	_hud_combat_lbl.add_theme_color_override("font_color", Color(0.95, 0.72, 0.45))
-	vbox.add_child(_hud_combat_lbl)
-
-	var hint := Label.new()
-	hint.text = "[F] Bike [E] Interact [M] Map [R] Radio [X] Taxi [F6] Save"
-	hint.add_theme_font_size_override("font_size", 11)
-	hint.add_theme_color_override("font_color", Color(0.65, 0.72, 0.80))
-	vbox.add_child(hint)
-
+	var dbg_panel := hud.get_node_or_null("Panel")
+	if dbg_panel:
+		dbg_panel.visible = false
+		# Debug line sits below the minimap/pills when toggled on (F4).
+		dbg_panel.offset_left = 14.0
+		dbg_panel.offset_top = 306.0
+		dbg_panel.offset_right = 774.0
+		dbg_panel.offset_bottom = 346.0
+	if minimap:
+		minimap.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		minimap.offset_left = 14.0
+		minimap.offset_top = 12.0
+		minimap.offset_right = 212.0
+		minimap.offset_bottom = 210.0
+	_pro_hud = ProfessionalHUDScript.new()
+	_pro_hud.name = "ProfessionalHUD"
+	hud.add_child(_pro_hud)
+	_pro_hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# Vehicle interact prompt: dark pill, bottom-centre above touch row.
 	_hud_veh_prompt_lbl = Label.new()
 	_hud_veh_prompt_lbl.name = "VehicleInteractPrompt"
 	_hud_veh_prompt_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hud_veh_prompt_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_hud_veh_prompt_lbl.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_hud_veh_prompt_lbl.offset_top = -185.0
-	_hud_veh_prompt_lbl.offset_bottom = -155.0
-	_hud_veh_prompt_lbl.add_theme_font_size_override("font_size", 18)
-	_hud_veh_prompt_lbl.add_theme_color_override("font_color", Color(1.0, 0.94, 0.45))
-	_hud_veh_prompt_lbl.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0))
-	_hud_veh_prompt_lbl.add_theme_constant_override("outline_size", 4)
+	_hud_veh_prompt_lbl.offset_left = 340.0
+	_hud_veh_prompt_lbl.offset_right = -340.0
+	_hud_veh_prompt_lbl.offset_top = -196.0
+	_hud_veh_prompt_lbl.offset_bottom = -156.0
+	_hud_veh_prompt_lbl.add_theme_font_size_override("font_size", 19)
+	_hud_veh_prompt_lbl.add_theme_color_override("font_color", Color(1.0, 0.94, 0.60))
+	var pill := StyleBoxFlat.new()
+	pill.bg_color = Color(0.04, 0.06, 0.09, 0.78)
+	pill.border_color = Color(1.0, 0.80, 0.30, 0.55)
+	pill.set_border_width_all(1)
+	pill.set_corner_radius_all(999)
+	pill.anti_aliasing = true
+	_hud_veh_prompt_lbl.add_theme_stylebox_override("normal", pill)
 	_hud_veh_prompt_lbl.visible = false
 	hud.add_child(_hud_veh_prompt_lbl)
+
+## Item 5: gather one HUD state snapshot for ProfessionalHUD.
+## Called at ~10 Hz from _process; reads only public state of the
+## crime / mission / police / map / services systems.
+func _feed_professional_hud(spd_now: int, focus_pos: Vector3, facing_yaw: float) -> void:
+	if _pro_hud == null:
+		return
+	var director: Node = _gameplay
+	var missions: Node = director.get("missions") if director else null
+	var police: Node = director.get("police") if director else null
+	var map_system: Node = missions.get("map_system") if missions else null
+	var hp_frac := 1.0
+	var wid := 0
+	var mag := 0
+	var reserve := 0
+	var weapon_ar := "قبضة"
+	var reloading := false
+	if _crime_sys:
+		hp_frac = clampf(_crime_sys.player_hp / maxf(_crime_sys.player_max_hp, 1.0), 0.0, 1.0)
+		wid = _crime_sys.current_weapon
+		if wid >= 0 and wid < _crime_sys.weapons.size():
+			var w: Dictionary = _crime_sys.weapons[wid]
+			mag = int(w.get("mag", 0))
+			reserve = int(w.get("reserve", 0))
+			weapon_ar = str(w.get("name_ar", weapon_ar))
+		reloading = bool(_crime_sys.get("_reloading"))
+	var armor_v := int(pickup_system.call("get_armor")) if pickup_system else 0
+	# Banner: active chain mission > active services mission > next giver.
+	var banner_show := false
+	var banner_title := ""
+	var banner_desc := ""
+	var banner_target := Vector3.ZERO
+	var banner_timer := -1.0
+	var next_pos := Vector3.ZERO
+	var has_next := false
+	if missions:
+		var states: Array = missions.call("mission_states")
+		for st in states:
+			if str(st.get("state", "")) == "available" and not has_next:
+				has_next = true
+				next_pos = st.get("pos", Vector3.ZERO)
+		if bool(missions.call("is_active")):
+			var dbg: Dictionary = missions.call("mission_debug")
+			banner_show = true
+			banner_desc = str(dbg.get("objective", ""))
+			banner_timer = float(dbg.get("timer", -1.0))
+			banner_target = missions.call("objective_target")
+			for st in states:
+				if str(st.get("id", "")) == str(dbg.get("id", "")):
+					banner_title = str(st.get("name_ar", ""))
+		elif has_next:
+			for st in states:
+				if str(st.get("state", "")) == "available":
+					banner_show = true
+					banner_title = "المهمة التالية: " + str(st.get("name_ar", ""))
+					banner_desc = "قابل %s (%s) عند العلامة الذهبية — المكافأة %d" % [
+						str(st.get("giver_ar", "")), str(st.get("difficulty_ar", "")),
+						int(st.get("reward", 0))]
+					banner_target = next_pos
+					break
+	if not banner_show and _services_missions:
+		var mi: Dictionary = _services_missions.get_active_mission_info()
+		if bool(mi.get("active", false)):
+			banner_show = true
+			banner_title = str(mi.get("title", ""))
+			banner_desc = "اتجه إلى العلامة البرتقالية على الخريطة"
+			banner_target = mi.get("target", Vector3.ZERO)
+	var banner_dist := 0
+	var banner_bearing := 0.0
+	if banner_show:
+		var to_t := Vector2(banner_target.x - focus_pos.x, banner_target.z - focus_pos.z)
+		banner_dist = int(round(to_t.length()))
+		if to_t.length() > 0.5:
+			var fwd := Vector2(-sin(facing_yaw), -cos(facing_yaw))
+			var t := to_t.normalized()
+			banner_bearing = atan2(fwd.x * t.y - fwd.y * t.x, fwd.dot(t))
+	var in_vehicle := hero_state != null \
+		and hero_state.state != HeroStateControllerScript.HeroState.ON_FOOT
+	_pro_hud.set_state({
+		"show_hud": _game_ui != null and _game_ui.game_started,
+		"hp_frac": hp_frac,
+		"cash": _services_missions.get_cash() if _services_missions else 0,
+		"clock": _atmosphere.get_time_string() if _atmosphere else "",
+		"wanted": _crime_sys.wanted_level if _crime_sys else 0,
+		"escaping": police != null and bool(police.get("escaping")),
+		"weapon_id": wid, "weapon_name_ar": weapon_ar,
+		"mag": mag, "reserve": reserve, "reloading": reloading,
+		"in_vehicle": in_vehicle, "speed_kmh": spd_now,
+		"fuel_pct": _services_missions.get_fuel_pct() if _services_missions else 100.0,
+		"vehicle_hp_pct": _services_missions.get_bike_hp() if _services_missions else 100.0,
+		"banner_show": banner_show, "banner_title": banner_title,
+		"banner_desc": banner_desc, "banner_dist": banner_dist,
+		"banner_bearing": banner_bearing, "banner_timer": banner_timer,
+		"collect_found": int(map_system.call("found_count")) if map_system else 0,
+		"collect_total": int(map_system.call("total_count")) if map_system else 50,
+		"district_ar": minimap.call("get_district_ar") if minimap and minimap.has_method("get_district_ar") else "",
+	})
+	# Minimap extended markers at the same cadence.
+	if minimap and minimap.has_method("set_hud_state"):
+		var police_pos: Array = []
+		if police and police.has_method("active_cars"):
+			for car_node in police.call("active_cars"):
+				if is_instance_valid(car_node):
+					police_pos.append((car_node as Node3D).global_position)
+		var collectibles: Array = []
+		if map_system:
+			var found: Array = map_system.call("found_ids")
+			var cols: Array = map_system.get("COLLECTIBLES")
+			for i in cols.size():
+				var c: Array = cols[i]
+				collectibles.append(Vector4(float(c[0]), float(c[2]),
+					float(c[3]), 1.0 if found.has(i) else 0.0))
+		minimap.set_hud_state(hp_frac, clampf(armor_v / 100.0, 0.0, 1.0),
+			police_pos, Vector3(568.5, 0.0, -158.0),
+			has_next, next_pos, collectibles)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
@@ -632,6 +706,14 @@ const BIKE_TOUCH_SENS_X: float = 0.0050
 const BIKE_TOUCH_SENS_Y: float = 0.0040
 
 func _unhandled_input(event: InputEvent) -> void:
+	# Item 5: debug HUD (status line) hidden in normal play, F4 toggles.
+	if event is InputEventKey and event.pressed and not event.echo \
+			and event.keycode == KEY_F4:
+		_debug_hud = not _debug_hud
+		var dbg_panel := get_node_or_null("HUD/Panel")
+		if dbg_panel:
+			dbg_panel.visible = _debug_hud
+		return
 	# Global Mouse Capture on click during active gameplay (Esc is owned by GameFlowUI Pause)
 	if _game_ui and _game_ui.game_started and not _game_ui.is_paused:
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
@@ -787,13 +869,36 @@ func _process(_delta: float) -> void:
 				ocean.set_atmosphere_state(night_now, rain_now)
 
 	if minimap and minimap.has_method("update_player"):
-		var facing_yaw: float = bike.rotation.y if on_bike else (hero.model_root.rotation.y if hero and hero.model_root else 0.0)
+		# Item 5: minimap rotates with the driven vehicle / hero facing.
+		var facing_yaw: float = hero.model_root.rotation.y if hero and hero.model_root else 0.0
+		if on_bike and bike:
+			facing_yaw = bike.rotation.y
+		elif hero_state and hero_state.state == HeroStateControllerScript.HeroState.ON_CAR \
+				and is_instance_valid(hero_state.active_car):
+			facing_yaw = hero_state.active_car.rotation.y
+		elif hero_state and hero_state.state == HeroStateControllerScript.HeroState.ON_SCOOTER \
+				and is_instance_valid(_scooter):
+			facing_yaw = _scooter.rotation.y
+		elif hero_state and hero_state.state == HeroStateControllerScript.HeroState.ON_BOAT \
+				and is_instance_valid(_boat):
+			facing_yaw = _boat.rotation.y
+		_facing_yaw = facing_yaw
 		_minimap_marker_timer -= _delta
 		if _minimap_marker_timer <= 0.0:
 			_minimap_marker_timer = 0.25
 			if _services_missions and minimap.has_method("set_markers"):
-				var minfo: Dictionary = _services_missions.get_active_mission_info()
-				minimap.set_markers(_services_missions.get_station_positions(), bool(minfo.get("active", false)), minfo.get("target", Vector3.ZERO))
+				var has_target := false
+				var target := Vector3.ZERO
+				var missions_node: Node = _gameplay.get("missions") if _gameplay else null
+				if missions_node and bool(missions_node.call("is_active")):
+					has_target = true
+					target = missions_node.call("objective_target")
+				else:
+					var minfo: Dictionary = _services_missions.get_active_mission_info()
+					has_target = bool(minfo.get("active", false))
+					target = minfo.get("target", Vector3.ZERO)
+				minimap.set_markers(_services_missions.get_station_positions(),
+					has_target, target)
 		minimap.update_player(focus_pos, facing_yaw)
 
 	_hud_prompt_timer -= _delta
@@ -822,32 +927,17 @@ func _process(_delta: float) -> void:
 	elif hero:
 		spd_now = int(round(Vector2(hero.velocity.x, hero.velocity.z).length() * 3.6))
 
-	if _hud_speed_lbl and _services_missions:
-		var spd_kmh_card: int = spd_now
-		if hero_state and hero_state.state == HeroStateControllerScript.HeroState.ON_CAR and is_instance_valid(hero_state.active_car):
-			_hud_mission_lbl.text = hero_state.active_car.get_interactive_hud_text()
-		_hud_speed_lbl.text = "%d km/h  [%s]" % [spd_kmh_card, hero_state.get_state_name() if hero_state else "FOOT"]
-		_hud_cash_lbl.text = "%d CR" % _services_missions.get_cash()
-		_hud_fuel_bar.value = _services_missions.get_fuel_pct()
-		_hud_hp_bar.value = _services_missions.get_bike_hp()
-		var mi: Dictionary = _services_missions.get_active_mission_info()
-		if bool(mi.get("active", false)):
-			_hud_mission_lbl.text = "%s (%d/%d) — %dm" % [mi["title"], mi["step"], mi["total"], mi["dist"]]
-		else:
-			_hud_mission_lbl.text = "Free Ride | %d Missions Done | [M] Map" % _services_missions.get_completed_missions()
-		if _hud_combat_lbl and _crime_sys:
-			var stars := "*".repeat(_crime_sys.wanted_level) if _crime_sys.wanted_level > 0 else "0"
-			var armor_v := int(pickup_system.call("get_armor")) if pickup_system else 0
-			_hud_combat_lbl.text = "HP:%d Armor:%d | %s | Wanted:%s" % [int(_crime_sys.player_hp), armor_v, _crime_sys.get_weapon_hud_text(), stars]
+	# Item 5: professional HUD feed at ~10 Hz (banner/weapon/stars/
+	# money/speedo/minimap markers). The old card readouts are gone;
+	# the text status line below is debug-only (F4).
+	_hud_feed_timer -= _delta
+	if _hud_feed_timer <= 0.0:
+		_hud_feed_timer = 0.10
+		_feed_professional_hud(spd_now, focus_pos, _facing_yaw)
 
-	if hud_label and hero and bike and hero_state:
+	if _debug_hud and hud_label and hero and bike and hero_state:
 		var gx_gz: Vector2i = streamer.grid_data.world_to_cell(focus_pos)
-		# Round 7 (P7) + Round-10 Fix 3: show the shared spd_now computed
-		# above (the driven vehicle's speed in ON_CAR / ON_BIKE, the hero's
-		# on foot) — the seated hero's own velocity is ~0, which is why this
-		# line used to sit at 0 km/h for every car drive.
-		var spd_kmh: int = spd_now
-		var sprint_tag: String = " [SPRINT]" if (not on_bike and Input.is_key_pressed(KEY_SHIFT) and spd_kmh > 13) else ""
+		var sprint_tag: String = " [SPRINT]" if (not on_bike and Input.is_key_pressed(KEY_SHIFT) and spd_now > 13) else ""
 		var car_cnt: int = traffic_mgr._pool.size() if (traffic_mgr and "_pool" in traffic_mgr) else 0
 		var ped_cnt: int = ped_mgr.get_active_count() if (ped_mgr and ped_mgr.has_method("get_active_count")) else 0
 		var atm_tag := "%s %s" % [_atmosphere.get_time_string(), _atmosphere.get_weather_name()] if _atmosphere else ""
@@ -855,7 +945,7 @@ func _process(_delta: float) -> void:
 		hud_label.text = "%s | (%d,%d) | %d km/h%s | Cars:%d Peds:%d | %s | FPS:%d\n%s" % [
 			hero_state.get_state_name(),
 			gx_gz.x, gx_gz.y,
-			spd_kmh, sprint_tag, car_cnt, ped_cnt, atm_tag,
+			spd_now, sprint_tag, car_cnt, ped_cnt, atm_tag,
 			int(Engine.get_frames_per_second()),
 			msn_tag
 		]
@@ -895,40 +985,46 @@ func _build_phase_g_touch_buttons(hud: Node) -> void:
 		return
 	var row := HBoxContainer.new()
 	row.name = "PhaseGTouchButtons"
-	row.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	row.offset_left = -220.0
-	row.offset_top = -404.0
-	row.offset_right = -18.0
-	row.offset_bottom = -348.0
-	row.add_theme_constant_override("separation", 8)
+	row.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.offset_left = 380.0
+	row.offset_right = -380.0
+	row.offset_top = -62.0
+	row.offset_bottom = -16.0
+	row.add_theme_constant_override("separation", 10)
 	hud.add_child(row)
-	var aim := Button.new()
-	aim.name = "TouchAim"
-	aim.text = "AIM"
-	aim.custom_minimum_size = Vector2(62, 52)
-	aim.add_theme_font_size_override("font_size", 15)
-	aim.button_down.connect(func() -> void: _send_rmb(true))
-	aim.button_up.connect(func() -> void: _send_rmb(false))
-	row.add_child(aim)
-	var taxi := Button.new()
-	taxi.name = "TouchTaxi"
-	taxi.text = "TAXI"
-	taxi.custom_minimum_size = Vector2(62, 52)
-	taxi.add_theme_font_size_override("font_size", 15)
+	var taxi := _hud_pill_button("TouchTaxi", "تاكسي")
 	taxi.pressed.connect(func() -> void:
 		if pickup_system:
 			pickup_system.call("toggle_taxi"))
 	row.add_child(taxi)
-	var qual := Button.new()
-	qual.name = "TouchQuality"
-	qual.text = "جودة"
-	qual.custom_minimum_size = Vector2(62, 52)
-	qual.add_theme_font_size_override("font_size", 15)
+	var qual := _hud_pill_button("TouchQuality", "جودة")
 	qual.pressed.connect(func() -> void:
 		if settings_system:
 			settings_system.call("cycle_quality")
 			qual.text = "جودة: " + str(settings_system.call("quality_name")))
 	row.add_child(qual)
+
+func _hud_pill_button(btn_name: String, text: String) -> Button:
+	var b := Button.new()
+	b.name = btn_name
+	b.text = text
+	b.custom_minimum_size = Vector2(96, 42)
+	b.add_theme_font_size_override("font_size", 16)
+	b.add_theme_color_override("font_color", Color(1, 1, 1, 0.92))
+	b.add_theme_color_override("font_hover_color", Color.WHITE)
+	b.add_theme_color_override("font_pressed_color", Color.WHITE)
+	for state_name in ["normal", "hover", "pressed"]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.08, 0.10, 0.14, 0.42 if state_name == "normal" else 0.62)
+		sb.border_color = Color(1, 1, 1, 0.35)
+		sb.set_border_width_all(2)
+		sb.set_corner_radius_all(999)
+		sb.anti_aliasing = true
+		b.add_theme_stylebox_override(state_name, sb)
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	b.focus_mode = Control.FOCUS_NONE
+	return b
 
 func _send_rmb(pressed: bool) -> void:
 	var ev := InputEventMouseButton.new()

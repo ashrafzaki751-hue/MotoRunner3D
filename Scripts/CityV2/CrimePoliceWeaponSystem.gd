@@ -24,6 +24,11 @@ signal npc_damaged(npc: Node3D, dmg: float, knocked_out: bool)
 var attack_delegate: Node = null
 var external_police_response: bool = false
 var gang_aggro_external: bool = false
+# Program 5 item 3: when set, ATTACK-state melee (spacing/circling/
+# telegraphed swing/contact-frame damage) is owned by the delegate
+# (GameplayDirector -> MeleeSystem); this system keeps state/HP/wanted.
+var external_melee_ai: bool = false
+var melee_ai_delegate: Node = null
 enum NpcState { PATROL, FLEE, ATTACK, KNOCKDOWN }
 
 class FactionNPC extends Node3D:
@@ -520,7 +525,9 @@ func _update_npcs(delta: float) -> void:
 			var dist := to_p.length()
 			if npc.faction == NpcFaction.POLICE and dist <= 2.6:
 				cop_near = true
-			if dist > 1.7:
+			if external_melee_ai and melee_ai_delegate != null:
+				melee_ai_delegate.call("melee_foe_tick", npc, delta)
+			elif dist > 1.7:
 				npc.global_position += (to_p / maxf(dist, 0.01)) * npc.speed * delta
 			elif npc.attack_cd <= 0.0:
 				npc.attack_cd = 1.15
