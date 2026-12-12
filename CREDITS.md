@@ -62,3 +62,39 @@ VRAM-compressed in game:
    (`interior_marble_floor.png`)
 4. **Smooth Concrete Floor** — Dimitrios Savva — CC0 —
    https://polyhaven.com/a/smooth_concrete_floor (`interior_concrete_floor.png`)
+
+## Program 7 Items 5+6 — City diversity + polish
+
+No downloads. All changes are procedural: per-district palette remapping
+and procedural windows in the building shader, district material tints
+over the existing facade atlas, regenerated in-house signage atlas
+(`Assets/CityV2/Textures/city_signage_albedo.png` /
+`city_signage_emission.png`, English billboards drawn procedurally),
+bitmap-font shop-sign lettering, skyline silhouette ring and cloud
+layer (procedural geometry + generated alpha texture). No new
+third-party assets, so no new licence obligations.
+
+## Program 7 Item 7 — Downloaded police + weapon models (CC0)
+
+All models below are by **Quaternius**, downloaded from Poly Pizza
+after verifying **Public Domain (CC0)** on each model page
+(2026-12-12). No textures in any of them (flat materials only).
+
+1. **Police Car** — Quaternius — CC0 — https://poly.pizza/m/BwwnUrWGmV
+   (`Assets/Police/police_car_quaternius.glb`, pursuit/roadblock car;
+   our strobes, POLICE/شرطة markings and glow pools added in
+   `PoliceUnitFactory.gd`)
+2. **SWAT** (uniformed officer) — Quaternius — CC0 —
+   https://poly.pizza/m/Btfn3G5Xv4
+   (`Assets/Police/police_officer_swat_quaternius.glb`, rigged +
+   animated; POLICE/شرطة patches added)
+3. **Ultimate Guns Pack** — Quaternius — CC0 —
+   https://poly.pizza/bundle/Ultimate-Guns-Pack-cpgUfI4t2F
+   - Pistol — https://poly.pizza/m/Jyn9qex4ba
+     (`Assets/Weapons/pistol_quaternius.glb`)
+   - Submachine Gun — https://poly.pizza/m/7ehatxr7FY
+     (`Assets/Weapons/smg_quaternius.glb`)
+   - Shotgun — https://poly.pizza/m/ZmPTnh7njL
+     (`Assets/Weapons/shotgun_quaternius.glb`)
+   - Assault Rifle — https://poly.pizza/m/Bgvuu4CUMV
+     (`Assets/Weapons/rifle_quaternius.glb`)
