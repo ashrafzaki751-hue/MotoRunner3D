@@ -287,6 +287,36 @@ static func get_wall_ac_material() -> StandardMaterial3D:
 # INTERNAL DRAWING HELPERS FOR STOREFRONTS
 # ==============================================================================
 
+
+# Program 7 item 5: tiny 5x7 bitmap font for English/global shop signs
+# (Image has no text drawing; rows are 5-bit masks, MSB = left pixel).
+const _FONT: Dictionary = {
+	"A": [14, 17, 17, 31, 17, 17, 17], "B": [30, 17, 17, 30, 17, 17, 30],
+	"C": [14, 17, 16, 16, 16, 17, 14], "D": [30, 17, 17, 17, 17, 17, 30],
+	"E": [31, 16, 16, 30, 16, 16, 31], "F": [31, 16, 16, 30, 16, 16, 16],
+	"G": [14, 17, 16, 23, 17, 17, 15], "H": [17, 17, 17, 31, 17, 17, 17],
+	"I": [14, 4, 4, 4, 4, 4, 14], "K": [17, 18, 20, 24, 20, 18, 17],
+	"L": [16, 16, 16, 16, 16, 16, 31], "M": [17, 27, 21, 21, 17, 17, 17],
+	"N": [17, 25, 21, 19, 17, 17, 17], "O": [14, 17, 17, 17, 17, 17, 14],
+	"P": [30, 17, 17, 30, 16, 16, 16], "R": [30, 17, 17, 30, 20, 18, 17],
+	"S": [15, 16, 16, 14, 1, 1, 30], "T": [31, 4, 4, 4, 4, 4, 4],
+	"U": [17, 17, 17, 17, 17, 17, 14], "V": [17, 17, 17, 17, 17, 10, 4],
+	"Y": [17, 17, 10, 4, 4, 4, 4], " ": [0, 0, 0, 0, 0, 0, 0],
+	"&": [12, 18, 20, 8, 21, 18, 13],
+}
+
+static func _draw_sign_text(img: Image, cx: int, cy: int, text: String, col: Color, px: int = 3) -> void:
+	var w := text.length() * 6 * px - px
+	var x0 := cx - w / 2
+	var y0 := cy - 7 * px / 2
+	for ci in range(text.length()):
+		var glyph: Array = _FONT.get(text[ci], _FONT[" "])
+		for row in range(7):
+			var bits: int = glyph[row]
+			for col_i in range(5):
+				if bits & (16 >> col_i):
+					_draw_rect(img, Rect2i(x0 + ci * 6 * px + col_i * px, y0 + row * px, px, px), col)
+
 static func _draw_storefront_cafe(img: Image, ox: int, oy: int) -> void:
 	# Rich dark espresso wood facade
 	_draw_rect(img, Rect2i(ox, oy, 256, 256), Color(0.22, 0.14, 0.08, 1.0))
@@ -297,7 +327,7 @@ static func _draw_storefront_cafe(img: Image, ox: int, oy: int) -> void:
 	_draw_rect(img, Rect2i(ox + 16, oy + 16, 224, 34), Color(0.72, 0.52, 0.24, 1.0)) # Warm gold sign border
 	_draw_rect(img, Rect2i(ox + 18, oy + 18, 220, 30), Color(0.18, 0.10, 0.05, 1.0)) # Sign background
 	# Coffee cup icon on sign
-	_draw_rect(img, Rect2i(ox + 118, oy + 24, 20, 16), Color(0.92, 0.82, 0.55, 1.0))
+	_draw_sign_text(img, ox + 128, oy + 33, "COASTAL CAFE", Color(0.95, 0.85, 0.58, 1.0), 3) # P7-5
 	# Main panoramic storefront window (left side, 136 wide)
 	_draw_rect(img, Rect2i(ox + 18, oy + 68, 140, 156), Color(0.10, 0.08, 0.06, 1.0)) # Frame
 	_draw_rect(img, Rect2i(ox + 22, oy + 72, 132, 148), Color(0.25, 0.22, 0.18, 1.0)) # Warm lit interior glass
@@ -320,7 +350,7 @@ static func _draw_storefront_seafood(img: Image, ox: int, oy: int) -> void:
 	_draw_rect(img, Rect2i(ox + 16, oy + 16, 224, 36), Color(0.82, 0.68, 0.26, 1.0)) # Brass border
 	_draw_rect(img, Rect2i(ox + 18, oy + 18, 220, 32), Color(0.08, 0.16, 0.28, 1.0))
 	# Fish emblem in sign center
-	_draw_rect(img, Rect2i(ox + 116, oy + 28, 24, 12), Color(0.92, 0.78, 0.32, 1.0))
+	_draw_sign_text(img, ox + 128, oy + 34, "SEAFOOD & GRILL", Color(0.95, 0.82, 0.40, 1.0), 3) # P7-5
 	# Dual display windows
 	_draw_rect(img, Rect2i(ox + 18, oy + 70, 96, 154), Color(0.05, 0.08, 0.14, 1.0))
 	_draw_rect(img, Rect2i(ox + 22, oy + 74, 88, 146), Color(0.20, 0.25, 0.35, 1.0)) # Glass
@@ -341,7 +371,7 @@ static func _draw_storefront_market(img: Image, ox: int, oy: int) -> void:
 	_draw_rect(img, Rect2i(ox + 10, oy + 12, 236, 44), Color(0.92, 0.94, 0.92, 1.0))
 	_draw_rect(img, Rect2i(ox + 14, oy + 16, 228, 36), Color(0.12, 0.52, 0.26, 1.0))
 	# White typography bar in center
-	_draw_rect(img, Rect2i(ox + 45, oy + 28, 166, 12), Color(0.98, 0.98, 0.98, 1.0))
+	_draw_sign_text(img, ox + 128, oy + 34, "FRESH MARKET", Color(0.98, 0.98, 0.98, 1.0), 3) # P7-5
 	# Wide panoramic display window with produce silhouettes
 	_draw_rect(img, Rect2i(ox + 18, oy + 68, 130, 156), Color(0.12, 0.14, 0.15, 1.0))
 	_draw_rect(img, Rect2i(ox + 22, oy + 72, 122, 148), Color(0.35, 0.40, 0.38, 1.0)) # Glass with bright retail light
@@ -365,7 +395,7 @@ static func _draw_storefront_boutique(img: Image, ox: int, oy: int) -> void:
 	# Green cross logo for pharmacy + fashion emblem
 	_draw_rect(img, Rect2i(ox + 40, oy + 28, 16, 12), Color(0.18, 0.75, 0.35, 1.0))
 	_draw_rect(img, Rect2i(ox + 42, oy + 26, 12, 16), Color(0.18, 0.75, 0.35, 1.0))
-	_draw_rect(img, Rect2i(ox + 105, oy + 29, 100, 10), Color(0.88, 0.78, 0.50, 1.0))
+	_draw_sign_text(img, ox + 140, oy + 34, "BOUTIQUE", Color(0.92, 0.82, 0.55, 1.0), 3) # P7-5
 	# Floor-to-ceiling glass display window with mannequin spotlight
 	_draw_rect(img, Rect2i(ox + 18, oy + 68, 140, 158), Color(0.08, 0.08, 0.10, 1.0))
 	_draw_rect(img, Rect2i(ox + 22, oy + 72, 132, 150), Color(0.24, 0.22, 0.26, 1.0)) # Warm luxury display glass

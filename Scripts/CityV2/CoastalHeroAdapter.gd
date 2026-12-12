@@ -16,8 +16,8 @@ extends HeroControllerV3
 
 const InputForensicOverlay = preload("res://Scripts/CityV2/InputForensicOverlay.gd")
 
-const PITCH_MIN: float = -0.72 # ~-41 degrees (looking down at character)
-const PITCH_MAX: float = 0.35  # ~+20 degrees (looking slightly up from ground level)
+const PITCH_MIN: float = -0.85 # high camera looking down at character
+const PITCH_MAX: float = 0.12  # low camera still ~1.0 m above feet (was +0.35: camera at ground level, hero clipped/invisible)
 const SENS_X: float = 0.0035
 const SENS_Y: float = 0.0030
 
@@ -61,24 +61,28 @@ func _ready() -> void:
 
 	# Polish CameraPivot
 	if camera_pivot:
-		camera_pivot.position = Vector3(0.0, 1.58, 0.0)
+		camera_pivot.position = Vector3(0.0, CAM_PIVOT_H, 0.0)
 		camera_pivot.rotation.y = _cam_yaw
 
 	# Polish SpringArm3D & Camera3D
 	if spring_arm:
-		spring_arm.spring_length = 3.6
-		spring_arm.margin = 0.20
-		spring_arm.collision_mask = 1 | 2 # Collide with buildings & static terrain
+		# Program 7 item 1: 4.9 m behind+above framing (was 3.6 m),
+		# static-layer collision only so vehicles behind the hero
+		# cannot collapse the arm into his body.
+		spring_arm.spring_length = CAM_DIST
+		spring_arm.margin = 0.30
+		spring_arm.collision_mask = 0 # cast disabled; see HeroControllerV3 rig note
 		var arm_shape := SphereShape3D.new()
-		arm_shape.radius = 0.20
+		arm_shape.radius = 0.25
 		spring_arm.shape = arm_shape
 		spring_arm.rotation.x = _cam_pitch
 
 	if camera:
-		camera.fov = 64.0
-		_base_fov = 64.0
-		camera.near = 0.12
+		camera.fov = 60.0
+		_base_fov = 60.0
+		camera.near = 0.08
 		camera.far = 1400.0
+		camera.top_level = true # spring arm must never move the render camera
 		camera.current = true # Guarantee this camera is immediately active
 
 	# Capture mouse cursor on start
@@ -99,7 +103,7 @@ func set_seated_mode(seated: bool, seat_anchor: Node3D = null) -> void:
 	if not seated:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		if camera_pivot:
-			camera_pivot.position = Vector3(0.0, 1.58, 0.0)
+			camera_pivot.position = Vector3(0.0, CAM_PIVOT_H, 0.0)
 			camera_pivot.rotation.y = _cam_yaw
 			if spring_arm:
 				spring_arm.rotation.x = _cam_pitch
@@ -215,6 +219,7 @@ func _physics_process(delta: float) -> void:
 
 	super._physics_process(delta)
 	_cam_yaw -= qe_delta
+	_cam_pitch = clampf(_cam_pitch, PITCH_MIN, PITCH_MAX)
 
 	if camera_pivot:
 		camera_pivot.rotation.y = _cam_yaw

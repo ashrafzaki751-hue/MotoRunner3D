@@ -42,25 +42,32 @@ var _loading_done: bool = false
 # Polish2 item6: professional loading screen — rotating full-bleed
 # screenshots captured from the real game (Assets/UI/LoadingScreens),
 # crossfade + slow zoom, title, real staged-boot progress, Arabic tips.
+# [path, caption_ar, caption_en] — Program 7 bilingual loading screen.
 const LOADING_SHOTS: Array = [
-	["res://Assets/UI/LoadingScreens/load_financial_atlanta.jpg", "الحي المالي — برج أتلانتا"],
-	["res://Assets/UI/LoadingScreens/load_corniche_hotels.jpg", "الكورنيش — صف الفنادق"],
-	["res://Assets/UI/LoadingScreens/load_hero_bike.jpg", "البطل والموتوسيكل"],
-	["res://Assets/UI/LoadingScreens/load_marina_yachts.jpg", "المارينا واليخوت"],
-	["res://Assets/UI/LoadingScreens/load_downtown.jpg", "وسط المدينة"],
-	["res://Assets/UI/LoadingScreens/load_promenade.jpg", "الممشى البحري"],
+	["res://Assets/UI/LoadingScreens/load_financial_atlanta.jpg", "الحي المالي — برج أتلانتا", "Financial District — Atlanta Tower"],
+	["res://Assets/UI/LoadingScreens/load_corniche_hotels.jpg", "الكورنيش — صف الفنادق", "The Corniche — Hotel Row"],
+	["res://Assets/UI/LoadingScreens/load_hero_bike.jpg", "البطل والموتوسيكل", "The Hero & His Bike"],
+	["res://Assets/UI/LoadingScreens/load_marina_yachts.jpg", "المارينا واليخوت", "The Marina & Yachts"],
+	["res://Assets/UI/LoadingScreens/load_downtown.jpg", "وسط المدينة", "Downtown"],
+	["res://Assets/UI/LoadingScreens/load_promenade.jpg", "الممشى البحري", "The Seaside Promenade"],
 ]
-const LOADING_TIPS: Array[String] = [
-	"نصيحة: اضغط F لركوب الموتوسيكل، و E للتفاعل مع السيارات",
-	"نصيحة: الكورنيش والمارينا في الشمال الغربي — جرّب القيادة على البحر",
-	"نصيحة: اضغط M لبدء مهمة وكسب النقود",
-	"نصيحة: Shift للجري السريع أثناء المشي",
-	"نصيحة: زر L يشغّل أنوار السيارة",
-	"نصيحة: استكشف وسط المدينة والحي المالي والميناء",
+# [tip_en, tip_ar]
+const LOADING_TIPS: Array = [
+	["Tip: Press F to ride the bike, E to use cars", "نصيحة: اضغط F لركوب الموتوسيكل، و E للتفاعل مع السيارات"],
+	["Tip: The Corniche & marina are north-west — try the coast road", "نصيحة: الكورنيش والمارينا في الشمال الغربي — جرّب القيادة على البحر"],
+	["Tip: Press M for the map, follow gold markers to earn cash", "نصيحة: اضغط M للخريطة واتبع العلامات الذهبية لكسب النقود"],
+	["Tip: Hold Shift to sprint on foot", "نصيحة: Shift للجري السريع أثناء المشي"],
+	["Tip: Press L to toggle the car headlights", "نصيحة: زر L يشغّل أنوار السيارة"],
+	["Tip: Explore Downtown, the Financial District and the port", "نصيحة: استكشف وسط المدينة والحي المالي والميناء"],
 ]
 var _load_img_a: TextureRect = null
 var _load_img_b: TextureRect = null
 var _load_caption: Label = null
+var _load_subtitle: Label = null
+var _i18n: Array = [] # [{node, en, ar}] relabelled by refresh()
+var _lang_btn: Button = null
+var _game_over_penalty: String = ""
+var _game_over_stats_data: Dictionary = {}
 var _load_tip: Label = null
 var _load_pct: Label = null
 var _load_idx: int = 0
@@ -111,6 +118,8 @@ func setup(p_hero: Node3D, p_bike: Node3D, p_state: Node, p_svc: Node, p_crime: 
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	add_to_group("game_flow_ui") # Phase F: GameplayDirector game-over calls
+	add_to_group("localization_changed") # Program 7: live EN/AR relabel
+	Localization.ensure_loaded()
 	z_index = 50 # above HUD + TeleportService fade (wasted warp)
 	if _hero:
 		_spawn_pos = _hero.global_position
@@ -178,13 +187,17 @@ func _process(_delta: float) -> void:
 				_load_img_b.modulate.a = 0.0
 			_load_fade = 0.0
 			if _load_caption:
-				_load_caption.text = LOADING_SHOTS[_load_idx][1]
+				_load_caption.text = Localization.t(
+					str(LOADING_SHOTS[_load_idx][2]), str(LOADING_SHOTS[_load_idx][1]))
 			if _load_tip:
-				_load_tip.text = LOADING_TIPS[_load_idx % LOADING_TIPS.size()]
+				var tip: Array = LOADING_TIPS[_load_idx % LOADING_TIPS.size()]
+				_load_tip.text = Localization.t(str(tip[0]), str(tip[1]))
 	if _crime_sys and "is_jailed" in _crime_sys and _crime_sys.is_jailed \
 			and not (_game_over_menu != null and _game_over_menu.visible):
 		_jail_overlay.visible = true
-		_jail_lbl.text = "في السجن\nالإفراج بعد: %.1f ثانية\nالغرامة المدفوعة: %d CR" % [maxf(_crime_sys.jail_timer, 0.0), _crime_sys.jail_fine]
+		_jail_lbl.text = Localization.t(
+			"In jail\nReleased in: %.1f s\nFine paid: %d CR",
+			"في السجن\nالإفراج بعد: %.1f ثانية\nالغرامة المدفوعة: %d CR") % [maxf(_crime_sys.jail_timer, 0.0), _crime_sys.jail_fine]
 	elif _jail_overlay:
 		_jail_overlay.visible = false
 
@@ -208,9 +221,12 @@ func _make_panel(w: float, h: float) -> PanelContainer:
 	_center_box.add_child(p)
 	return p
 
-func _menu_label(parent: Node, text: String, size: int, color: Color = Color.WHITE) -> Label:
+func _menu_label(parent: Node, text_en: String, size: int,
+		color: Color = Color.WHITE, text_ar: String = "") -> Label:
 	var l := Label.new()
-	l.text = text
+	l.text = Localization.t(text_en, text_ar if text_ar != "" else text_en)
+	if text_ar != "":
+		_i18n.append({"node": l, "en": text_en, "ar": text_ar})
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", color)
@@ -233,72 +249,98 @@ func _build_menus() -> void:
 	var mv := VBoxContainer.new(); mv.add_theme_constant_override("separation", 10)
 	_main_menu.add_child(mv)
 	_menu_label(mv, "MOTO RUNNER 3D", 30, Color(0.55, 0.80, 1.0))
-	_menu_label(mv, "مدينة مفتوحة • مغامرات على البحر", 16, Color(0.85, 0.92, 1.0))
-	_add_menu_btn(mv, "ابدأ اللعب", func(): start_new_game())
-	_continue_btn = _add_menu_btn(mv, "متابعة اللعبة المحفوظة", func(): continue_saved_game())
-	_add_menu_btn(mv, "الجراج والمتجر", func(): _return_to_main = true; _open_shop())
-	_add_menu_btn(mv, "الإعدادات", func(): _return_to_main = true; _open_settings())
-	_add_menu_btn(mv, "خروج", func(): get_tree().quit())
-	_menu_label(mv, "التحكم: WASD للحركة • Shift للجري • مسافة للقفز\nE للسيارات • F للموتوسيكل • G للتفاعل والمهام\nM للخريطة • 1-5 للأسلحة • زر أيسر للضرب/إطلاق النار\nزر أيمن للتصويب • R للتعبئة • Esc للإيقاف المؤقت", 14, Color(0.75, 0.82, 0.92))
+	_menu_label(mv, "Open City • Adventures by the Sea", 16, Color(0.85, 0.92, 1.0),
+		"مدينة مفتوحة • مغامرات على البحر")
+	_add_menu_btn(mv, "Start Game", func(): start_new_game(), "ابدأ اللعب")
+	_continue_btn = _add_menu_btn(mv, "Continue Saved Game",
+		func(): continue_saved_game(), "متابعة اللعبة المحفوظة")
+	_add_menu_btn(mv, "Garage & Shop", func(): _return_to_main = true; _open_shop(),
+		"الجراج والمتجر")
+	_add_menu_btn(mv, "Settings", func(): _return_to_main = true; _open_settings(),
+		"الإعدادات")
+	_add_menu_btn(mv, "Quit", func(): get_tree().quit(), "خروج")
+	_menu_label(mv, "Controls: WASD move • Shift sprint • Space jump\nE cars • F bike • G interact & missions\nM map • 1-5 weapons • Left click attack/fire\nRight click aim • R reload • Esc pause",
+		14, Color(0.75, 0.82, 0.92),
+		"التحكم: WASD للحركة • Shift للجري • مسافة للقفز\nE للسيارات • F للموتوسيكل • G للتفاعل والمهام\nM للخريطة • 1-5 للأسلحة • زر أيسر للضرب/إطلاق النار\nزر أيمن للتصويب • R للتعبئة • Esc للإيقاف المؤقت")
 
 	# 2. Pause Menu (Phase F: resume / restart / settings hook / quit).
 	_pause_menu = _make_panel(380, 420)
 	_pause_menu.visible = false
 	var pv := VBoxContainer.new(); pv.add_theme_constant_override("separation", 10)
 	_pause_menu.add_child(pv)
-	_menu_label(pv, "إيقاف مؤقت", 26, Color(0.55, 0.80, 1.0))
-	_add_menu_btn(pv, "استئناف اللعب", func(): toggle_pause())
-	_add_menu_btn(pv, "إعادة البدء من الأول", func(): restart_game())
-	_add_menu_btn(pv, "حفظ التقدم", func(): save_city_game())
-	_add_menu_btn(pv, "الجراج والمتجر", func(): _return_to_main = false; _open_shop())
-	_add_menu_btn(pv, "الإعدادات والجودة", func(): _return_to_main = false; _open_settings())
-	_add_menu_btn(pv, "القائمة الرئيسية", func(): quit_to_menu())
+	_menu_label(pv, "Paused", 26, Color(0.55, 0.80, 1.0), "إيقاف مؤقت")
+	_add_menu_btn(pv, "Resume", func(): toggle_pause(), "استئناف اللعب")
+	_add_menu_btn(pv, "Restart from Beginning", func(): restart_game(),
+		"إعادة البدء من الأول")
+	_add_menu_btn(pv, "Save Progress", func(): save_city_game(), "حفظ التقدم")
+	_add_menu_btn(pv, "Garage & Shop", func(): _return_to_main = false; _open_shop(),
+		"الجراج والمتجر")
+	_add_menu_btn(pv, "Settings & Quality",
+		func(): _return_to_main = false; _open_settings(), "الإعدادات والجودة")
+	_add_menu_btn(pv, "Main Menu", func(): quit_to_menu(), "القائمة الرئيسية")
 
 	# 3. Settings Menu (built-in fallback; a future quality-settings
 	# phase can take over via the "settings_ui" group — see
 	# _open_settings).
-	_settings_menu = _make_panel(420, 430)
+	_settings_menu = _make_panel(420, 486)
 	_settings_menu.visible = false
 	var sv := VBoxContainer.new(); sv.add_theme_constant_override("separation", 10)
 	_settings_menu.add_child(sv)
-	_menu_label(sv, "الإعدادات", 22, Color(0.55, 0.80, 1.0))
-	_add_menu_btn(sv, "الرسومات: منخفضة (0.65x)", func(): _set_render_scale(0.65))
-	_add_menu_btn(sv, "الرسومات: متوسطة (0.85x)", func(): _set_render_scale(0.85))
-	_add_menu_btn(sv, "الرسومات: عالية (1.0x)", func(): _set_render_scale(1.0))
-	_add_menu_btn(sv, "حساسية الفأرة: منخفضة (0.6x)", func(): _set_mouse_sens(0.6))
-	_add_menu_btn(sv, "حساسية الفأرة: عادية (1.0x)", func(): _set_mouse_sens(1.0))
-	_add_menu_btn(sv, "حساسية الفأرة: عالية (1.6x)", func(): _set_mouse_sens(1.6))
-	_add_menu_btn(sv, "إظهار/إخفاء أزرار اللمس", func():
+	_menu_label(sv, "Settings", 22, Color(0.55, 0.80, 1.0), "الإعدادات")
+	# Program 7: global language toggle (English primary / Arabic).
+	_lang_btn = _add_menu_btn(sv, "", func(): Localization.toggle(get_tree()))
+	_add_menu_btn(sv, "Graphics: Low (0.65x)", func(): _set_render_scale(0.65),
+		"الرسومات: منخفضة (0.65x)")
+	_add_menu_btn(sv, "Graphics: Medium (0.85x)", func(): _set_render_scale(0.85),
+		"الرسومات: متوسطة (0.85x)")
+	_add_menu_btn(sv, "Graphics: High (1.0x)", func(): _set_render_scale(1.0),
+		"الرسومات: عالية (1.0x)")
+	_add_menu_btn(sv, "Mouse Sensitivity: Low (0.6x)", func(): _set_mouse_sens(0.6),
+		"حساسية الفأرة: منخفضة (0.6x)")
+	_add_menu_btn(sv, "Mouse Sensitivity: Normal (1.0x)", func(): _set_mouse_sens(1.0),
+		"حساسية الفأرة: عادية (1.0x)")
+	_add_menu_btn(sv, "Mouse Sensitivity: High (1.6x)", func(): _set_mouse_sens(1.6),
+		"حساسية الفأرة: عالية (1.6x)")
+	_add_menu_btn(sv, "Show/Hide Touch Buttons", func():
 		if _touch_ui: _touch_ui.visible = not _touch_ui.visible
-	)
-	_add_menu_btn(sv, "كتم/تشغيل صوت الأجواء", func(): _toggle_bus_mute("Ambient"))
-	_add_menu_btn(sv, "كتم/تشغيل المؤثرات الصوتية", func(): _toggle_bus_mute("SFX"))
-	_add_menu_btn(sv, "كتم/تشغيل كل الأصوات", func(): _toggle_bus_mute("Master"))
-	_add_menu_btn(sv, "رجوع", func():
+	, "إظهار/إخفاء أزرار اللمس")
+	_add_menu_btn(sv, "Mute/Unmute Ambience", func(): _toggle_bus_mute("Ambient"),
+		"كتم/تشغيل صوت الأجواء")
+	_add_menu_btn(sv, "Mute/Unmute Sound Effects", func(): _toggle_bus_mute("SFX"),
+		"كتم/تشغيل المؤثرات الصوتية")
+	_add_menu_btn(sv, "Mute/Unmute All Sound", func(): _toggle_bus_mute("Master"),
+		"كتم/تشغيل كل الأصوات")
+	_add_menu_btn(sv, "Back", func():
 		_save_settings()
 		_settings_menu.visible = false
 		if _return_to_main: _main_menu.visible = true
 		else: _pause_menu.visible = true
-	)
+	, "رجوع")
 
 	# 4. Garage & Shop Menu
 	_shop_menu = _make_panel(460, 420)
 	_shop_menu.visible = false
 	var gv := VBoxContainer.new(); gv.add_theme_constant_override("separation", 8)
 	_shop_menu.add_child(gv)
-	_menu_label(gv, "الجراج ومتجر الأسلحة", 22, Color(0.55, 0.80, 1.0))
+	_menu_label(gv, "Garage & Gun Shop", 22, Color(0.55, 0.80, 1.0),
+		"الجراج ومتجر الأسلحة")
 	_shop_cash_lbl = Label.new(); _shop_cash_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	gv.add_child(_shop_cash_lbl)
-	_add_menu_btn(gv, "تعديل المحرك (+12% سرعة الموتوسيكل) - 300 CR", func(): _buy_upgrade("speed", 300))
-	_add_menu_btn(gv, "خزان وقود أكبر (-25% استهلاك) - 200 CR", func(): _buy_upgrade("fuel", 200))
-	_add_menu_btn(gv, "شراء/تعبئة ذخيرة المسدس - 150 CR", func(): _buy_weapon(1, 150))
-	_add_menu_btn(gv, "شراء/تعبئة الرشاش الخفيف - 450 CR", func(): _buy_weapon(2, 450))
-	_add_menu_btn(gv, "شراء/تعبئة بندقية الصيد - 600 CR", func(): _buy_weapon(3, 600))
-	_add_menu_btn(gv, "رجوع", func():
+	_add_menu_btn(gv, "Engine Tuning (+12% bike speed) - 300 CR",
+		func(): _buy_upgrade("speed", 300), "تعديل المحرك (+12% سرعة الموتوسيكل) - 300 CR")
+	_add_menu_btn(gv, "Bigger Fuel Tank (-25% consumption) - 200 CR",
+		func(): _buy_upgrade("fuel", 200), "خزان وقود أكبر (-25% استهلاك) - 200 CR")
+	_add_menu_btn(gv, "Buy/Refill Pistol Ammo - 150 CR",
+		func(): _buy_weapon(1, 150), "شراء/تعبئة ذخيرة المسدس - 150 CR")
+	_add_menu_btn(gv, "Buy/Refill SMG Ammo - 450 CR",
+		func(): _buy_weapon(2, 450), "شراء/تعبئة الرشاش الخفيف - 450 CR")
+	_add_menu_btn(gv, "Buy/Refill Shotgun Ammo - 600 CR",
+		func(): _buy_weapon(3, 600), "شراء/تعبئة بندقية الصيد - 600 CR")
+	_add_menu_btn(gv, "Back", func():
 		_shop_menu.visible = false
 		if _return_to_main: _main_menu.visible = true
 		else: _pause_menu.visible = true
-	)
+	, "رجوع")
 
 	# 5. Jail Overlay
 	_jail_overlay = _make_panel(340, 150)
@@ -316,16 +358,23 @@ func _build_menus() -> void:
 	_game_over_menu.visible = false
 	var ov := VBoxContainer.new(); ov.add_theme_constant_override("separation", 12)
 	_game_over_menu.add_child(ov)
-	_game_over_title = _menu_label(ov, "انتهت اللعبة", 40, Color(1.0, 0.35, 0.30))
+	_game_over_title = _menu_label(ov, "Wasted", 40, Color(1.0, 0.35, 0.30),
+		"انتهت اللعبة")
 	_game_over_stats = _menu_label(ov, "", 18, Color(0.90, 0.94, 1.0))
-	_add_menu_btn(ov, "إعادة البدء من الأول", func(): restart_game())
-	_add_menu_btn(ov, "متابعة", func(): _on_game_over_continue())
-	_add_menu_btn(ov, "القائمة الرئيسية", func(): quit_to_menu())
-	_menu_label(ov, "إعادة البدء تصفّر النقود والأسلحة والمهام،\nلكن الأهداف الذهبية التي جمعتها تبقى معك", 13, Color(0.70, 0.78, 0.90))
+	_add_menu_btn(ov, "Restart from Beginning", func(): restart_game(),
+		"إعادة البدء من الأول")
+	_add_menu_btn(ov, "Continue", func(): _on_game_over_continue(), "متابعة")
+	_add_menu_btn(ov, "Main Menu", func(): quit_to_menu(), "القائمة الرئيسية")
+	_menu_label(ov, "Restarting resets cash, weapons and missions,\nbut the golden objectives you collected stay with you",
+		13, Color(0.70, 0.78, 0.90),
+		"إعادة البدء تصفّر النقود والأسلحة والمهام،\nلكن الأهداف الذهبية التي جمعتها تبقى معك")
 
-func _add_menu_btn(parent: Node, text: String, cb: Callable) -> Button:
+func _add_menu_btn(parent: Node, text_en: String, cb: Callable,
+		text_ar: String = "") -> Button:
 	var b := Button.new()
-	b.text = text
+	b.text = Localization.t(text_en, text_ar if text_ar != "" else text_en)
+	if text_ar != "":
+		_i18n.append({"node": b, "en": text_en, "ar": text_ar})
 	b.custom_minimum_size.y = 40
 	b.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	b.add_theme_font_size_override("font_size", 18)
@@ -338,7 +387,7 @@ func _add_menu_btn(parent: Node, text: String, cb: Callable) -> Button:
 func _build_touch_pause_btn() -> void:
 	_touch_pause_btn = Button.new()
 	_touch_pause_btn.name = "TouchPauseBtn"
-	_touch_pause_btn.text = "إيقاف"
+	_touch_pause_btn.text = Localization.t("Pause", "إيقاف")
 	_touch_pause_btn.position = Vector2(118, 254)
 	_touch_pause_btn.custom_minimum_size = Vector2(94, 42)
 	_touch_pause_btn.add_theme_font_size_override("font_size", 16)
@@ -434,7 +483,9 @@ func _build_loading_overlay() -> void:
 		title.add_theme_font_override("font", title_font)
 	_loading_overlay.add_child(title)
 	var subtitle := Label.new()
-	subtitle.text = "مدينة مفتوحة • مغامرات على البحر"
+	_load_subtitle = subtitle
+	subtitle.text = Localization.t("Open City • Adventures by the Sea",
+		"مدينة مفتوحة • مغامرات على البحر")
 	subtitle.position = Vector2(52, 108)
 	subtitle.add_theme_font_size_override("font_size", 20)
 	subtitle.add_theme_color_override("font_color", Color(0.85, 0.92, 1.0))
@@ -443,7 +494,8 @@ func _build_loading_overlay() -> void:
 	subtitle.add_theme_constant_override("shadow_offset_y", 2)
 	_loading_overlay.add_child(subtitle)
 	_load_caption = Label.new()
-	_load_caption.text = LOADING_SHOTS[0][1] if not LOADING_SHOTS.is_empty() else ""
+	_load_caption.text = Localization.t(str(LOADING_SHOTS[0][2]),
+		str(LOADING_SHOTS[0][1])) if not LOADING_SHOTS.is_empty() else ""
 	_load_caption.position = Vector2(52, 140)
 	_load_caption.size = Vector2(520, 30)
 	_load_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -464,7 +516,7 @@ func _build_loading_overlay() -> void:
 	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_loading_overlay.add_child(bottom)
 	_load_tip = Label.new()
-	_load_tip.text = LOADING_TIPS[0]
+	_load_tip.text = Localization.t(str(LOADING_TIPS[0][0]), str(LOADING_TIPS[0][1]))
 	_load_tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_load_tip.add_theme_font_size_override("font_size", 17)
 	_load_tip.add_theme_color_override("font_color", Color(1.0, 0.90, 0.55))
@@ -476,7 +528,7 @@ func _build_loading_overlay() -> void:
 	status_row.add_theme_constant_override("separation", 12)
 	bottom.add_child(status_row)
 	_loading_lbl = Label.new()
-	_loading_lbl.text = "Loading city..."
+	_loading_lbl.text = Localization.t("Loading city...", "جارٍ تحميل المدينة...")
 	_loading_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_loading_lbl.add_theme_font_size_override("font_size", 17)
 	_loading_lbl.add_theme_color_override("font_color", Color(0.92, 0.96, 1.0))
@@ -695,20 +747,13 @@ func quit_to_menu() -> void:
 ## hero (medical centre / jail sentence), إعادة البدء resets the run.
 func show_game_over(kind: String, penalty_ar: String, stats: Dictionary) -> void:
 	_game_over_kind = kind
+	_game_over_penalty = penalty_ar
+	_game_over_stats_data = stats
 	game_started = true
 	is_paused = true
 	get_tree().paused = true
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	if kind == "busted":
-		_game_over_title.text = "تم القبض عليك"
-		_game_over_title.add_theme_color_override("font_color", Color(0.45, 0.65, 1.0))
-	else:
-		_game_over_title.text = "انتهت اللعبة"
-		_game_over_title.add_theme_color_override("font_color", Color(1.0, 0.35, 0.30))
-	_game_over_stats.text = "%s\nالنقود: %d CR\nمهام مكتملة: %d / %d\nأهداف ذهبية: %d / %d" % [
-		penalty_ar, int(stats.get("cash", 0)),
-		int(stats.get("missions_done", 0)), int(stats.get("missions_total", 5)),
-		int(stats.get("collectibles", 0)), int(stats.get("collectibles_total", 50))]
+	_render_game_over()
 	_main_menu.visible = false
 	_pause_menu.visible = false
 	_settings_menu.visible = false
@@ -716,6 +761,26 @@ func show_game_over(kind: String, penalty_ar: String, stats: Dictionary) -> void
 	_set_game_over_visible(true)
 	_sync_touch_pause_btn()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+## Game-over title/stats in the active language. The penalty line
+## arrives from GameplayDirector; when it is already localized (or
+## Arabic mode) it shows as-is.
+func _render_game_over() -> void:
+	if _game_over_title == null:
+		return
+	if _game_over_kind == "busted":
+		_game_over_title.text = Localization.t("Busted", "تم القبض عليك")
+		_game_over_title.add_theme_color_override("font_color", Color(0.45, 0.65, 1.0))
+	else:
+		_game_over_title.text = Localization.t("Wasted", "انتهت اللعبة")
+		_game_over_title.add_theme_color_override("font_color", Color(1.0, 0.35, 0.30))
+	var stats := _game_over_stats_data
+	_game_over_stats.text = Localization.t(
+		"%s\nCash: %d CR\nMissions complete: %d / %d\nGolden objectives: %d / %d",
+		"%s\nالنقود: %d CR\nمهام مكتملة: %d / %d\nأهداف ذهبية: %d / %d") % [
+		_game_over_penalty, int(stats.get("cash", 0)),
+		int(stats.get("missions_done", 0)), int(stats.get("missions_total", 5)),
+		int(stats.get("collectibles", 0)), int(stats.get("collectibles_total", 50))]
 
 func _on_game_over_continue() -> void:
 	_game_over_kind = ""
@@ -798,7 +863,8 @@ func _open_shop() -> void:
 
 func _refresh_shop_cash() -> void:
 	if _svc_mgr and _shop_cash_lbl:
-		_shop_cash_lbl.text = "رصيدك: %d CR" % _svc_mgr.get_cash()
+		_shop_cash_lbl.text = Localization.t("Your balance: %d CR",
+			"رصيدك: %d CR") % _svc_mgr.get_cash()
 
 func _set_render_scale(s: float) -> void:
 	get_viewport().scaling_3d_scale = s
@@ -888,10 +954,39 @@ func load_city_save() -> bool:
 		_atm_sys.time_of_day = float(d.get("time_of_day", 10.5))
 	return true
 
+## Program 7: language toggled — relabel every registered menu
+## control plus the dynamic texts (pause disc, shop balance,
+## loading captions, game-over stats, language button itself).
+func refresh() -> void:
+	for e in _i18n:
+		var n: Node = e["node"]
+		if is_instance_valid(n):
+			n.set("text", Localization.t(str(e["en"]), str(e["ar"])))
+	if _lang_btn:
+		_lang_btn.text = Localization.t("Language: English  •  عربي",
+			"اللغة: العربية  •  English")
+	if _touch_pause_btn:
+		_touch_pause_btn.text = Localization.t("Pause", "إيقاف")
+	_refresh_shop_cash()
+	if _load_subtitle and is_instance_valid(_load_subtitle):
+		_load_subtitle.text = Localization.t(
+			"Open City • Adventures by the Sea",
+			"مدينة مفتوحة • مغامرات على البحر")
+	if _load_caption and is_instance_valid(_load_caption) \
+			and not LOADING_SHOTS.is_empty():
+		_load_caption.text = Localization.t(
+			str(LOADING_SHOTS[_load_idx][2]), str(LOADING_SHOTS[_load_idx][1]))
+	if _load_tip and is_instance_valid(_load_tip):
+		var tip: Array = LOADING_TIPS[_load_idx % LOADING_TIPS.size()]
+		_load_tip.text = Localization.t(str(tip[0]), str(tip[1]))
+	if _game_over_menu and _game_over_menu.visible:
+		_render_game_over()
+
 func _save_settings() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("graphics", "render_scale", get_viewport().scaling_3d_scale)
 	cfg.set_value("audio", "muted", AudioServer.is_bus_mute(AudioServer.get_bus_index("Master")))
+	cfg.set_value("localization", "language", Localization.lang)
 	cfg.save(SETTINGS_PATH)
 
 func _load_settings() -> void:
@@ -899,3 +994,10 @@ func _load_settings() -> void:
 	if cfg.load(SETTINGS_PATH) == OK:
 		get_viewport().scaling_3d_scale = float(cfg.get_value("graphics", "render_scale", 0.85))
 		AudioServer.set_bus_mute(AudioServer.get_bus_index("Master"), bool(cfg.get_value("audio", "muted", false)))
+		# Language boot source is Localization's own cfg; only fall
+		# back to this file when that cfg does not exist yet.
+		if not FileAccess.file_exists(Localization.SAVE_PATH) \
+				and cfg.has_section_key("localization", "language"):
+			Localization.set_lang(str(cfg.get_value(
+				"localization", "language", "en")), get_tree())
+	refresh()

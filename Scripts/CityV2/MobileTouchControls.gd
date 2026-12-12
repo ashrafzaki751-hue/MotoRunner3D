@@ -30,6 +30,7 @@ var _fire_t: float = 0.0
 var _steer_held: float = 0.0
 var _gas_held: bool = false
 var _brake_held: bool = false
+var _i18n: Dictionary = {} # button name -> [en, ar, font_en, font_ar]
 
 func setup(p_hero: Node3D, p_bike: Node3D, p_state: Node, p_crime: Node, p_ui: Node) -> void:
 	_hero = p_hero
@@ -39,7 +40,9 @@ func setup(p_hero: Node3D, p_bike: Node3D, p_state: Node, p_crime: Node, p_ui: N
 	_game_ui = p_ui
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_to_group("localization_changed") # Program 7: live EN/AR relabel
 	_build_buttons()
+	refresh()
 	resized.connect(_layout)
 	_layout()
 
@@ -52,11 +55,13 @@ func _disc_style(alpha: float) -> StyleBoxFlat:
 	sb.anti_aliasing = true
 	return sb
 
-func _add_disc(name: String, text: String, radius: float, font_sz: int,
-		vehicle: bool) -> Button:
+func _add_disc(name: String, text_en: String, radius: float, font_sz: int,
+		vehicle: bool, text_ar: String = "") -> Button:
 	var b := Button.new()
 	b.name = name
-	b.text = text
+	b.text = text_en
+	if text_ar != "":
+		_i18n[name] = [text_en, text_ar, font_sz]
 	b.custom_minimum_size = Vector2(radius * 2.0, radius * 2.0)
 	b.size = Vector2(radius * 2.0, radius * 2.0)
 	b.add_theme_font_size_override("font_size", font_sz)
@@ -77,32 +82,32 @@ func _add_disc(name: String, text: String, radius: float, font_sz: int,
 
 func _build_buttons() -> void:
 	# ---- on foot cluster (bottom-right, reference arrangement)
-	var fire := _add_disc("TouchFire", "◎\nإطلاق", 54, 17, false)
+	var fire := _add_disc("TouchFire", "◎\nFIRE", 54, 17, false, "◎\nإطلاق")
 	fire.button_down.connect(func() -> void:
 		_fire_held = true
 		_fire_t = 0.0
 		if _crime_sys: _crime_sys.try_attack())
 	fire.button_up.connect(func() -> void: _fire_held = false)
-	var run := _add_disc("TouchRun", "جري", 42, 17, false)
+	var run := _add_disc("TouchRun", "RUN", 42, 17, false, "جري")
 	run.button_down.connect(func() -> void:
 		if _hero: _hero.touch_sprint = true)
 	run.button_up.connect(func() -> void:
 		if _hero: _hero.touch_sprint = false)
-	var jump := _add_disc("TouchJump", "قفز", 42, 17, false)
+	var jump := _add_disc("TouchJump", "JUMP", 42, 17, false, "قفز")
 	jump.button_down.connect(func() -> void:
 		if _hero: _hero.touch_jump = true)
-	var aim := _add_disc("TouchAim", "تصويب", 38, 15, false)
+	var aim := _add_disc("TouchAim", "AIM", 38, 15, false, "تصويب")
 	aim.button_down.connect(func() -> void: _send_rmb(true))
 	aim.button_up.connect(func() -> void: _send_rmb(false))
-	var enter := _add_disc("TouchEnter", "ركوب", 38, 15, false)
+	var enter := _add_disc("TouchEnter", "RIDE", 38, 15, false, "ركوب")
 	enter.pressed.connect(func() -> void:
 		if _hero_state: _hero_state.try_toggle_mount())
-	var interact := _add_disc("TouchInteract", "تفاعل", 36, 15, false)
+	var interact := _add_disc("TouchInteract", "INTERACT", 36, 11, false, "تفاعل")
 	interact.pressed.connect(func() -> void: _send_key(KEY_G))
-	var weapon := _add_disc("TouchWeapon", "سلاح", 32, 14, false)
+	var weapon := _add_disc("TouchWeapon", "WEAPON", 32, 12, false, "سلاح")
 	weapon.pressed.connect(func() -> void:
 		if _crime_sys: _crime_sys.cycle_weapon())
-	var reload_b := _add_disc("TouchReload", "تعبئة", 30, 13, false)
+	var reload_b := _add_disc("TouchReload", "RELOAD", 30, 11, false, "تعبئة")
 	reload_b.pressed.connect(func() -> void:
 		if _crime_sys: _crime_sys.try_reload())
 	# ---- driving cluster
@@ -114,15 +119,28 @@ func _build_buttons() -> void:
 	steer_r.button_down.connect(func() -> void: _steer_held = 1.0)
 	steer_r.button_up.connect(func() -> void:
 		if _steer_held > 0.0: _steer_held = 0.0)
-	var gas := _add_disc("TouchGas", "بنزين", 46, 17, true)
+	var gas := _add_disc("TouchGas", "GAS", 46, 17, true, "بنزين")
 	gas.button_down.connect(func() -> void: _gas_held = true)
 	gas.button_up.connect(func() -> void: _gas_held = false)
-	var brake := _add_disc("TouchBrake", "فرامل", 44, 16, true)
+	var brake := _add_disc("TouchBrake", "BRAKE", 44, 15, true, "فرامل")
 	brake.button_down.connect(func() -> void: _brake_held = true)
 	brake.button_up.connect(func() -> void: _brake_held = false)
-	var exit_b := _add_disc("TouchExit", "نزول", 40, 15, true)
+	var exit_b := _add_disc("TouchExit", "EXIT", 40, 15, true, "نزول")
 	exit_b.pressed.connect(func() -> void:
 		if _hero_state: _hero_state.try_toggle_mount())
+
+## Program 7: language toggled — relabel every disc.
+func refresh() -> void:
+	for btn_name in _i18n:
+		var b := get_node_or_null(btn_name) as Button
+		if b == null:
+			continue
+		var e: Array = _i18n[btn_name]
+		b.text = Localization.t(str(e[0]), str(e[1]))
+		# Arabic labels read larger at the same size; EN discs were
+		# sized for the longer English word at build time.
+		var sz := int(e[2]) + (2 if Localization.is_arabic() else 0)
+		b.add_theme_font_size_override("font_size", sz)
 
 func _place(b: Button, centre: Vector2) -> void:
 	b.position = centre - b.size * 0.5

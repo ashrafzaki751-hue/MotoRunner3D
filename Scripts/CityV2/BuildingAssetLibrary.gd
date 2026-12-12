@@ -305,11 +305,19 @@ shader_type spatial;
 
 uniform sampler2D colormap_tex : source_color, filter_linear_mipmap;
 global uniform float night_factor;
+// Program 7 item 5: per-building palette (instance uniforms, one shared
+// material => zero new draw calls). Defaults = neutral blue-grey tower.
+instance uniform vec4 wall_color : source_color = vec4(0.62, 0.68, 0.74, 1.0);
+instance uniform vec4 glass_color : source_color = vec4(0.30, 0.48, 0.66, 1.0);
+instance uniform vec4 accent_color : source_color = vec4(0.16, 0.34, 0.52, 1.0);
+instance uniform float win_density = 1.0;
 
 varying vec3 world_pos;
+varying vec3 world_normal;
 
 void vertex() {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	world_normal = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }
 
 float hash13(vec3 p) {
@@ -320,21 +328,137 @@ float hash13(vec3 p) {
 
 void fragment() {
 	vec3 tex = texture(colormap_tex, UV).rgb;
-	ALBEDO = tex;
-	ROUGHNESS = 1.0;
-	METALLIC = 0.0;
+	float lum = dot(tex, vec3(0.299, 0.587, 0.114));
+	// --- Kenney palette classification (measured colormap entries) ---
+	// Peach/cream/orange wall family: the "all similar peach slabs".
+	float peach = smoothstep(0.55, 0.75, tex.r) * smoothstep(0.02, 0.10, tex.r - tex.b)
+		* smoothstep(0.30, 0.45, tex.g);
+	// Saturated orange/red trim + awnings.
+	float hot = smoothstep(0.70, 0.85, tex.r) * smoothstep(0.25, 0.45, tex.r - tex.g);
+	// Blue glass family.
 	float blueness = tex.b - tex.r;
 	float greenness = tex.g - tex.r;
-	float glass = smoothstep(0.13, 0.20, blueness) * smoothstep(0.05, 0.10, greenness) * smoothstep(0.55, 0.70, tex.b);
-	vec3 cell = floor(world_pos / vec3(1.45, 2.90, 1.45));
-	float h1 = hash13(cell);
-	float h2 = hash13(cell + vec3(7.7, 3.1, 5.3));
+	float glass_tex = smoothstep(0.10, 0.18, blueness) * smoothstep(0.03, 0.08, greenness)
+		* smoothstep(0.45, 0.62, tex.b);
+	// Purple/pink/green palette entries -> muted accent.
+	float exotic = clamp(smoothstep(0.25, 0.45, tex.b - tex.g) * smoothstep(0.45, 0.65, tex.r)
+		+ smoothstep(0.30, 0.50, tex.g - tex.r) * smoothstep(0.55, 0.75, tex.g), 0.0, 1.0)
+		* (1.0 - glass_tex);
+
+	vec3 albedo = tex;
+	// Neutralise remaining grey-blue trim slightly (kills blue wash).
+	albedo = mix(albedo, vec3(lum) * vec3(0.96, 0.99, 1.05), 0.35 * (1.0 - peach) * (1.0 - glass_tex));
+	// Wall: palette colour carrying the texel's own light/shade steps.
+	float wall_shade = clamp(lum / 0.80, 0.50, 1.08);
+	albedo = mix(albedo, wall_color.rgb * wall_shade, peach);
+	// Accent trim / exotic entries.
+	albedo = mix(albedo, accent_color.rgb * clamp(lum / 0.45, 0.6, 1.3), max(hot, exotic * 0.85));
+	// Modelled glass: palette glass with sky-bright top texels kept bright.
+	float glass_shade = clamp(lum / 0.52, 0.55, 1.55);
+	albedo = mix(albedo, glass_color.rgb * glass_shade, glass_tex);
+
+	// --- Procedural windows on EVERY wall face (blank-slab killer) ---
+	// World-space grid on vertical wall texels above the ground floor;
+	// modelled blue windows (glass_tex) and trim are left untouched.
+	float vertical = 1.0 - smoothstep(0.25, 0.55, abs(world_normal.y));
+	float wall_mask = peach * vertical * smoothstep(3.6, 4.6, world_pos.y) * win_density;
+	vec3 tangent = normalize(cross(vec3(0.0, 1.0, 0.0), world_normal) + vec3(0.0001));
+	float u = dot(world_pos, tangent);
+	vec2 cell_sz = vec2(2.05, 3.05);
+	vec2 cell_id = floor(vec2(u, world_pos.y) / cell_sz);
+	vec2 f = fract(vec2(u, world_pos.y) / cell_sz);
+	float win = step(0.24, f.x) * step(f.x, 0.76) * step(0.30, f.y) * step(f.y, 0.84);
+	float frame = step(0.19, f.x) * step(f.x, 0.81) * step(0.25, f.y) * step(f.y, 0.89) - win;
+	float wh = hash13(vec3(cell_id, floor(dot(world_pos, world_normal) * 0.37)));
+	vec3 win_col = glass_color.rgb * (0.55 + 0.75 * wh) + vec3(0.10, 0.13, 0.16) * f.y;
+	// A few windows read as warm interiors / blinds by day.
+	win_col = mix(win_col, vec3(0.62, 0.55, 0.44), step(0.86, wh) * 0.7);
+	albedo = mix(albedo, win_col, win * wall_mask);
+	albedo = mix(albedo, wall_color.rgb * 0.42, clamp(frame, 0.0, 1.0) * wall_mask);
+	// Floor slab shadow line under each storey.
+	float slab = (1.0 - smoothstep(0.0, 0.07, f.y)) * wall_mask;
+	albedo *= 1.0 - slab * 0.22;
+	// Contact AO at the base + gentle vertical gradient (grounding).
+	albedo *= mix(0.72, 1.0, smoothstep(0.0, 2.2, world_pos.y));
+	albedo *= 0.96 + 0.07 * smoothstep(0.0, 42.0, world_pos.y);
+
+	ALBEDO = albedo;
+	ROUGHNESS = mix(0.86, 0.24, max(glass_tex, win * wall_mask));
+	METALLIC = mix(0.0, 0.35, max(glass_tex, win * wall_mask));
+	SPECULAR = 0.42;
+
+	// Night: modelled glass + procedural windows light up (dormant in
+	// permanent daytime, night_factor == 0).
+	float glass_all = max(glass_tex, win * wall_mask);
+	vec3 ncell = floor(world_pos / vec3(1.45, 2.90, 1.45));
+	float h1 = hash13(ncell);
+	float h2 = hash13(ncell + vec3(7.7, 3.1, 5.3));
 	float lit = step(h1, 0.50);
-	vec3 win_col = mix(vec3(1.0, 0.76, 0.42), vec3(0.72, 0.83, 1.0), step(0.80, h2));
+	vec3 lit_col = mix(vec3(1.0, 0.76, 0.42), vec3(0.72, 0.83, 1.0), step(0.80, h2));
 	float bright = 0.75 + 0.65 * h2;
-	EMISSION = win_col * (glass * lit * bright * night_factor * 1.5);
+	EMISSION = lit_col * (glass_all * lit * bright * night_factor * 1.5);
 }
 """
+
+
+# ============================================================
+# Program 7 item 5 — per-district building palettes.
+# The Kenney colormap's dominant wall entries are peach/cream, so every
+# GLB building read as the same peach slab. The shader above remaps that
+# wall family (and the orange trim / blue glass families) to a
+# per-building palette carried in instance uniforms: one shared
+# material, zero new draw calls, zero new textures. Palette index
+# (qx + 2*qz + category*3) % N over global quadrant coordinates
+# guarantees edge-adjacent buildings never share a palette (dx shifts
+# the index by 1, dz by 2, neither is 0 mod N for N >= 6), and a hash
+# height jitter (0.90..1.20) breaks the uniform skyline.
+# District ids match CityGridData.District.
+# ============================================================
+const PALETTES: Dictionary = {
+	# FINANCIAL: blue-grey glass towers
+	1: [
+		[Color(0.48, 0.56, 0.66), Color(0.22, 0.42, 0.64), Color(0.10, 0.22, 0.38)],
+		[Color(0.72, 0.75, 0.78), Color(0.30, 0.50, 0.68), Color(0.16, 0.30, 0.46)],
+		[Color(0.34, 0.48, 0.52), Color(0.16, 0.44, 0.52), Color(0.08, 0.28, 0.34)],
+		[Color(0.68, 0.65, 0.60), Color(0.26, 0.44, 0.60), Color(0.36, 0.30, 0.22)],
+		[Color(0.30, 0.36, 0.46), Color(0.20, 0.40, 0.62), Color(0.72, 0.58, 0.28)],
+		[Color(0.60, 0.68, 0.74), Color(0.34, 0.56, 0.72), Color(0.14, 0.36, 0.50)],
+	],
+	# DOWNTOWN: brick / warm varied
+	0: [
+		[Color(0.62, 0.38, 0.30), Color(0.30, 0.42, 0.52), Color(0.30, 0.18, 0.14)],
+		[Color(0.78, 0.68, 0.54), Color(0.32, 0.46, 0.56), Color(0.44, 0.30, 0.18)],
+		[Color(0.86, 0.82, 0.72), Color(0.34, 0.50, 0.60), Color(0.20, 0.42, 0.40)],
+		[Color(0.72, 0.48, 0.36), Color(0.28, 0.40, 0.50), Color(0.24, 0.34, 0.30)],
+		[Color(0.56, 0.64, 0.54), Color(0.30, 0.46, 0.54), Color(0.26, 0.36, 0.24)],
+		[Color(0.50, 0.60, 0.70), Color(0.24, 0.42, 0.58), Color(0.62, 0.34, 0.24)],
+		[Color(0.66, 0.62, 0.58), Color(0.32, 0.48, 0.62), Color(0.18, 0.30, 0.44)],
+		[Color(0.68, 0.50, 0.46), Color(0.36, 0.48, 0.56), Color(0.30, 0.22, 0.20)],
+	],
+	# SUBURBS_COASTAL / coastal hotels: white + aqua
+	4: [
+		[Color(0.92, 0.93, 0.92), Color(0.28, 0.58, 0.66), Color(0.10, 0.52, 0.58)],
+		[Color(0.72, 0.86, 0.86), Color(0.22, 0.52, 0.64), Color(0.08, 0.44, 0.52)],
+		[Color(0.90, 0.86, 0.76), Color(0.30, 0.56, 0.62), Color(0.72, 0.44, 0.24)],
+		[Color(0.84, 0.90, 0.94), Color(0.26, 0.54, 0.70), Color(0.14, 0.40, 0.62)],
+		[Color(0.94, 0.90, 0.84), Color(0.32, 0.60, 0.64), Color(0.16, 0.56, 0.50)],
+		[Color(0.76, 0.88, 0.82), Color(0.24, 0.56, 0.60), Color(0.66, 0.40, 0.26)],
+	],
+}
+
+static func palette_for(district: int, gx: int, gz: int, quadrant: int, key: String) -> Array:
+	var pool: Array = PALETTES.get(district, PALETTES[0])
+	var qx := gx * 2 + (quadrant % 2)
+	var qz := gz * 2 + (quadrant / 2)
+	var idx := (qx + 2 * qz + get_model_category(key) * 3) % pool.size()
+	return pool[idx]
+
+static func height_jitter(gx: int, gz: int, quadrant: int) -> float:
+	var h := (gx * 374761393) ^ (gz * 668265263) ^ (quadrant * 1442695041)
+	h = (h ^ (h >> 13)) * 1274126177
+	h = h ^ (h >> 16)
+	var r := float(absi(h) % 1000) / 1000.0
+	return 0.90 + r * 0.30
 
 static var _glb_night_mat: ShaderMaterial = null
 
@@ -349,28 +473,39 @@ static func get_glb_night_material() -> ShaderMaterial:
 	_glb_night_mat.set_shader_parameter("colormap_tex", tex)
 	return _glb_night_mat
 
-static func build_building_node(key: String, vis_end: float = 460.0) -> Dictionary:
+static func build_building_node(key: String, vis_end: float = 460.0, district: int = 0, gx: int = 0, gz: int = 0, quadrant: int = 0) -> Dictionary:
 	var data := _ensure_cached(key)
 	if data.is_empty():
 		return {}
 
+	# Program 7 item 5: per-district palette + height jitter. Callers
+	# that pass no cell (coastal signature tower) get the coastal
+	# palette at identity height.
+	var pal := palette_for(district, gx, gz, quadrant, key)
+	var hj := height_jitter(gx, gz, quadrant) if (gx != 0 or gz != 0) else 1.0
 	var root := Node3D.new()
 	root.name = "LibBldg_" + key
+	root.scale.y = hj
 	for item in data["meshes"]:
 		var mi := MeshInstance3D.new()
 		mi.mesh = item["mesh"]
 		mi.transform = item["xform"]
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.visibility_range_end = vis_end
-		# Phase A: night-window shader as a surface override (the cached
-		# meshes themselves stay untouched; day output is the colormap
-		# material reproduced 1:1 — verified by the day screenshot pair).
+		# Phase A night-window shader, extended by Program 7 item 5
+		# with palette remapping + procedural windows on blank wall
+		# faces. Instance uniforms keep one shared material.
 		var night_mat := get_glb_night_material()
 		for s in range(mi.mesh.get_surface_count()):
 			mi.set_surface_override_material(s, night_mat)
+		mi.set_instance_shader_parameter("wall_color", pal[0])
+		mi.set_instance_shader_parameter("glass_color", pal[1])
+		mi.set_instance_shader_parameter("accent_color", pal[2])
 		root.add_child(mi)
 
-	return {"node": root, "size": data["size"]}
+	var size: Vector3 = data["size"]
+	size.y *= hj
+	return {"node": root, "size": size}
 
 ## Pre-warms every model in the library (all categories) so streaming never
 ## hitches on a first GLB load. Returns the number of cached models.

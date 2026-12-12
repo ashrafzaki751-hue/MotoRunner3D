@@ -35,6 +35,7 @@ var _has_next_mission: bool = false
 var _collectibles: Array = [] # Array[Vector4] x,z,tier,found
 
 func _ready() -> void:
+	add_to_group("localization_changed") # Program 7: live EN/AR relabel
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_font = ThemeDB.fallback_font
 
@@ -73,6 +74,17 @@ func update_player(world_pos: Vector3, facing_yaw_rad: float) -> void:
 
 func get_district_ar() -> String:
 	return _district_ar
+
+## Program 7: district name in the active language (full English
+## names: Financial District, Downtown, ...).
+func get_district_name() -> String:
+	return _district_ar if Localization.is_arabic() else _district_name
+
+func get_district_en() -> String:
+	return _district_name
+
+func refresh() -> void:
+	queue_redraw()
 
 func get_player_uv() -> Vector2:
 	return Vector2(
@@ -141,8 +153,8 @@ func _district_color(d: int) -> Color:
 func _get_district_label(d: int) -> String:
 	match d:
 		CityGridData.District.DOWNTOWN: return "Downtown"
-		CityGridData.District.FINANCIAL: return "Financial"
-		CityGridData.District.INDUSTRIAL: return "Industrial"
+		CityGridData.District.FINANCIAL: return "Financial District"
+		CityGridData.District.INDUSTRIAL: return "Industrial District"
 		CityGridData.District.HIGHWAY: return "Highway"
 		_: return "Coastal"
 

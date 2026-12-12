@@ -37,8 +37,18 @@ var _weapon_name_lbl: Label
 var _pill_lbl: Label
 var _dist_lbl: Label
 var _timer_lbl: Label
+var _weapon_icons: Dictionary = {} # weapon_id -> Texture2D (optional art)
 
 func _ready() -> void:
+	add_to_group("localization_changed") # Program 7: live EN/AR relabel
+	# Optional weapon-disc icons (weapons item art); drawn silhouette
+	# stays the fallback when a file is absent.
+	var icon_names := ["fist", "pistol", "smg", "shotgun", "bat", "rifle"]
+	for wid in icon_names.size():
+		var tex := _load_weapon_icon(
+			"res://Assets/UI/Weapons/%s.png" % icon_names[wid])
+		if tex:
+			_weapon_icons[wid] = tex
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	_font = ThemeDB.fallback_font
@@ -61,6 +71,26 @@ func _ready() -> void:
 	_timer_lbl = _mk_label(17, Color(1.0, 0.45, 0.40), true)
 	resized.connect(queue_redraw)
 
+## Load a weapon icon without error spam when the PNG exists but
+## has not been imported yet (fresh checkout): imported texture if
+## the .ctex is present, else decode the file directly (dev only;
+## exported builds always have the import).
+func _load_weapon_icon(path: String) -> Texture2D:
+	if not ResourceLoader.exists(path):
+		return null
+	var imported := false
+	var cfg := ConfigFile.new()
+	if cfg.load(path + ".import") == OK:
+		var dests: Array = cfg.get_value("remap", "dest_files", [])
+		imported = not dests.is_empty() \
+			and FileAccess.file_exists(str(dests[0]))
+	if imported:
+		return load(path) as Texture2D
+	var img := Image.load_from_file(ProjectSettings.globalize_path(path))
+	if img != null:
+		return ImageTexture.create_from_image(img)
+	return null
+
 func _sb(col: Color, radius: int) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = col
@@ -82,6 +112,12 @@ func _mk_label(sz: int, col: Color, numeric: bool = false) -> Label:
 		l.add_theme_font_override("font", _num_font)
 	add_child(l)
 	return l
+
+## Program 7: language toggled — relabel from the last state.
+func refresh() -> void:
+	if not _s.is_empty() and visible:
+		_layout_labels()
+	queue_redraw()
 
 func set_state(s: Dictionary) -> void:
 	_s = s
@@ -116,15 +152,17 @@ func _layout_labels() -> void:
 	_dist_lbl.visible = show
 	_timer_lbl.visible = show and float(_s.get("banner_timer", -1.0)) >= 0.0
 	if show:
-		_title_lbl.text = str(_s.get("banner_title", ""))
+		_title_lbl.text = Localization.pick(_s, "banner_title")
+		_title_lbl.text_direction = Localization.text_direction()
 		_title_lbl.position = br.position + Vector2(58, 6)
 		_title_lbl.size = Vector2(br.size.x - 150, 28)
 		_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_desc_lbl.text = str(_s.get("banner_desc", ""))
+		_desc_lbl.text = Localization.pick(_s, "banner_desc")
+		_desc_lbl.text_direction = Localization.text_direction()
 		_desc_lbl.position = br.position + Vector2(58, 34)
 		_desc_lbl.size = Vector2(br.size.x - 150, 46)
 		_desc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_dist_lbl.text = "%d م" % int(_s.get("banner_dist", 0))
+		_dist_lbl.text = Localization.t("%d m", "%d م") % int(_s.get("banner_dist", 0))
 		_dist_lbl.position = br.position + Vector2(br.size.x - 86, 54)
 		_dist_lbl.size = Vector2(76, 22)
 		_dist_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -141,17 +179,41 @@ func _layout_labels() -> void:
 	_money_lbl.position = Vector2(size.x - 220, 178)
 	_money_lbl.size = Vector2(202, 32)
 	_money_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_weapon_name_lbl.text = str(_s.get("weapon_name_ar", ""))
+	var wname := Localization.pick(_s, "weapon_name")
+	if wname == "" or (not Localization.is_arabic()
+			and not _s.has("weapon_name_en")):
+		wname = Localization.weapon_name(int(_s.get("weapon_id", 0)))
+	_weapon_name_lbl.text = wname
 	var wc := _weapon_centre()
-	_weapon_name_lbl.position = wc + Vector2(-70, 30)
+	_weapon_name_lbl.position = wc + Vector2(-70, 24)
 	_weapon_name_lbl.size = Vector2(140, 22)
 	_weapon_name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_pill_lbl.text = "الأهداف %d/%d  •  %s" % [
+	var district := Localization.pick(_s, "district")
+	if district == "" or (not Localization.is_arabic()
+			and not _s.has("district_en")):
+		district = _district_en_fallback(str(_s.get("district_ar", "")))
+	_pill_lbl.text = Localization.t("Objectives %d/%d  •  %s",
+			"الأهداف %d/%d  •  %s") % [
 		int(_s.get("collect_found", 0)), int(_s.get("collect_total", 50)),
-		str(_s.get("district_ar", ""))]
+		district]
 	_pill_lbl.position = Vector2(44, 220)
-	_pill_lbl.size = Vector2(168, 24)
+	_pill_lbl.size = Vector2(260, 24)
 	_pill_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+## Until the root feeds district_en, map the known Arabic district
+## names so the English pill never shows Arabic.
+func _district_en_fallback(ar: String) -> String:
+	if Localization.is_arabic():
+		return ar
+	match ar:
+		"الحي المالي": return "Financial District"
+		"وسط البلد", "وسط المدينة": return "Downtown"
+		"المنطقة الصناعية", "الصناعية والميناء": return "Industrial District"
+		"الطريق السريع": return "Highway"
+		"الساحلية": return "Coastal"
+		"الكورنيش والمارينا": return "Corniche & Marina"
+		"الضواحي": return "Suburbs"
+		_: return ar
 
 func _fmt_money(v: int) -> String:
 	var neg := v < 0
@@ -191,7 +253,7 @@ func _draw_low_hp() -> void:
 func _draw_pill() -> void:
 	# Collectibles + district pill under the minimap (Gangstar-style
 	# consumable pills), cyan diamond = collectible.
-	var r := Rect2(14, 218, 198, 28)
+	var r := Rect2(14, 218, 296, 28)
 	draw_style_box(_pill_sb, r)
 	var c := Vector2(32, 232)
 	draw_colored_polygon(PackedVector2Array([
@@ -244,11 +306,20 @@ func _draw_weapon_disc() -> void:
 	if wid in [1, 2, 3]:
 		_num_text(str(mag), c + Vector2(0, -26), 34,
 			Color(1.0, 0.40, 0.35) if mag == 0 else Color.WHITE)
-		_num_text("/ " + str(reserve), c + Vector2(0, 58), 20,
+		_num_text("/ " + str(reserve), c + Vector2(0, 60), 19,
 			Color(0.85, 0.90, 0.96, 0.9))
 	else:
 		_num_text("∞", c + Vector2(0, 58), 22, Color(0.85, 0.90, 0.96, 0.9))
-	_draw_weapon_silhouette(wid, c + Vector2(0, 4))
+	if _weapon_icons.has(wid):
+		var tex: Texture2D = _weapon_icons[wid]
+		var box := Vector2(88, 50)
+		var sc := minf(box.x / maxf(tex.get_width(), 1.0),
+			box.y / maxf(tex.get_height(), 1.0))
+		var sz := Vector2(tex.get_width(), tex.get_height()) * sc
+		draw_texture_rect(tex, Rect2(c + Vector2(0, 4) - sz * 0.5, sz),
+			false, Color(1, 1, 1, 0.96))
+	else:
+		_draw_weapon_silhouette(wid, c + Vector2(0, 4))
 	if bool(_s.get("reloading", false)):
 		var sweep := fmod(Time.get_ticks_msec() * 0.004, TAU)
 		draw_arc(c, r - 5.0, sweep, sweep + 1.9, 24, COL_ORANGE, 4.0, true)
@@ -343,16 +414,16 @@ func _draw_speedo() -> void:
 	_num_text("km/h", c + Vector2(0, 30), 16, Color(0.80, 0.87, 0.94))
 	# Fuel + vehicle condition mini-bars under the dial.
 	_mini_bar(c + Vector2(-46, 66), 92.0, float(_s.get("fuel_pct", 100.0)) / 100.0,
-		Color(1.0, 0.72, 0.25), "وقود")
+		Color(1.0, 0.72, 0.25), Localization.t("Fuel", "وقود"))
 	_mini_bar(c + Vector2(-46, 86), 92.0,
 		float(_s.get("vehicle_hp_pct", 100.0)) / 100.0,
-		Color(0.45, 0.90, 0.50), "حالة")
+		Color(0.45, 0.90, 0.50), Localization.t("Body", "حالة"))
 
-func _mini_bar(pos: Vector2, w: float, frac: float, col: Color, label_ar: String) -> void:
+func _mini_bar(pos: Vector2, w: float, frac: float, col: Color, label: String) -> void:
 	draw_rect(Rect2(pos, Vector2(w, 7)), Color(0, 0, 0, 0.55))
 	draw_rect(Rect2(pos, Vector2(w * clampf(frac, 0.0, 1.0), 7)), col)
-	draw_string(_font, pos + Vector2(-46, 8), label_ar,
-		HORIZONTAL_ALIGNMENT_RIGHT, 40, 13, Color(0.88, 0.92, 0.97))
+	draw_string(_font, pos + Vector2(-52, 8), label,
+		HORIZONTAL_ALIGNMENT_RIGHT, 46, 13, Color(0.88, 0.92, 0.97))
 
 func _arc_line(c: Vector2, r: float, a0: float, a1: float, frac: float,
 		col: Color, width: float) -> void:

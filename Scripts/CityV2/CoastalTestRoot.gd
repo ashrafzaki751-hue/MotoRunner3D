@@ -629,7 +629,7 @@ func _feed_professional_hud(spd_now: int, focus_pos: Vector3, facing_yaw: float)
 			banner_target = missions.call("objective_target")
 			for st in states:
 				if str(st.get("id", "")) == str(dbg.get("id", "")):
-					banner_title = str(st.get("name_ar", ""))
+					banner_title = str(st.get("name", st.get("name_ar", "")))
 		elif missions.has_method("story_banner") \
 				and bool(missions.call("story_banner").get("show", false)):
 			# Phase 9: story objective owns the banner between jobs.
@@ -656,7 +656,7 @@ func _feed_professional_hud(spd_now: int, focus_pos: Vector3, facing_yaw: float)
 		if bool(mi.get("active", false)):
 			banner_show = true
 			banner_title = str(mi.get("title", ""))
-			banner_desc = "اتجه إلى العلامة البرتقالية على الخريطة"
+			banner_desc = Localization.t("Head to the orange marker on the map", "اتجه إلى العلامة البرتقالية على الخريطة")
 			banner_target = mi.get("target", Vector3.ZERO)
 	var banner_dist := 0
 	var banner_bearing := 0.0
@@ -1014,16 +1014,16 @@ func _build_phase_g_touch_buttons(hud: Node) -> void:
 	row.offset_bottom = -16.0
 	row.add_theme_constant_override("separation", 10)
 	hud.add_child(row)
-	var taxi := _hud_pill_button("TouchTaxi", "تاكسي")
+	var taxi := _hud_pill_button("TouchTaxi", Localization.t("Taxi", "تاكسي"))
 	taxi.pressed.connect(func() -> void:
 		if pickup_system:
 			pickup_system.call("toggle_taxi"))
 	row.add_child(taxi)
-	var qual := _hud_pill_button("TouchQuality", "جودة")
+	var qual := _hud_pill_button("TouchQuality", Localization.t("Quality", "جودة"))
 	qual.pressed.connect(func() -> void:
 		if settings_system:
 			settings_system.call("cycle_quality")
-			qual.text = "جودة: " + str(settings_system.call("quality_name")))
+			qual.text = Localization.t("Quality: ", "جودة: ") + str(settings_system.call("quality_name")))
 	row.add_child(qual)
 
 func _hud_pill_button(btn_name: String, text: String) -> Button:

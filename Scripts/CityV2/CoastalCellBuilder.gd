@@ -70,9 +70,9 @@ func _init_coastal_materials() -> void:
 			var plank_shift := float((plank_id * 53) % 13) * 0.011 - 0.065
 			var grain := wood_noise.get_noise_2d(float(x) * 0.18, float(y) * 1.8) * 0.075
 			var shade := -0.16 if (h_seam or v_seam) else (grain + plank_shift)
-			var r := clampf(0.55 + shade, 0.0, 1.0)
-			var g := clampf(0.41 + shade * 0.85, 0.0, 1.0)
-			var b := clampf(0.28 + shade * 0.70, 0.0, 1.0)
+			var r := clampf(0.54 + shade, 0.0, 1.0) # P7-6 weathered boardwalk
+			var g := clampf(0.48 + shade * 0.85, 0.0, 1.0)
+			var b := clampf(0.42 + shade * 0.70, 0.0, 1.0)
 			w_img.set_pixel(x, y, Color(r, g, b))
 	var wood_tex := ImageTexture.create_from_image(w_img)
 

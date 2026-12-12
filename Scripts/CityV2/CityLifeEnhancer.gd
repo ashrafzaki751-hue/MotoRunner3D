@@ -7,13 +7,28 @@ extends Node3D
 ## - Expanded Pedestrian Diversity
 
 var _vessels: Array = []
+var _skyline: MeshInstance3D = null # P7-6
+var _clouds: MeshInstance3D = null # P7-6
+var _hero_ref: Node3D = null
 
 func setup(traffic_mgr: Node, ped_mgr: Node) -> void:
+	_spawn_skyline_and_clouds()
 	_spawn_moving_vessels()
 	_enhance_traffic_and_peds(traffic_mgr, ped_mgr)
 
 func _process(delta: float) -> void:
 	var t := Time.get_ticks_msec() * 0.001
+	# P7-6: skyline ring + cloud layer follow the hero (25 m snap so
+	# they read as distant, not attached). Two draw calls total.
+	if _skyline:
+		if _hero_ref == null or not is_instance_valid(_hero_ref):
+			_hero_ref = get_tree().current_scene.find_child("HeroV3", true, false) as Node3D if get_tree().current_scene else null
+		if _hero_ref:
+			var hp := _hero_ref.global_position
+			var snap := Vector3(snappedf(hp.x, 25.0), 0.0, snappedf(hp.z, 25.0))
+			_skyline.global_position = snap
+			if _clouds:
+				_clouds.global_position = snap + Vector3(fmod(t * 2.2, 240.0) - 120.0, 0.0, 0.0)
 	for v in _vessels:
 		var node: Node3D = v["node"]
 		var axis: Vector3 = v["axis"]
@@ -76,3 +91,111 @@ func _enhance_traffic_and_peds(_traffic_mgr: Node, ped_mgr: Node) -> void:
 		# at runtime). The manager's pool grew 22 -> 30 in the same phase,
 		# so the higher target has headroom for pair/district spawns.
 		ped_mgr.active_ped_target = 26 # P6-5 street life (pool 30, settings cap still wins)
+
+
+# ============================================================
+# Program 7 item 6 — distant skyline silhouette ring + cloud layer.
+# Buildings stream out at 460-600 m, so the horizon was empty sky.
+# One merged mesh of ~96 fog-hazed towers at 760-850 m (inside the
+# 900 m camera far, deep in the fog = silhouette depth) and one
+# merged mesh of soft cloud quads. Both follow the hero snapped;
+# +2 draw calls, no shadows, no colliders, ~1.2k tris, one 128px
+# procedural alpha texture. Low tier keeps them (cheaper than the
+# dressing it sheds) — they carry the horizon on every tier.
+# ============================================================
+func _spawn_skyline_and_clouds() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 712367
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var tints := [Color(0.62, 0.71, 0.82), Color(0.68, 0.76, 0.85), Color(0.58, 0.67, 0.79), Color(0.72, 0.79, 0.86)]
+	for i in range(96):
+		var ang := TAU * float(i) / 96.0 + rng.randf_range(-0.02, 0.02)
+		var radius := rng.randf_range(810.0, 880.0)
+		var centre := Vector3(cos(ang) * radius, 0.0, sin(ang) * radius)
+		var w := rng.randf_range(38.0, 84.0)
+		var h := rng.randf_range(26.0, 84.0) * (1.18 if i % 9 == 0 else 1.0) # P7-6 silhouette, not slabs
+		var tint: Color = tints[i % 4]
+		# Two stacked boxes (setback) facing the centre.
+		_sky_box(st, centre, ang, w, h, 42.0, tint)
+		if h > 70.0:
+			_sky_box(st, centre, ang, w * 0.62, h * 1.22, 34.0, tint.lightened(0.06))
+	st.generate_normals()
+	_skyline = MeshInstance3D.new()
+	_skyline.name = "P7SkylineRing"
+	_skyline.mesh = st.commit()
+	var smat := StandardMaterial3D.new()
+	smat.vertex_color_use_as_albedo = true
+	smat.roughness = 1.0
+	smat.metallic = 0.0
+	_skyline.material_override = smat
+	_skyline.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_skyline.custom_aabb = AABB(Vector3(-950, -10, -950), Vector3(1900, 220, 1900))
+	add_child(_skyline)
+
+	# Clouds: soft radial-alpha horizontal quads, merged.
+	var img := Image.create(128, 128, false, Image.FORMAT_RGBA8)
+	for y in range(128):
+		for x in range(128):
+			var d := Vector2(float(x) - 64.0, float(y) - 64.0).length() / 62.0
+			var a := clampf(1.0 - d, 0.0, 1.0)
+			img.set_pixel(x, y, Color(1, 1, 1, a * a * 0.55))
+	var ctex := ImageTexture.create_from_image(img)
+	var cst := SurfaceTool.new()
+	cst.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(30):
+		var ang2 := rng.randf() * TAU
+		var rad2 := rng.randf_range(120.0, 680.0)
+		var cc := Vector3(cos(ang2) * rad2, rng.randf_range(235.0, 310.0), sin(ang2) * rad2)
+		for puff in range(3):
+			var off := Vector3(rng.randf_range(-46.0, 46.0), rng.randf_range(-4.0, 5.0), rng.randf_range(-20.0, 20.0))
+			var sz := Vector2(rng.randf_range(110.0, 230.0), rng.randf_range(46.0, 84.0))
+			_cloud_quad(cst, cc + off, sz, rng.randf_range(0.0, 180.0))
+	cst.generate_normals()
+	_clouds = MeshInstance3D.new()
+	_clouds.name = "P7CloudLayer"
+	_clouds.mesh = cst.commit()
+	var cmat := StandardMaterial3D.new()
+	cmat.albedo_texture = ctex
+	cmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	cmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	cmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	cmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	cmat.no_depth_test = false
+	_clouds.material_override = cmat
+	_clouds.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_clouds.custom_aabb = AABB(Vector3(-900, 200, -900), Vector3(1800, 160, 1800))
+	add_child(_clouds)
+
+func _sky_box(st: SurfaceTool, centre: Vector3, ang: float, w: float, h: float, depth: float, tint: Color) -> void:
+	var fwd := Vector3(-cos(ang), 0.0, -sin(ang)) # toward city centre
+	var right := Vector3(-fwd.z, 0.0, fwd.x)
+	var hw := w * 0.5
+	var hd := depth * 0.5
+	var corners := [
+		centre - right * hw - fwd * hd, centre + right * hw - fwd * hd,
+		centre + right * hw + fwd * hd, centre - right * hw + fwd * hd]
+	st.set_color(tint)
+	for face in range(4):
+		var a: Vector3 = corners[face]
+		var b: Vector3 = corners[(face + 1) % 4]
+		st.set_normal((b - a).cross(Vector3.UP).normalized())
+		st.add_vertex(a)
+		st.add_vertex(b)
+		st.add_vertex(b + Vector3(0, h, 0))
+		st.add_vertex(a)
+		st.add_vertex(b + Vector3(0, h, 0))
+		st.add_vertex(a + Vector3(0, h, 0))
+	st.set_color(Color.WHITE)
+
+func _cloud_quad(st: SurfaceTool, centre: Vector3, size: Vector2, rot_deg: float) -> void:
+	var b := Basis(Vector3.UP, deg_to_rad(rot_deg))
+	var hx := size.x * 0.5
+	var hz := size.y * 0.5
+	var p := [centre + b * Vector3(-hx, 0, -hz), centre + b * Vector3(hx, 0, -hz),
+		centre + b * Vector3(hx, 0, hz), centre + b * Vector3(-hx, 0, hz)]
+	var uv := [Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0)]
+	st.set_normal(Vector3.DOWN)
+	for idx in [0, 1, 2, 0, 2, 3]:
+		st.set_uv(uv[idx])
+		st.add_vertex(p[idx])

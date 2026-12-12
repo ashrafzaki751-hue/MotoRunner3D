@@ -663,12 +663,21 @@ func play_impact(kind: String = "soft", pos = null, strength: float = 1.0) -> vo
 	_play_one("impact_" + kind if kind != "crash" else "crash", db, pos, _rng.randf_range(0.94, 1.06))
 
 ## type: "pistol" / "smg" / "rifle" / "shotgun" (recorded, CC0 library).
+## Program 7: layered crack+body — main recorded shot plus a quieter
+## pitch-shifted body layer and, for long guns, a low mechanical
+## action layer (reload clip at low level). Same CC0 files, no new
+## residency; pool players are reused round-robin.
 func play_gunshot(type: String = "pistol", pos = null) -> void:
 	_count("gunshot_" + type)
 	if radio:
 		radio.duck(0.9)
-	var db := GUNSHOT_DB + (2.0 if type == "shotgun" else 0.0)
+	var db := GUNSHOT_DB + (3.0 if type == "shotgun" else (1.5 if type == "rifle" else 0.0))
 	_play_one("gun_" + type, db, pos, _rng.randf_range(0.97, 1.04))
+	# Body/thump layer: same recording pitched down, -7 dB under.
+	_play_one("gun_" + type, db - 7.0, pos, _rng.randf_range(0.72, 0.80))
+	if type in ["rifle", "shotgun", "smg"]:
+		# Bolt/pump action clack under the shot.
+		_play_one("reload_clip", db - 13.0, pos, _rng.randf_range(1.25, 1.40))
 
 ## kind: "pistol" (slide cock), "clip" (magazine), "empty" (dry click).
 func play_reload(kind: String = "clip", pos = null) -> void:

@@ -266,7 +266,7 @@ func _build_stage(stage: int) -> void:
 		# at the hotel row's west anchor. NOT Atlanta (a Rehab-pack .scn
 		# placed by CityCellBuilder) and not a Financial signature. The
 		# library node already carries the Phase A night-window shader.
-		var tower_data: Dictionary = BuildingAssetLibrary.build_building_node("sky_d")
+		var tower_data: Dictionary = BuildingAssetLibrary.build_building_node("sky_d", 460.0, 4, 0, 0, 0) # P7-5 coastal white/aqua
 		if not tower_data.is_empty():
 			var tower := tower_data["node"] as Node3D
 			tower.name = "WaterfrontSignatureTower"
@@ -353,7 +353,7 @@ func _build_drivable_ground_and_promenade(road_b: AABB, city_off: Vector3) -> vo
 	# builder) instead of flat blue-grey / blown-white planes.
 	var asphalt := StandardMaterial3D.new()
 	asphalt.albedo_texture = load("res://Assets/City/Realistic/asphalt_albedo.png")
-	asphalt.albedo_color = Color(0.90, 0.87, 0.81)
+	asphalt.albedo_color = Color(0.82, 0.89, 0.99) # P7-5 neutral grey
 	asphalt.normal_enabled = true
 	asphalt.normal_texture = load("res://Assets/City/Realistic/asphalt_normal.png")
 	asphalt.roughness = 0.88
@@ -361,7 +361,7 @@ func _build_drivable_ground_and_promenade(road_b: AABB, city_off: Vector3) -> vo
 
 	var stone := StandardMaterial3D.new()
 	stone.albedo_texture = load("res://Assets/CityV2/Textures/city_sidewalk_albedo.png")
-	stone.albedo_color = Color(0.74, 0.73, 0.70)
+	stone.albedo_color = Color(0.78, 0.81, 0.84) # P7-5
 	stone.roughness = 0.82
 	stone.uv1_scale = Vector3(76.0, 3.0, 1.0)
 
@@ -440,7 +440,7 @@ func _build_drivable_ground_and_promenade(road_b: AABB, city_off: Vector3) -> vo
 func _dress_promenade_and_forecourt() -> void:
 	var stone := StandardMaterial3D.new()
 	stone.vertex_color_use_as_albedo = true # P6-4 tinted bands/grass/flowers
-	stone.albedo_color = Color(0.79, 0.74, 0.70)
+	stone.albedo_color = Color(0.84, 0.86, 0.88) # P7-5 white promenade stone
 	stone.roughness = 0.80
 	var metal := StandardMaterial3D.new()
 	metal.vertex_color_use_as_albedo = true
@@ -717,7 +717,7 @@ func _dst_bench(st_wd: SurfaceTool, st_m: SurfaceTool, pos: Vector3, rot_y: floa
 ## meshes south of the promenade.
 func _build_hotel_row() -> void:
 	var stone := StandardMaterial3D.new()
-	stone.albedo_color = Color(0.79, 0.74, 0.70)
+	stone.albedo_color = Color(0.84, 0.86, 0.88) # P7-5 white promenade stone
 	stone.roughness = 0.80
 	var metal := StandardMaterial3D.new()
 	metal.albedo_color = Color(0.16, 0.17, 0.19)

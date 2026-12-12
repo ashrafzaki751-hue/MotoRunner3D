@@ -277,7 +277,7 @@ func _build_legacy_overlay(interior: Node3D, d: Dictionary) -> void:
 ## -----------------------------------------------------------------------------
 static func enterable_defs() -> Array:
 	return [
-		{"id": "gunshop", "kind": "gunshop", "name_ar": "محل الأسلحة",
+		{"id": "gunshop", "kind": "gunshop", "name_en": "Gun Shop", "name_ar": "محل الأسلحة",
 			"pos": Vector3(566.8, 0.24, -170.0), "rot_y": 90.0, "w": 13.0, "d": 10.0, "h": 3.6,
 			"floor": "wood", "floor_tint": Color(0.95, 0.90, 0.85),
 			"wall": Color(0.78, 0.72, 0.64), "accent": Color(0.72, 0.42, 0.14),
@@ -285,11 +285,11 @@ static func enterable_defs() -> Array:
 			"npc_name": "أبو فادي", "npc_role": "بائع الأسلحة",
 			"npc_colors": [Color(0.28, 0.30, 0.22), Color(0.20, 0.20, 0.22),
 				Color(0.82, 0.58, 0.42), Color(0.10, 0.09, 0.08)],
-			"counter_prompt": "شراء أسلحة وذخيرة [E]", "secret_reward": 300,
-			"lines": ["أبو فادي: أهلاً بيك في المحل. الأسلحة على الحيطة والذخيرة في الرفوف.",
+			"counter_prompt_en": "Buy weapons & ammo [E]", "counter_prompt": "شراء أسلحة وذخيرة [E]", "secret_reward": 300,
+			"lines_en": ["Abu Fadi: Welcome to the shop. Guns on the wall, ammo on the shelves.", "Abu Fadi: Press 6-9 and 0 for the rifle while standing here. Prices are up top.", "Abu Fadi: Watch out for the police outside — they do not joke around."], "lines": ["أبو فادي: أهلاً بيك في المحل. الأسلحة على الحيطة والذخيرة في الرفوف.",
 				"أبو فادي: دوس 6 لـ 9 وانت واقف هنا عشان تشتري، والأسعار مكتوبة فوق.",
 				"أبو فادي: خلي بالك من الشرطة برّه، دول مش بيهزروا."]},
-		{"id": "garage", "kind": "garage", "name_ar": "ورشة كريم لتصليح السيارات",
+		{"id": "garage", "kind": "garage", "name_en": "Karim's Auto Workshop", "name_ar": "ورشة كريم لتصليح السيارات",
 			"pos": Vector3(-137.5, 0.24, -115.0), "rot_y": 90.0, "w": 15.0, "d": 11.0, "h": 4.2,
 			"floor": "concrete", "floor_tint": Color(0.82, 0.94, 1.18),
 			"wall": Color(0.72, 0.74, 0.76), "accent": Color(0.16, 0.42, 0.78),
@@ -297,11 +297,11 @@ static func enterable_defs() -> Array:
 			"npc_name": "الأسطى حسن", "npc_role": "ميكانيكي الورشة",
 			"npc_colors": [Color(0.16, 0.36, 0.66), Color(0.22, 0.26, 0.34),
 				Color(0.80, 0.56, 0.40), Color(0.14, 0.12, 0.10)],
-			"counter_prompt": "تصليح وتزويد بنزين [E]", "secret_reward": 250,
-			"lines": ["الأسطى حسن: العربية الحمرا دي على الرافعة من امبارح، صاحبها اختفى.",
+			"counter_prompt_en": "Repair & refuel [E]", "counter_prompt": "تصليح وتزويد بنزين [E]", "secret_reward": 250,
+			"lines_en": ["Hassan: That red car has been on the lift since yesterday. Owner vanished.", "Hassan: Flat tire? I will fix you up while you wait.", "Hassan: Old tires stacked out back — nobody ever looks there."], "lines": ["الأسطى حسن: العربية الحمرا دي على الرافعة من امبارح، صاحبها اختفى.",
 				"الأسطى حسن: لو عجلتك تعبانة، أنا أظبطهالك وانت واقف.",
 				"الأسطى حسن: الكاوتش القديم فوق بعضه ورا، محدش بيدوّر هناك."]},
-		{"id": "police", "kind": "police", "name_ar": "مركز شرطة وسط المدينة",
+		{"id": "police", "kind": "police", "name_en": "Downtown Police Station", "name_ar": "مركز شرطة وسط المدينة",
 			"pos": Vector3(-137.5, 0.24, -162.0), "rot_y": 90.0, "w": 14.0, "d": 10.0, "h": 3.6,
 			"floor": "tiles", "floor_tint": Color(0.88, 0.94, 1.12),
 			"wall": Color(0.80, 0.84, 0.90), "accent": Color(0.14, 0.30, 0.72),
@@ -309,11 +309,11 @@ static func enterable_defs() -> Array:
 			"npc_name": "النقيب سامح", "npc_role": "ضابط الاستقبال",
 			"npc_colors": [Color(0.14, 0.26, 0.58), Color(0.12, 0.18, 0.38),
 				Color(0.84, 0.60, 0.44), Color(0.10, 0.09, 0.08)],
-			"counter_prompt": "التحدث مع الضابط [E]", "secret_reward": 350,
-			"lines": ["النقيب سامح: لو عليك نجوم، ادفع الغرامة هنا ونخلص.",
+			"counter_prompt_en": "Talk to the officer [E]", "counter_prompt": "التحدث مع الضابط [E]", "secret_reward": 350,
+			"lines_en": ["Capt. Sameh: Got stars on you? Pay the fine here and we are done.", "Capt. Sameh: The cells behind me are not for visiting. Stay put.", "Capt. Sameh: Reports on the board — this city never sleeps."], "lines": ["النقيب سامح: لو عليك نجوم، ادفع الغرامة هنا ونخلص.",
 				"النقيب سامح: الزنازين ورايا مش للزيارة، خليك في مكانك.",
 				"النقيب سامح: البلاغات على اللوحة، المدينة دي مش بتنام."]},
-		{"id": "hospital", "kind": "hospital", "name_ar": "مستشفى وسط المدينة",
+		{"id": "hospital", "kind": "hospital", "name_en": "Downtown Hospital", "name_ar": "مستشفى وسط المدينة",
 			"pos": Vector3(-137.5, 0.24, -138.0), "rot_y": 90.0, "w": 14.0, "d": 10.0, "h": 3.6,
 			"floor": "marble", "floor_tint": Color(1.02, 1.06, 1.08),
 			"wall": Color(0.90, 0.94, 0.94), "accent": Color(0.16, 0.62, 0.55),
@@ -321,11 +321,11 @@ static func enterable_defs() -> Array:
 			"npc_name": "الممرضة ندى", "npc_role": "استقبال المستشفى",
 			"npc_colors": [Color(0.92, 0.95, 0.96), Color(0.30, 0.62, 0.68),
 				Color(0.88, 0.66, 0.50), Color(0.25, 0.16, 0.12)],
-			"counter_prompt": "علاج كامل [E]", "secret_reward": 250,
-			"lines": ["الممرضة ندى: سلامتك! العلاج هنا بـ 50 بس، والطوارئ مجاناً.",
+			"counter_prompt_en": "Full treatment [E]", "counter_prompt": "علاج كامل [E]", "secret_reward": 250,
+			"lines_en": ["Nurse Nada: Get well soon! Treatment is 50, emergencies are free.", "Nurse Nada: Beds on the left, curtains for privacy.", "Nurse Nada: Try not to come here every day, deal?"], "lines": ["الممرضة ندى: سلامتك! العلاج هنا بـ 50 بس، والطوارئ مجاناً.",
 				"الممرضة ندى: السراير على الشمال، والستاير للخصوصية.",
 				"الممرضة ندى: حاول ما تجيش هنا كل يوم، اتفقنا؟"]},
-		{"id": "house", "kind": "house", "name_ar": "شقة الضواحي",
+		{"id": "house", "kind": "house", "name_en": "Suburb Apartment", "name_ar": "شقة الضواحي",
 			"pos": Vector3(578.0, 0.24, 536.2), "rot_y": 180.0, "w": 12.0, "d": 9.0, "h": 3.2,
 			"floor": "wood", "floor_tint": Color(1.02, 0.96, 0.90),
 			"wall": Color(0.88, 0.80, 0.70), "accent": Color(0.62, 0.34, 0.24),
@@ -333,11 +333,11 @@ static func enterable_defs() -> Array:
 			"npc_name": "الحاجة أم سامي", "npc_role": "صاحبة الشقة",
 			"npc_colors": [Color(0.55, 0.30, 0.42), Color(0.35, 0.25, 0.30),
 				Color(0.86, 0.64, 0.48), Color(0.75, 0.73, 0.70)],
-			"counter_prompt": "راحة وأكل بيتي [E]", "secret_reward": 200,
-			"lines": ["الحاجة أم سامي: نورتي الشقة يا ابني، اقعد ارتاح شوية.",
+			"counter_prompt_en": "Rest & home food [E]", "counter_prompt": "راحة وأكل بيتي [E]", "secret_reward": 200,
+			"lines_en": ["Um Sami: Welcome, son. Sit and rest a while.", "Um Sami: The TV is on the news all day long.", "Um Sami: Sami left something behind the TV — look if you like."], "lines": ["الحاجة أم سامي: نورتي الشقة يا ابني، اقعد ارتاح شوية.",
 				"الحاجة أم سامي: التلفزيون شغال على الأخبار طول اليوم.",
 				"الحاجة أم سامي: سامي ساب حاجة ورا التلفزيون، دور عليها لو عايز."]},
-		{"id": "hotel", "kind": "hotel", "name_ar": "فندق الكورنيش الكبير",
+		{"id": "hotel", "kind": "hotel", "name_en": "Grand Corniche Hotel", "name_ar": "فندق الكورنيش الكبير",
 			"pos": Vector3(-468.0, 0.05, -914.2), "rot_y": 0.0, "w": 16.0, "d": 11.0, "h": 4.4,
 			"floor": "marble", "floor_tint": Color(1.10, 1.00, 0.86),
 			"wall": Color(0.88, 0.82, 0.72), "accent": Color(0.72, 0.55, 0.26),
@@ -345,8 +345,8 @@ static func enterable_defs() -> Array:
 			"npc_name": "الأستاذ رامي", "npc_role": "موظف الاستقبال",
 			"npc_colors": [Color(0.18, 0.18, 0.24), Color(0.14, 0.14, 0.18),
 				Color(0.84, 0.60, 0.44), Color(0.12, 0.10, 0.09)],
-			"counter_prompt": "حجز غرفة وراحة [E]", "secret_reward": 400,
-			"lines": ["الأستاذ رامي: أهلاً بيك في فندق الكورنيش، الغرفة بـ 100 الليلة.",
+			"counter_prompt_en": "Book a room & rest [E]", "counter_prompt": "حجز غرفة وراحة [E]", "secret_reward": 400,
+			"lines_en": ["Rami: Welcome to the Corniche Hotel. Rooms are 100 a night.", "Rami: Elevators at both ends, the lobby is at your service.", "Rami: A guest forgot a bag by the plant near the door..."], "lines": ["الأستاذ رامي: أهلاً بيك في فندق الكورنيش، الغرفة بـ 100 الليلة.",
 				"الأستاذ رامي: الأسانسير على الطرفين، واللوبي تحت أمرك.",
 				"الأستاذ رامي: ضيف نسي شنطة عند الزرع اللي جنب الباب..."]},
 	]
@@ -362,15 +362,15 @@ static func enterable_map_markers() -> Array:
 		"grocery": Color(0.45, 0.90, 0.45), "boutique": Color(0.95, 0.45, 0.75),
 	}
 	for d in enterable_defs():
-		out.append({"id": d["id"], "pos": d["pos"], "label_ar": d["name_ar"],
+		out.append({"id": d["id"], "pos": d["pos"], "label_en": d.get("name_en", d["name_ar"]), "label_ar": d["name_ar"],
 			"color": colors.get(d["id"], Color.WHITE)})
 	for d in [
-		{"id": "cafe", "pos": Vector3(-434.6, 0.22, -921.0), "name_ar": "مقهى الشاطئ"},
-		{"id": "restaurant", "pos": Vector3(-534.6, 0.22, -921.0), "name_ar": "مطعم المأكولات البحرية"},
-		{"id": "grocery", "pos": Vector3(-165.4, 0.24, -179.0), "name_ar": "سوبرماركت التموينات"},
-		{"id": "boutique", "pos": Vector3(-134.6, 0.24, -179.0), "name_ar": "بوتيك الأزياء"},
+		{"id": "cafe", "name_en": "Beach Café", "pos": Vector3(-434.6, 0.22, -921.0), "name_ar": "مقهى الشاطئ"},
+		{"id": "restaurant", "name_en": "Seafood Restaurant", "pos": Vector3(-534.6, 0.22, -921.0), "name_ar": "مطعم المأكولات البحرية"},
+		{"id": "grocery", "name_en": "Fresh Market", "pos": Vector3(-165.4, 0.24, -179.0), "name_ar": "سوبرماركت التموينات"},
+		{"id": "boutique", "name_en": "Fashion Boutique", "pos": Vector3(-134.6, 0.24, -179.0), "name_ar": "بوتيك الأزياء"},
 	]:
-		out.append({"id": d["id"], "pos": d["pos"], "label_ar": d["name_ar"],
+		out.append({"id": d["id"], "pos": d["pos"], "label_en": d.get("name_en", d["name_ar"]), "label_ar": d["name_ar"],
 			"color": colors.get(d["id"], Color.WHITE)})
 	return out
 
@@ -467,7 +467,7 @@ func enter_building(e: Node3D) -> void:
 	inside_id = str(e.def["id"])
 	e.set_room_visible(true)
 	_teleport(e.entry_spawn_world(), e.entry_facing_yaw())
-	_display_feedback("دخلت: " + str(e.def["name_ar"]))
+	_display_feedback(Localization.t("Entered: " + str(e.def.get("name_en", e.def["name_ar"])), "دخلت: " + str(e.def["name_ar"])))
 	_transition_busy = false
 
 func exit_building() -> void:
@@ -487,7 +487,9 @@ func _director() -> Node:
 	return get_tree().get_first_node_in_group("gameplay_director")
 
 func _next_line(e: Node3D) -> String:
-	var lines: Array = e.def.get("lines", [])
+	var lines: Array = e.def.get("lines_en", []) if not Localization.is_arabic() else e.def.get("lines", [])
+	if lines.is_empty():
+		lines = e.def.get("lines", [])
 	if lines.is_empty():
 		return ""
 	var id := str(e.def["id"])
@@ -504,7 +506,7 @@ func use_counter(e: Node3D) -> void:
 		and bool(story.call("counter_service_free", id))
 	match id:
 		"gunshop":
-			_display_feedback("محل الأسلحة: دوس 6 مضرب • 7 مسدس • 8 رشاش • 9 شوتجن — أو اسمع كلام أبو فادي [E]")
+			_display_feedback(Localization.t("Gun Shop: [6] Bat • [7] Pistol • [8] SMG • [9] Shotgun • [0] Rifle — or talk to Abu Fadi [E]", "محل الأسلحة: دوس 6 مضرب • 7 مسدس • 8 رشاش • 9 شوتجن • 0 بندقية — أو اسمع كلام أبو فادي [E]"))
 			_line_idx[id] = int(_line_idx.get(id, 0)) # keep cursor; line on next press cycle
 			if int(_line_idx.get(id + "_hint", 0)) > 0:
 				_display_feedback(_next_line(e))
@@ -529,9 +531,9 @@ func use_counter(e: Node3D) -> void:
 					crime.set("wanted_cooldown", 0.0)
 					if crime.has_signal("wanted_changed"):
 						crime.wanted_changed.emit(0, "Paid fine at precinct")
-					_display_feedback("دفعت الغرامة %d CR — النجوم اتشالت. امشِ عدل!" % fine)
+					_display_feedback(Localization.t("Fine paid %d CR — stars cleared. Stay clean!" % fine, "دفعت الغرامة %d CR — النجوم اتشالت. امشِ عدل!" % fine))
 				else:
-					_display_feedback("الغرامة %d CR وانت مش معاك كفاية. ارجع لما تجمعها." % fine)
+					_display_feedback(Localization.t("Fine is %d CR and you are short. Come back when you have it." % fine, "الغرامة %d CR وانت مش معاك كفاية. ارجع لما تجمعها." % fine))
 			else:
 				_display_feedback(_next_line(e))
 		"hospital":
@@ -540,24 +542,23 @@ func use_counter(e: Node3D) -> void:
 				if cost > 0:
 					director.call("add_cash", -cost, "علاج مستشفى")
 				director.call("heal_player", 100.0)
-				_display_feedback("تم العلاج بالكامل (-%d CR). سلامتك!" % cost if cost > 0
-					else "علاج طوارئ مجاني. سلامتك!")
+				_display_feedback(Localization.t("Fully healed (-%d CR). Take care!" % cost, "تم العلاج بالكامل (-%d CR). سلامتك!" % cost) if cost > 0 else Localization.t("Free emergency treatment. Take care!", "علاج طوارئ مجاني. سلامتك!"))
 			else:
 				_display_feedback(_next_line(e))
 		"house":
 			if director:
 				director.call("heal_player", 60.0)
-			_display_feedback("أكلت ونمت شوية عند الحاجة أم سامي (+60 صحة)")
+			_display_feedback(Localization.t("Ate and rested at Um Sami's (+60 health)", "أكلت ونمت شوية عند الحاجة أم سامي (+60 صحة)"))
 		"hotel":
 			if story_free and director:
 				director.call("heal_player", 100.0)
-				_display_feedback("إقامة على حساب المدينة — صحة كاملة!")
+				_display_feedback(Localization.t("Stay on the city — full health!", "إقامة على حساب المدينة — صحة كاملة!"))
 			elif director and int(director.call("cash")) >= 100:
 				director.call("add_cash", -100, "غرفة فندق")
 				director.call("heal_player", 100.0)
-				_display_feedback("نمت في غرفة على الكورنيش (-100 CR) — صحة كاملة!")
+				_display_feedback(Localization.t("Slept at the Corniche (-100 CR) — full health!", "نمت في غرفة على الكورنيش (-100 CR) — صحة كاملة!"))
 			elif director:
-				_display_feedback("الغرفة بـ 100 CR، وانت مش معاك كفاية دلوقتي.")
+				_display_feedback(Localization.t("A room is 100 CR — you are short right now.", "الغرفة بـ 100 CR، وانت مش معاك كفاية دلوقتي."))
 			else:
 				_display_feedback(_next_line(e))
 		_:
@@ -743,7 +744,7 @@ func _process(delta: float) -> void:
 					"text": "التقاط السر المخفي [E]"}
 			elif _xz_dist(hero_pos, e.counter_world_pos()) <= 2.7:
 				_phase8_prompt = {"kind": "counter", "building": e,
-					"text": str(e.def["counter_prompt"])}
+					"text": Localization.t(str(e.def.get("counter_prompt_en", e.def["counter_prompt"])), str(e.def["counter_prompt"]))}
 			elif _xz_dist(hero_pos, e.entry_spawn_world()) <= 2.9:
 				_phase8_prompt = {"kind": "exit", "building": e,
 					"text": "خروج إلى الشارع [E]"}
@@ -770,7 +771,7 @@ func _process(delta: float) -> void:
 					best = e
 			if best:
 				_phase8_prompt = {"kind": "door", "building": best,
-					"text": "دخول: " + str(best.def["name_ar"]) + " [E]"}
+					"text": Localization.t("Enter: " + str(best.def.get("name_en", best.def["name_ar"])) + " [E]", "دخول: " + str(best.def["name_ar"]) + " [E]")}
 
 	# 3. Registered interactables, distance-capped (Phase 8 fix: the old
 	# selection had no cap, so distant service spots owned the prompt).

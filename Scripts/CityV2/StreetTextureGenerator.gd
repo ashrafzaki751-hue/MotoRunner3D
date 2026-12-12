@@ -145,7 +145,7 @@ static func get_curb_material() -> StandardMaterial3D:
 				stone += 0.08
 			elif y > 118:
 				stone -= 0.12
-			img.set_pixel(x, y, Color(stone, stone * 0.98, stone * 0.95))
+			img.set_pixel(x, y, Color(stone * 0.96, stone * 0.99, stone * 1.04)) # P7-5 neutral curb
 			
 	var tex := ImageTexture.create_from_image(img)
 	_cached_curb_mat = StandardMaterial3D.new()

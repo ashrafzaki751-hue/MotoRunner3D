@@ -7,7 +7,7 @@ extends Node3D
 const InteriorMgrScript = preload("res://Scripts/CityV2/InteriorManager.gd")
 const NATHAN_PATH := "res://Assets/CityV2_Rehab/Optimized/nathan_animated_003_opt.scn"
 
-enum WeaponId { FIST, PISTOL, SMG, SHOTGUN, BAT }
+enum WeaponId { FIST, PISTOL, SMG, SHOTGUN, BAT, RIFLE } # RIFLE=5 appended P7 (director adds bat+rifle rows)
 # GANG_FINANCIAL appended (Program 3 Phase B third territory); existing
 # values unchanged so saved/test faction indices keep their meaning.
 enum NpcFaction { CIVILIAN, GANG_EASTSIDE, GANG_HARBOR, POLICE, GANG_FINANCIAL }
@@ -65,6 +65,24 @@ var jail_fine: int = 0
 var _arrest_progress: float = 0.0
 var _is_blocking: bool = false
 var _dodge_cd: float = 0.0
+
+# Program 7 localization: English-primary, Arabic toggle via
+# Scripts/Gameplay/Localization.gd static t(en, ar) when present.
+var _loc_script: GDScript = null
+var _loc_checked: bool = false
+func _t(en: String, ar: String) -> String:
+	if not _loc_checked:
+		_loc_checked = true
+		if ResourceLoader.exists("res://Scripts/Gameplay/Localization.gd"):
+			_loc_script = load("res://Scripts/Gameplay/Localization.gd")
+	if _loc_script != null:
+		return str(_loc_script.call("t", en, ar))
+	return en
+
+func weapon_display_name(wid: int) -> String:
+	if wid < 0 or wid >= weapons.size():
+		return ""
+	return _t(str(weapons[wid].get("name", "")), str(weapons[wid].get("name_ar", weapons[wid].get("name", ""))))
 
 var current_weapon: int = WeaponId.FIST
 var weapons: Array[Dictionary] = [
@@ -232,11 +250,11 @@ func select_weapon(id: int) -> void:
 	if id < 0 or id >= weapons.size():
 		return
 	if not bool(weapons[id]["unlocked"]):
-		InteriorMgrScript.show_feedback("%s locked — buy in Garage & Shop!" % weapons[id]["name"])
+		InteriorMgrScript.show_feedback(_t("%s locked — buy it at the gun shop", "%s مقفل — اشتريه من محل الأسلحة") % weapon_display_name(id))
 		return
 	current_weapon = id
 	_reloading = false
-	InteriorMgrScript.show_feedback("Equipped: %s" % weapons[id]["name"])
+	InteriorMgrScript.show_feedback(_t("Equipped: %s", "السلاح: %s") % weapon_display_name(id))
 
 func cycle_weapon() -> void:
 	for step in range(1, weapons.size() + 1):
@@ -252,8 +270,8 @@ func try_reload() -> void:
 	if int(w["mag"]) >= int(w["mag_size"]) or int(w["reserve"]) <= 0:
 		return
 	_reloading = true
-	_reload_timer = 1.05
-	InteriorMgrScript.show_feedback("Reloading %s..." % w["name"])
+	_reload_timer = float(w.get("reload_s", 1.05))
+	InteriorMgrScript.show_feedback(_t("Reloading %s...", "إعادة تعبئة %s...") % weapon_display_name(current_weapon))
 
 func try_dodge() -> void:
 	if _hero == null or _dodge_cd > 0.0 or is_jailed:
@@ -617,7 +635,7 @@ func buy_weapon_or_ammo(wid: int, cost: int) -> bool:
 	if wid < 0 or wid >= weapons.size() or _svc_mgr == null:
 		return false
 	if int(_svc_mgr._player_cash) < cost:
-		InteriorMgrScript.show_feedback("Need %d CR!" % cost)
+		InteriorMgrScript.show_feedback(_t("Need %d CR", "تحتاج %d CR") % cost)
 		return false
 	_svc_mgr._player_cash -= cost
 	var w := weapons[wid]
@@ -629,7 +647,7 @@ func buy_weapon_or_ammo(wid: int, cost: int) -> bool:
 func get_weapon_hud_text() -> String:
 	var w := weapons[current_weapon]
 	if current_weapon == WeaponId.FIST:
-		return "Fists"
+		return weapon_display_name(current_weapon)
 	if _reloading:
-		return "%s [RELOAD]" % w["name"]
-	return "%s %d/%d" % [w["name"], int(w["mag"]), int(w["reserve"])]
+		return "%s [%s]" % [weapon_display_name(current_weapon), _t("RELOADING", "تعبئة")]
+	return "%s %d/%d" % [weapon_display_name(current_weapon), int(w["mag"]), int(w["reserve"])]
