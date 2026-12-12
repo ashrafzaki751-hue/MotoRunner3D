@@ -84,6 +84,19 @@ var _land_strength: float = 0.5
 var _peak_fall_speed: float = 0.0
 var _prev_model_yaw: float = 0.0
 var _yaw_rate_smooth: float = 0.0
+# Program 5 item 7 (movement naturalness): rate-limited stepping turn
+# with angular ease-in/out, accel/decel lean, head-look. _last_set_yaw
+# detects external facing control (director aim/melee face_direction)
+# so locomotion turning yields instead of fighting it.
+var _yaw_vel: float = 0.0
+var _last_set_yaw: float = 0.0
+var _face_lock_t: float = 0.0
+var _turn_amount: float = 0.0 # 0..1 stepping-turn intensity (anim/bob)
+var _prev_hv: Vector2 = Vector2.ZERO
+var _lean_accel: Vector2 = Vector2.ZERO # smoothed (longitudinal, lateral) m/s^2
+var _last_move_dir: Vector3 = Vector3.ZERO
+var _head_yaw_smooth: float = 0.0
+var _overlay_phys_frame: int = -1
 var _base_spring_length: float = -1.0
 var _cam_yaw: float = 0.0
 var _cam_pitch: float = -0.22
@@ -384,6 +397,20 @@ func _physics_process(delta: float) -> void:
 	hv = hv.move_toward(target_hv, accel * delta)
 	velocity.x = hv.x
 	velocity.z = hv.y
+	# Item 7: longitudinal/lateral acceleration in facing space drives
+	# accel/decel lean (surge forward on start, pitch back on stop,
+	# roll into lateral scrub) in _update_locomotion_and_jump_pose.
+	if delta > 0.0 and model_root:
+		var acc := (hv - _prev_hv) / delta
+		var fwd2 := Vector2(-sin(model_root.rotation.y), -cos(model_root.rotation.y))
+		var right2 := Vector2(cos(model_root.rotation.y), -sin(model_root.rotation.y))
+		var acc_local := Vector2(acc.dot(fwd2), acc.dot(right2))
+		acc_local.x = clampf(acc_local.x, -34.0, 34.0)
+		acc_local.y = clampf(acc_local.y, -34.0, 34.0)
+		_lean_accel = _lean_accel.lerp(acc_local, clampf(7.0 * delta, 0.0, 1.0))
+	_prev_hv = hv
+	if move_dir.length_squared() > 0.01:
+		_last_move_dir = move_dir
 
 	var prev_pos := global_position
 	move_and_slide()
@@ -403,12 +430,31 @@ func _physics_process(delta: float) -> void:
 		var target_len := _base_spring_length + 0.70 * smoothstep(jog_speed, run_speed, hspd_now)
 		spring_arm.spring_length = lerpf(spring_arm.spring_length, target_len, clampf(4.0 * delta, 0.0, 1.0))
 
-	if move_dir.length_squared() > 0.01 and model_root:
-		var target_yaw := atan2(-move_dir.x, -move_dir.z)
-		# Turn rate eases off with speed (sprint turns wider, GTA-like)
-		# but stays snappy at walk/jog.
-		var turn_rate := lerpf(turn_speed, turn_speed * 0.62, smoothstep(walk_speed, run_speed, hspd_now))
-		model_root.rotation.y = lerp_angle(model_root.rotation.y, target_yaw, clampf(turn_rate * delta, 0.0, 1.0))
+	if model_root:
+		# Item 7 turn-in-place: the old exponential lerp (rate 22) snapped
+		# the body around in ~0.1 s with feet planted. Now yaw has a
+		# capped angular velocity with ease-in/out, so a reversal is a
+		# visible stepping turn (~0.45 s for 180 deg at standstill, wider
+		# arc at sprint) and the walk clip plays through it (below).
+		if absf(angle_difference(_last_set_yaw, model_root.rotation.y)) > 0.03:
+			_face_lock_t = 0.15 # director aim/melee owns facing right now
+		_face_lock_t = maxf(_face_lock_t - delta, 0.0)
+		if move_dir.length_squared() > 0.01 and _face_lock_t <= 0.0:
+			var target_yaw := atan2(-move_dir.x, -move_dir.z)
+			var diff := angle_difference(model_root.rotation.y, target_yaw)
+			var max_rate := lerpf(6.8, 3.9, smoothstep(walk_speed, run_speed, hspd_now))
+			var want_vel := clampf(diff * 11.0, -max_rate, max_rate)
+			_yaw_vel = move_toward(_yaw_vel, want_vel, 30.0 * delta)
+			var step := _yaw_vel * delta
+			if absf(step) > absf(diff):
+				step = diff
+				_yaw_vel = 0.0
+			model_root.rotation.y += step
+		else:
+			_yaw_vel = move_toward(_yaw_vel, 0.0, 30.0 * delta)
+		_last_set_yaw = model_root.rotation.y
+		var want_turn := clampf(absf(_yaw_vel) / 3.2, 0.0, 1.0) * (1.0 - smoothstep(1.2, 2.6, hspd_now))
+		_turn_amount = lerpf(_turn_amount, want_turn, clampf(10.0 * delta, 0.0, 1.0))
 	if model_root and delta > 0.0:
 		var yaw_rate := angle_difference(_prev_model_yaw, model_root.rotation.y) / delta
 		_prev_model_yaw = model_root.rotation.y
@@ -485,10 +531,14 @@ func _update_locomotion_and_jump_pose(delta: float) -> void:
 	if model_root:
 		var lean := -deg_to_rad(2.0 + 10.0 * smoothstep(walk_speed, run_speed, horiz_spd)) \
 				* smoothstep(0.3, 1.2, horiz_spd)
+		# Item 7: surge lean from real acceleration — pitch into the
+		# start, rock back on a hard stop (clamped, smoothed upstream).
+		if jump_phase == JumpPhase.NONE:
+			lean -= clampf(_lean_accel.x * 0.0032, -0.075, 0.085)
 		if jump_phase == JumpPhase.AIRBORNE:
 			lean -= deg_to_rad(2.0)
 		model_root.rotation.x = lerpf(model_root.rotation.x, lean, clampf(7.0 * delta, 0.0, 1.0))
-		var roll := clampf(_yaw_rate_smooth * horiz_spd * 0.010, -0.14, 0.14)
+		var roll := clampf(_yaw_rate_smooth * horiz_spd * 0.006 - _lean_accel.y * 0.0026, -0.16, 0.16)
 		if jump_phase != JumpPhase.NONE:
 			roll *= 0.4
 		model_root.rotation.z = lerpf(model_root.rotation.z, roll, clampf(7.0 * delta, 0.0, 1.0))
@@ -533,7 +583,9 @@ func _update_locomotion_and_jump_pose(delta: float) -> void:
 
 	_prev_jump_phase = JumpPhase.NONE
 	if model_root:
-		model_root.position.y = lerpf(model_root.position.y, 0.0, clampf(14.0 * delta, 0.0, 1.0))
+		# Stepping-turn bob: small weight shift while turning in place.
+		var bob := sin(float(Time.get_ticks_msec()) * 0.011) * 0.018 * _turn_amount
+		model_root.position.y = lerpf(model_root.position.y, bob, clampf(14.0 * delta, 0.0, 1.0))
 
 	# Gait by speed with hysteresis; playback scale matched to each
 	# variant's measured native speed so feet track the ground.
@@ -542,7 +594,13 @@ func _update_locomotion_and_jump_pose(delta: float) -> void:
 	var scale_cap := 1.0
 	var jog_lo := 3.6 if _current_anim in ["Jog", "Sprint"] else 4.0
 	var sprint_lo := 8.0 if _current_anim == "Sprint" else 8.7
-	if horiz_spd > sprint_lo:
+	if horiz_spd <= 0.35 and _turn_amount > 0.22:
+		# Item 7: feet step through the turn instead of pivoting frozen
+		# in Idle. Cadence follows yaw rate.
+		target_anim = "WalkFast"
+		native = WALKFAST_NATIVE_SPEED
+		scale_cap = WALK_SCALE_MAX
+	elif horiz_spd > sprint_lo:
 		target_anim = "Sprint"
 		native = SPRINT_NATIVE_SPEED
 		scale_cap = RUN_SCALE_MAX
@@ -557,6 +615,8 @@ func _update_locomotion_and_jump_pose(delta: float) -> void:
 	if _anim_player:
 		if target_anim == "Idle":
 			_anim_player.speed_scale = 1.0
+		elif horiz_spd <= 0.35 and target_anim == "WalkFast":
+			_anim_player.speed_scale = clampf(absf(_yaw_vel) * 0.42, 0.55, 1.35)
 		else:
 			var want_scale := clampf(horiz_spd / native, WALK_SCALE_MIN, scale_cap)
 			if _current_anim == target_anim:
@@ -567,23 +627,58 @@ func _update_locomotion_and_jump_pose(delta: float) -> void:
 				_anim_player.speed_scale = want_scale
 	_play_anim(target_anim, true)
 
-## Idle breathing/weight-shift overlay, applied in _process AFTER the
-## AnimationPlayer's physics-callback update so it adds to the clip
-## pose instead of fighting/resetting it (the old code reset all bones
-## every physics frame, then the clip overwrote the overlay anyway).
-func _process(_delta: float) -> void:
+## Procedural overlay (Program 5 item 7), applied in _process AFTER the
+## AnimationPlayer's physics-callback update so it adds to the clip pose.
+## Guarded to once per physics frame so render-rate > physics-rate can
+## never accumulate offsets. WeaponRig (priority 60) runs after this and
+## blends the arms to carry/aim, so arm offsets here only show unarmed.
+func _process(delta: float) -> void:
 	if is_seated or jump_phase != JumpPhase.NONE or _skeleton == null:
 		return
-	if _current_anim != "Idle" or not is_on_floor():
+	if not is_on_floor():
 		return
+	var pf := Engine.get_physics_frames()
+	if pf == _overlay_phys_frame:
+		return
+	_overlay_phys_frame = pf
 	var t := float(Time.get_ticks_msec()) * 0.001
-	var weight_shift := sin(t * 0.65)
-	_add_bone_offset("Hips", Vector3(0.0, weight_shift * 0.025, weight_shift * 0.018))
-	_add_bone_offset("Spine", Vector3(sin(t * 2.1) * 0.024, 0.0, -weight_shift * 0.014))
-	_add_bone_offset("Spine1", Vector3(sin(t * 2.1) * 0.016, 0.0, 0.0))
-	_add_bone_offset("LeftShoulder", Vector3(0.0, 0.0, sin(t * 2.1) * 0.014))
-	_add_bone_offset("RightShoulder", Vector3(0.0, 0.0, -sin(t * 2.1) * 0.014))
-	_add_bone_offset("Head", Vector3(cos(t * 0.9) * 0.016, sin(t * 0.55) * 0.042, 0.0))
+	var horiz_spd := Vector2(velocity.x, velocity.z).length()
+	if _current_anim == "Idle":
+		# Idle variety: breathing, slow weight shift, look-around with
+		# occasional larger glances, subtle shoulder shrug/roll.
+		var weight_shift := sin(t * 0.65) + sin(t * 0.23) * 0.4
+		_add_bone_offset("Hips", Vector3(0.0, weight_shift * 0.022, weight_shift * 0.016))
+		_add_bone_offset("Spine", Vector3(sin(t * 2.1) * 0.024, weight_shift * 0.03, -weight_shift * 0.014))
+		_add_bone_offset("Spine1", Vector3(sin(t * 2.1) * 0.016, 0.0, 0.0))
+		var shrug := pow(maxf(sin(t * 0.31 + 1.7), 0.0), 6.0) * 0.05
+		_add_bone_offset("LeftShoulder", Vector3(0.0, 0.0, sin(t * 2.1) * 0.014 + shrug))
+		_add_bone_offset("RightShoulder", Vector3(0.0, 0.0, -sin(t * 2.1) * 0.014 - shrug))
+		var glance := sin(t * 0.37) * 0.55 + sin(t * 0.91 + 2.0) * 0.30
+		var want_head := clampf(glance, -0.62, 0.62)
+		_head_yaw_smooth = lerpf(_head_yaw_smooth, want_head, clampf(2.2 * delta, 0.0, 1.0))
+		_add_bone_offset("Head", Vector3(cos(t * 0.9) * 0.02 + pow(maxf(sin(t * 0.43), 0.0), 4.0) * 0.10,
+				_head_yaw_smooth, sin(t * 0.53) * 0.03))
+		return
+	# Locomotion: shoulder counter-rotation against the hips (the clips'
+	# arm swing is already stride-amplified; this adds the torso twist
+	# that sells it), head leads toward travel/aim direction.
+	var phase := 0.0
+	if _anim_player and _anim_player.current_animation_length > 0.0:
+		phase = _anim_player.current_animation_position / _anim_player.current_animation_length
+	var stride := sin(phase * TAU)
+	var k := smoothstep(0.4, 6.5, horiz_spd)
+	if k > 0.01:
+		_add_bone_offset("Spine1", Vector3(0.0, stride * 0.085 * k, stride * 0.020 * k))
+		_add_bone_offset("Chest", Vector3(0.0, stride * 0.055 * k, 0.0))
+		_add_bone_offset("Hips", Vector3(0.0, -stride * 0.035 * k, -stride * 0.016 * k))
+		_add_bone_offset("LeftShoulder", Vector3(stride * 0.05 * k, 0.0, stride * 0.035 * k))
+		_add_bone_offset("RightShoulder", Vector3(-stride * 0.05 * k, 0.0, stride * 0.035 * k))
+	var want_head := 0.0
+	if model_root and _last_move_dir.length_squared() > 0.01 and horiz_spd > 0.4:
+		var move_yaw := atan2(-_last_move_dir.x, -_last_move_dir.z)
+		want_head = clampf(angle_difference(model_root.rotation.y, move_yaw), -0.75, 0.75) * 0.58
+	_head_yaw_smooth = lerpf(_head_yaw_smooth, want_head, clampf(7.0 * delta, 0.0, 1.0))
+	_add_bone_offset("Head", Vector3(0.05 * k, _head_yaw_smooth, -stride * 0.018 * k))
 
 func _add_bone_offset(bone_name: String, euler_rad: Vector3) -> void:
 	var idx := _skeleton.find_bone(bone_name)
@@ -608,6 +703,10 @@ func reset_on_foot_after_exit(facing_yaw: float) -> void:
 	_jump_timer = 0.0
 	action_pose = ""
 	action_pose_timer = 0.0
+	_yaw_vel = 0.0
+	_turn_amount = 0.0
+	_lean_accel = Vector2.ZERO
+	_last_set_yaw = facing_yaw
 	_cam_yaw = facing_yaw
 	_sync_camera_angles()
 	if model_root:
