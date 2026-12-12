@@ -430,8 +430,10 @@ func _draw_map(c: Control) -> void:
 	if svc != null and svc.has_method("get_station_positions"):
 		for pos in svc.call("get_station_positions"):
 			_pin(c, rect, pos, Color(0.20, 0.80, 1.0), "ورشة وخدمة", font)
-	_pin(c, rect, Vector3(-132, 0, -145), Color(0.30, 0.55, 1.0), "مركز الشرطة", font, Vector2(-40, -14))
-	_pin(c, rect, Vector3(-98, 0, -145), Color(0.35, 0.95, 0.55), "المستشفى", font, Vector2(-24, 24))
+	# Phase 8 enterable buildings (gun shop/garage/police/hospital pins
+	# above stay as the service markers; these are the actual doors).
+	for m in InteriorManager.enterable_map_markers():
+		_pin(c, rect, m["pos"], m["color"], str(m["label_ar"]), font)
 	# Mission starts (state from MissionSystem).
 	if _missions and _missions.has_method("mission_states"):
 		var labelled := false
@@ -449,6 +451,19 @@ func _draw_map(c: Control) -> void:
 				c.draw_string(font, p + Vector2(12, 5),
 					"المهمة التالية: " + str(m["name_ar"]),
 					HORIZONTAL_ALIGNMENT_LEFT, 240, 16, Color(1.0, 0.92, 0.55))
+	# Phase 9 story objective pin (gold diamond + label).
+	if _missions and _missions.has_method("story_map_markers"):
+		for m in _missions.call("story_map_markers"):
+			var p := _w2m(m["pos"], rect)
+			var col: Color = m["color"]
+			c.draw_colored_polygon(PackedVector2Array([
+				p + Vector2(0, -11), p + Vector2(9, 0),
+				p + Vector2(0, 11), p + Vector2(-9, 0)]), col)
+			c.draw_polyline(PackedVector2Array([
+				p + Vector2(0, -11), p + Vector2(9, 0), p + Vector2(0, 11),
+				p + Vector2(-9, 0), p + Vector2(0, -11)]), Color.WHITE, 1.8)
+			c.draw_string(font, p + Vector2(14, 5), str(m["label_ar"]),
+				HORIZONTAL_ALIGNMENT_LEFT, 300, 16, Color(1.0, 0.92, 0.55))
 	# Player arrow (rotates with heading).
 	var pp: Vector3 = _d.call("player_pos")
 	var fwd: Vector3 = _d.call("hero_forward")
@@ -486,6 +501,8 @@ func _draw_map(c: Control) -> void:
 		[Color(0.20, 0.80, 1.0), "ورشة وخدمة"],
 		[Color(0.30, 0.55, 1.0), "مركز الشرطة"],
 		[Color(0.35, 0.95, 0.55), "المستشفى"],
+		[Color(0.95, 0.75, 0.35), "مبنى قابل للدخول [E]"],
+		[Color(1.0, 0.82, 0.25), "هدف القصة ★"],
 		[TIER_COLOR[0], "هدف سهل: 50 CR"],
 		[TIER_COLOR[1], "هدف متوسط: 120 CR"],
 		[TIER_COLOR[2], "هدف صعب: 300 CR"],

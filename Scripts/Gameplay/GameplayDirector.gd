@@ -289,6 +289,15 @@ func current_weapon() -> int:
 func is_armed() -> bool:
 	return current_weapon() != W_FIST
 
+## P6-10 awareness API for living people (ped manager).
+func is_aiming_weapon() -> bool:
+	return _aiming and current_weapon() not in [W_FIST, W_BAT] and on_foot()
+
+func awareness_state() -> Dictionary:
+	return {"aiming": is_aiming_weapon(), "armed": is_armed(),
+		"wanted": wanted(), "fighting": ped_fighting_near(20.0),
+		"last_gunshot_msec": last_gunshot_msec, "last_gunshot_pos": last_gunshot_pos}
+
 ## Defensive GameAudio call: tries candidate method names, introspects
 ## the real signature and passes exactly as many args as it declares.
 func audio_call(candidates: Array, arg_sets: Dictionary) -> bool:
@@ -1233,6 +1242,8 @@ func prepare_quit_to_menu() -> void:
 	clear_game_over()
 	if missions and missions.has_method("is_active") and bool(missions.call("is_active")):
 		missions.call("abandon")
+	if missions and missions.has_method("story_on_quit"):
+		missions.call("story_on_quit") # Phase 9: cancel cutscene/actors
 	_clear_threat_state()
 	if crime:
 		crime.set("player_hp", float(crime.get("player_max_hp")))
@@ -1307,6 +1318,8 @@ func reset_run_state() -> void:
 			missions.call("_refresh_markers")
 		if missions.has_method("save_progress"):
 			missions.call("save_progress") # collectibles kept, chain cleared
+		if missions.has_method("story_reset"):
+			missions.call("story_reset") # Phase 9: campaign back to Ch.1
 	set_objective("")
 	# Ped combat overlay back to neutral.
 	for id in _ped_state.keys():
@@ -1402,7 +1415,7 @@ func _build_shop() -> void:
 	# Display weapons on the counter (simple silhouettes).
 	_prop_box(_shop_node, Vector3(0.06, 0.08, 0.55), Vector3(0.45, 1.12, -0.8), _prop_mat(Color(0.08, 0.08, 0.1)))
 	_prop_box(_shop_node, Vector3(0.06, 0.08, 0.85), Vector3(0.45, 1.12, 0.5), _prop_mat(Color(0.30, 0.20, 0.10)))
-	_label3d(_shop_node, "محل أسلحة", Vector3(0.2, 3.25, 64), Color(1.0, 0.80, 0.30), 110)
+	_label3d(_shop_node, "محل أسلحة", Vector3(0.2, 3.25, 0), Color(1.0, 0.80, 0.30), 110)
 	_ring(_shop_node, Vector3(-0.8, 0, 0), 1.7, Color(1.0, 0.72, 0.20))
 
 func _build_pickups() -> void:
@@ -1422,7 +1435,7 @@ func _add_pickup(kind: String, wid: int, pos: Vector3, label_ar: String, color: 
 	_ring(node, Vector3.ZERO, 1.05, color)
 	var core := _prop_box(node, Vector3(0.55, 0.16, 0.16) if kind == "weapon" else Vector3(0.42, 0.42, 0.42),
 		Vector3(0, 0.85, 0), _prop_mat(color, 1.2))
-	_label3d(node, label_ar, Vector3(0, 1.55, 64), color, 72)
+	_label3d(node, label_ar, Vector3(0, 1.55, 0), color, 72)
 	_pickups.append({"kind": kind, "wid": wid, "pos": pos, "node": node, "core": core,
 		"active": true, "respawn": 0.0, "label": label_ar})
 
@@ -1471,8 +1484,13 @@ func _collect_pickup(pk: Dictionary) -> void:
 	(pk["node"] as Node3D).visible = false
 	_log("pickup %s wid=%d" % [str(pk["kind"]), int(pk["wid"])])
 
+## Phase 8: the gun shop is enterable; buying works at the outdoor
+## kiosk (SHOP_POS) and inside the interior cell alike.
+func _at_gun_shop() -> bool:
+	return player_pos().distance_to(SHOP_POS) < 4.5 or InteriorMgrScript.is_inside("gunshop")
+
 func _shop_buy(key_num: int) -> void:
-	if player_pos().distance_to(SHOP_POS) > 4.5 or not on_foot():
+	if not _at_gun_shop() or not on_foot():
 		return
 	match key_num:
 		6:
@@ -1742,12 +1760,12 @@ func _update_hud(delta: float) -> void:
 		_weapon_lbl.text = "%s — تعبئة..." % WEAPON_AR[wid]
 	else:
 		_weapon_lbl.text = "%s  %d / %d" % [WEAPON_AR[wid], int(w["mag"]), int(w["reserve"])]
-	_shop_panel.visible = player_pos().distance_to(SHOP_POS) < 4.5 and on_foot()
+	_shop_panel.visible = _at_gun_shop() and on_foot()
 	# Prompt priority: mission > shop > talk.
 	var prompt := ""
 	if missions:
 		prompt = str(missions.call("prompt_text"))
-	if prompt == "" and player_pos().distance_to(SHOP_POS) < 4.5 and on_foot():
+	if prompt == "" and _at_gun_shop() and on_foot():
 		prompt = "[G] محل الأسلحة — اختر 6-9"
 	if prompt == "" and can_act():
 		var ped = nearest_ped(3.2)

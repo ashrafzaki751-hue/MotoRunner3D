@@ -20,13 +20,16 @@ signal quality_changed(level: int)
 const LEVELS := [
 	{"name": "منخفضة", "name_en": "Low", "scale": 0.65, "shadows": false,
 		"shadow_dist": 0.0, "shadow_atlas": 512, "view_dist": 700.0,
-		"traffic": 6, "peds": 12},
+		"traffic": 6, "peds": 12, "dressing_range": 0.55, "dressing_density": 0.45,
+		"living": 0},
 	{"name": "متوسطة", "name_en": "Medium", "scale": 0.85, "shadows": true,
 		"shadow_dist": 80.0, "shadow_atlas": 1024, "view_dist": 1000.0,
-		"traffic": 12, "peds": 30},
+		"traffic": 12, "peds": 30, "dressing_range": 1.0, "dressing_density": 1.0,
+		"living": 1},
 	{"name": "عالية", "name_en": "High", "scale": 1.0, "shadows": true,
 		"shadow_dist": 110.0, "shadow_atlas": 2048, "view_dist": 1400.0,
-		"traffic": 12, "peds": 30},
+		"traffic": 12, "peds": 30, "dressing_range": 1.15, "dressing_density": 1.0,
+		"living": 2},
 ]
 const SAVE_PATH := "user://motorunner_quality.cfg"
 
@@ -91,6 +94,15 @@ func apply_quality(level: int, persist: bool = true) -> void:
 			_peds.call("set_active_target", int(q["peds"]))
 		else:
 			_peds.set("active_ped_target", int(q["peds"]))
+	# Program 6: dressing LOD/density for vegetation/building/street
+	# detail. New cells build at the density; live detail batches are
+	# re-ranged immediately from their stored base range.
+	# Program 6 Phase 10: living-people budget (aware peds / speech
+	# bubbles / phone-bag props / behavior rate) scales with tier.
+	if _peds and _peds.has_method("set_living_quality"):
+		_peds.call("set_living_quality", int(q.get("living", 1)))
+	CityCellBuilder.set_dressing_quality(float(q["dressing_range"]), float(q["dressing_density"]))
+	_rerange_dressing_batches()
 	if persist:
 		_save()
 	quality_changed.emit(current_level)
@@ -126,3 +138,16 @@ func _unhandled_input(event: InputEvent) -> void:
 			and event.keycode == KEY_F9:
 		cycle_quality()
 		get_viewport().set_input_as_handled()
+
+
+## Re-range live city detail batches (Batch_*/Dressing_*/Row_*) from
+## their p6_vis_base meta. One walk on quality change only.
+func _rerange_dressing_batches() -> void:
+	var stack: Array[Node] = [get_tree().root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		if n is MeshInstance3D and n.has_meta("p6_vis_base"):
+			var mi := n as MeshInstance3D
+			mi.visibility_range_end = float(mi.get_meta("p6_vis_base")) * CityCellBuilder.dressing_vis_scale(String(mi.name))

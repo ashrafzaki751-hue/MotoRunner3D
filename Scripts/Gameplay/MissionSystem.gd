@@ -22,6 +22,7 @@ extends Node3D
 ## Only this file was edited for Item 4.
 
 const MapSystemScript := preload("res://Scripts/Gameplay/MapSystem.gd")
+const StorySystemScript := preload("res://Scripts/Gameplay/StorySystem.gd") # Program 6 Phase 9
 const SAVE_PATH := "user://motorunner_progress.json"
 
 # Chain order = array order: each mission unlocks the next.
@@ -109,6 +110,7 @@ var _briefing_id: String = ""
 var _brief_panel: PanelContainer = null
 var _brief_lbl: Label = null
 var map_system: Node3D = null
+var story: Node3D = null # Program 6 Phase 9 campaign layer
 
 func setup(director: Node3D) -> void:
 	_d = director
@@ -122,6 +124,11 @@ func setup(director: Node3D) -> void:
 	map_system.name = "MapSystem"
 	add_child(map_system)
 	map_system.call("setup", _d, self, found_ids)
+	# Phase 9: story campaign (Ch.1 = these five jobs; Ch.2-3 new).
+	story = StorySystemScript.new()
+	story.name = "StorySystem"
+	add_child(story)
+	story.call("setup", _d, self)
 	_d.call("_log", "missions ready: %d givers, chain unlocked=%d" % [
 		MISSIONS.size(), _unlocked_count()])
 
@@ -189,14 +196,34 @@ func mission_states() -> Array:
 	return out
 
 func objective_target() -> Vector3:
-	return _objective_target() if is_active() else Vector3.ZERO
+	if is_active():
+		return _objective_target()
+	# Phase 9: compass/map follow the story objective between jobs.
+	if story != null and bool(story.call("story_banner").get("show", false)):
+		return story.call("objective_target")
+	return Vector3.ZERO
+
+func story_banner() -> Dictionary:
+	return story.call("story_banner") if story != null else {"show": false}
+
+func story_map_markers() -> Array:
+	return story.call("story_map_markers") if story != null else []
+
+func story_reset() -> void:
+	if story != null:
+		story.call("reset_story")
+
+func story_on_quit() -> void:
+	if story != null:
+		story.call("on_quit_to_menu")
 
 ## Harness/debug snapshot (also handy for future HUD work).
 func mission_debug() -> Dictionary:
 	return {"id": active_id(), "stage": _stage, "step": _step,
 		"timer": _timer, "condition": _condition,
 		"actors": _actors.keys(), "attackers": _attackers.size(),
-		"objective": _objective_text() if is_active() else ""}
+		"objective": _objective_text() if is_active() else "",
+		"story": story.call("story_debug") if story != null else {}}
 
 func _refresh_markers() -> void:
 	for m in MISSIONS:
@@ -499,6 +526,10 @@ func _nearest_start() -> Dictionary:
 func prompt_text() -> String:
 	if is_active() or _briefing_id != "":
 		return ""
+	if story != null:
+		var sp := str(story.call("prompt_text"))
+		if sp != "":
+			return sp
 	var m := _nearest_start()
 	if m.is_empty():
 		return ""
@@ -512,6 +543,8 @@ func prompt_text() -> String:
 		str(m["name_ar"]), str(m["difficulty_ar"])]
 
 func try_interact() -> bool:
+	if story != null and bool(story.call("try_interact")):
+		return true
 	if is_active():
 		return false
 	if _briefing_id != "":
@@ -571,6 +604,8 @@ func start_mission(id: String, force: bool = false) -> bool:
 func abandon() -> void:
 	if is_active():
 		_fail("سيبت الشغل في نصه")
+	elif story != null:
+		story.call("abandon")
 
 func on_player_down() -> void:
 	if is_active():

@@ -81,6 +81,7 @@ func collect_state() -> Dictionary:
 				"mag": int(w.get("mag", 0)), "reserve": int(w.get("reserve", 0))})
 	var pickups := _group("pickups")
 	var settings := _group("settings")
+	var story := _group("story_system") # Phase 9 campaign state
 	return {
 		"version": 2,
 		"saved_at_unix": int(Time.get_unix_time_from_system()),
@@ -105,6 +106,9 @@ func collect_state() -> Dictionary:
 		"weapons": weapons,
 		"stats": pickups.get("stats") if pickups else {},
 		"quality_level": int(settings.get("current_level")) if settings else 1,
+		# --- Phase 9 story campaign + interior secrets ---
+		"story": story.call("collect_save") if story else {},
+		"secrets_found": InteriorMgrScript.secrets_found_ids(),
 	}
 
 func save_game(quiet: bool = false) -> bool:
@@ -158,6 +162,13 @@ func load_game() -> bool:
 			pickups.call("set_armor", float(data["armor"]))
 		if typeof(data.get("stats")) == TYPE_DICTIONARY:
 			pickups.set("stats", data["stats"])
+	# Phase 9: restore story chapter/objective/lore/unlocks/secrets.
+	var story := _group("story_system")
+	if story and typeof(data.get("story")) == TYPE_DICTIONARY \
+			and not (data.get("story") as Dictionary).is_empty():
+		story.call("apply_save", data["story"])
+	elif data.has("secrets_found"):
+		InteriorMgrScript.set_secrets_found(data.get("secrets_found", []))
 	# Progress back to Phase D's file (applies to map/chain next boot;
 	# if this load happens before MissionSystem setup it applies now).
 	if data.has("collectibles_found") or data.has("missions_completed"):
@@ -168,7 +179,12 @@ func load_game() -> bool:
 	# the world around any >80 m jump, so this cannot void-fall.
 	var hp_arr: Array = data.get("hero_pos", [])
 	if _hero and hp_arr.size() == 3:
-		_hero.global_position = Vector3(float(hp_arr[0]), float(hp_arr[1]), float(hp_arr[2]))
+		var hy := float(hp_arr[1])
+		# Phase 9: a save made inside an interior cell (y~-6) must not
+		# reload under the street with no room built; surface at same XZ.
+		if hy < -2.5 and InteriorMgrScript.inside_id == "":
+			hy = 0.5
+		_hero.global_position = Vector3(float(hp_arr[0]), hy, float(hp_arr[2]))
 		if _hero is CharacterBody3D:
 			(_hero as CharacterBody3D).velocity = Vector3.ZERO
 	var bp_arr: Array = data.get("bike_pos", [])
