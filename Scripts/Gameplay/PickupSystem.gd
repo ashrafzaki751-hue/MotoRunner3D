@@ -1,52 +1,117 @@
 extends Node3D
 ## Program 4 Phase G — pickups + side activities (all runtime nodes,
 ## shared materials, no textures: census + residency untouched).
+## Program 5 Item 8 — Vice-City-style weapon/armor/health pickups +
+## Gangstar-style promo banners.
 ##
-## - Health / armor pickups (drive-through friendly). Armor is a real
-##   0-100 pool owned here: GameplayDirector.damage_player() writes
-##   crime.player_hp directly (file not owned by Phase G), so armor
-##   absorption is applied by watching player_hp drops each frame and
-##   refunding 70% of the drop from the armor pool. Knockout/jail
-##   resets raise HP, so they never trigger absorption.
-## - Bribe stars: drive/walk through to drop one wanted star
-##   (only collectible while wanted > 0, GTA-style).
-## - Stunt jumps: any vehicle airborne >= 0.9 s at speed counts on
-##   landing (bridge decks, curbs, terrain) — brief slow-mo, Arabic
-##   banner, cash reward scaled by airtime. No ramp prop: every
-##   candidate spot is a live traffic lane or the promenade, and an
-##   untested collider there risks the parked car-physics thread.
-## - Taxi side-job: [X] or the touch button toggles; fare pickup and
-##   dropoff beacons, distance fare + speed tip.
-## Group "pickups": get_armor()/set_armor(), stats for SaveSystem.
+## Pickups: floating recognizable silhouettes (pistol/SMG/shotgun/bat,
+## armor vest, health cross, ammo crate, cash bundle, bribe star) that
+## slowly spin + bob inside a pulsing emissive ground ring with a soft
+## additive glow disc — colour-coded per kind/weapon like the Vice
+## City reference (green armor, pink/magenta guns, cyan shotgun,
+## amber pistol, yellow ammo/bribe, pink-red health). Spawn points
+## cover alleys, reachable low rooftops (jump/car-roof height), the
+## marina/corniche, the three gang territories, the Downtown police
+## precinct + hospital point and far districts. Respawn timers per
+## item; collecting a weapon unlocks + equips it (repeat = ammo),
+## health/armor/bribe keep their Phase G rules (armor absorbs 70%).
+## The GameplayDirector's own six pickups are decorated at runtime
+## with the same ring/glow/silhouette (defensive, no file edit there).
+##
+## Promo banners: queued animated top banner (slide + fade + gold
+## sweep, Arabic, dark glass + gold accent like the Gangstar
+## reference) for mission start/complete/fail, collectible
+## milestones, weapon unlocks, stunt/taxi/cash rewards. Mission and
+## collectible events are detected by polling their public state
+## (MissionSystem/MapSystem files untouched); other systems can call
+## show_banner() via group "promo_banners". Small pickups keep the
+## existing Arabic toast; banners replace the plain toast only where
+## they would duplicate (stunt, taxi fare, mission/milestone news
+## still also arrives via the mission toast queue by design of
+## Item 4 — the banner is the headline, the toast the detail line).
+##
+## Sound via the existing GameAudio API only (play_ui/play_stinger),
+## reached through GameplayDirector.audio_node or the sibling node;
+## GameAudio.gd is not edited. Save format unchanged (stats dict
+## gains keys; old saves without them are handled with .get()).
 
 const InteriorMgrScript := preload("res://Scripts/CityV2/InteriorManager.gd")
 
-# kind, position, respawn seconds
+# kind, position (y = surface height; >0 = low rooftop), respawn s, wid
 const SPAWNS := [
-	["armor", Vector3(572.0, 0.0, -190.0), 60.0],    # near spawn, Financial
-	["bribe", Vector3(545.0, 0.0, -140.0), 90.0],    # Financial avenue
-	["health", Vector3(-115.0, 0.0, -136.0), 60.0],  # Downtown medical point
-	["armor", Vector3(-132.0, 0.0, -160.0), 60.0],   # Downtown precinct
-	["bribe", Vector3(-96.0, 0.0, -124.0), 90.0],    # Downtown
-	["health", Vector3(-350.0, 0.0, -918.0), 60.0],  # Corniche promenade
-	["bribe", Vector3(-505.0, 0.0, -918.0), 90.0],   # Corniche west
-	["armor", Vector3(461.0, 0.0, -84.0), 60.0],     # east side
+	# --- Phase G originals (positions unchanged)
+	["armor", Vector3(572.0, 0.0, -190.0), 60.0, 0],    # near spawn, Financial
+	["bribe", Vector3(545.0, 0.0, -140.0), 90.0, 0],    # Financial avenue
+	["health", Vector3(-115.0, 0.0, -136.0), 60.0, 0],  # Downtown hospital point
+	["armor", Vector3(-132.0, 0.0, -160.0), 60.0, 0],   # Downtown police precinct
+	["bribe", Vector3(-96.0, 0.0, -124.0), 90.0, 0],    # Downtown
+	["health", Vector3(-350.0, 0.0, -918.0), 60.0, 0],  # Corniche promenade
+	["bribe", Vector3(-505.0, 0.0, -918.0), 90.0, 0],   # Corniche west
+	["armor", Vector3(461.0, 0.0, -84.0), 60.0, 0],     # purple gang centre edge
+	# --- Item 8 weapons / ammo / cash (alleys, gangs, marina, roofs)
+	["weapon", Vector3(538.0, 0.0, -206.0), 120.0, 1],  # pistol, Financial back alley
+	["ammo", Vector3(568.0, 0.0, -258.0), 75.0, 0],     # Financial avenue south
+	["weapon", Vector3(578.0, 3.2, -220.0), 150.0, 3],  # shotgun, low rooftop (jump/car roof)
+	["weapon", Vector3(461.0, 0.0, -94.0), 150.0, 2],   # SMG, purple gang territory
+	["armor", Vector3(369.0, 0.0, -48.0), 90.0, 0],      # red gang territory
+	["ammo", Vector3(387.0, 0.0, -32.0), 75.0, 0],      # red gang territory
+	["weapon", Vector3(378.0, 3.2, -120.0), 150.0, 2],  # SMG, rooftop over red gang streets
+	["armor", Vector3(831.0, 0.0, -331.0), 90.0, 0],    # harbor gang territory
+	["ammo", Vector3(847.0, 0.0, -349.0), 75.0, 0],     # harbor gang territory
+	["weapon", Vector3(-100.0, 0.0, -160.0), 120.0, 1], # pistol, police precinct yard
+	["ammo", Vector3(-132.0, 0.0, -136.0), 75.0, 0],    # hospital/precinct block
+	["armor", Vector3(-22.0, 3.2, -260.0), 120.0, 0],   # armor, Downtown low rooftop
+	["weapon", Vector3(-450.0, 0.0, -918.0), 120.0, 1], # pistol, Corniche promenade
+	["cash", Vector3(-350.0, 0.0, -885.0), 180.0, 0],   # cash, marina approach
+	["weapon", Vector3(-415.0, 0.0, -815.0), 150.0, 3], # shotgun, marina streets
+	["health", Vector3(550.0, 0.0, 350.0), 60.0, 0],    # south avenue
+	["ammo", Vector3(350.0, 0.0, 50.0), 75.0, 0],       # east-central streets
+	["cash", Vector3(750.0, 0.0, -350.0), 180.0, 0],    # far east
+	["health", Vector3(-350.0, 0.0, -50.0), 60.0, 0],   # west-central streets
+	["weapon", Vector3(-715.0, 0.0, -705.0), 150.0, 1], # pistol, far west coast road
+	["cash", Vector3(850.0, 0.0, 150.0), 180.0, 0],     # far east-south
 ]
-const LABELS := {"health": "علاج +", "armor": "درع", "bribe": "رشوة ★"}
+const LABELS := {"health": "علاج +", "armor": "درع", "bribe": "رشوة ★",
+	"ammo": "ذخيرة", "cash": "نقود"}
+const WEAPON_AR := ["قبضة", "مسدس", "رشاش خفيف", "بندقية صيد", "مضرب"]
+# Vice City colour coding: ring/glow colour per kind, per weapon.
 const COLORS := {
-	"health": Color(0.95, 0.35, 0.35),
-	"armor": Color(0.35, 0.65, 1.0),
+	"health": Color(1.0, 0.42, 0.55),
+	"armor": Color(0.35, 1.0, 0.45),
 	"bribe": Color(1.0, 0.85, 0.25),
+	"ammo": Color(1.0, 0.80, 0.20),
+	"cash": Color(0.55, 1.0, 0.60),
+	"weapon": Color(1.0, 0.40, 0.95),
 }
+const WEAPON_COLORS := {
+	1: Color(1.0, 0.72, 0.20),  # pistol amber
+	2: Color(1.0, 0.40, 0.95),  # SMG magenta
+	3: Color(0.30, 0.90, 1.0),  # shotgun cyan
+	4: Color(1.0, 0.55, 0.25),  # bat orange
+}
+const MILESTONE_BONUS := {10: 250, 25: 750, 40: 1500, 50: 5000}
 const TAXI_POINTS := [
 	Vector3(548.0, 0.0, -176.0), Vector3(548.0, 0.0, -60.0),
 	Vector3(-108.0, 0.0, -145.0), Vector3(-50.0, 0.0, 50.0),
 	Vector3(369.0, 0.0, -18.0), Vector3(-350.0, 0.0, -885.0),
 	Vector3(461.0, 0.0, -60.0), Vector3(-350.0, 0.0, -650.0),
 ]
+const BANNER_KINDS := {
+	"mission_start": {"accent": Color(0.35, 0.70, 1.0), "icon": "!"},
+	"mission_complete": {"accent": Color(1.0, 0.80, 0.25), "icon": "★"},
+	"mission_fail": {"accent": Color(1.0, 0.35, 0.30), "icon": "✕"},
+	"milestone": {"accent": Color(0.80, 0.45, 1.0), "icon": "◆"},
+	"weapon": {"accent": Color(1.0, 0.40, 0.95), "icon": "✦"},
+	"reward": {"accent": Color(0.45, 1.0, 0.55), "icon": "CR"},
+	"info": {"accent": Color(1.0, 0.80, 0.25), "icon": "★"},
+}
 
 var armor: float = 0.0
-var stats := {"pickups": 0, "bribes": 0, "stunts": 0, "taxi_fares": 0, "taxi_earned": 0}
+var stats := {"pickups": 0, "bribes": 0, "stunts": 0, "taxi_fares": 0,
+	"taxi_earned": 0, "weapons": 0, "ammo": 0, "cash_pickups": 0}
+## Telemetry for harnesses: last banner shown + how many.
+var last_banner_title: String = ""
+var banners_shown: int = 0
 
 var _hero: Node3D = null
 var _hero_state: Node = null
@@ -54,11 +119,35 @@ var _crime: Node = null
 var _svc: Node = null
 var _bike: Node3D = null
 var _items: Array = []
-var _mats: Dictionary = {}
+var _decor: Array = [] # decorated GameplayDirector pickups {node, spinner, ring, phase}
+var _decor_done: bool = false
+var _mesh_cache: Dictionary = {}
+var _mat_cache: Dictionary = {}
 var _last_hp: float = -1.0
-var _banner: Label = null
-var _banner_t: float = 0.0
 var _taxi_lbl: Label = null
+var _time: float = 0.0
+# Promo banner UI + queue
+var _banner_root: Control = null
+var _banner_panel: Panel = null
+var _banner_accent: ColorRect = null
+var _banner_icon: Label = null
+var _banner_title: Label = null
+var _banner_sub: Label = null
+var _banner_sweep: ColorRect = null
+var _banner_queue: Array = []
+var _banner_state: int = 0 # 0 idle, 1 sliding in, 2 holding, 3 sliding out
+var _banner_t: float = 0.0
+var _banner_hold: float = 3.2
+var _banner_y: float = 118.0
+# Mission/collectible watcher (poll public state, files untouched)
+var _watch_t: float = 0.0
+var _watch_init: bool = false
+var _prev_active_id: String = ""
+var _prev_completed: int = 0
+var _prev_failed: int = 0
+var _prev_found: int = 0
+var _prev_cash: int = 0
+var _prev_done_ids: Dictionary = {}
 # Stunt state
 var _air_t: float = 0.0
 var _air_peak_speed: float = 0.0
@@ -80,30 +169,18 @@ func setup(hero: Node3D, hero_state: Node, crime: Node, svc: Node, bike: Node3D,
 	_bike = bike
 	_rng.seed = 20261212
 	add_to_group("pickups")
+	add_to_group("promo_banners")
 	for s in SPAWNS:
-		_add_item(str(s[0]), s[1], float(s[2]))
+		_add_item(str(s[0]), s[1], float(s[2]), int(s[3]))
 	if hud:
-		_banner = Label.new()
-		_banner.name = "StuntBanner"
-		_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
-		_banner.offset_left = -320.0
-		_banner.offset_right = 320.0
-		_banner.offset_top = 120.0
-		_banner.offset_bottom = 170.0
-		_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_banner.add_theme_font_size_override("font_size", 34)
-		_banner.add_theme_color_override("font_color", Color(1.0, 0.85, 0.25))
-		_banner.add_theme_color_override("font_outline_color", Color(0, 0, 0))
-		_banner.add_theme_constant_override("outline_size", 8)
-		_banner.visible = false
-		hud.add_child(_banner)
+		_build_banner_ui(hud)
 		_taxi_lbl = Label.new()
 		_taxi_lbl.name = "TaxiLabel"
 		_taxi_lbl.set_anchors_preset(Control.PRESET_CENTER_TOP)
 		_taxi_lbl.offset_left = -320.0
 		_taxi_lbl.offset_right = 320.0
-		_taxi_lbl.offset_top = 86.0
-		_taxi_lbl.offset_bottom = 116.0
+		_taxi_lbl.offset_top = 262.0
+		_taxi_lbl.offset_bottom = 292.0
 		_taxi_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_taxi_lbl.add_theme_font_size_override("font_size", 20)
 		_taxi_lbl.add_theme_color_override("font_color", Color(1.0, 0.9, 0.4))
@@ -111,6 +188,7 @@ func setup(hero: Node3D, hero_state: Node, crime: Node, svc: Node, bike: Node3D,
 		_taxi_lbl.add_theme_constant_override("outline_size", 6)
 		_taxi_lbl.visible = false
 		hud.add_child(_taxi_lbl)
+	call_deferred("_decorate_director_pickups")
 	print("[Pickups] ready items=", _items.size())
 
 func get_armor() -> float:
@@ -119,61 +197,263 @@ func get_armor() -> float:
 func set_armor(v: float) -> void:
 	armor = clampf(v, 0.0, 100.0)
 
-func _mat(kind: String) -> StandardMaterial3D:
-	if not _mats.has(kind):
+func _stat_inc(key: String, by: int = 1) -> void:
+	stats[key] = int(stats.get(key, 0)) + by
+
+# ------------------------------------------------------------ materials/meshes
+## Shared unshaded emissive material per colour+alpha (residency ~0).
+func _glow_mat(c: Color, alpha: float, additive: bool = false) -> StandardMaterial3D:
+	var key := "%s|%.2f|%d" % [str(c), alpha, 1 if additive else 0]
+	if not _mat_cache.has(key):
 		var m := StandardMaterial3D.new()
-		var c: Color = COLORS[kind]
-		m.albedo_color = c
+		m.albedo_color = Color(c.r, c.g, c.b, alpha)
 		m.emission_enabled = true
 		m.emission = c
-		m.emission_energy_multiplier = 1.4
+		m.emission_energy_multiplier = 1.6
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_mats[kind] = m
-	return _mats[kind]
+		if alpha < 0.999:
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		if additive:
+			m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+			m.no_depth_test = false
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_mat_cache[key] = m
+	return _mat_cache[key]
 
-func _add_item(kind: String, pos: Vector3, respawn_s: float) -> void:
-	var node := Node3D.new()
-	node.name = "PickupG_" + kind
-	node.position = pos + Vector3(0, 1.0, 0)
-	add_child(node)
-	var core := MeshInstance3D.new()
-	if kind == "bribe":
-		var prism := PrismMesh.new()
-		prism.size = Vector3(0.9, 0.9, 0.25)
-		core.mesh = prism
-	elif kind == "armor":
+func _solid_mat(c: Color) -> StandardMaterial3D:
+	var key := "solid|" + str(c)
+	if not _mat_cache.has(key):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = c
+		m.roughness = 0.55
+		m.metallic = 0.35
+		_mat_cache[key] = m
+	return _mat_cache[key]
+
+func _box_mesh(size: Vector3) -> BoxMesh:
+	var key := "box|" + str(size)
+	if not _mesh_cache.has(key):
 		var bm := BoxMesh.new()
-		bm.size = Vector3(0.7, 0.85, 0.3)
-		core.mesh = bm
-	else:
-		var bm2 := BoxMesh.new()
-		bm2.size = Vector3(0.75, 0.28, 0.28)
-		core.mesh = bm2
-		var cross := MeshInstance3D.new()
-		var bm3 := BoxMesh.new()
-		bm3.size = Vector3(0.28, 0.75, 0.28)
-		cross.mesh = bm3
-		cross.material_override = _mat(kind)
-		cross.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		cross.visibility_range_end = 140.0
-		node.add_child(cross)
-	core.material_override = _mat(kind)
-	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	core.visibility_range_end = 140.0
-	node.add_child(core)
+		bm.size = size
+		_mesh_cache[key] = bm
+	return _mesh_cache[key]
+
+func _cyl_mesh(r: float, h: float) -> CylinderMesh:
+	var key := "cyl|%.3f|%.3f" % [r, h]
+	if not _mesh_cache.has(key):
+		var cm := CylinderMesh.new()
+		cm.top_radius = r
+		cm.bottom_radius = r
+		cm.height = h
+		cm.radial_segments = 14
+		_mesh_cache[key] = cm
+	return _mesh_cache[key]
+
+func _ring_mesh() -> TorusMesh:
+	if not _mesh_cache.has("ring"):
+		var tm := TorusMesh.new()
+		tm.inner_radius = 0.98
+		tm.outer_radius = 1.20
+		tm.rings = 36
+		tm.ring_segments = 8
+		_mesh_cache["ring"] = tm
+	return _mesh_cache["ring"]
+
+func _disc_mesh(r: float) -> CylinderMesh:
+	var key := "disc|%.2f" % r
+	if not _mesh_cache.has(key):
+		var cm := CylinderMesh.new()
+		cm.top_radius = r
+		cm.bottom_radius = r
+		cm.height = 0.02
+		cm.radial_segments = 28
+		_mesh_cache[key] = cm
+	return _mesh_cache[key]
+
+func _part(parent: Node3D, mesh: Mesh, mat: Material, pos: Vector3,
+		rot_deg: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation_degrees = rot_deg
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = 150.0
+	parent.add_child(mi)
+	return mi
+
+func _item_color(kind: String, wid: int) -> Color:
+	if kind == "weapon" and WEAPON_COLORS.has(wid):
+		return WEAPON_COLORS[wid]
+	return COLORS.get(kind, Color.WHITE)
+
+## Pulsing emissive ring + layered soft glow discs (Vice City halo).
+## Returns the ring instance so the caller can pulse its scale.
+func _halo_mesh() -> SphereMesh:
+	if not _mesh_cache.has("halo"):
+		var sm := SphereMesh.new()
+		sm.radius = 1.0
+		sm.height = 2.0
+		sm.radial_segments = 20
+		sm.rings = 12
+		_mesh_cache["halo"] = sm
+	return _mesh_cache["halo"]
+
+func _add_ring_glow(parent: Node3D, color: Color) -> MeshInstance3D:
+	# y offsets clear sidewalk slabs (~0.15) so glow is never buried.
+	_part(parent, _disc_mesh(1.50), _glow_mat(color, 0.06, true), Vector3(0, 0.17, 0))
+	_part(parent, _disc_mesh(1.22), _glow_mat(color, 0.10, true), Vector3(0, 0.19, 0))
+	_part(parent, _disc_mesh(0.82), _glow_mat(color, 0.15, true), Vector3(0, 0.21, 0))
+	var ring := _part(parent, _ring_mesh(), _glow_mat(color, 1.0), Vector3(0, 0.24, 0))
+	# Vice-City halo: soft additive glow ball around the floating item.
+	var halo := _part(parent, _halo_mesh(), _glow_mat(color, 0.075, true), Vector3(0, 1.0, 0))
+	halo.scale = Vector3(1.05, 1.05, 1.05)
+	var halo2 := _part(parent, _halo_mesh(), _glow_mat(color, 0.10, true), Vector3(0, 1.0, 0))
+	halo2.scale = Vector3(0.62, 0.62, 0.62)
+	return ring
+
+## Recognizable floating silhouette per kind/weapon, oversized like
+## the reference so it reads at third-person distance. All parts use
+## cached shared meshes/materials.
+func _build_silhouette(kind: String, wid: int, color: Color) -> Node3D:
+	var root := Node3D.new()
+	root.name = "Spinner"
+	var dark := _solid_mat(Color(0.18, 0.18, 0.22))
+	var steel := _solid_mat(Color(0.45, 0.48, 0.52))
+	var wood := _solid_mat(Color(0.42, 0.27, 0.14))
+	var accent := _glow_mat(color, 1.0)
+	match kind:
+		"weapon":
+			match wid:
+				1: # pistol
+					_part(root, _box_mesh(Vector3(0.11, 0.14, 0.52)), dark, Vector3(0, 0.10, -0.08))
+					_part(root, _box_mesh(Vector3(0.10, 0.30, 0.15)), dark, Vector3(0, -0.10, 0.12), Vector3(14, 0, 0))
+					_part(root, _box_mesh(Vector3(0.12, 0.05, 0.20)), accent, Vector3(0, 0.19, -0.20))
+				2: # SMG
+					_part(root, _box_mesh(Vector3(0.13, 0.20, 0.85)), dark, Vector3(0, 0.08, -0.05))
+					_part(root, _cyl_mesh(0.055, 0.34), steel, Vector3(0, 0.10, -0.62), Vector3(90, 0, 0))
+					_part(root, _box_mesh(Vector3(0.10, 0.42, 0.15)), dark, Vector3(0, -0.18, -0.18), Vector3(10, 0, 0))
+					_part(root, _box_mesh(Vector3(0.11, 0.16, 0.34)), dark, Vector3(0, 0.02, 0.52))
+					_part(root, _box_mesh(Vector3(0.14, 0.06, 0.30)), accent, Vector3(0, 0.21, -0.10))
+				3: # shotgun
+					_part(root, _cyl_mesh(0.05, 1.05), steel, Vector3(0, 0.12, -0.30), Vector3(90, 0, 0))
+					_part(root, _cyl_mesh(0.075, 0.42), wood, Vector3(0, 0.02, -0.38), Vector3(90, 0, 0))
+					_part(root, _box_mesh(Vector3(0.12, 0.18, 0.42)), dark, Vector3(0, 0.04, 0.28))
+					_part(root, _box_mesh(Vector3(0.11, 0.22, 0.48)), wood, Vector3(0, -0.04, 0.68), Vector3(-10, 0, 0))
+					_part(root, _box_mesh(Vector3(0.13, 0.05, 0.16)), accent, Vector3(0, 0.20, 0.20))
+				_: # bat
+					_part(root, _cyl_mesh(0.085, 1.05), wood, Vector3(0, 0, 0), Vector3(0, 0, 38))
+					_part(root, _cyl_mesh(0.095, 0.16), accent, Vector3(-0.20, 0.26, 0), Vector3(0, 0, 38))
+		"armor": # vest
+			var vest := _solid_mat(Color(0.16, 0.30, 0.20))
+			_part(root, _box_mesh(Vector3(0.62, 0.78, 0.30)), vest, Vector3(0, -0.02, 0))
+			_part(root, _box_mesh(Vector3(0.78, 0.22, 0.32)), vest, Vector3(0, 0.42, 0))
+			_part(root, _box_mesh(Vector3(0.50, 0.16, 0.34)), accent, Vector3(0, 0.12, 0))
+			_part(root, _box_mesh(Vector3(0.50, 0.12, 0.34)), dark, Vector3(0, -0.28, 0))
+		"health": # white case + red cross
+			var white := _solid_mat(Color(0.92, 0.92, 0.90))
+			_part(root, _box_mesh(Vector3(0.72, 0.52, 0.30)), white, Vector3.ZERO)
+			_part(root, _box_mesh(Vector3(0.44, 0.15, 0.34)), accent, Vector3.ZERO)
+			_part(root, _box_mesh(Vector3(0.15, 0.44, 0.34)), accent, Vector3.ZERO)
+		"ammo": # olive crate + brass tips
+			var olive := _solid_mat(Color(0.30, 0.34, 0.18))
+			var brass := _solid_mat(Color(0.85, 0.62, 0.25))
+			_part(root, _box_mesh(Vector3(0.66, 0.38, 0.44)), olive, Vector3(0, -0.08, 0))
+			_part(root, _box_mesh(Vector3(0.70, 0.10, 0.48)), dark, Vector3(0, 0.16, 0))
+			for i in range(3):
+				_part(root, _cyl_mesh(0.045, 0.30), brass,
+					Vector3(-0.18 + float(i) * 0.18, 0.34, 0))
+		"cash": # money bundle
+			var green := _solid_mat(Color(0.35, 0.65, 0.38))
+			_part(root, _box_mesh(Vector3(0.72, 0.30, 0.42)), green, Vector3.ZERO, Vector3(0, 18, 0))
+			_part(root, _box_mesh(Vector3(0.20, 0.34, 0.46)), accent, Vector3.ZERO, Vector3(0, 18, 0))
+		"bribe": # gold star (crossed prisms)
+			var prism := PrismMesh.new()
+			prism.size = Vector3(0.85, 0.85, 0.22)
+			_part(root, prism, accent, Vector3.ZERO)
+			_part(root, prism, accent, Vector3.ZERO, Vector3(0, 0, 90))
+		_:
+			_part(root, _box_mesh(Vector3(0.5, 0.5, 0.5)), accent, Vector3.ZERO)
+	return root
+
+func _add_item(kind: String, pos: Vector3, respawn_s: float, wid: int) -> void:
+	var color := _item_color(kind, wid)
+	var node := Node3D.new()
+	node.name = "Pickup_" + kind + "_" + str(wid)
+	node.position = pos
+	node.visible = false
+	add_child(node)
+	var ring := _add_ring_glow(node, color)
+	var spinner := _build_silhouette(kind, wid, color)
+	spinner.position.y = 1.0
+	node.add_child(spinner)
+	var label_text: String = WEAPON_AR[wid] if kind == "weapon" else str(LABELS.get(kind, kind))
 	var lbl := Label3D.new()
-	lbl.text = LABELS[kind]
-	lbl.position = Vector3(0, 0.95, 0)
-	lbl.font_size = 72
-	lbl.pixel_size = 0.0075
-	lbl.modulate = COLORS[kind]
+	lbl.text = label_text
+	lbl.position = Vector3(0, 2.15, 0)
+	lbl.font_size = 56
+	lbl.pixel_size = 0.0046
+	lbl.modulate = color
 	lbl.outline_size = 12
 	lbl.outline_modulate = Color(0, 0, 0, 0.85)
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	lbl.visibility_range_end = 140.0
+	lbl.visibility_range_end = 120.0
 	node.add_child(lbl)
-	_items.append({"kind": kind, "pos": pos, "node": node, "core": core,
-		"active": true, "respawn": 0.0, "respawn_s": respawn_s})
+	_items.append({"kind": kind, "wid": wid, "pos": pos, "node": node,
+		"spinner": spinner, "ring": ring, "active": true, "respawn": 0.0,
+		"respawn_s": respawn_s, "phase": float(_items.size()) * 0.7, "pop": 1.0})
+
+## Give GameplayDirector's six plain pickups the same Vice-City ring,
+## glow and silhouette at runtime (its file is another worker's
+## territory; this only adds children to its pickup nodes and hides
+## its plain core box). Fully defensive: any shape change there just
+## skips decoration.
+func _decorate_director_pickups() -> void:
+	if _decor_done or not is_inside_tree():
+		return
+	var director := get_tree().get_first_node_in_group("gameplay_director")
+	if director == null:
+		return
+	var theirs = director.get("_pickups")
+	if not (theirs is Array) or (theirs as Array).is_empty():
+		return
+	_decor_done = true
+	for pk in theirs:
+		if not (pk is Dictionary):
+			continue
+		var node = pk.get("node")
+		if not (node is Node3D) or not is_instance_valid(node):
+			continue
+		if (node as Node3D).has_node("Item8Ring"):
+			continue
+		var kind := str(pk.get("kind", ""))
+		var wid := int(pk.get("wid", 0))
+		if kind == "armor_cash":
+			kind = "cash"
+		var color := _item_color(kind, wid)
+		var holder := Node3D.new()
+		holder.name = "Item8Ring"
+		(node as Node3D).add_child(holder)
+		var ring := _add_ring_glow(holder, color)
+		var spinner := _build_silhouette(kind, wid, color)
+		spinner.position.y = 1.0
+		spinner.scale = Vector3.ONE * 1.45
+		holder.add_child(spinner)
+		var core = pk.get("core")
+		if core is MeshInstance3D and is_instance_valid(core):
+			(core as MeshInstance3D).visible = false
+		_decor.append({"node": node, "spinner": spinner, "ring": ring,
+			"phase": float(_decor.size()) * 1.1})
+	print("[Pickups] decorated director pickups=", _decor.size())
+
+## Map-marker feed for a future MapSystem hook (its current API has
+## no add-marker call, so markers are exposed, not drawn into it).
+func map_markers() -> Array:
+	var out: Array = []
+	for it in _items:
+		out.append({"kind": it["kind"], "wid": it["wid"], "pos": it["pos"],
+			"active": bool(it["active"])})
+	return out
 
 func _focus_pos() -> Vector3:
 	if _hero_state and int(_hero_state.get("state")) == 2 \
@@ -190,8 +470,304 @@ func _add_cash(amount: int) -> void:
 	if _svc:
 		_svc.set("_player_cash", int(_svc.get("_player_cash")) + amount)
 
+## Existing GameAudio API only; node reached via the director's
+## audio_node or as a sibling. Silent if absent (harnesses).
+func _audio() -> Node:
+	var director := get_tree().get_first_node_in_group("gameplay_director") \
+		if is_inside_tree() else null
+	if director != null:
+		var a = director.get("audio_node")
+		if a is Node and is_instance_valid(a):
+			return a
+	if get_parent() != null:
+		return get_parent().get_node_or_null("GameAudio")
+	return null
+
+func _snd_ui(kind: String = "confirm") -> void:
+	var a := _audio()
+	if a != null and a.has_method("play_ui"):
+		a.call("play_ui", kind)
+
+func _snd_stinger(success: bool) -> void:
+	var a := _audio()
+	if a != null and a.has_method("play_stinger"):
+		a.call("play_stinger", success)
+
+# ------------------------------------------------------------ promo banners
+## Public API (group "promo_banners"): queue an animated Arabic
+## banner. kind: mission_start/mission_complete/mission_fail/
+## milestone/weapon/reward/info.
+func show_banner(title: String, sub: String = "", kind: String = "info",
+		hold_s: float = 3.2) -> void:
+	if _banner_root == null:
+		_feedback(title) # headless/no-HUD fallback keeps the news
+		return
+	if _banner_queue.size() >= 4:
+		_banner_queue.pop_front()
+	_banner_queue.append({"title": title, "sub": sub, "kind": kind,
+		"hold": hold_s})
+
+func _build_banner_ui(hud: Node) -> void:
+	_banner_root = Control.new()
+	_banner_root.name = "PromoBanner"
+	_banner_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_banner_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(_banner_root)
+
+	_banner_panel = Panel.new()
+	_banner_panel.name = "BannerPanel"
+	_banner_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_banner_panel.clip_contents = true
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.04, 0.05, 0.09, 0.88)
+	style.border_color = Color(1.0, 0.80, 0.25, 0.95)
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(10)
+	style.content_margin_left = 18.0
+	style.content_margin_right = 18.0
+	style.content_margin_top = 10.0
+	style.content_margin_bottom = 12.0
+	style.shadow_color = Color(0, 0, 0, 0.55)
+	style.shadow_size = 8
+	_banner_panel.add_theme_stylebox_override("panel", style)
+	_banner_panel.visible = false
+	_banner_root.add_child(_banner_panel)
+
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 14)
+	row.set_anchors_preset(Control.PRESET_FULL_RECT)
+	row.offset_left = 18.0
+	row.offset_right = -18.0
+	row.offset_top = 8.0
+	row.offset_bottom = -8.0
+	_banner_panel.add_child(row)
+
+	_banner_accent = ColorRect.new()
+	_banner_accent.custom_minimum_size = Vector2(6, 54)
+	_banner_accent.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_banner_accent.color = Color(1.0, 0.80, 0.25)
+	_banner_accent.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(_banner_accent)
+
+	_banner_icon = Label.new()
+	_banner_icon.text = "★"
+	_banner_icon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_banner_icon.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_banner_icon.custom_minimum_size = Vector2(54, 0)
+	_banner_icon.add_theme_font_size_override("font_size", 34)
+	_banner_icon.add_theme_color_override("font_color", Color(1.0, 0.85, 0.30))
+	_banner_icon.add_theme_color_override("font_outline_color", Color(0, 0, 0))
+	_banner_icon.add_theme_constant_override("outline_size", 6)
+	_banner_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(_banner_icon)
+
+	var col := VBoxContainer.new()
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 2)
+	row.add_child(col)
+
+	_banner_title = Label.new()
+	_banner_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_banner_title.add_theme_font_size_override("font_size", 30)
+	_banner_title.add_theme_color_override("font_color", Color(1.0, 0.90, 0.45))
+	_banner_title.add_theme_color_override("font_outline_color", Color(0, 0, 0))
+	_banner_title.add_theme_constant_override("outline_size", 6)
+	_banner_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(_banner_title)
+
+	_banner_sub = Label.new()
+	_banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_banner_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_banner_sub.max_lines_visible = 2
+	_banner_sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_banner_title.max_lines_visible = 1
+	_banner_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_banner_sub.add_theme_font_size_override("font_size", 19)
+	_banner_sub.add_theme_color_override("font_color", Color(0.92, 0.95, 1.0))
+	_banner_sub.add_theme_color_override("font_outline_color", Color(0, 0, 0))
+	_banner_sub.add_theme_constant_override("outline_size", 4)
+	_banner_sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(_banner_sub)
+
+	# Gold sweep line along the panel's bottom edge.
+	_banner_sweep = ColorRect.new()
+	_banner_sweep.color = Color(1.0, 0.80, 0.25)
+	_banner_sweep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_banner_sweep.visible = false
+	_banner_root.add_child(_banner_sweep)
+
+func _banner_layout() -> void:
+	var vp := get_viewport().get_visible_rect().size
+	var w := minf(620.0, vp.x * 0.94)
+	var h := 96.0 if _banner_sub.text != "" else 72.0
+	h = minf(h, maxf(vp.y * 0.20, 64.0))
+	_banner_y = clampf(vp.y * 0.215, 132.0, 160.0)
+	# Pin minimum sizes first: an autowrap label measured at zero
+	# width otherwise inflates the panel to full-screen height.
+	_banner_sub.custom_minimum_size = Vector2(maxf(w - 170.0, 120.0), 24.0)
+	_banner_title.custom_minimum_size = Vector2(maxf(w - 170.0, 120.0), 36.0)
+	_banner_panel.position = Vector2((vp.x - w) * 0.5, _banner_y)
+	_banner_panel.size = Vector2(w, h)
+	_banner_panel.pivot_offset = Vector2(w, h) * 0.5
+
+func _banner_next() -> void:
+	var b: Dictionary = _banner_queue.pop_front()
+	var meta: Dictionary = BANNER_KINDS.get(str(b["kind"]), BANNER_KINDS["info"])
+	_banner_title.text = str(b["title"])
+	_banner_sub.text = str(b["sub"])
+	_banner_sub.visible = str(b["sub"]) != ""
+	_banner_icon.text = str(meta["icon"])
+	_banner_icon.add_theme_color_override("font_color", meta["accent"])
+	_banner_accent.color = meta["accent"]
+	_banner_sweep.color = meta["accent"]
+	_banner_hold = float(b["hold"])
+	last_banner_title = str(b["title"])
+	banners_shown += 1
+	_banner_layout()
+	_banner_panel.visible = true
+	_banner_sweep.visible = true
+	_banner_state = 1
+	_banner_t = 0.0
+	print("[Banner] ", b["kind"], " «", b["title"], "» ", b["sub"])
+
+func _update_banner(delta: float) -> void:
+	if _banner_root == null:
+		return
+	if _banner_state == 0:
+		if not _banner_queue.is_empty():
+			_banner_next()
+		return
+	_banner_t += delta
+	var vp := get_viewport().get_visible_rect().size
+	var w := _banner_panel.size.x
+	var x := (vp.x - w) * 0.5
+	match _banner_state:
+		1: # slide down + fade in + slight pop
+			var f := clampf(_banner_t / 0.38, 0.0, 1.0)
+			var e := 1.0 - pow(1.0 - f, 3.0)
+			_banner_panel.position = Vector2(x, lerpf(_banner_y - 150.0, _banner_y, e))
+			_banner_panel.modulate.a = e
+			var s := lerpf(0.94, 1.0, e)
+			_banner_panel.scale = Vector2(s, s)
+			if f >= 1.0:
+				_banner_state = 2
+				_banner_t = 0.0
+		2: # hold; gold sweep runs left->right under the panel.
+			# A queued banner preempts after a short minimum hold so
+			# back-to-back news (start -> complete -> reward) stays fresh.
+			var eff_hold := _banner_hold
+			if not _banner_queue.is_empty():
+				eff_hold = minf(eff_hold, 1.4)
+			if _banner_t >= eff_hold:
+				_banner_state = 3
+				_banner_t = 0.0
+		3: # slide up + fade out
+			var f := clampf(_banner_t / 0.32, 0.0, 1.0)
+			var e := f * f
+			_banner_panel.position = Vector2(x, lerpf(_banner_y, _banner_y - 150.0, e))
+			_banner_panel.modulate.a = 1.0 - e
+			if f >= 1.0:
+				_banner_state = 0
+				_banner_panel.visible = false
+				_banner_sweep.visible = false
+				return
+	# Sweep line follows the panel, width = hold progress.
+	var prog := 1.0
+	if _banner_state == 2:
+		prog = clampf(_banner_t / maxf(_banner_hold, 0.01), 0.0, 1.0)
+	elif _banner_state == 1:
+		prog = 0.0
+	_banner_sweep.position = Vector2(_banner_panel.position.x + 10.0,
+		_banner_panel.position.y + _banner_panel.size.y - 5.0)
+	_banner_sweep.size = Vector2(maxf(w - 20.0, 0.0) * prog, 3.0)
+	_banner_sweep.modulate.a = _banner_panel.modulate.a
+
+## Poll MissionSystem/MapSystem public state for banner events.
+## Their files belong to other workers; nothing here edits them.
+func _watch_events(delta: float) -> void:
+	_watch_t -= delta
+	if _watch_t > 0.0:
+		return
+	_watch_t = 0.25
+	if not _decor_done:
+		_decorate_director_pickups()
+	var director := get_tree().get_first_node_in_group("gameplay_director") \
+		if is_inside_tree() else null
+	if director == null:
+		return
+	var missions = director.get("missions")
+	if missions == null or not is_instance_valid(missions):
+		return
+	var active_id := str(missions.call("active_id")) \
+		if missions.has_method("active_id") else ""
+	var completed := int(missions.get("completed"))
+	var failed := int(missions.get("failed"))
+	var cash_now := int(_svc.get("_player_cash")) if _svc else 0
+	var found := _prev_found
+	var map_system = missions.get("map_system")
+	if map_system != null and is_instance_valid(map_system) \
+			and map_system.has_method("found_count"):
+		found = int(map_system.call("found_count"))
+	if not _watch_init:
+		_watch_init = true
+		_prev_active_id = active_id
+		_prev_completed = completed
+		_prev_failed = failed
+		_prev_found = found
+		_prev_cash = cash_now
+		_prev_done_ids = _done_ids(missions)
+		return
+	if active_id != "" and active_id != _prev_active_id:
+		var m := _mission_def(missions, active_id)
+		show_banner("مهمة جديدة: %s" % str(m.get("name_ar", "شغل جديد")),
+			str(m.get("objective_ar", "")), "mission_start", 3.6)
+	if completed > _prev_completed:
+		var done := _done_ids(missions)
+		var name_ar := ""
+		for id in done.keys():
+			if not _prev_done_ids.has(id):
+				name_ar = str(_mission_def(missions, str(id)).get("name_ar", ""))
+		var gained := cash_now - _prev_cash
+		var sub := "الأجر +%d CR" % gained if gained > 0 else "أحسنت يا بطل!"
+		show_banner("اكتملت المهمة%s" % (": " + name_ar if name_ar != "" else ""),
+			sub, "mission_complete", 3.8)
+		_prev_done_ids = done
+	if failed > _prev_failed:
+		show_banner("فشلت المهمة", "لا تستسلم — حاول مرة أخرى عند صاحب الشغل",
+			"mission_fail", 3.2)
+	if found > _prev_found:
+		for threshold in MILESTONE_BONUS.keys():
+			if _prev_found < int(threshold) and found >= int(threshold):
+				show_banner("إنجاز الأهداف: %d هدف!" % int(threshold),
+					"مكافأة إنجاز +%d CR — أكمل جمع الأهداف الذهبية" \
+						% int(MILESTONE_BONUS[threshold]),
+					"milestone", 3.8)
+				_snd_stinger(true)
+	_prev_active_id = active_id
+	_prev_completed = completed
+	_prev_failed = failed
+	_prev_found = found
+	_prev_cash = cash_now
+
+func _done_ids(missions: Node) -> Dictionary:
+	var ids = missions.get("_completed_ids")
+	return (ids as Dictionary).duplicate() if ids is Dictionary else {}
+
+func _mission_def(missions: Node, id: String) -> Dictionary:
+	var defs = missions.get("MISSIONS")
+	if defs is Array:
+		for m in defs:
+			if m is Dictionary and str(m.get("id", "")) == id:
+				return m
+	return {}
+
+# ------------------------------------------------------------ collecting
 func _collect(it: Dictionary) -> bool:
-	match str(it["kind"]):
+	var kind := str(it["kind"])
+	var wid := int(it.get("wid", 0))
+	match kind:
 		"health":
 			var hp := float(_crime.get("player_hp"))
 			var mx := float(_crime.get("player_max_hp"))
@@ -200,11 +776,13 @@ func _collect(it: Dictionary) -> bool:
 			_crime.set("player_hp", minf(hp + 50.0, mx))
 			_last_hp = float(_crime.get("player_hp"))
 			_feedback("علاج +50")
+			_snd_ui()
 		"armor":
 			if armor >= 99.5:
 				return false
 			armor = 100.0
 			_feedback("درع كامل!")
+			_snd_ui()
 		"bribe":
 			var w := int(_crime.get("wanted_level"))
 			if w <= 0:
@@ -212,13 +790,66 @@ func _collect(it: Dictionary) -> bool:
 			_crime.set("wanted_level", w - 1)
 			if _crime.has_signal("wanted_changed"):
 				_crime.emit_signal("wanted_changed", w - 1, "Bribe")
-			stats["bribes"] = int(stats["bribes"]) + 1
+			_stat_inc("bribes")
 			_feedback("رشوة! نجمة مطاردة أقل (%d)" % (w - 1))
-	stats["pickups"] = int(stats["pickups"]) + 1
+			_snd_ui()
+		"weapon":
+			var weapons: Array = _crime.get("weapons")
+			if wid < 0 or wid >= weapons.size():
+				return false
+			var wp: Dictionary = weapons[wid]
+			var was_locked := not bool(wp.get("unlocked", false))
+			if not was_locked and int(wp.get("mag_size", 0)) <= 0:
+				return false # bat already owned: leave it for later
+			wp["unlocked"] = true
+			var gained := 0
+			if int(wp.get("mag_size", 0)) > 0:
+				gained = int(wp["mag_size"]) * 2
+				wp["reserve"] = int(wp.get("reserve", 0)) + gained
+				if int(wp.get("mag", 0)) <= 0:
+					wp["mag"] = int(wp["mag_size"])
+			# Equip directly (director syncs the rig next frame);
+			# select_weapon() would add a duplicate plain toast.
+			_crime.set("current_weapon", wid)
+			_crime.set("_reloading", false)
+			_stat_inc("weapons")
+			if was_locked:
+				show_banner("سلاح جديد: %s!" % WEAPON_AR[wid],
+					"جهّزناه في إيدك — ذخيرة +%d" % gained if gained > 0 \
+						else "جهّزناه في إيدك", "weapon", 3.4)
+				_snd_stinger(true)
+			else:
+				_feedback("%s +%d ذخيرة" % [WEAPON_AR[wid], gained])
+				_snd_ui()
+		"ammo":
+			var weapons2: Array = _crime.get("weapons")
+			var any := false
+			for wp2 in weapons2:
+				if bool(wp2.get("unlocked", false)) \
+						and int(wp2.get("mag_size", 0)) > 0 \
+						and int(wp2.get("reserve", 0)) < 400:
+					wp2["reserve"] = int(wp2.get("reserve", 0)) \
+						+ int(wp2["mag_size"])
+					any = true
+			if not any:
+				return false
+			_stat_inc("ammo")
+			_feedback("ذخيرة لكل الأسلحة +")
+			_snd_ui()
+		"cash":
+			var amount := 80 + int(absf((it["pos"] as Vector3).x
+				+ (it["pos"] as Vector3).z)) % 71
+			_add_cash(amount)
+			_stat_inc("cash_pickups")
+			show_banner("حقيبة نقود +%d CR" % amount, "", "reward", 2.6)
+			_snd_ui()
+		_:
+			return false
+	_stat_inc("pickups")
 	it["active"] = false
 	it["respawn"] = float(it["respawn_s"])
 	(it["node"] as Node3D).visible = false
-	print("[Pickups] collected ", it["kind"], " armor=", armor,
+	print("[Pickups] collected ", kind, " wid=", wid, " armor=", armor,
 		" wanted=", _crime.get("wanted_level"))
 	return true
 
@@ -241,6 +872,9 @@ func collect_nearest(kind: String = "") -> bool:
 func _process(delta: float) -> void:
 	if _crime == null:
 		return
+	_time += delta
+	_update_banner(delta)
+	_watch_events(delta)
 	# Armor absorption (see header).
 	var hp := float(_crime.get("player_hp"))
 	if _last_hp >= 0.0 and hp < _last_hp - 0.01 and armor > 0.0 \
@@ -259,20 +893,37 @@ func _process(delta: float) -> void:
 			it["respawn"] = float(it["respawn"]) - delta
 			if float(it["respawn"]) <= 0.0:
 				it["active"] = true
-				node.visible = true
+				it["pop"] = 0.0
 			continue
-		var d := fp.distance_to(it["pos"])
+		var pos: Vector3 = it["pos"]
+		var d := Vector2(fp.x - pos.x, fp.z - pos.z).length()
 		node.visible = d < 160.0
 		if d < 160.0:
-			(it["core"] as MeshInstance3D).rotate_y(delta * 2.4)
-			node.position.y = 1.0 + sin(Time.get_ticks_msec() / 420.0) * 0.12
-		if d < 2.6:
+			var spinner := it["spinner"] as Node3D
+			spinner.rotate_y(delta * 1.7)
+			spinner.position.y = 1.0 \
+				+ sin(_time * 2.2 + float(it["phase"])) * 0.12
+			var pulse := 1.0 + sin(_time * 3.4 + float(it["phase"])) * 0.07
+			it["pop"] = minf(float(it["pop"]) + delta * 2.6, 1.0)
+			var pop_e := 1.0 - pow(1.0 - float(it["pop"]), 3.0)
+			(it["ring"] as MeshInstance3D).scale = \
+				Vector3(pulse, 1.0, pulse) * maxf(pop_e, 0.01)
+			spinner.scale = Vector3.ONE * 1.45 * maxf(pop_e, 0.01)
+		if d < 2.4 and absf(fp.y - pos.y) < 2.6:
 			_collect(it)
+	# Decorated director pickups: spin/bob/pulse in sync.
+	for dc in _decor:
+		var dnode := dc["node"] as Node3D
+		if not is_instance_valid(dnode) or not dnode.visible:
+			continue
+		if fp.distance_to(dnode.global_position) > 160.0:
+			continue
+		var dsp := dc["spinner"] as Node3D
+		dsp.rotate_y(delta * 1.7)
+		dsp.position.y = 1.0 + sin(_time * 2.2 + float(dc["phase"])) * 0.12
+		var dpulse := 1.0 + sin(_time * 3.4 + float(dc["phase"])) * 0.07
+		(dc["ring"] as MeshInstance3D).scale = Vector3(dpulse, 1.0, dpulse)
 
-	if _banner_t > 0.0:
-		_banner_t -= delta
-		if _banner_t <= 0.0 and _banner:
-			_banner.visible = false
 	if _slowmo_t > 0.0:
 		_slowmo_t -= delta / maxf(Engine.time_scale, 0.01)
 		if _slowmo_t <= 0.0:
@@ -280,7 +931,6 @@ func _process(delta: float) -> void:
 	_stunt_cd = maxf(_stunt_cd - delta, 0.0)
 	_update_stunt(delta, fp)
 	_update_taxi(delta, fp)
-
 func _vehicle() -> Node3D:
 	if _hero_state == null:
 		return null
@@ -322,11 +972,9 @@ func _update_stunt(delta: float, fp: Vector3) -> void:
 			_stunt_cd = 5.0
 			Engine.time_scale = 0.35
 			_slowmo_t = 0.7
-			if _banner:
-				_banner.text = "قفزة بهلوانية! + %d CR" % reward
-				_banner.visible = true
-				_banner_t = 2.6
-			_feedback("قفزة بهلوانية! +%d CR" % reward)
+			show_banner("قفزة بهلوانية! +%d CR" % reward,
+				"زمن الهواء %.1f ثانية" % _air_t, "reward", 3.0)
+			_snd_stinger(true)
 			print("[Pickups] stunt air=", snappedf(_air_t, 0.01),
 				" peak_kmh=", int(_air_peak_speed), " reward=", reward)
 		_air_t = 0.0
@@ -422,7 +1070,10 @@ func _update_taxi(delta: float, fp: Vector3) -> void:
 		_add_cash(fare + tip)
 		stats["taxi_fares"] = int(stats["taxi_fares"]) + 1
 		stats["taxi_earned"] = int(stats["taxi_earned"]) + fare + tip
-		_feedback("أجرة التاكسي +%d CR%s" % [fare + tip, " (بقشيش!)" if tip > 0 else ""])
+		show_banner("أجرة التاكسي +%d CR" % (fare + tip),
+			"بقشيش سرعة! الراكب التالي بانتظارك" if tip > 0 else "الراكب التالي بانتظارك",
+			"reward", 3.0)
+		_snd_ui()
 		print("[Pickups] taxi fare=", fare, " tip=", tip, " dist=", int(dist))
 		# Next fare immediately (shift continues until toggled off).
 		_taxi_state = 1

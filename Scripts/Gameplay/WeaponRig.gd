@@ -33,6 +33,17 @@ const POSE_R_AIM_PISTOL := [Vector3(0.72, 0.74, 1.12), Vector3(-0.61, 0.0, -0.05
 const POSE_R_AIM_LONG := [Vector3(0.73, 0.21, 0.96), Vector3(-0.20, 0.0, -0.52)]
 const POSE_L_AIM_PISTOL := [Vector3(1.36, -0.18, -0.93), Vector3(-0.61, 0.0, -0.10)]
 const POSE_L_AIM_LONG := [Vector3(-0.09, -0.89, -1.55), Vector3(-0.61, 0.0, -0.08)]
+# Program 5 item 7: two-handed LOW-READY carry for long guns (reference:
+# rifle held diagonally across the body, both hands on, muzzle down-left,
+# while walking/jogging — not dangling one-handed at the side). Solved
+# numerically like the poses above (probe_item7c): right hand at hip
+# height, barrel dir ~(-0.51,-0.17,-0.84), chest twisted 0.2 rad toward
+# the weapon so the left wrist reaches the forend (arm-length limit:
+# wrist ~0.13 m from forend point, fingers wrap it — same limit the
+# existing aim pose has). Pistol/bat carry unchanged.
+const POSE_R_CARRY_LONG := [Vector3(-0.072, -0.516, 0.66), Vector3(0.712, 0.0, 0.0)]
+const POSE_L_CARRY_LONG := [Vector3(0.352, -0.624, -1.324), Vector3(-0.80, 0.0, -0.092)]
+const POSE_CHEST_CARRY_LONG := Vector3(0.06, 0.20, 0.0) # Spine1 twist
 # Grip basis in RightHand space: maps weapon axes (X side, Y up,
 # Z rear / barrel -Z) onto the palm. Solved so the aim pose yields
 # barrel == hero -Z, sights up. Offset puts the grip in the palm,
@@ -61,6 +72,7 @@ var swing_active: bool = false # melee swing overlay owns the arms
 var _pose_weight: float = 0.0
 var _aim_blend: float = 0.0
 var _recoil: float = 0.0
+var _bob_t: float = 0.0 # item 7: carry bob phase while moving
 
 # FX / projectile pools (fixed, no per-shot allocation).
 var _projectiles: Array = []
@@ -574,15 +586,30 @@ func _apply_pose(delta: float) -> void:
 	if _pose_weight <= 0.001:
 		return
 	var is_long := _current in [W_SMG, W_SHOTGUN]
-	var carry: Array = POSE_R_CARRY_BAT if _current == W_BAT else POSE_R_CARRY
+	var carry: Array = POSE_R_CARRY_BAT if _current == W_BAT else (POSE_R_CARRY_LONG if is_long else POSE_R_CARRY)
 	var aim_r: Array = POSE_R_AIM_LONG if is_long else POSE_R_AIM_PISTOL
 	var aim_l: Array = POSE_L_AIM_LONG if is_long else POSE_L_AIM_PISTOL
 	var kick := _recoil * 0.10
-	_blend_bone("RightArm", (carry[0] as Vector3).lerp(aim_r[0], _aim_blend) + Vector3(-kick, 0, kick * 0.4), _pose_weight)
+	# Item 7: weapon bob tied to ground speed while carrying (not aiming):
+	# the gun rides the stride instead of gliding rigidly.
+	var bob := Vector3.ZERO
+	if _hero != null and is_instance_valid(_hero) and _aim_blend < 0.5:
+		var hv: Vector3 = _hero.get("velocity") if "velocity" in _hero else Vector3.ZERO
+		var spd := Vector2(hv.x, hv.z).length()
+		if spd > 0.4:
+			_bob_t += delta * (3.0 + spd * 1.35)
+			var bk := clampf(spd / 7.0, 0.0, 1.0) * (1.0 - _aim_blend * 2.0)
+			bob = Vector3(sin(_bob_t) * 0.045, 0.0, cos(_bob_t) * 0.030) * bk
+	_blend_bone("RightArm", (carry[0] as Vector3).lerp(aim_r[0], _aim_blend) + Vector3(-kick, 0, kick * 0.4) + bob, _pose_weight)
 	_blend_bone("RightForeArm", (carry[1] as Vector3).lerp(aim_r[1], _aim_blend) + Vector3(kick * 0.6, 0, 0), _pose_weight)
-	# Left hand joins only when aiming (two-hand grip); in carry it
-	# keeps the locomotion swing.
-	if _aim_blend > 0.01:
+	if is_long:
+		# Two-handed low-ready in carry, blending to the aim grip; chest
+		# twist releases as aim comes up.
+		_blend_bone("LeftArm", (POSE_L_CARRY_LONG[0] as Vector3).lerp(aim_l[0], _aim_blend) + bob * 0.8, _pose_weight)
+		_blend_bone("LeftForeArm", (POSE_L_CARRY_LONG[1] as Vector3).lerp(aim_l[1], _aim_blend), _pose_weight)
+		_blend_bone("Spine1", POSE_CHEST_CARRY_LONG, _pose_weight * (1.0 - _aim_blend) * 0.85)
+	elif _aim_blend > 0.01:
+		# Pistol: left hand joins only when aiming; in carry it swings.
 		_blend_bone("LeftArm", aim_l[0], _pose_weight * _aim_blend)
 		_blend_bone("LeftForeArm", aim_l[1], _pose_weight * _aim_blend)
 

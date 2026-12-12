@@ -34,6 +34,7 @@ const WeaponRigScript := preload("res://Scripts/Gameplay/WeaponRig.gd")
 const PoliceSystemScript := preload("res://Scripts/Gameplay/PoliceSystem.gd")
 const GangSystemScript := preload("res://Scripts/Gameplay/GangSystem.gd")
 const MissionSystemScript := preload("res://Scripts/Gameplay/MissionSystem.gd")
+const MeleeSystemScript := preload("res://Scripts/Gameplay/MeleeSystem.gd")
 const InteriorMgrScript := preload("res://Scripts/CityV2/InteriorManager.gd")
 
 const W_FIST := 0
@@ -57,6 +58,7 @@ var rig: Node3D = null
 var police: Node3D = null
 var gangs: Node3D = null
 var missions: Node3D = null
+var melee: Node3D = null # Program 5 item 3: fighting realism
 
 # Telemetry / verification surface
 var events: Array[String] = []
@@ -76,13 +78,11 @@ var last_gunshot_pos: Vector3 = Vector3.ZERO
 var _rng := RandomNumberGenerator.new()
 var _skeleton: Skeleton3D = null
 var _fire_cd: float = 0.0
-var _combo: int = 0
-var _combo_window: float = 0.0
-var _swing_t: float = 1.0 # 0..1 envelope progress, >=1 idle
-var _swing_kind: int = 0 # 0 right punch, 1 left punch, 2 bat, 3 heavy
+var _npc_falls: Dictionary = {} # instance id -> KO fall animation state
 var _aiming: bool = false
 var _lmb_prev: bool = false
 var _j_prev: bool = false
+var _dodge_prev: bool = false
 var _last_damage_msec: int = -100000
 var _crime_cd: Dictionary = {} # key -> msec when next report allowed
 var _ped_state: Dictionary = {} # instance id -> Dictionary
@@ -161,6 +161,13 @@ func setup(p_hero: Node3D, p_state: Node, p_crime: Node, p_svc: Node, p_peds: No
 	missions.name = "MissionSystem"
 	add_child(missions)
 	missions.setup(self)
+	# Program 5 item 3: melee feel + enemy spacing/circling/wind-up.
+	melee = MeleeSystemScript.new()
+	melee.name = "MeleeSystem"
+	add_child(melee)
+	melee.setup(self)
+	crime.set("external_melee_ai", true)
+	crime.set("melee_ai_delegate", self)
 	_build_shop()
 	_build_pickups()
 	if hud:
@@ -312,9 +319,16 @@ func audio_call(candidates: Array, arg_sets: Dictionary) -> bool:
 			return true
 	return false
 
-func snd_punch(hit: bool) -> void:
+## Contact-frame impact. play_punch(pos, heavy): the second arg is
+## the BLOW's weight — the old code passed "did it hit", so whiffs
+## thudded and jabs sounded heavy. Whiffs now play nothing.
+func snd_punch_at(pos: Vector3, heavy: bool) -> void:
 	audio_call(["play_punch", "punch", "play_melee", "play_hit"],
-		{0: [], 1: [player_pos()], 2: [player_pos(), hit]})
+		{0: [], 1: [pos], 2: [pos, heavy]})
+
+func snd_block(pos: Vector3) -> void:
+	audio_call(["play_impact"],
+		{0: [], 1: ["soft"], 2: ["soft", pos], 3: ["soft", pos, 0.45]})
 
 func snd_gunshot(wid: int) -> void:
 	var wname: String = ["fist", "pistol", "smg", "shotgun", "bat"][wid]
@@ -344,7 +358,7 @@ func set_objective(text: String) -> void:
 	_objective_text = text
 	if _objective_lbl:
 		_objective_lbl.text = text
-		_objective_lbl.visible = text != ""
+		_objective_lbl.visible = false # Item 5: mission banner owns the objective line
 
 # ------------------------------------------------------------------ input
 func _unhandled_input(event: InputEvent) -> void:
@@ -419,44 +433,35 @@ func try_interact() -> void:
 # ----------------------------------------------------------------- combat
 ## Delegate entry point (crime system + touch buttons route here).
 func try_attack() -> bool:
-	if not can_act() or _fire_cd > 0.0:
+	if not can_act():
+		return false
+	if current_weapon() not in [W_FIST, W_BAT] and _fire_cd > 0.0:
 		return false
 	if bool(crime.get("_reloading")):
 		return false
 	var wid := current_weapon()
 	if wid == W_FIST or wid == W_BAT:
-		return _melee_swing(wid)
+		# MeleeSystem owns timing/contact/combo buffering; the fire
+		# cooldown gate above must not eat buffered combo input.
+		return bool(melee.call("try_swing", wid)) if melee else false
 	return _shoot(wid)
 
-func _melee_swing(wid: int) -> bool:
-	var w: Dictionary = (crime.get("weapons") as Array)[wid]
-	_fire_cd = float(w["rate"])
-	melee_swings += 1
-	if _combo_window <= 0.0:
-		_combo = 0
-	_combo_window = 1.15
-	_combo = (_combo + 1) % 3
-	var heavy := _combo == 0 # every third swing
-	_swing_t = 0.0
-	_swing_kind = 2 if wid == W_BAT else (3 if heavy else _combo - 1)
-	face_direction(camera_forward() if _aiming else hero_forward(), 0.85)
-	var reach := float(w["range"])
-	var dmg := float(w["dmg"]) * (1.45 if heavy else 1.0)
-	if wid == W_FIST:
-		dmg = 22.0 if heavy else 15.0
+## Nearest melee target in the hero's arc (ped or faction NPC), used
+## by MeleeSystem twice per swing: generous scan at press for the
+## step-in magnet, honest scan at the contact frame for the hit.
+## Returns {} or {node, is_ped, pos, dist}.
+func melee_target_scan(max_dist: float, min_dot: float) -> Dictionary:
 	var fwd := hero_forward()
 	var origin := player_pos()
-	# Nearest valid target in the arc: realistic ped or faction NPC.
-	var best = null
-	var best_is_ped := false
-	var best_d := reach + 0.4
-	var ped = nearest_ped(reach + 0.4)
-	if ped != null:
+	var best := {}
+	var best_d := max_dist
+	var ped = nearest_ped(max_dist)
+	if ped != null and int(_ped_entry(ped)["mood"]) != 3:
 		var to_p: Vector3 = (ped as Node3D).global_position - origin
 		to_p.y = 0.0
-		if to_p.length() > 0.05 and fwd.dot(to_p.normalized()) > 0.25:
-			best = ped
-			best_is_ped = true
+		if to_p.length() > 0.05 and fwd.dot(to_p.normalized()) > min_dot:
+			best = {"node": ped, "is_ped": true,
+				"pos": (ped as Node3D).global_position, "dist": to_p.length()}
 			best_d = to_p.length()
 	for npc in crime.get("_npcs"):
 		if not is_instance_valid(npc) or int(npc.get("ai_state")) == 3:
@@ -464,28 +469,31 @@ func _melee_swing(wid: int) -> bool:
 		var to_n: Vector3 = (npc as Node3D).global_position - origin
 		to_n.y = 0.0
 		var d := to_n.length()
-		if d <= reach + 0.4 and d > 0.05 and d < best_d and fwd.dot(to_n.normalized()) > 0.25:
-			best = npc
-			best_is_ped = false
+		if d <= max_dist and d > 0.05 and d < best_d and fwd.dot(to_n.normalized()) > min_dot:
+			best = {"node": npc, "is_ped": false,
+				"pos": (npc as Node3D).global_position, "dist": d}
 			best_d = d
-	var hit := false
-	if best != null:
-		hit = true
-		melee_hits += 1
-		_show_hitmarker()
-		if best_is_ped:
-			damage_ped(best, dmg, fwd, "melee", heavy)
-		else:
-			damage_faction_npc(best, dmg, "melee", fwd)
-	else:
-		# Bat / fist vs police car bodywork.
-		if police and bool(police.call("melee_hit_car", origin, fwd, reach, dmg)):
-			hit = true
-			melee_hits += 1
-			_show_hitmarker()
-	snd_punch(hit)
-	_log("melee wid=%d combo=%d hit=%s" % [wid, _combo, str(hit)])
-	return true
+	return best
+
+## Crime-system ATTACK delegate (external_melee_ai): spacing, circling
+## and telegraphed swings live in MeleeSystem. Damage per blow by
+## faction; block/dodge mitigation happens in hurt_player().
+func melee_foe_tick(npc: Node3D, delta: float) -> void:
+	if melee == null:
+		return
+	var faction := int(npc.get("faction"))
+	var dmg := 10.0 if faction == 3 else 12.0 # police / gang
+	melee.call("foe_tick", npc, delta, dmg, float(npc.get("speed")) * 1.35)
+
+func ped_fighting_near(radius: float) -> bool:
+	for id in _ped_state:
+		var st: Dictionary = _ped_state[id]
+		if int(st["mood"]) == 2:
+			var ped = st.get("ped")
+			if ped != null and is_instance_valid(ped) and bool(ped.get("is_active")) \
+					and (ped as Node3D).global_position.distance_to(player_pos()) < radius:
+				return true
+	return false
 
 ## Program 4 Phase B: REAL travelling projectiles. The shot converges
 ## on the crosshair point (camera ray), then flies straight from the
@@ -680,7 +688,10 @@ func _ped_entry(ped) -> Dictionary:
 	if not _ped_state.has(id):
 		_ped_state[id] = {"ped": ped, "hp": 70.0, "mood": 0, "timer": 0.0,
 			"atk_cd": 0.0, "orig_speed": float(ped.get("walk_speed")),
-			"flinch": 0.0, "tough": (int(ped.get("ped_id")) % 3 == 0)}
+			"flinch": 0.0, "tough": (int(ped.get("ped_id")) % 3 == 0),
+			"kb_vel": Vector3.ZERO, "stagger": 0.0, "decide_t": 0.0,
+			"fall_t": -1.0, "getup_t": -1.0, "foe_state": "circle",
+			"foe_t": 0.0, "circle_dir": 1.0, "phase": _rng.randf() * TAU}
 	return _ped_state[id]
 
 func talk_to_ped(ped) -> void:
@@ -704,30 +715,37 @@ func _face_node(node: Node3D, target: Vector3) -> void:
 	if d.length_squared() > 0.01:
 		node.look_at(node.global_position + d.normalized(), Vector3.UP)
 
-func damage_ped(ped, dmg: float, dir: Vector3, source: String, heavy: bool) -> void:
+## Program 5 item 3 reaction overlay: a blow now carries knockback
+## IMPULSE (kb m/s) — the ped is shoved, stumbles with scissoring
+## legs and windmilling arms while friction eats the velocity, reels
+## (head/torso snap), and only THEN decides to flee or fight. KO is
+## an animated ragdoll-lite fall with a landing thud, not a snap.
+func damage_ped(ped, dmg: float, dir: Vector3, source: String, heavy: bool, kb_power: float = 0.0) -> void:
 	var st := _ped_entry(ped)
 	if int(st["mood"]) == 3:
 		return
 	st["hp"] = float(st["hp"]) - dmg
 	st["flinch"] = 1.0
-	st["stagger"] = 0.55 if source == "gun" else 0.30
 	var node := ped as Node3D
 	var kb := dir
 	kb.y = 0.0
+	if kb_power <= 0.0:
+		kb_power = 3.2 if source == "gun" else (2.6 if heavy else 1.7)
 	if kb.length_squared() > 0.01:
-		node.global_position += kb.normalized() * (0.55 if heavy else (0.48 if source == "gun" else 0.30))
+		st["kb_vel"] = kb.normalized() * kb_power
+	st["stagger"] = clampf(0.30 + kb_power * 0.09, 0.34, 0.72) \
+		if source == "melee" else 0.55
+	st["foe_state"] = "stagger" # interrupts a tough ped's swing
+	st["foe_t"] = 0.0
 	_face_node(node, player_pos())
-	snd_punch(true)
 	var witnessed := _witness_near(node.global_position, ped)
 	if float(st["hp"]) <= 0.0:
 		st["mood"] = 3
 		st["timer"] = 12.0
-		ped.set("state", 0)
-		node.rotation_degrees.x = -86.0
-		node.global_position.y = 0.38
-		var ap = ped.get("anim_player")
-		if ap != null and is_instance_valid(ap):
-			ap.pause()
+		st["fall_t"] = 0.0
+		st["getup_t"] = -1.0
+		ped.set("state", 0) # IDLE: manager leaves the body to us
+		ped.set("_state_timer", 30.0)
 		ped_kos += 1
 		feedback("سقط المواطن فاقداً للوعي!")
 		if _rng.randf() < 0.6:
@@ -735,17 +753,17 @@ func damage_ped(ped, dmg: float, dir: Vector3, source: String, heavy: bool) -> v
 		report_crime(2 if source == "gun" else 1,
 			"قتل مواطن" if source == "gun" else "الاعتداء على مواطن", "ped_ko", 4.0)
 		_panic_peds(node.global_position, 18.0)
-		_log("ped KO id=%d source=%s" % [int(ped.get("ped_id")), source])
+		_log("ped KO id=%d source=%s kb=%.1f" % [int(ped.get("ped_id")), source, kb_power])
 	else:
 		if witnessed or source == "gun":
 			report_crime(1, "الاعتداء على مواطن", "assault", 6.0)
-		if bool(st["tough"]) and source == "melee":
-			st["mood"] = 2
-			st["timer"] = 9.0
-			feedback("المواطن يقاوم ويرد الضرب!")
-		else:
-			_start_flee(ped, st)
-		_log("ped hit id=%d hp=%.0f mood=%d" % [int(ped.get("ped_id")), float(st["hp"]), int(st["mood"])])
+		# Reel first; flee/fight decision lands when the stagger ends.
+		st["decide_t"] = float(st["stagger"])
+		st["pending_fight"] = bool(st["tough"]) and source == "melee"
+		ped.set("state", 0)
+		ped.set("_state_timer", 30.0)
+		_log("ped hit id=%d hp=%.0f kb=%.1f stagger=%.2f" % [
+			int(ped.get("ped_id")), float(st["hp"]), kb_power, float(st["stagger"])])
 
 func _start_flee(ped, st: Dictionary) -> void:
 	st["mood"] = 1
@@ -793,48 +811,51 @@ func _update_peds(delta: float) -> void:
 			dead_ids.append(id)
 			continue
 		var node := ped as Node3D
+		# Knockback travel: shoved, then friction. While moving fast
+		# the ped stumbles (limbs scissor, torso pitches back, arms
+		# windmill) instead of sliding like a chess piece.
+		var kb: Vector3 = st.get("kb_vel", Vector3.ZERO)
+		var kb_speed := kb.length()
+		if kb_speed > 0.02:
+			node.global_position += kb * delta
+			st["kb_vel"] = kb * exp(-4.6 * delta)
 		if float(st.get("stagger", 0.0)) > 0.0:
 			st["stagger"] = maxf(0.0, float(st["stagger"]) - delta)
-			if int(st["mood"]) == 1:
-				ped.set("walk_speed", 1.1) # staggered: slow flee
 		if float(st["flinch"]) > 0.0:
-			st["flinch"] = maxf(0.0, float(st["flinch"]) - delta * 5.0)
-			if int(st["mood"]) != 3:
-				node.rotation_degrees.z = 14.0 * float(st["flinch"])
-		match int(st["mood"]):
-			1: # flee
+			st["flinch"] = maxf(0.0, float(st["flinch"]) - delta * 3.4)
+		var mood := int(st["mood"])
+		if mood != 3 and float(st.get("decide_t", 0.0)) > 0.0:
+			st["decide_t"] = float(st["decide_t"]) - delta
+			_ped_reel_pose(ped, st, kb_speed)
+			if float(st["decide_t"]) <= 0.0:
+				if bool(st.get("pending_fight", false)):
+					st["mood"] = 2
+					st["timer"] = 9.0
+					st["foe_state"] = "circle"
+					st["atk_cd"] = _rng.randf_range(0.5, 1.0)
+					feedback("المواطن يقاوم ويرد الضرب!")
+				else:
+					_start_flee(ped, st)
+			continue
+		match mood:
+			1: # flee (stagger still slows the first steps)
 				st["timer"] = float(st["timer"]) - delta
+				ped.set("walk_speed", 1.2 if float(st["stagger"]) > 0.0 else 3.4)
 				if node.global_position.distance_to(player_pos()) < 14.0:
 					_set_flee_target(ped)
+				if float(st["flinch"]) > 0.0:
+					_ped_reel_pose(ped, st, kb_speed)
 				if float(st["timer"]) <= 0.0:
 					_restore_ped(ped, st)
 					dead_ids.append(id)
-			2: # fight back
+			2: # fight back — same spacing/circle/wind-up brain as gangs
 				st["timer"] = float(st["timer"]) - delta
-				st["atk_cd"] = float(st["atk_cd"]) - delta
-				var to_p := player_pos() - node.global_position
-				to_p.y = 0.0
-				var dist := to_p.length()
-				_face_node(node, player_pos())
-				if dist > 1.65:
-					node.global_position += to_p.normalized() * 3.6 * delta
-					ped.call("_play", "Run")
-				else:
-					ped.call("_play", "Idle")
-					if float(st["atk_cd"]) <= 0.0 and on_foot():
-						st["atk_cd"] = 1.15
-						node.rotation_degrees.z = -18.0
-						damage_player(7.0, "ped")
-				if float(st["timer"]) <= 0.0 or dist > 30.0:
+				_update_fighting_ped(ped, st, delta, kb_speed)
+				if float(st["timer"]) <= 0.0 \
+						or node.global_position.distance_to(player_pos()) > 30.0:
 					_start_flee(ped, st)
-			3: # KO
-				st["timer"] = float(st["timer"]) - delta
-				if float(st["timer"]) <= 0.0:
-					node.rotation_degrees = Vector3(0, node.rotation_degrees.y, 0)
-					node.global_position.y = 0.24
-					st["hp"] = 40.0
-					_start_flee(ped, st)
-					feedback("المواطن استعاد وعيه وهرب!")
+			3: # KO: animated fall, lie, get up, flee
+				_update_ko_ped(ped, st, delta)
 			4: # talk
 				st["timer"] = float(st["timer"]) - delta
 				_face_node(node, player_pos())
@@ -844,28 +865,251 @@ func _update_peds(delta: float) -> void:
 	for id in dead_ids:
 		_ped_state.erase(id)
 
+## Ped bone lookup with name-variant tolerance (CHR/Nathan rigs):
+## plain, mixamorig: prefixed, or substring match. Cached per ped.
+func _ped_bone(ped, st: Dictionary, bone_name: String) -> int:
+	var cache: Dictionary = st.get("bones", {})
+	if cache.has(bone_name):
+		return int(cache[bone_name])
+	var skel = ped.get("skeleton")
+	var idx := -1
+	if skel != null and is_instance_valid(skel):
+		idx = (skel as Skeleton3D).find_bone(bone_name)
+		if idx < 0:
+			idx = (skel as Skeleton3D).find_bone("mixamorig:" + bone_name)
+		if idx < 0:
+			for i in (skel as Skeleton3D).get_bone_count():
+				if bone_name in (skel as Skeleton3D).get_bone_name(i):
+					idx = i
+					break
+	cache[bone_name] = idx
+	st["bones"] = cache
+	return idx
+
+func _ped_pose_frame(ped, st: Dictionary) -> void:
+	var ap = ped.get("anim_player")
+	var skel = ped.get("skeleton")
+	if ap != null and is_instance_valid(ap) and not ap.is_playing() \
+			and skel != null and is_instance_valid(skel):
+		var frame := Engine.get_process_frames()
+		if int(st.get("pose_frame", -1)) != frame:
+			st["pose_frame"] = frame
+			(skel as Skeleton3D).reset_bone_poses()
+
+func _ped_bone_offset(ped, st: Dictionary, bone_name: String, euler: Vector3) -> void:
+	var skel = ped.get("skeleton")
+	if skel == null or not is_instance_valid(skel):
+		return
+	var idx := _ped_bone(ped, st, bone_name)
+	if idx < 0:
+		return
+	var q := (skel as Skeleton3D).get_bone_pose_rotation(idx) \
+		* Quaternion.from_euler(euler)
+	(skel as Skeleton3D).set_bone_pose_rotation(idx, q)
+
+## Reel/stumble pose. Peds are skeletal (RealisticPedAgent): the agent
+## node pitches back away from the blow while head/arms/legs pose on
+## the skeleton over the Idle clip. Director runs at priority 50,
+## after the ped manager + AnimationPlayer, so offsets win the frame.
+func _ped_reel_pose(ped, st: Dictionary, kb_speed: float) -> void:
+	_ped_pose_frame(ped, st)
+	var node := ped as Node3D
+	var f := float(st["flinch"])
+	var stumble := clampf(kb_speed / 3.0, 0.0, 1.0)
+	var t := Time.get_ticks_msec() * 0.001
+	node.rotation.x = -0.34 * f - 0.16 * stumble
+	node.rotation.z = 0.14 * f * sin(float(st["phase"]))
+	_ped_bone_offset(ped, st, "Head", Vector3(-0.55 * f, 0.35 * f, 0.25 * f))
+	_ped_bone_offset(ped, st, "Spine", Vector3(-0.28 * f, 0.0, 0.10 * f))
+	# Arms flail up/out to catch balance, windmilling while stumbling.
+	_ped_bone_offset(ped, st, "LeftArm",
+		Vector3(-1.5 * f + sin(t * 16.0) * 0.55 * stumble, 0.0, 0.85 * f))
+	_ped_bone_offset(ped, st, "RightArm",
+		Vector3(-1.3 * f + cos(t * 15.0) * 0.55 * stumble, 0.0, -0.85 * f))
+	_ped_bone_offset(ped, st, "LeftForeArm", Vector3(0.7 * f, 0.0, 0.0))
+	_ped_bone_offset(ped, st, "RightForeArm", Vector3(0.7 * f, 0.0, 0.0))
+	# Legs scissor in quick catching steps.
+	_ped_bone_offset(ped, st, "LeftUpLeg", Vector3(sin(t * 13.0) * 0.60 * stumble, 0.0, 0.0))
+	_ped_bone_offset(ped, st, "RightUpLeg", Vector3(-sin(t * 13.0) * 0.60 * stumble, 0.0, 0.0))
+	_ped_bone_offset(ped, st, "LeftLeg", Vector3(-0.45 * stumble, 0.0, 0.0))
+	_ped_bone_offset(ped, st, "RightLeg", Vector3(-0.45 * stumble, 0.0, 0.0))
+
+func _ped_guard_pose(ped, st: Dictionary, lean: float) -> void:
+	_ped_pose_frame(ped, st)
+	var node := ped as Node3D
+	node.rotation.x = lean
+	node.rotation.z = 0.0
+	var bounce := sin(Time.get_ticks_msec() * 0.008 + float(st["phase"])) * 0.10
+	_ped_bone_offset(ped, st, "Spine", Vector3(0.14, 0.20, 0.0))
+	_ped_bone_offset(ped, st, "Head", Vector3(-0.10, -0.25, 0.0))
+	_ped_bone_offset(ped, st, "LeftArm", Vector3(0.85 + bounce, 0.10, 0.20))
+	_ped_bone_offset(ped, st, "LeftForeArm", Vector3(1.55, 0.0, 0.0))
+	_ped_bone_offset(ped, st, "RightArm", Vector3(0.55 - bounce, -0.05, -0.24))
+	_ped_bone_offset(ped, st, "RightForeArm", Vector3(1.85, 0.0, 0.0))
+	_ped_bone_offset(ped, st, "LeftUpLeg", Vector3(0.16, 0.0, 0.04))
+	_ped_bone_offset(ped, st, "RightUpLeg", Vector3(-0.12, 0.0, -0.04))
+	_ped_bone_offset(ped, st, "LeftLeg", Vector3(-0.28, 0.0, 0.0))
+	_ped_bone_offset(ped, st, "RightLeg", Vector3(-0.32, 0.0, 0.0))
+
+## Tough-ped fight brain: circle at striking distance, telegraphed
+## wind-up, contact-frame damage (block/dodge/step-out all work),
+## recovery. Mirrors MeleeSystem.foe_tick for faction NPCs.
+func _update_fighting_ped(ped, st: Dictionary, delta: float, kb_speed: float) -> void:
+	var node := ped as Node3D
+	ped.set("state", 0) # we drive position/pose; manager idles limbs
+	ped.set("_state_timer", 30.0)
+	var to_p := player_pos() - node.global_position
+	to_p.y = 0.0
+	var dist := to_p.length()
+	var fwd := to_p / maxf(dist, 0.01)
+	_face_node(node, player_pos())
+	st["atk_cd"] = maxf(0.0, float(st["atk_cd"]) - delta)
+	st["foe_t"] = float(st["foe_t"]) + delta
+	if float(st["stagger"]) > 0.0:
+		_ped_reel_pose(ped, st, kb_speed)
+		st["foe_state"] = "circle"
+		st["foe_t"] = 0.0
+		st["atk_cd"] = maxf(float(st["atk_cd"]), 0.6)
+		return
+	match str(st["foe_state"]):
+		"circle":
+			if dist > 3.2:
+				node.global_position += fwd * 3.4 * delta
+				ped.set("state", 5)
+				ped.set("target_pos", player_pos())
+				ped.set("walk_speed", 2.2)
+			else:
+				var side := Vector3(-fwd.z, 0, fwd.x) * float(st["circle_dir"])
+				var radial := clampf((dist - 1.9) * 1.6, -1.0, 1.0)
+				node.global_position += (side * 0.85 + fwd * radial).normalized() * 1.35 * delta
+				_ped_guard_pose(ped, st, 0.10)
+				if _rng.randf() < delta * 0.35:
+					st["circle_dir"] = -float(st["circle_dir"])
+			if float(st["atk_cd"]) <= 0.0 and dist < 2.3 and on_foot():
+				st["foe_state"] = "windup"
+				st["foe_t"] = 0.0
+				if melee:
+					melee.set("enemy_swings", int(melee.get("enemy_swings")) + 1)
+		"windup":
+			var k := clampf(float(st["foe_t"]) / 0.36, 0.0, 1.0)
+			_ped_guard_pose(ped, st, lerpf(0.10, -0.30, k))
+			# Right fist cocks back — the telegraph.
+			_ped_bone_offset(ped, st, "RightArm", Vector3(lerpf(0.0, -1.15, k), -0.35 * k, -0.30 * k))
+			_ped_bone_offset(ped, st, "Spine", Vector3(0.0, -0.38 * k, 0.0))
+			if float(st["foe_t"]) >= 0.36:
+				st["foe_state"] = "strike"
+				st["foe_t"] = 0.0
+				st["struck"] = false
+		"strike":
+			var k := clampf(float(st["foe_t"]) / 0.13, 0.0, 1.0)
+			_ped_guard_pose(ped, st, lerpf(-0.30, 0.38, 1.0 - pow(1.0 - k, 3.0)))
+			_ped_bone_offset(ped, st, "RightArm",
+				Vector3(lerpf(-1.15, 1.05, 1.0 - pow(1.0 - k, 3.0)), 0.0, 0.0))
+			_ped_bone_offset(ped, st, "RightForeArm", Vector3(-1.80 * k, 0.0, 0.0))
+			_ped_bone_offset(ped, st, "Spine", Vector3(0.0, lerpf(-0.38, 0.45, k), 0.0))
+			node.global_position += fwd * 1.4 * delta
+			if not bool(st.get("struck", false)) and float(st["foe_t"]) >= 0.10:
+				st["struck"] = true
+				if dist < 2.1 and melee:
+					var dealt := float(melee.call("hurt_player", 8.0, node.global_position, false))
+					if dealt > 0.0:
+						melee.set("enemy_contacts", int(melee.get("enemy_contacts")) + 1)
+			if float(st["foe_t"]) >= 0.16:
+				st["foe_state"] = "recover"
+				st["foe_t"] = 0.0
+		"recover":
+			_ped_guard_pose(ped, st, lerpf(0.38, 0.10, clampf(float(st["foe_t"]) / 0.55, 0.0, 1.0)))
+			if float(st["foe_t"]) >= 0.55:
+				st["foe_state"] = "circle"
+				st["foe_t"] = 0.0
+				st["atk_cd"] = _rng.randf_range(0.9, 1.8)
+		_:
+			st["foe_state"] = "circle"
+
+## Ragdoll-lite KO: gravity-eased fall backwards (agent node pitch,
+## as the old snap did, but animated), arms splay on the skeleton,
+## landing thud at floor contact; crouch get-up at the end.
+func _update_ko_ped(ped, st: Dictionary, delta: float) -> void:
+	_ped_pose_frame(ped, st)
+	var node := ped as Node3D
+	st["timer"] = float(st["timer"]) - delta
+	if float(st["fall_t"]) >= 0.0:
+		st["fall_t"] = float(st["fall_t"]) + delta
+		var k := clampf(float(st["fall_t"]) / 0.52, 0.0, 1.0)
+		var ease := k * k # gravity accelerates the fall
+		node.rotation.x = lerpf(-0.30, -1.52, ease)
+		node.rotation.z = 0.20 * ease
+		node.global_position.y = lerpf(0.24, 0.14, ease)
+		_ped_bone_offset(ped, st, "LeftArm", Vector3(-1.6 * ease, 0.0, 1.0 * ease))
+		_ped_bone_offset(ped, st, "RightArm", Vector3(0.5 * ease, 0.0, -1.1 * ease))
+		_ped_bone_offset(ped, st, "LeftUpLeg", Vector3(0.30 * ease, 0.0, 0.0))
+		_ped_bone_offset(ped, st, "RightUpLeg", Vector3(-0.20 * ease, 0.0, 0.0))
+		_ped_bone_offset(ped, st, "Head", Vector3(-0.35 * ease, 0.30 * ease, 0.0))
+		if k >= 1.0:
+			st["fall_t"] = -1.0
+			audio_call(["play_impact"],
+				{0: [], 1: ["soft"], 2: ["soft", node.global_position],
+				3: ["soft", node.global_position, 0.8]})
+			_log("ped KO landed id=%d" % int(ped.get("ped_id")))
+		return
+	if float(st["timer"]) <= 0.85 and float(st["getup_t"]) < 0.0:
+		st["getup_t"] = 0.0
+	if float(st["getup_t"]) >= 0.0:
+		st["getup_t"] = float(st["getup_t"]) + delta
+		var k := clampf(float(st["getup_t"]) / 0.85, 0.0, 1.0)
+		var ease := k * k * (3.0 - 2.0 * k)
+		node.rotation.x = lerpf(-1.52, 0.28, ease) # crouch up
+		node.rotation.z = lerpf(0.20, 0.0, ease)
+		node.global_position.y = lerpf(0.14, 0.24, ease)
+		if k >= 1.0:
+			st["getup_t"] = -1.0
+			node.rotation.x = 0.0
+			node.rotation.z = 0.0
+			st["hp"] = 40.0
+			_start_flee(ped, st)
+			feedback("المواطن استعاد وعيه وهرب!")
+
 func _restore_ped(ped, st: Dictionary) -> void:
 	var node := ped as Node3D
 	node.rotation_degrees.x = 0.0
 	node.rotation_degrees.z = 0.0
+	st["kb_vel"] = Vector3.ZERO
+	st["stagger"] = 0.0
+	st["decide_t"] = 0.0
+	st["fall_t"] = -1.0
+	st["getup_t"] = -1.0
 	ped.set("walk_speed", float(st.get("orig_speed", 1.45)))
 	if bool(ped.get("is_active")) and int(ped.get("state")) in [0, 4, 5]:
 		ped.set("state", 1)
 
 # ------------------------------------------------------- faction NPC hits
 ## Returns true if the NPC was knocked out by this hit.
-func damage_faction_npc(npc, dmg: float, source: String, dir: Vector3 = Vector3.ZERO) -> bool:
+func damage_faction_npc(npc, dmg: float, source: String, dir: Vector3 = Vector3.ZERO, kb_power: float = 0.0) -> bool:
 	if npc == null or not is_instance_valid(npc):
 		return false
 	var faction := int(npc.get("faction"))
 	var was_ko := int(npc.get("ai_state")) == 3
 	crime.call("_damage_npc", npc, dmg)
-	# Program 4: stagger knockback (flinch tilt lives in crime system).
-	if dir.length_squared() > 0.01 and int(npc.get("ai_state")) != 3:
-		var kb := dir
-		kb.y = 0.0
-		(npc as Node3D).global_position += kb.normalized() * 0.28
+	# Program 5 item 3: knockback impulse + stagger that interrupts
+	# their swing (MeleeSystem foe brain); KO fall is animated here
+	# instead of the crime system's instant snap-flat.
+	if kb_power <= 0.0:
+		kb_power = 3.0 if source == "gun" else 2.2
+	if melee and int(npc.get("ai_state")) != 3:
+		melee.call("foe_kb", npc, dir, kb_power,
+			clampf(0.28 + kb_power * 0.08, 0.32, 0.65))
 	var ko := int(npc.get("ai_state")) == 3 and not was_ko
+	if ko:
+		if melee:
+			melee.call("foe_forget", npc)
+		_npc_falls[(npc as Object).get_instance_id()] = {"npc": npc, "t": 0.0}
+		var vm = npc.get("visual_mesh")
+		if vm != null and is_instance_valid(vm):
+			(vm as Node3D).rotation_degrees.x = -14.0
+			(vm as Node3D).position.y = 0.85
+		var hm = npc.get("head_mesh")
+		if hm != null and is_instance_valid(hm):
+			(hm as Node3D).position = Vector3(0.0, 1.72, 0.0)
 	_show_hitmarker()
 	if faction == 3: # police
 		report_crime(2 if ko else 1, "الاعتداء على الشرطة", "hit_police", 4.0)
@@ -883,8 +1127,10 @@ func damage_player(amount: float, source: String) -> void:
 	if crime == null or bool(crime.get("is_jailed")):
 		return
 	var dmg := amount
-	if Input.is_key_pressed(KEY_K) and on_foot():
-		dmg *= 0.4 # block
+	# Melee block/dodge resolved in MeleeSystem.hurt_player (x0.25);
+	# K-block here only softens other sources (ram, gang fire).
+	if Input.is_key_pressed(KEY_K) and on_foot() and not source.begins_with("melee"):
+		dmg *= 0.4
 	crime.set("player_hp", maxf(float(crime.get("player_hp")) - dmg, 0.0))
 	_last_damage_msec = Time.get_ticks_msec()
 	_damage_flash_a = clampf(0.18 + dmg / 60.0, 0.18, 0.55)
@@ -1019,6 +1265,8 @@ func _clear_threat_state() -> void:
 ## (TeleportService warp to spawn); this only resets state.
 func reset_run_state() -> void:
 	clear_game_over()
+	if melee:
+		melee.call("reset")
 	_clear_threat_state()
 	if crime:
 		crime.set("player_hp", float(crime.get("player_max_hp")))
@@ -1074,7 +1322,6 @@ func reset_run_state() -> void:
 		if node != null and is_instance_valid(node):
 			(node as Node3D).visible = true
 	_crime_cd.clear()
-	_combo = 0
 	_aiming = false
 	_overlay_t = 0.0
 	_damage_flash_a = 0.0
@@ -1287,6 +1534,7 @@ func _build_hud(hud: Node) -> void:
 	_stars_lbl.offset_right = -16
 	_stars_lbl.offset_top = 196
 	_stars_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_stars_lbl.visible = false # Item 5: ProfessionalHUD owns stars/HP/weapon
 	var hp_bg := ColorRect.new()
 	hp_bg.color = Color(0, 0, 0, 0.55)
 	hp_bg.anchor_left = 1.0
@@ -1307,6 +1555,8 @@ func _build_hud(hud: Node) -> void:
 	_hp_fg.offset_bottom = 252
 	_hp_fg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(_hp_fg)
+	hp_bg.visible = false
+	_hp_fg.visible = false
 	_weapon_lbl = _hud_label(_hud_root, "", 20, Color(1, 1, 1))
 	_weapon_lbl.anchor_left = 1.0
 	_weapon_lbl.anchor_right = 1.0
@@ -1314,6 +1564,7 @@ func _build_hud(hud: Node) -> void:
 	_weapon_lbl.offset_right = -16
 	_weapon_lbl.offset_top = 258
 	_weapon_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_weapon_lbl.visible = false
 	# Objective, top-centre below the feedback toast.
 	_objective_lbl = _hud_label(_hud_root, "", 20, Color(1.0, 0.90, 0.45))
 	_objective_lbl.anchor_left = 0.5
@@ -1331,8 +1582,8 @@ func _build_hud(hud: Node) -> void:
 	_prompt_lbl.anchor_bottom = 1.0
 	_prompt_lbl.offset_left = -360
 	_prompt_lbl.offset_right = 360
-	_prompt_lbl.offset_top = -196
-	_prompt_lbl.offset_bottom = -164
+	_prompt_lbl.offset_top = -248
+	_prompt_lbl.offset_bottom = -216
 	_prompt_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	# Shop panel.
 	_shop_panel = PanelContainer.new()
@@ -1421,7 +1672,7 @@ func _build_hud(hud: Node) -> void:
 	_overlay_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_overlay_sub.visible = false
 	_hint_lbl = _hud_label(_hud_root,
-		"[G] تفاعل • [1-5] أسلحة • [Q] تبديل • تصويب زر أيمن • [R] تعبئة",
+		"[G] تفاعل • [1-5] أسلحة • ضرب زر أيسر • [K] صد • [L] مراوغة • [R] تعبئة",
 		20, Color(0.85, 0.90, 1.0, 0.9))
 	_hint_lbl.anchor_top = 1.0
 	_hint_lbl.anchor_bottom = 1.0
@@ -1509,7 +1760,6 @@ func _process(delta: float) -> void:
 	if hero == null or crime == null:
 		return
 	_fire_cd = maxf(0.0, _fire_cd - delta)
-	_combo_window = maxf(0.0, _combo_window - delta)
 	# Weapon visual follows inventory changes made elsewhere (shop menu).
 	if rig and int(rig.call("current_weapon")) != current_weapon():
 		rig.call("set_weapon", current_weapon())
@@ -1525,7 +1775,7 @@ func _process(delta: float) -> void:
 		var jumping := int(hero.get("jump_phase")) != 0
 		rig.set("pose_enabled", on_foot() and not seated and not jumping)
 		rig.set("aiming", (_aiming or _aim_hold_t > 0.0) and current_weapon() not in [W_FIST, W_BAT])
-		rig.set("swing_active", _swing_t < 1.0)
+		rig.set("swing_active", melee != null and bool(melee.call("is_active")))
 		rig.call("set_weapon_visible", on_foot())
 	# T-pose guard: a paused AnimationPlayer on foot = rest pose.
 	# Resume locomotion if anything (jail, vehicle exit, teleport)
@@ -1538,12 +1788,19 @@ func _process(delta: float) -> void:
 	var jkey := Input.is_key_pressed(KEY_J)
 	if can_act():
 		var wid := current_weapon()
-		var auto := wid in [W_FIST, W_BAT, W_SMG]
+		var auto := wid == W_SMG
 		if (lmb and (auto or not _lmb_prev)) or (jkey and (auto or not _j_prev)):
 			try_attack()
 	_lmb_prev = lmb
 	_j_prev = jkey
-	_apply_swing_overlay(delta)
+	var dodge_key := Input.is_key_pressed(KEY_L) \
+		or Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE)
+	if dodge_key and not _dodge_prev and melee:
+		melee.call("try_dodge")
+	_dodge_prev = dodge_key
+	if melee:
+		melee_swings = int(melee.get("swings"))
+	_update_npc_falls(delta)
 	_update_peds(delta)
 	_update_pickups(delta)
 	# Health regen after 6 s without damage.
@@ -1552,35 +1809,34 @@ func _process(delta: float) -> void:
 		heal_player(4.0 * delta)
 	_update_hud(delta)
 
-## Procedural combo overlay on the existing hero rig (no controller edit):
-## left punch / heavy / bat arc layered over the locomotion clip.
-func _apply_swing_overlay(delta: float) -> void:
-	if _swing_t >= 1.0 or _skeleton == null:
+## Faction-NPC KO fall: gravity-eased tip-over of the capsule body
+## (crime system snaps it flat; we rewind and animate), head follows,
+## landing thud at floor contact.
+func _update_npc_falls(delta: float) -> void:
+	if _npc_falls.is_empty():
 		return
-	_swing_t = minf(1.0, _swing_t + delta / 0.34)
-	var env := sin(PI * _swing_t)
-	match _swing_kind:
-		0: # right punch
-			_bone_offset("RightArm", Vector3(1.50 * env, -0.10 * env, -0.10 * env))
-			_bone_offset("RightForeArm", Vector3(0.10 * env, 0, 0))
-			_bone_offset("Spine", Vector3(0, -0.38 * env, 0))
-		1: # left punch (positive X swings the arm FORWARD — measured;
-			# the old negative sign punched backwards, Program 4 fix)
-			_bone_offset("LeftArm", Vector3(1.45 * env, 0.15 * env, 0.10 * env))
-			_bone_offset("LeftForeArm", Vector3(0.15 * env, 0, 0))
-			_bone_offset("Spine", Vector3(0, 0.38 * env, 0))
-		2: # bat overhead arc
-			var arc := lerpf(2.35, 0.55, _swing_t)
-			_bone_offset("RightArm", Vector3(arc * env if _swing_t < 0.45 else arc, 0, -0.35 * env))
-			_bone_offset("Spine", Vector3(0.22 * env, -0.30 * env, 0))
-		3: # heavy third hit
-			_bone_offset("RightArm", Vector3(1.65 * env, 0, -0.2 * env))
-			_bone_offset("LeftArm", Vector3(0.9 * env, 0.3 * env, 0.2 * env))
-			_bone_offset("Spine", Vector3(0.18 * env, -0.45 * env, 0))
-
-func _bone_offset(bone_name: String, euler: Vector3) -> void:
-	var idx := _skeleton.find_bone(bone_name)
-	if idx < 0:
-		return
-	var q := _skeleton.get_bone_pose_rotation(idx) * Quaternion.from_euler(euler)
-	_skeleton.set_bone_pose_rotation(idx, q)
+	var done: Array = []
+	for id in _npc_falls.keys():
+		var st: Dictionary = _npc_falls[id]
+		var npc = st.get("npc")
+		if npc == null or not is_instance_valid(npc) or int(npc.get("ai_state")) != 3:
+			done.append(id)
+			continue
+		st["t"] = float(st["t"]) + delta
+		var k := clampf(float(st["t"]) / 0.52, 0.0, 1.0)
+		var ease := k * k
+		var vm = npc.get("visual_mesh")
+		if vm != null and is_instance_valid(vm):
+			(vm as Node3D).rotation_degrees.x = lerpf(-14.0, 85.0, ease)
+			(vm as Node3D).position.y = lerpf(0.85, 0.28, ease)
+		var hm = npc.get("head_mesh")
+		if hm != null and is_instance_valid(hm):
+			(hm as Node3D).position = Vector3(0.0,
+				lerpf(1.72, 0.30, ease), lerpf(0.0, -0.85, ease))
+		if k >= 1.0:
+			done.append(id)
+			audio_call(["play_impact"],
+				{0: [], 1: ["soft"], 2: ["soft", (npc as Node3D).global_position],
+				3: ["soft", (npc as Node3D).global_position, 0.85]})
+	for id in done:
+		_npc_falls.erase(id)

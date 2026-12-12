@@ -20,14 +20,68 @@ extends Node
 ## with a gun whose magazine is not full, plain R reloads (event left
 ## unhandled); in a vehicle, with fists, or with a full magazine, R
 ## cycles the radio; Shift+R always cycles. The touch button always
-## cycles. Radio ducks under gunfire/sirens via duck() from GameAudio.
-## NOTE: sound cannot be auditioned on the dev VM (dummy driver).
+## cycles.
+##
+## MIX / BALANCE (Program 5 Item 1). Ashraf: «الراديو بيعمل دوشه مع
+## صوت العربيه لازم يكون في توازن بينهم» — the radio clashed with the
+## engine. Measured cause: talk file is -16.8 LUFS and played at
+## -9 dB = -25.8 effective, while the car idle loop is -17.2 LUFS at
+## -14 dB = -31.2 and cruise engine+drive layer combine to ~-27, so
+## the radio sat ~5 dB OVER the idle engine and ~1 dB over cruise,
+## at one fixed level, ducking only for gunshots and for 2.5 s after
+## a siren STARTED (not while it wailed). The mix below is a small
+## sidechain system, all constants named for one-line retuning after
+## Ashraf's playtest (sound cannot be auditioned on the dev VM):
+##   - Lower base levels (talk -12.5 / music -15 / jingle -16 dB):
+##     talk ~-29.3 effective, clearly over a parked idle, under a
+##     working engine.
+##   - Engine-effort duck: GameAudio feeds effort 0..1 (RPM + load +
+##     speed); radio ducks up to ENGINE_DUCK_MAX_DB with a deadband
+##     (idle/light cruise unducked), hysteresis latch (engage above
+##     EFFORT_ON, release below EFFORT_OFF) and slow attack/release
+##     slew, so throttle wiggles cannot make it pump.
+##   - Event duck (gunfire/crash/horn): fast attack, hold, slow
+##     release. Siren duck: sustained for as long as any siren is
+##     active, not just at start. Combined duck = deepest single
+##     component (never stacked), floored at DUCK_FLOOR_DB.
+##   - On foot the radio trims ON_FOOT_TRIM_DB (pocket/phone feel);
+##     in a vehicle it plays at full car-speaker level.
+##   - The engine ducks slightly under the programme in return
+##     (engine_duck_target_db(), applied/smoothed by GameAudio),
+##     scaled down when the radio itself is deeply ducked.
+##   - Base level is slew-limited too, so station/clip changes and
+##     the boot fade-in never jump.
 
 const RADIO_DIR: String = "res://Assets/Audio/Radio/"
-const TALK_DB: float = -9.0
-const MUSIC_DB: float = -12.0
-const JINGLE_DB: float = -14.0
-const DUCK_DB: float = -13.0
+# Base programme levels (files loudnormed ~-16 LUFS; music elec -14.3).
+const TALK_DB: float = -12.5    # was -9.0 (5 dB over idle engine)
+const MUSIC_DB: float = -15.0   # was -12.0
+const JINGLE_DB: float = -16.0  # was -14.0
+const ON_FOOT_TRIM_DB: float = -3.0
+# Engine-effort sidechain.
+const ENGINE_DUCK_MAX_DB: float = -8.0
+const EFFORT_ON: float = 0.35    # latch engages above this effort
+const EFFORT_OFF: float = 0.27   # ...and releases below this (hysteresis)
+const EFFORT_FULL: float = 1.0   # effort at which duck reaches max
+const ENGINE_DUCK_ATTACK_DB_S: float = 5.0
+const ENGINE_DUCK_RELEASE_DB_S: float = 2.0
+# Event sidechain (gunfire default; crash/horn pass shallower depths).
+const EVENT_DUCK_DB: float = -12.0  # was a binary -13 dB
+const EVENT_ATTACK_DB_S: float = 45.0
+const EVENT_RELEASE_DB_S: float = 3.5
+# Siren sidechain (sustained while any siren is active).
+const SIREN_DUCK_DB: float = -10.0
+const SIREN_ATTACK_DB_S: float = 8.0
+const SIREN_RELEASE_DB_S: float = 2.5
+const DUCK_FLOOR_DB: float = -14.0  # combined duck never deeper
+# Engine-under-programme duck (applied by GameAudio).
+const ENGINE_UNDER_TALK_DB: float = -2.0
+const ENGINE_UNDER_MUSIC_DB: float = -1.0
+const ENGINE_UNDER_JINGLE_DB: float = -1.0
+# Slew limits that keep every transition smooth (anti-pumping).
+const BASE_RISE_DB_S: float = 12.0
+const BASE_FALL_DB_S: float = 10.0
+const TRIM_SLEW_DB_S: float = 3.0
 const BANNER_SEC: float = 3.2
 
 const STATIONS: Array = [
@@ -60,7 +114,19 @@ var _station: int = -1 # -1 = off
 var _clip_idx: int = 0
 var _player: AudioStreamPlayer = null
 var _cache: Dictionary = {}
-var _duck_timer: float = 0.0
+# Mix state (Program 5 Item 1). All *_db components are smoothed in
+# _process; _player.volume_db is their sum, never set directly.
+var _effort: float = 0.0          # engine effort 0..1 from GameAudio
+var _in_vehicle: bool = false
+var _effort_latched: bool = false # hysteresis state for engine duck
+var _duck_engine_db: float = 0.0
+var _duck_event_db: float = 0.0
+var _duck_siren_db: float = 0.0
+var _duck_timer: float = 0.0      # event-duck hold time remaining
+var _event_depth_db: float = EVENT_DUCK_DB
+var _siren_active: bool = false
+var _base_db: float = -60.0       # smoothed programme level (fade-in)
+var _trim_db: float = ON_FOOT_TRIM_DB # smoothed on-foot trim
 var _stall_timer: float = 0.0
 var _banner_timer: float = 0.0
 var _banner: PanelContainer = null
@@ -192,6 +258,11 @@ func _apply_station(show_banner: bool) -> void:
 	if show_banner:
 		_show_banner(String(STATIONS[_station]["name"]))
 	print("[Radio] station=%d name=%s" % [_station, String(STATIONS[_station]["name"])])
+	# Fade the new station in from below its level instead of
+	# snapping: dip ~8 dB under target when switching live, but
+	# never start deeper than 14 dB under (boot fade ~1.2 s).
+	_base_db = clampf(_base_db, _station_base_db() - 14.0,
+			_station_base_db() - 8.0)
 	if not _muted:
 		_play_clip(0)
 
@@ -204,7 +275,9 @@ func _play_clip(idx: int) -> void:
 		push_warning("[Radio] missing clip: " + clip_name)
 		return
 	_player.stream = stream
-	_player.volume_db = _target_db()
+	# No volume snap: _process sums the smoothed mix components, so
+	# jingle<->talk and station changes glide instead of jumping.
+	_player.volume_db = _mix_db()
 	_player.play()
 	clips_started += 1
 	print("[Radio] play station=%d clip=%s len=%.1fs" % [
@@ -230,23 +303,113 @@ func _stream(clip_name: String) -> AudioStream:
 	return s
 
 # ------------------------------------------------------------------ levels
-func duck(seconds: float = 1.2) -> void:
+## Event duck (gunfire/crash/horn): fast attack to depth_db, hold for
+## `seconds`, then slow release. Repeated events extend the hold and
+## deepen (never shallow) the current duck.
+func duck(seconds: float = 1.2, depth_db: float = EVENT_DUCK_DB) -> void:
+	var was_holding := _duck_timer > 0.0
 	_duck_timer = maxf(_duck_timer, seconds)
+	_event_depth_db = minf(_event_depth_db, depth_db) \
+			if was_holding else depth_db
+
+## Sustained siren duck: GameAudio reports every frame whether any
+## siren is active, so the radio stays under the wail for the whole
+## pursuit instead of recovering 2.5 s after the siren started.
+func set_siren_active(active: bool) -> void:
+	_siren_active = active
+
+## Engine context from GameAudio each frame: effort 0..1 blends RPM,
+## throttle load and speed; in_vehicle lifts the on-foot trim.
+func set_engine_context(effort: float, in_vehicle: bool) -> void:
+	_effort = clampf(effort, 0.0, 1.0)
+	_in_vehicle = in_vehicle
 
 func set_muted(m: bool) -> void:
 	_muted = m
 	if m:
 		_player.stop()
 	elif _station >= 0 and not _player.playing:
+		_base_db = clampf(_base_db, _station_base_db() - 14.0,
+				_station_base_db() - 8.0)
 		_play_clip(_clip_idx)
 
-func _target_db() -> float:
+func _station_base_db() -> float:
 	if _station < 0:
 		return -60.0
 	var clips: Array = STATIONS[_station]["clips"]
-	var base: float = JINGLE_DB if String(clips[_clip_idx]) == "radio_jingle" \
-			else float(STATIONS[_station]["db"])
-	return base + (DUCK_DB if _duck_timer > 0.0 else 0.0)
+	if String(clips[_clip_idx]) == "radio_jingle":
+		return JINGLE_DB
+	return float(STATIONS[_station]["db"])
+
+## Combined duck: deepest single sidechain wins (ducking never
+## stacks), floored so the programme never vanishes entirely.
+func duck_db() -> float:
+	return maxf(minf(_duck_engine_db,
+			minf(_duck_event_db, _duck_siren_db)), DUCK_FLOOR_DB)
+
+func _mix_db() -> float:
+	if _station < 0:
+		return -60.0
+	return _base_db + _trim_db + duck_db()
+
+## How far the ENGINE should duck under the current programme
+## (GameAudio smooths and applies it). Scaled by radio audibility:
+## when gunfire/sirens have already buried the radio, the engine
+## does not need to give way as well.
+func engine_duck_target_db() -> float:
+	if _station < 0 or _muted or _player == null or not _player.playing:
+		return 0.0
+	var clips: Array = STATIONS[_station]["clips"]
+	var depth := ENGINE_UNDER_MUSIC_DB
+	if String(clips[_clip_idx]) == "radio_jingle":
+		depth = ENGINE_UNDER_JINGLE_DB
+	elif _station == 0:
+		depth = ENGINE_UNDER_TALK_DB
+	var audible := clampf(1.0 - absf(duck_db()) / 10.0, 0.0, 1.0)
+	return depth * audible
+
+## Advance every smoothed mix component by delta. Split out of
+## _process so harnesses can step the mix deterministically.
+func update_mix(delta: float) -> void:
+	# Engine-effort duck with hysteresis latch + smoothstep curve:
+	# at the latch point the curve is already ~0 dB, so engaging or
+	# releasing never jumps, and effort hovering near the deadband
+	# cannot chatter the level.
+	if _effort > EFFORT_ON:
+		_effort_latched = true
+	elif _effort < EFFORT_OFF:
+		_effort_latched = false
+	var engine_target := 0.0
+	if _effort_latched:
+		var frac := clampf((_effort - EFFORT_OFF) \
+				/ (EFFORT_FULL - EFFORT_OFF), 0.0, 1.0)
+		engine_target = ENGINE_DUCK_MAX_DB * frac * frac * (3.0 - 2.0 * frac)
+	var erate := ENGINE_DUCK_ATTACK_DB_S if engine_target < _duck_engine_db \
+			else ENGINE_DUCK_RELEASE_DB_S
+	_duck_engine_db = move_toward(_duck_engine_db, engine_target, erate * delta)
+	# Event duck: hold, then release; depth resets once fully released.
+	if _duck_timer > 0.0:
+		_duck_timer -= delta
+		_duck_event_db = move_toward(_duck_event_db, _event_depth_db,
+				EVENT_ATTACK_DB_S * delta)
+	else:
+		_duck_event_db = move_toward(_duck_event_db, 0.0,
+				EVENT_RELEASE_DB_S * delta)
+		if _duck_event_db >= -0.01:
+			_event_depth_db = EVENT_DUCK_DB
+	# Siren duck: sustained while active.
+	var siren_target := SIREN_DUCK_DB if _siren_active else 0.0
+	var srate := SIREN_ATTACK_DB_S if siren_target < _duck_siren_db \
+			else SIREN_RELEASE_DB_S
+	_duck_siren_db = move_toward(_duck_siren_db, siren_target, srate * delta)
+	# Programme base + on-foot trim, slew-limited.
+	var base_target := _station_base_db()
+	var brate := BASE_RISE_DB_S if base_target > _base_db else BASE_FALL_DB_S
+	_base_db = move_toward(_base_db, base_target, brate * delta)
+	var trim_target := 0.0 if _in_vehicle else ON_FOOT_TRIM_DB
+	_trim_db = move_toward(_trim_db, trim_target, TRIM_SLEW_DB_S * delta)
+	if _player != null and _player.playing:
+		_player.volume_db = _mix_db()
 
 func _process(delta: float) -> void:
 	# Watchdog: if a clip ends without `finished` firing (seen once
@@ -262,11 +425,7 @@ func _process(delta: float) -> void:
 			_play_clip(_clip_idx + 1)
 	else:
 		_stall_timer = 0.0
-	if _duck_timer > 0.0:
-		_duck_timer -= delta
-	if _player != null and _player.playing:
-		_player.volume_db = move_toward(
-			_player.volume_db, _target_db(), 30.0 * delta)
+	update_mix(delta)
 	if _banner_timer > 0.0:
 		_banner_timer -= delta
 		if _banner_timer <= 0.0 and _banner != null:
@@ -298,4 +457,15 @@ func get_debug_state() -> Dictionary:
 		"cycles": cycles,
 		"cached_clips": _cache.size(),
 		"duck_timer": _duck_timer,
+		"mix_effort": _effort,
+		"mix_in_vehicle": _in_vehicle,
+		"effort_latched": _effort_latched,
+		"duck_db": duck_db(),
+		"duck_engine_db": _duck_engine_db,
+		"duck_event_db": _duck_event_db,
+		"duck_siren_db": _duck_siren_db,
+		"siren_active": _siren_active,
+		"base_db": _base_db,
+		"trim_db": _trim_db,
+		"engine_duck_target_db": engine_duck_target_db(),
 	}

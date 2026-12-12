@@ -180,6 +180,7 @@ func _build_ui() -> void:
 	# Counter + touch button (top-left, clear of minimap top-right).
 	_counter_lbl = Label.new()
 	_counter_lbl.position = Vector2(16, 66)
+	_counter_lbl.visible = false # Item 5: collectibles pill under minimap
 	_counter_lbl.add_theme_font_size_override("font_size", 22)
 	_counter_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.30))
 	_counter_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.9))
@@ -188,16 +189,31 @@ func _build_ui() -> void:
 	_counter_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(_counter_lbl)
 	var btn := Button.new()
-	btn.text = "الخريطة [M]"
-	btn.position = Vector2(16, 98)
-	btn.custom_minimum_size = Vector2(118, 40)
-	btn.add_theme_font_size_override("font_size", 18)
+	btn.name = "TouchMapBtn"
+	btn.text = "الخريطة"
+	btn.position = Vector2(14, 254)
+	btn.custom_minimum_size = Vector2(96, 42)
+	btn.add_theme_font_size_override("font_size", 16)
+	btn.add_theme_color_override("font_color", Color(1, 1, 1, 0.92))
+	btn.add_theme_color_override("font_hover_color", Color.WHITE)
+	btn.add_theme_color_override("font_pressed_color", Color.WHITE)
+	for state_name in ["normal", "hover", "pressed"]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.08, 0.10, 0.14, 0.42 if state_name == "normal" else 0.62)
+		sb.border_color = Color(1, 1, 1, 0.35)
+		sb.set_border_width_all(2)
+		sb.set_corner_radius_all(999)
+		sb.anti_aliasing = true
+		btn.add_theme_stylebox_override(state_name, sb)
+	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	btn.focus_mode = Control.FOCUS_NONE
 	btn.pressed.connect(toggle_map)
 	layer.add_child(btn)
 	_compass = CompassCanvas.new()
 	_compass.set("sys", self)
 	_compass.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_compass.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_compass.visible = false # Item 5: banner arrow + rotating minimap replace compass strip
 	layer.add_child(_compass)
 	_canvas = MapCanvas.new()
 	_canvas.set("sys", self)
