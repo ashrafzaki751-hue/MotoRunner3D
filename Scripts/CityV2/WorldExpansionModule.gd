@@ -99,7 +99,8 @@ func _init_materials() -> void:
 	led.emission_energy_multiplier = 1.1
 	_mats["led"] = led
 
-const VIS := {"vc_far": 1250.0, "vc_near": 430.0, "asphalt": 950.0,
+# P9-WS3 task 5: vc_near 430 -> 620 (vegetation/dressing pop-in)
+const VIS := {"vc_far": 1250.0, "vc_near": 620.0, "asphalt": 950.0,
 	"sand": 1150.0, "sign": 560.0, "glass": 430.0, "led": 430.0}
 const NO_SHADOW := ["asphalt", "sand", "sign", "glass", "led"]
 
@@ -202,8 +203,9 @@ func _build_chunk(id: String) -> void:
 		mi.name = "Batch_" + batch_name
 		mi.mesh = mesh
 		mi.material_override = _mats[batch_name]
-		mi.visibility_range_end = float(VIS[batch_name]) * vis_scale
-		mi.visibility_range_end_margin = 40.0
+		mi.visibility_range_end = float(VIS[batch_name]) * (1.0 if batch_name == "vc_near" else vis_scale)
+		mi.visibility_range_end_margin = 60.0
+		mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 		if NO_SHADOW.has(batch_name):
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(mi)
