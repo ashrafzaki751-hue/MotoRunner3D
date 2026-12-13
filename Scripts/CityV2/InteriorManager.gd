@@ -130,25 +130,25 @@ func _interior_defs() -> Array:
 	return [
 		{
 			"type": 0, "id": "cafe",
-			"name": "(Coastal Cafe)",
+			"name": "Coastal Cafe",
 			"pos": Vector3(-434.6, 0.22, -921.0),
 			"rot_y": -90.0
 		},
 		{
 			"type": 1, "id": "restaurant",
-			"name": "(Seafood Restaurant)",
+			"name": "Seafood Restaurant",
 			"pos": Vector3(-534.6, 0.22, -921.0),
 			"rot_y": -90.0
 		},
 		{
 			"type": 2, "id": "grocery",
-			"name": "(Fresh Market & Grocery)",
+			"name": "Fresh Market & Grocery",
 			"pos": Vector3(-165.4, 0.24, -179.0),
 			"rot_y": 90.0
 		},
 		{
 			"type": 3, "id": "boutique",
-			"name": "(Fashion Boutique)",
+			"name": "Fashion Boutique",
 			"pos": Vector3(-134.6, 0.24, -179.0),
 			"rot_y": -90.0
 		}
@@ -311,7 +311,11 @@ func _build_legacy_overlay(interior: Node3D, d: Dictionary) -> void:
 	var shell_mi: MeshInstance3D = batch.build(_enterable_script.mat_lit(), "OverlayShell")
 	root.add_child(shell_mi)
 	var label := Label3D.new()
-	label.text = Localization.t(str(d["name"]).split(" (")[1].trim_suffix(")"), str(d["name"]).split(" (")[0]) # P8-1 English sign in EN mode
+	# Hotfix: names are English-only since P9 (no "Arabic (English)"
+	# pair to split) — parse defensively, never index blindly.
+	var _sign_parts := str(d["name"]).split(" (")
+	var _sign_en := _sign_parts[1].trim_suffix(")") if _sign_parts.size() > 1 else _sign_parts[0].trim_prefix("(").trim_suffix(")")
+	label.text = _sign_en
 	label.font_size = 150
 	label.pixel_size = 0.0042
 	label.modulate = Color(1.0, 0.97, 0.90)

@@ -3511,6 +3511,7 @@ func _p6_city_dressing(cell: CityGridData.CellData, st_m: SurfaceTool, st_w: Sur
 		if _p5_hash01(cell.gx, cell.gz, i, 726) < 0.45:
 			# Flowering shrub (Vice-City red/pink) at the plaza corner.
 			var p := Vector3(sx * 15.8, 0.24, sz * 15.8)
+			_p6_tint_box(st_w, Transform3D.IDENTITY, p + Vector3(0.0, 0.20, 0.0), Vector3(1.7, 0.40, 1.7), Color(0.88, 0.84, 0.78)) # hotfix planter base
 			st_leaf.set_color(Color(1.35, 0.62, 0.72))
 			for k in range(3):
 				_add_textured_quad_xf(st_leaf, Transform3D(Basis(Vector3.UP, deg_to_rad(float(k) * 60.0 + h * 40.0)), p + Vector3(0.0, 0.55, 0.0)), 1.5, 1.1)
@@ -3521,8 +3522,10 @@ func _p6_city_dressing(cell: CityGridData.CellData, st_m: SurfaceTool, st_w: Sur
 		if urban and st_c != null and st_bark != null and _p5_hash01(cell.gx, cell.gz, i, 728) < 0.60 * dressing_density:
 			_append_broadleaf_tree(st_c, st_bark, st_leaf, Vector3(sx * 11.2, 0.24, sz * 36.8), 0.95 * _p5_scale_jitter(cell.gx, cell.gz, i, 729, 0.14), true, _p5_species_pick(cell.gx, cell.gz, i, 730, [0, 1, 3]))
 		if _p5_hash01(cell.gx, cell.gz, i, 731) < 0.70 * dressing_density:
-			_append_shrub_tuft(st_leaf, Vector3(sx * 16.4, 0.24, sz * 10.6), 0.62)
-			_append_shrub_tuft(st_leaf, Vector3(sx * 10.6, 0.24, sz * 24.6), 0.55)
+			# Hotfix: free-standing shrub tufts sat mid-sidewalk at the
+			# hero's feet ("tree from nowhere"). Planted hedge in a stone
+			# planter against the building line instead, clear of walking.
+			_p6_hedge(st_w, st_leaf, Vector3(sx * 19.3, 0.24, sz * 24.6), Vector2(1.25, 3.6))
 
 		# ---- P6-4 street props + activity anchors (Phase 10 support) ----
 		# All batched, visual-only, clear of carriageway/walking lines.

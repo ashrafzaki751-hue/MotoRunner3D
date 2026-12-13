@@ -311,14 +311,14 @@ func _p9_professional_outfit() -> void:
 	# across the limb so it reads as cloth, not a pipe.
 	# bone, length fraction, profile, ellipse (x,z), material
 	var limbs := [
-		["LeftArm", 1.04, [[-0.12, 0.086], [0.0, 0.089], [0.25, 0.075], [0.6, 0.062], [1.0, 0.055]], Vector2(0.94, 1.06), jacket],
-		["RightArm", 1.04, [[-0.12, 0.086], [0.0, 0.089], [0.25, 0.075], [0.6, 0.062], [1.0, 0.055]], Vector2(0.94, 1.06), jacket],
-		["LeftForeArm", 0.94, [[-0.16, 0.058], [0.0, 0.057], [0.35, 0.053], [0.75, 0.047], [1.0, 0.044]], Vector2(0.94, 1.04), jacket],
-		["RightForeArm", 0.94, [[-0.16, 0.058], [0.0, 0.057], [0.35, 0.053], [0.75, 0.047], [1.0, 0.044]], Vector2(0.94, 1.04), jacket],
-		["LeftUpLeg", 1.08, [[-0.08, 0.115], [0.0, 0.118], [0.3, 0.111], [0.65, 0.097], [1.0, 0.082]], Vector2(0.94, 1.24), denim],
-		["RightUpLeg", 1.08, [[-0.08, 0.115], [0.0, 0.118], [0.3, 0.111], [0.65, 0.097], [1.0, 0.082]], Vector2(0.94, 1.24), denim],
-		["LeftLeg", 0.97, [[-0.10, 0.080], [0.0, 0.079], [0.3, 0.078], [0.7, 0.066], [1.0, 0.056]], Vector2(0.92, 1.18), denim],
-		["RightLeg", 0.97, [[-0.10, 0.080], [0.0, 0.079], [0.3, 0.078], [0.7, 0.066], [1.0, 0.056]], Vector2(0.92, 1.18), denim],
+		["LeftArm", 1.10, [[-0.30, 0.098], [-0.10, 0.100], [0.0, 0.098], [0.25, 0.083], [0.6, 0.069], [1.0, 0.062]], Vector2(0.94, 1.06), jacket],
+		["RightArm", 1.10, [[-0.30, 0.098], [-0.10, 0.100], [0.0, 0.098], [0.25, 0.083], [0.6, 0.069], [1.0, 0.062]], Vector2(0.94, 1.06), jacket],
+		["LeftForeArm", 0.96, [[-0.28, 0.066], [0.0, 0.065], [0.35, 0.060], [0.75, 0.053], [1.0, 0.050]], Vector2(0.94, 1.04), jacket],
+		["RightForeArm", 0.96, [[-0.28, 0.066], [0.0, 0.065], [0.35, 0.060], [0.75, 0.053], [1.0, 0.050]], Vector2(0.94, 1.04), jacket],
+		["LeftUpLeg", 1.16, [[-0.14, 0.126], [0.0, 0.128], [0.3, 0.120], [0.65, 0.106], [1.0, 0.094]], Vector2(0.94, 1.24), denim],
+		["RightUpLeg", 1.16, [[-0.14, 0.126], [0.0, 0.128], [0.3, 0.120], [0.65, 0.106], [1.0, 0.094]], Vector2(0.94, 1.24), denim],
+		["LeftLeg", 0.99, [[-0.30, 0.092], [-0.08, 0.090], [0.0, 0.088], [0.3, 0.086], [0.7, 0.073], [1.0, 0.062]], Vector2(0.92, 1.18), denim],
+		["RightLeg", 0.99, [[-0.30, 0.092], [-0.08, 0.090], [0.0, 0.088], [0.3, 0.086], [0.7, 0.073], [1.0, 0.062]], Vector2(0.92, 1.18), denim],
 	]
 	for part in limbs:
 		var bone_name: String = part[0]
@@ -345,6 +345,34 @@ func _p9_professional_outfit() -> void:
 			mi.position.z = 0.010
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		attach.add_child(mi)
+	# Hotfix joint caps: skin showed as patches at shoulders/knees
+	# where shells met. Cloth spheres over each joint close the gaps.
+	var caps := [
+		["LeftArm", 0.102, jacket], ["RightArm", 0.102, jacket],
+		["LeftForeArm", 0.068, jacket], ["RightForeArm", 0.068, jacket],
+		["LeftUpLeg", 0.130, denim], ["RightUpLeg", 0.130, denim],
+		["LeftLeg", 0.096, denim], ["RightLeg", 0.096, denim],
+	]
+	for cap in caps:
+		if skel.find_bone(cap[0]) < 0:
+			continue
+		var ca := BoneAttachment3D.new()
+		ca.name = "P9Cap_" + cap[0]
+		ca.bone_name = cap[0]
+		skel.add_child(ca)
+		var cm := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = cap[1]
+		sm.height = cap[1] * 2.0
+		sm.radial_segments = 14
+		sm.rings = 8
+		cm.mesh = sm
+		cm.material_override = cap[2]
+		cm.scale = Vector3(0.96, 1.0, 1.12)
+		if cap[0] in ["LeftLeg", "RightLeg"]:
+			cm.position.z = -0.010
+		cm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ca.add_child(cm)
 	# Denim pelvis replacing the loose shorts, belt, jacket hem.
 	# Hips bone rest: origin ~(0,1.02,0), local +Y up the spine.
 	var hips := BoneAttachment3D.new()
