@@ -134,6 +134,15 @@ var _talk_lines: Array[String] = [
 	"الشرطة لا ترحم من يطلق النار في الشارع.",
 	"أنا رايح الشغل، يومك سعيد!",
 ]
+# P8-1 English twins (same order); _t picks per language.
+const _TALK_LINES_EN: Array[String] = [
+	"Hey! Beautiful day in the city, right?",
+	"Heard there is work at the coloured markers down south.",
+	"Watch out for the gangs in the side streets!",
+	"The gun shop is near here, north on the sidewalk.",
+	"The police show no mercy to street shooters.",
+	"Off to work — have a good day!",
+]
 
 # HUD nodes
 var _hud_root: Control = null
@@ -599,7 +608,7 @@ func _shoot(wid: int) -> bool:
 	rig.call("eject_casing", muzzle + Vector3(0, 0.02, 0), right_dir, Vector3.UP, wid == W_SHOTGUN)
 	_panic_peds(player_pos(), 26.0)
 	if wanted() < 2:
-		report_crime(1, "إطلاق نار في الشارع", "gunfire", 8.0)
+		report_crime(1, _t("Gunfire in the street", "إطلاق نار في الشارع"), "gunfire", 8.0)
 	if gangs:
 		gangs.call("on_gunshot", player_pos())
 	if police:
@@ -649,10 +658,10 @@ func _projectile_segment(a: Vector3, b: Vector3, proj: Dictionary) -> bool:
 		"police_car":
 			rig.call("spawn_impact", pos, hit["normal"], "spark")
 			police.call("damage_car", hit["target"], dmg)
-			report_crime(1, "إطلاق نار على الشرطة", "shoot_police", 5.0)
+			report_crime(1, _t("Shooting at police", "إطلاق نار على الشرطة"), "shoot_police", 5.0)
 		"vehicle":
 			rig.call("spawn_impact", pos, hit["normal"], "spark")
-			report_crime(1, "إطلاق نار على مركبة", "shoot_vehicle", 6.0)
+			report_crime(1, _t("Shooting at a vehicle", "إطلاق نار على مركبة"), "shoot_vehicle", 6.0)
 		_:
 			rig.call("spawn_impact", pos, hit["normal"], "dust")
 	_log("proj hit kind=%s dist=%.1f dmg=%.1f head=%s" % [kind, travelled, dmg, str(headshot)])
@@ -755,9 +764,10 @@ func talk_to_ped(ped) -> void:
 	ped.set("_state_timer", 3.2)
 	_face_node(ped, player_pos())
 	talks += 1
-	feedback("مواطن: %s" % _talk_lines[_rng.randi() % _talk_lines.size()])
+	var _ti := _rng.randi() % _talk_lines.size()
+	feedback(_t("Citizen: %s", "مواطن: %s") % _t(_TALK_LINES_EN[_ti], _talk_lines[_ti]))
 	if _rng.randf() < 0.18:
-		add_cash(10, "هدية من مواطن")
+		add_cash(10, _t("Gift from a citizen", "هدية من مواطن"))
 	_log("talk ped=%d" % int(ped.get("ped_id")))
 
 func _face_node(node: Node3D, target: Vector3) -> void:
@@ -798,16 +808,16 @@ func damage_ped(ped, dmg: float, dir: Vector3, source: String, heavy: bool, kb_p
 		ped.set("state", 0) # IDLE: manager leaves the body to us
 		ped.set("_state_timer", 30.0)
 		ped_kos += 1
-		feedback("سقط المواطن فاقداً للوعي!")
+		feedback(_t("Citizen knocked out!", "سقط المواطن فاقداً للوعي!"))
 		if _rng.randf() < 0.6:
-			add_cash(_rng.randi_range(10, 35), "نقود ساقطة")
+			add_cash(_rng.randi_range(10, 35), _t("Dropped cash", "نقود ساقطة"))
 		report_crime(2 if source == "gun" else 1,
-			"قتل مواطن" if source == "gun" else "الاعتداء على مواطن", "ped_ko", 4.0)
+			_t("Killed a citizen", "قتل مواطن") if source == "gun" else _t("Assaulted a citizen", "الاعتداء على مواطن"), "ped_ko", 4.0)
 		_panic_peds(node.global_position, 18.0)
 		_log("ped KO id=%d source=%s kb=%.1f" % [int(ped.get("ped_id")), source, kb_power])
 	else:
 		if witnessed or source == "gun":
-			report_crime(1, "الاعتداء على مواطن", "assault", 6.0)
+			report_crime(1, _t("Assaulted a citizen", "الاعتداء على مواطن"), "assault", 6.0)
 		# Reel first; flee/fight decision lands when the stagger ends.
 		st["decide_t"] = float(st["stagger"])
 		st["pending_fight"] = bool(st["tough"]) and source == "melee"
@@ -884,7 +894,7 @@ func _update_peds(delta: float) -> void:
 					st["timer"] = 9.0
 					st["foe_state"] = "circle"
 					st["atk_cd"] = _rng.randf_range(0.5, 1.0)
-					feedback("المواطن يقاوم ويرد الضرب!")
+					feedback(_t("The citizen fights back!", "المواطن يقاوم ويرد الضرب!"))
 				else:
 					_start_flee(ped, st)
 			continue
@@ -1118,7 +1128,7 @@ func _update_ko_ped(ped, st: Dictionary, delta: float) -> void:
 			node.rotation.z = 0.0
 			st["hp"] = 40.0
 			_start_flee(ped, st)
-			feedback("المواطن استعاد وعيه وهرب!")
+			feedback(_t("The citizen woke up and ran!", "المواطن استعاد وعيه وهرب!"))
 
 func _restore_ped(ped, st: Dictionary) -> void:
 	var node := ped as Node3D
@@ -1163,9 +1173,9 @@ func damage_faction_npc(npc, dmg: float, source: String, dir: Vector3 = Vector3.
 			(hm as Node3D).position = Vector3(0.0, 1.72, 0.0)
 	_show_hitmarker()
 	if faction == 3: # police
-		report_crime(2 if ko else 1, "الاعتداء على الشرطة", "hit_police", 4.0)
+		report_crime(2 if ko else 1, _t("Assaulted the police", "الاعتداء على الشرطة"), "hit_police", 4.0)
 	elif faction == 0: # civilian faction NPC (hijack victim etc.)
-		report_crime(1, "الاعتداء على مواطن", "assault", 6.0)
+		report_crime(1, _t("Assaulted a citizen", "الاعتداء على مواطن"), "assault", 6.0)
 	else: # gang
 		if gangs:
 			gangs.call("on_member_attacked", npc)
@@ -1198,8 +1208,8 @@ func _on_player_arrested(fine: int) -> void:
 	# Phase F: real game-over screen (continue = serve the sentence as
 	# before; the fine above is already paid). Fallback keeps the old
 	# overlay if GameFlowUI is absent (headless harnesses).
-	if not _request_game_over("busted", "غرامة %d CR — ستقضي العقوبة ثم تُطلق سراحك" % fine):
-		_show_overlay("تم القبض عليك!", "BUSTED — غرامة %d CR" % fine, Color(0.35, 0.55, 1.0))
+	if not _request_game_over("busted", _t("Fine %d CR — serve the sentence, then you walk free", "غرامة %d CR — ستقضي العقوبة ثم تُطلق سراحك") % fine):
+		_show_overlay(_t("BUSTED!", "تم القبض عليك!"), _t("BUSTED — Fine %d CR", "BUSTED — غرامة %d CR") % fine, Color(0.35, 0.55, 1.0))
 
 func _on_player_knocked_out() -> void:
 	var penalty := mini(cash(), maxi(50, int(cash() * 0.10)))
@@ -1213,8 +1223,8 @@ func _on_player_knocked_out() -> void:
 	# restored HP/wanted; the screen pauses over that state. Continue
 	# resumes there (program-3 penalty above), restart resets the run
 	# and warps to spawn, main menu quits the run.
-	if not _request_game_over("wasted", "فاتورة علاج %d CR" % penalty):
-		_show_overlay("سقطت!", "WASTED — فاتورة علاج %d CR" % penalty, Color(1.0, 0.30, 0.25))
+	if not _request_game_over("wasted", _t("Medical bill %d CR", "فاتورة علاج %d CR") % penalty):
+		_show_overlay(_t("WASTED!", "سقطت!"), _t("WASTED — Medical bill %d CR", "WASTED — فاتورة علاج %d CR") % penalty, Color(1.0, 0.30, 0.25))
 
 # ------------------------------------------------- Phase F: restart flow
 ## Ask GameFlowUI to raise the game-over screen. Returns false when no
@@ -1418,7 +1428,7 @@ func _label3d(parent: Node3D, text: String, pos: Vector3, color: Color, size: in
 	l.text = text
 	l.position = pos
 	l.font_size = size
-	l.pixel_size = 0.0075
+	l.pixel_size = 0.0042 # P8-8 was 0.0075 (oversized pickup/shop text)
 	l.modulate = color
 	l.outline_size = 12
 	l.outline_modulate = Color(0, 0, 0, 0.85)
@@ -1463,13 +1473,13 @@ func _build_shop() -> void:
 	_ring(_shop_node, Vector3(-0.8, 0, 0), 1.7, Color(1.0, 0.72, 0.20))
 
 func _build_pickups() -> void:
-	_add_pickup("weapon", W_BAT, Vector3(568.0, 0, -116.0), "مضرب", Color(0.95, 0.75, 0.35))
-	_add_pickup("ammo", 0, Vector3(566.0, 0, -150.0), "ذخيرة", Color(0.45, 0.85, 0.45))
-	_add_pickup("health", 0, Vector3(566.0, 0, -166.0), "علاج", Color(0.95, 0.40, 0.40))
-	_add_pickup("weapon", W_SMG, Vector3(369.0, 0, -18.0), "رشاش خفيف", Color(0.95, 0.35, 0.35))
-	_add_pickup("weapon", W_SHOTGUN, Vector3(847.0, 0, -313.0), "بندقية صيد", Color(0.35, 0.85, 0.80))
-	_add_pickup("armor_cash", 0, Vector3(461.0, 0, -60.0), "نقود", Color(0.75, 0.45, 1.0))
-	_add_pickup("weapon", W_RIFLE, Vector3(847.0, 0, -349.0), "بندقية هجومية", Color(0.95, 0.55, 0.20)) # harbor gang stash
+	_add_pickup("weapon", W_BAT, Vector3(568.0, 0, -116.0), _t("Bat", "مضرب"), Color(0.95, 0.75, 0.35))
+	_add_pickup("ammo", 0, Vector3(566.0, 0, -150.0), _t("Ammo", "ذخيرة"), Color(0.45, 0.85, 0.45))
+	_add_pickup("health", 0, Vector3(566.0, 0, -166.0), _t("Health", "علاج"), Color(0.95, 0.40, 0.40))
+	_add_pickup("weapon", W_SMG, Vector3(369.0, 0, -18.0), _t("Compact SMG", "رشاش خفيف"), Color(0.95, 0.35, 0.35))
+	_add_pickup("weapon", W_SHOTGUN, Vector3(847.0, 0, -313.0), _t("Shotgun", "بندقية صيد"), Color(0.35, 0.85, 0.80))
+	_add_pickup("armor_cash", 0, Vector3(461.0, 0, -60.0), _t("Cash", "نقود"), Color(0.75, 0.45, 1.0))
+	_add_pickup("weapon", W_RIFLE, Vector3(847.0, 0, -349.0), _t("Assault Rifle", "بندقية هجومية"), Color(0.95, 0.55, 0.20)) # harbor gang stash
 
 func _add_pickup(kind: String, wid: int, pos: Vector3, label_ar: String, color: Color) -> void:
 	var node := Node3D.new()
@@ -1477,10 +1487,10 @@ func _add_pickup(kind: String, wid: int, pos: Vector3, label_ar: String, color: 
 	node.position = pos
 	node.visible = false
 	add_child(node)
-	_ring(node, Vector3.ZERO, 1.05, color)
+	_ring(node, Vector3.ZERO, 0.67, color) # P8-8 subtle ring (was 1.05)
 	var core := _prop_box(node, Vector3(0.55, 0.16, 0.16) if kind == "weapon" else Vector3(0.42, 0.42, 0.42),
 		Vector3(0, 0.85, 0), _prop_mat(color, 1.2))
-	_label3d(node, label_ar, Vector3(0, 1.55, 0), color, 72)
+	_label3d(node, label_ar, Vector3(0, 1.72, 0), color, 64)
 	_pickups.append({"kind": kind, "wid": wid, "pos": pos, "node": node, "core": core,
 		"active": true, "respawn": 0.0, "label": label_ar})
 
@@ -1675,7 +1685,7 @@ func _build_hud(hud: Node) -> void:
 	sb.content_margin_bottom = 14
 	_shop_panel.add_theme_stylebox_override("panel", sb)
 	var shop_lbl := _hud_label(_shop_panel,
-		"محل الأسلحة\n[6] مضرب — 100 CR\n[7] رشاش خفيف — 450 CR\n[8] بندقية صيد — 600 CR\n[9] ذخيرة كاملة — 150 CR",
+		_t("GUN SHOP\n[6] Bat — 100 CR\n[7] Compact SMG — 450 CR\n[8] Shotgun — 600 CR\n[9] Full ammo — 150 CR", "محل الأسلحة\n[6] مضرب — 100 CR\n[7] رشاش خفيف — 450 CR\n[8] بندقية صيد — 600 CR\n[9] ذخيرة كاملة — 150 CR"),
 		20, Color(1.0, 0.92, 0.80))
 	shop_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_shop_panel.visible = false

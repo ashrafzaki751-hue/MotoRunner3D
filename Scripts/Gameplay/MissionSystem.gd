@@ -159,6 +159,57 @@ func _t(en: String, ar: String) -> String:
 		return str(_loc_script.call("t", en, ar))
 	return en
 
+# P8-1: English twins for every mission dialogue/toast/fail line.
+# _say/_toast/_fail/_handover route through _tr(); formatted strings
+# are wrapped with _t() at their call sites. Arabic stays for the toggle.
+const _LINE_EN := {
+	"الحاج محمود": "Haj Mahmoud", "كريم الميكانيكي": "Karim the Mechanic",
+	"عم رضا": "Uncle Reda", "عم صابر": "Uncle Sabir", "أبو سامي": "Abu Sami",
+	"سامح": "Samih", "أم كريم": "Um Karim", "المحامي": "The Lawyer",
+	"اللص": "The Thief", "مهاجم": "Attacker", "صاحب الشغل": "The Boss", "الراجل": "The Man",
+	"إيه ده؟! أنا صاحب الشغل، ركّز!": "Hey! I'm the one paying you — focus!",
+	"تمام! الشنطة في قلب الحي، خدها واجري.": "Good! The bag is in the heart of the turf — grab it and run.",
+	"سامح مستنيك عند الناصية الشمالية الغربية، متتأخرش عليه.": "Samih is waiting at the north-west corner. Don't keep him waiting.",
+	"البوابات حوالين المربع، وخط النهاية عندي هنا. ورّينا سواقتك!": "Checkpoints around the block, finish line right here. Show us your driving!",
+	"أهو بيجري جنوباً! الحقوه قبل ما يوصل لمخبأه!": "There he goes, running south! Catch him before his hideout!",
+	"المحامي مستنينا جنوباً. خليك جنبي ومتسيبنيش.": "The lawyer is waiting south. Stay beside me, don't leave me.",
+	"حيّهم غرباً، والشنطة في قلب الحي. خد سلاحك قبل ما تروح.": "Their turf is west, bag in the middle. Take a weapon before you go.",
+	"خد الطرد، وأوعى تخبطه. أم كريم مستنياك جنوباً.": "Take the crate, and mind the bumps. Um Karim waits south.",
+	"وصل الطرد سليم، تسلم إيدك. خد الإيصال للحاج محمود.": "Crate arrived safe, bless you. Take the receipt to Haj Mahmoud.",
+	"الإيصال وصل والطرد سليم. انت راجل يعتمد عليه.": "Receipt delivered, crate intact. You're a man who can be relied on.",
+	"تمام، العربية جاهزة. انطلق!": "Good, the car is ready. Go!",
+	"انت نزلت من العربية؟ الوقت بيجري يا بطل!": "You got out of the car? The clock is running, champ!",
+	"كسرت الرقم! الشباب مش مصدقين، والرهان بتاعك.": "You broke the record! The boys can't believe it — the bet is yours.",
+	"ما تقتلوش يا ابني! اطرحه بس!": "Don't kill him, son! Just take him down!",
+	"فلوس الإيجار رجعت! ربنا يخليك يا ابني.": "The rent money is back! God bless you, son.",
+	"انت فين؟! أنا لوحدي هنا!": "Where are you?! I'm alone here!",
+	"استناني! مش هقدر أجري وراك.": "Wait for me! I can't run after you.",
+	"دول هما! جايين عليّا، احميني!": "That's them! They're coming for me — protect me!",
+	"وصل الشاهد سالم. القضية دي هتتقلب عليهم، شكراً ليك.": "The witness arrived safe. This case will turn on them now. Thank you.",
+	"الشرطة اتحركت! ارجع لي بسرعة وادخل الورشة.": "Police are moving! Get back here fast, into the workshop.",
+	"الشنطة رجعت والعصابة اتعلمت الدرس. حسابنا اتقفل.": "The bag is back and the gang learned its lesson. Our account is closed.",
+	"سيبت الشغل في نصه": "You abandoned the job",
+	"سقطت أثناء المهمة": "You went down during the job",
+	"قتلت اللص! عم رضا كان عايز الشنطة مش جريمة": "You killed the thief! Uncle Reda wanted the bag, not a body",
+	"اتقبض عليك أثناء المهمة": "Arrested during the job",
+	"انتهى الوقت": "Time ran out",
+	"اللص وصل لمخبأه واختفى بالشنطة": "The thief reached his hideout and vanished with the bag",
+	"سقط عم صابر!": "Uncle Sabir is down!",
+	"سيبت عم صابر لوحده فهرب وخاف يكمل": "You left Uncle Sabir alone; he fled in fear",
+	"اللص تعب وسرعته قلّت — دي فرصتك!": "The thief is tiring and slowing — this is your chance!",
+	"خدت الشنطة! ارجع بيها لعم رضا عند الكشك": "Bag recovered! Return it to Uncle Reda at the kiosk",
+	"طرحته أرضاً": "You took him down", "طرحت اللص أرضاً": "You took the thief down",
+	"انزل من العربية واستلم الطرد بنفسك": "Get out and collect the crate yourself",
+	"انزل وسلّم الطرد لأم كريم بنفسك": "Get out and hand the crate to Um Karim yourself",
+	"انزل وادّي الإيصال للحاج محمود": "Get out and give the receipt to Haj Mahmoud",
+	"انزل وخد الشنطة بنفسك": "Get out and grab the bag yourself",
+	"انزل وادّي الشنطة لعم رضا": "Get out and give the bag to Uncle Reda",
+	"انزل وادخل الورشة بالشنطة": "Get out and bring the bag into the workshop",
+	"الطرد": "The crate", "العربية": "The car",
+}
+func _tr(s: String) -> String:
+	return _t(str(_LINE_EN.get(s, s)), s)
+
 func _mfield(m: Dictionary, key: String) -> String:
 	var en: Dictionary = MISSION_EN.get(str(m.get("id", "")), {})
 	return _t(str(en.get(key, m.get(key + "_ar", ""))), str(m.get(key + "_ar", "")))
@@ -300,8 +351,45 @@ func _refresh_markers() -> void:
 		mat.albedo_color = Color(col.r, col.g, col.b, 0.9)
 		mat.emission = col
 		var label: Label3D = e["label"]
-		label.text = "★ %s%s" % [_mfield(m, "giver"), suffix]
+		# P8-B1: giver + mission name on the floating label.
+		label.text = "★ %s%s\n%s" % [_mfield(m, "giver"), suffix, _mfield(m, "name")]
 		label.modulate = col
+		# P8-B1: beam only for the available next mission start.
+		var beam: MeshInstance3D = e.get("beam")
+		if beam:
+			beam.visible = not _completed_ids.has(id) and is_unlocked(id)
+			var bmat := beam.material_override as StandardMaterial3D
+			if bmat:
+				var gold := Color(1.0, 0.80, 0.22)
+				bmat.albedo_color = Color(gold.r, gold.g, gold.b, 0.30)
+				bmat.emission = gold
+		if not _completed_ids.has(id) and is_unlocked(id):
+			label.modulate = Color(1.0, 0.85, 0.30)
+
+
+## P8-B1: floating giver label carries live distance (4 Hz).
+func _update_marker_distances() -> void:
+	if _d == null:
+		return
+	var pp: Vector3 = _d.call("player_pos")
+	for m in MISSIONS:
+		var e: Dictionary = _marker_nodes.get(str(m["id"]), {})
+		if e.is_empty():
+			continue
+		var label: Label3D = e["label"]
+		var pos: Vector3 = m["pos"]
+		var dist := int(Vector2(pp.x - pos.x, pp.z - pos.z).length())
+		var suffix := ""
+		if _completed_ids.has(str(m["id"])):
+			suffix = " ✓"
+		elif not is_unlocked(str(m["id"])):
+			suffix = " 🔒"
+		label.text = "★ %s%s\n%s — %d m" % [_mfield(m, "giver"), suffix,
+			_mfield(m, "name"), dist]
+		var ring: MeshInstance3D = e.get("ring")
+		if ring:
+			var pulse := 1.0 + sin(Time.get_ticks_msec() * 0.004) * 0.12
+			ring.scale = Vector3(pulse, 1.0, pulse)
 
 func _build_start_marker(m: Dictionary) -> void:
 	var node := Node3D.new()
@@ -328,15 +416,42 @@ func _build_start_marker(m: Dictionary) -> void:
 	node.add_child(ring)
 	var label := Label3D.new()
 	label.text = "★ %s" % _mfield(m, "giver")
-	label.position = Vector3(0, 3.1, 0)
-	label.font_size = 64
-	label.pixel_size = 0.0072
+	label.position = Vector3(0, 3.6, 0)
+	label.font_size = 84
+	label.pixel_size = 0.010
 	label.modulate = color
-	label.outline_size = 12
-	label.outline_modulate = Color(0, 0, 0, 0.85)
+	label.outline_size = 14
+	label.outline_modulate = Color(0, 0, 0, 0.9)
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.no_depth_test = true
+	label.visibility_range_end = 260.0
 	node.add_child(label)
-	_marker_nodes[str(m["id"])] = {"node": node, "mat": mat, "label": label}
+	ring.visibility_range_end = 160.0
+	# P8-B1: tall gold beam over the available mission START, visible
+	# across the district like the objective beam.
+	var beam := MeshInstance3D.new()
+	beam.name = "MissionStartBeam"
+	var bm := CylinderMesh.new()
+	bm.top_radius = 0.55
+	bm.bottom_radius = 1.05
+	bm.height = 42.0
+	bm.radial_segments = 12
+	beam.mesh = bm
+	var bmat := StandardMaterial3D.new()
+	bmat.albedo_color = Color(color.r, color.g, color.b, 0.20)
+	bmat.emission_enabled = true
+	bmat.emission = color
+	bmat.emission_energy_multiplier = 1.7
+	bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	beam.material_override = bmat
+	beam.position.y = 21.0
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	beam.visibility_range_end = 600.0
+	node.add_child(beam)
+	_marker_nodes[str(m["id"])] = {"node": node, "mat": mat, "label": label,
+		"beam": beam, "ring": ring}
 
 func _build_briefing_panel() -> void:
 	var layer := CanvasLayer.new()
@@ -447,11 +562,11 @@ func _set_beacon_color(c: Color) -> void:
 # ------------------------------------------------------------ dialogue
 ## One toast slot in the HUD, so lines queue instead of overwriting.
 func _say(speaker_ar: String, line_ar: String) -> void:
-	_toast_queue.append("%s: «%s»" % [speaker_ar, line_ar])
+	_toast_queue.append(_t("%s: \"%s\"", "%s: «%s»") % [_tr(speaker_ar), _tr(line_ar)]) # P8-1
 	_d.call("_log", "mission dialogue %s: %s" % [speaker_ar, line_ar])
 
 func _toast(msg_ar: String) -> void:
-	_toast_queue.append(msg_ar)
+	_toast_queue.append(_tr(msg_ar)) # P8-1
 
 func _update_toasts(delta: float) -> void:
 	_toast_t -= delta
@@ -460,27 +575,57 @@ func _update_toasts(delta: float) -> void:
 		_toast_t = 3.6
 
 # ------------------------------------------------------------ actors
+# P8-5: the old dress was ONE solid box (0.46x0.58x0.30) buried in
+# the torso — only its sides poked out as two light-blue slabs
+# (Ashraf photo), plus a slab cap, and neither had a visibility
+# range, so they floated when the body LOD hid. Now: thin front/back
+# vest panels on the torso surface + shoulder straps + reflective
+# stripe, a domed cap with brim, all LOD-matched to the body.
+func _dress_part(node: Node3D, mesh: Mesh, mat: Material, pos: Vector3) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = pos
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = 90.0
+	node.add_child(mi)
+	return mi
+
 func _dress_actor(npc, vest: Color, name_ar: String, prop: String = "") -> void:
 	var node := npc as Node3D
-	var vest_mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(0.46, 0.58, 0.30)
-	vest_mi.mesh = bm
 	var vm := StandardMaterial3D.new()
 	vm.albedo_color = vest
 	vm.roughness = 0.8
-	vest_mi.material_override = vm
-	vest_mi.position = Vector3(0, 1.08, 0)
-	vest_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	node.add_child(vest_mi)
-	var cap := MeshInstance3D.new()
-	var cm := BoxMesh.new()
-	cm.size = Vector3(0.38, 0.14, 0.38)
-	cap.mesh = cm
-	cap.material_override = vm
-	cap.position = Vector3(0, 1.90, 0)
-	cap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	node.add_child(cap)
+	var stripe := StandardMaterial3D.new()
+	stripe.albedo_color = Color(0.92, 0.94, 0.96)
+	stripe.roughness = 0.4
+	stripe.metallic = 0.3
+	for sz in [-1.0, 1.0]: # front / back panels hugging the torso
+		var panel := BoxMesh.new()
+		panel.size = Vector3(0.40, 0.54, 0.035)
+		_dress_part(node, panel, vm, Vector3(0, 1.10, sz * 0.185))
+		var band := BoxMesh.new()
+		band.size = Vector3(0.41, 0.07, 0.040)
+		_dress_part(node, band, stripe, Vector3(0, 1.02, sz * 0.187))
+	for sx in [-0.13, 0.13]: # shoulder straps joining the panels
+		var strap := BoxMesh.new()
+		strap.size = Vector3(0.09, 0.035, 0.40)
+		_dress_part(node, strap, vm, Vector3(sx, 1.39, 0))
+	# Domed cap + brim (was a floating slab box).
+	var dome := SphereMesh.new()
+	dome.radius = 0.150
+	dome.height = 0.20
+	dome.radial_segments = 14
+	dome.rings = 7
+	var cap_mi := _dress_part(node, dome, vm, Vector3(0, 1.71, 0))
+	cap_mi.scale = Vector3(1.0, 0.78, 1.05)
+	var brim := CylinderMesh.new()
+	brim.top_radius = 0.13
+	brim.bottom_radius = 0.13
+	brim.height = 0.018
+	brim.radial_segments = 14
+	var brim_mi := _dress_part(node, brim, vm, Vector3(0, 1.68, -0.15))
+	brim_mi.scale = Vector3(1.15, 1.0, 1.5)
 	if prop != "":
 		var p := MeshInstance3D.new()
 		var pm := BoxMesh.new()
@@ -491,12 +636,14 @@ func _dress_actor(npc, vest: Color, name_ar: String, prop: String = "") -> void:
 		p.material_override = pmat
 		p.position = Vector3(0, 0.95, -0.34) if prop == "package" else Vector3(0.42, 0.62, 0)
 		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		p.visibility_range_end = 90.0
 		p.name = "ActorProp"
 		node.add_child(p)
 	if name_ar == "":
 		return
 	var label := Label3D.new()
-	label.text = name_ar
+	label.text = _tr(name_ar) # P8-1
+	label.visibility_range_end = 90.0
 	label.position = Vector3(0, 2.32, 0)
 	label.font_size = 52
 	label.pixel_size = 0.0058
@@ -735,7 +882,7 @@ func on_npc_damaged(npc, ko: bool) -> void:
 	var role := _protected_role(npc)
 	if role != "" and role != "thief":
 		if ko:
-			_fail("اعتدت على %s وسقط!" % _role_name_ar(role))
+			_fail(_t("You attacked %s and he went down!", "اعتدت على %s وسقط!") % _tr(_role_name_ar(role)))
 		elif not _warned.has("hit_" + role):
 			_warned["hit_" + role] = true
 			_say(_role_name_ar(role), "إيه ده؟! أنا صاحب الشغل، ركّز!")
@@ -752,7 +899,7 @@ func on_npc_damaged(npc, ko: bool) -> void:
 		"gang":
 			if int(npc.get("faction")) == 4 and ko and _stage <= 1:
 				_step += 1
-				_toast("أسقطت %d من 3 من حراس العصابة" % _step)
+				_toast(_t("Dropped %d of 3 gang guards", "أسقطت %d من 3 من حراس العصابة") % _step)
 				if _step >= 3 and _stage == 1:
 					_stage = 2
 					_say("أبو سامي", "تمام! الشنطة في قلب الحي، خدها واجري.")
@@ -828,8 +975,8 @@ func _fail(msg_ar: String) -> void:
 	_last_failed_id = fail_id
 	_last_fail_reason = msg_ar
 	_cleanup()
-	_toast((_t("MISSION FAILED — %s. Return to the giver and press [G] to retry.",
-		"فشلت مهمة %s: %s — ارجع لصاحب الشغل واضغط [G] للمحاولة تاني") % fail_name)
+	_toast((_t("MISSION FAILED — %s: %s. Return to the giver and press [G] to retry.",
+		"فشلت مهمة %s: %s — ارجع لصاحب الشغل واضغط [G] للمحاولة تاني") % [fail_name, _tr(msg_ar)])
 		if _t("en", "ar") == "en" else
 		"فشلت مهمة %s: %s — ارجع لصاحب الشغل واضغط [G] للمحاولة تاني" % [name_ar, msg_ar])
 	_d.call("snd_stinger", "mission_fail")
@@ -1128,10 +1275,10 @@ func apply_impact(impact: float, what_ar: String) -> void:
 		return
 	_impact_cd = 1.0
 	_condition = maxf(0.0, _condition - (impact - 4.0) * 3.5)
-	_toast("خبطة جامدة! حالة %s بقت %d%%" % [what_ar, int(_condition)])
+	_toast(_t("Hard hit! %s condition now %d%%", "خبطة جامدة! حالة %s بقت %d%%") % [_tr(what_ar), int(_condition)])
 	_d.call("_log", "mission condition impact=%.1f -> %.0f" % [impact, _condition])
 	if _condition <= 0.0:
-		_fail("اتبوّظ %s من الخبطات" % what_ar)
+		_fail(_t("%s was wrecked by impacts", "اتبوّظ %s من الخبطات") % _tr(what_ar))
 
 func _near(pos: Vector3, radius: float) -> bool:
 	var pp: Vector3 = _d.call("player_pos")
@@ -1156,6 +1303,7 @@ func _process(delta: float) -> void:
 	if _tick_t <= 0.0:
 		_tick_t = 0.25
 		_update_givers()
+		_update_marker_distances() # P8-B1
 	_update_standing(delta)
 	if _briefing_id != "":
 		var bm := _nearest_start()
@@ -1253,7 +1401,7 @@ func _update_race(delta: float) -> void:
 		if _step >= RACE_GATES.size():
 			_complete("كريم الميكانيكي", "كسرت الرقم! الشباب مش مصدقين، والرهان بتاعك.")
 		else:
-			_toast("بوابة %d/5 — كمّل!" % _step)
+			_toast(_t("Checkpoint %d/5 — keep going!", "بوابة %d/5 — كمّل!") % _step)
 			_refresh_objective()
 
 func _thief_down(how_ar: String) -> void:
@@ -1267,7 +1415,7 @@ func _thief_down(how_ar: String) -> void:
 			prop.visible = false
 		_make_prop((thief as Node3D).global_position + Vector3(0.8, 0, 0), "bag")
 	_stage = 1
-	_toast("%s! الشنطة وقعت على الأرض" % how_ar)
+	_toast(_t("%s! The bag is on the ground", "%s! الشنطة وقعت على الأرض") % _tr(how_ar))
 	_refresh_objective()
 
 func _update_chase(delta: float) -> void:
@@ -1402,7 +1550,7 @@ func _update_escort(delta: float) -> void:
 				a.set("attack_cd", 1.2)
 				var crime: Node = _d.get("crime")
 				crime.call("_damage_npc", vip, 7.0)
-				_toast("عم صابر بيُضرب! صحته %d" % int(vip.get("hp")))
+				_toast(_t("Uncle Sabir is being attacked! Health %d", "عم صابر بيُضرب! صحته %d") % int(vip.get("hp")))
 				if int(vip.get("ai_state")) == 3:
 					_fail("سقط عم صابر!")
 					return
@@ -1419,7 +1567,7 @@ func _update_gang(delta: float) -> void:
 				_stage = 1
 				_arrived = true
 				var gangs: Node = _d.get("gangs")
-				gangs.call("make_hostile", 4, "حراس العصابة شافوك داخل حيّهم!")
+				gangs.call("make_hostile", 4, _t("Gang guards spotted you in their turf!", "حراس العصابة شافوك داخل حيّهم!"))
 				_refresh_objective()
 		1:
 			pass # KOs counted in on_npc_damaged
@@ -1430,7 +1578,7 @@ func _update_gang(delta: float) -> void:
 					_carried = _props[0]
 				_stage = 3
 				_timer = 120.0 # police response window for the escape
-				_d.call("report_crime", 2, "سرقة من حي العصابة", "gang_bag", 1.0)
+				_d.call("report_crime", 2, _t("Robbed the gang turf", "سرقة من حي العصابة"), "gang_bag", 1.0)
 				_say("أبو سامي", "الشرطة اتحركت! ارجع لي بسرعة وادخل الورشة.")
 				_refresh_objective()
 		3:

@@ -27,6 +27,9 @@ extends Node3D
 ## small offset each so both pins are readable.
 
 const WORLD_HALF := 1000.0
+# P8-B2: expansion layout (bridge/island/desert) for truthful maps.
+const ExpansionData := preload("res://Scripts/CityV2/WorldExpansionData.gd")
+var _map_zoom_city := false # false = whole world, true = city close-up
 const TIER_EASY := 0
 const TIER_MEDIUM := 1
 const TIER_HARD := 2
@@ -79,6 +82,13 @@ var _counter_lbl: Label = null
 var _map_btn: Button = null
 var _redraw_t := 0.0
 var _spin_t := 0.0
+# P8-B1 tutorial hints sequence
+var _tut_panel: PanelContainer = null
+var _tut_lbl: Label = null
+var _tut_step := -1 # -1 idle, 0..4 showing, 99 done
+var _tut_t := 0.0
+var _tut_check_t := 0.0
+var _tut_steps: Array = []
 
 class MapCanvas:
 	extends Control
@@ -225,6 +235,7 @@ func _build_ui() -> void:
 	_canvas.mouse_filter = Control.MOUSE_FILTER_STOP
 	_canvas.visible = false
 	layer.add_child(_canvas)
+	_build_tutorial_ui(layer)
 
 func _update_counter() -> void:
 	if _counter_lbl:
@@ -252,9 +263,15 @@ func _input(event: InputEvent) -> void:
 			# its professional replacement (consumed before _unhandled).
 			toggle_map()
 			get_viewport().set_input_as_handled()
+		elif _map_open and event.keycode == KEY_Z:
+			_map_zoom_city = not _map_zoom_city
+			_canvas.queue_redraw()
+			get_viewport().set_input_as_handled()
 		elif _map_open and event.keycode in [KEY_ESCAPE, KEY_B]:
 			close_map()
 			get_viewport().set_input_as_handled()
+		elif event.keycode == KEY_H and _tut_step >= 0 and _tut_step < 90:
+			_end_tutorial()
 
 func toggle_map() -> void:
 	if _map_open:
@@ -276,6 +293,7 @@ func close_map() -> void:
 
 # ------------------------------------------------------------------ loop
 func _process(delta: float) -> void:
+	_tutorial_tick(delta)
 	if _map_open:
 		_redraw_t -= delta
 		if _redraw_t <= 0.0:
@@ -370,11 +388,119 @@ func nearest_remaining() -> Vector3:
 			best = p
 	return best
 
+# ------------------------------------------------------------------ tutorial
+## P8-B1: five short hints at game start — enterable places, missions,
+## map, gangs, controls. Shown once (persisted), [H] skips. This is the
+## direct answer to "I don't know where anything is".
+func _build_tutorial_ui(layer: CanvasLayer) -> void:
+	_tut_panel = PanelContainer.new()
+	_tut_panel.name = "TutorialPanel"
+	_tut_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_tut_panel.position = Vector2(-360, -212)
+	_tut_panel.custom_minimum_size = Vector2(720, 0)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.04, 0.07, 0.12, 0.92)
+	sb.border_color = Color(1.0, 0.82, 0.25)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(12)
+	sb.set_content_margin_all(16)
+	_tut_panel.add_theme_stylebox_override("panel", sb)
+	_tut_panel.visible = false
+	_tut_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(_tut_panel)
+	_tut_lbl = Label.new()
+	_tut_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tut_lbl.add_theme_font_size_override("font_size", 20)
+	_tut_lbl.add_theme_color_override("font_color", Color(0.96, 0.97, 1.0))
+	_tut_panel.add_child(_tut_lbl)
+
+func _tutorial_seen() -> bool:
+	var cfg := ConfigFile.new()
+	if cfg.load("user://tutorial.cfg") == OK:
+		return bool(cfg.get_value("tutorial", "seen", false))
+	return false
+
+func start_tutorial(force: bool = false) -> void:
+	if _tut_step >= 0 and _tut_step < 90:
+		return
+	if not force and _tutorial_seen():
+		_tut_step = 99
+		return
+	var pp: Vector3 = _d.call("player_pos") if _d else Vector3.ZERO
+	var near: Dictionary = InteriorManager.nearest_enterable(pp)
+	var near_name := Localization.pick(near, "label") if not near.is_empty() else ""
+	var near_dist := int(near.get("dist", 0))
+	_tut_steps = [
+		Localization.t("⌂ ENTERABLE PLACES — Gold beams mark doors you can enter. Nearest: %s, %d m away (house icon on the minimap). Walk to the gold ring and press [E] ENTER.",
+			"⌂ أماكن قابلة للدخول — الشعاع الذهبي يعلّم الأبواب. الأقرب: %s على بعد %d م (أيقونة بيت في الخريطة المصغرة). روح للحلقة الذهبية ودوس [E].") % [near_name, near_dist],
+		Localization.t("★ MISSIONS — The gold star on your minimap is the next mission giver, with a tall gold beam in the world. Walk to him to start the job. Locked givers are grey stars.",
+			"★ المهام — النجمة الذهبية في الخريطة المصغرة هي صاحب المهمة التالية، وفوقه شعاع ذهبي طويل. روح له عشان تبدأ الشغل. المقفل نجمته رمادية."),
+		Localization.t("🗺 MAP — Press [M] for the full city map: house icons = enterable places, ★ = mission givers, coloured zones = gang turf. The legend explains every marker.",
+			"🗺 الخريطة — دوس [M] لخريطة المدينة الكاملة: أيقونة البيت = مكان قابل للدخول، ★ = صاحب مهمة، والمناطق الملونة = أحياء عصابات. الدليل بيشرح كل علامة."),
+		Localization.t("⚠ GANGS — Red, violet and teal zones (banners + flags in the street) are gang turf. They warn you first, then attack if you linger or walk in armed.",
+			"⚠ العصابات — المناطق الحمراء والبنفسجية والتركوازية (رايات وأعلام في الشارع) أحياء عصابات. بيحذروك الأول، وبعدين يهاجموا لو طولت أو دخلت مسلح."),
+		Localization.t("🎮 CONTROLS — WASD move, [E] enter/talk, [G] start mission, [M] map, [R] radio. Earn cash, buy weapons, own the city. Good luck!",
+			"🎮 التحكم — WASD للحركة، [E] دخول/كلام، [G] بدء مهمة، [M] خريطة، [R] راديو. اجمع فلوس واشتري سلاح وسيطر على المدينة. بالتوفيق!"),
+	]
+	_tut_step = 0
+	_tut_t = 7.5
+	_show_tutorial_step()
+
+func _show_tutorial_step() -> void:
+	if _tut_panel == null or _tut_step < 0 or _tut_step >= _tut_steps.size():
+		return
+	_tut_panel.visible = true
+	var dots := ""
+	for i in range(_tut_steps.size()):
+		dots += "●" if i == _tut_step else "○"
+	_tut_lbl.text = "%s  %d/%d   %s\n%s\n%s" % [
+		Localization.t("HOW TO PLAY", "إزاي تلعب"), _tut_step + 1,
+		_tut_steps.size(), dots, _tut_steps[_tut_step],
+		Localization.t("[H] skip hints", "[H] تخطي التلميحات")]
+
+func _end_tutorial() -> void:
+	_tut_step = 99
+	if _tut_panel:
+		_tut_panel.visible = false
+	var cfg := ConfigFile.new()
+	cfg.set_value("tutorial", "seen", true)
+	cfg.save("user://tutorial.cfg")
+
+func _tutorial_tick(delta: float) -> void:
+	if _tut_step == -1:
+		# Wait until the player actually starts (menu dismissed).
+		_tut_check_t -= delta
+		if _tut_check_t > 0.0:
+			return
+		_tut_check_t = 0.5
+		var flow := get_tree().root.find_child("GameFlowUI", true, false)
+		if flow != null and bool(flow.get("game_started")):
+			start_tutorial()
+		return
+	if _tut_step >= 90 or _map_open:
+		return
+	_tut_t -= delta
+	if _tut_t <= 0.0:
+		_tut_step += 1
+		if _tut_step >= _tut_steps.size():
+			_end_tutorial()
+		else:
+			_tut_t = 7.5
+			_show_tutorial_step()
+
 # ------------------------------------------------------------------ draw
+var _map_min := Vector2(-WORLD_HALF, -WORLD_HALF)
+var _map_max := Vector2(WORLD_HALF, WORLD_HALF)
+
 func _w2m(p: Vector3, rect: Rect2) -> Vector2:
 	return rect.position + Vector2(
-		(p.x + WORLD_HALF) / (WORLD_HALF * 2.0) * rect.size.x,
-		(p.z + WORLD_HALF) / (WORLD_HALF * 2.0) * rect.size.y)
+		(p.x - _map_min.x) / (_map_max.x - _map_min.x) * rect.size.x,
+		(p.z - _map_min.y) / (_map_max.y - _map_min.y) * rect.size.y)
+
+func _w2m2(p: Vector2, rect: Rect2) -> Vector2:
+	return rect.position + Vector2(
+		(p.x - _map_min.x) / (_map_max.x - _map_min.x) * rect.size.x,
+		(p.y - _map_min.y) / (_map_max.y - _map_min.y) * rect.size.y)
 
 func _district_color(d: int) -> Color:
 	match d:
@@ -388,17 +514,67 @@ func _draw_map(c: Control) -> void:
 	var vp := c.size
 	var font := ThemeDB.fallback_font
 	c.draw_rect(Rect2(Vector2.ZERO, vp), Color(0.03, 0.05, 0.09, 0.94))
-	var map_size := minf(vp.y * 0.90, vp.x * 0.66)
-	var rect := Rect2(Vector2(vp.x * 0.04, (vp.y - map_size) * 0.5),
-		Vector2(map_size, map_size))
-	# Sea base, then district cells + roads.
+	# P8-B2: whole-world view (city + bridge/island + desert) by
+	# default; [Z] toggles the old city close-up. Aspect preserved.
+	if _map_zoom_city:
+		_map_min = Vector2(-WORLD_HALF, -WORLD_HALF)
+		_map_max = Vector2(WORLD_HALF, WORLD_HALF)
+	else:
+		_map_min = ExpansionData.MAP_MIN
+		_map_max = ExpansionData.MAP_MAX
+	var world_w := _map_max.x - _map_min.x
+	var world_h := _map_max.y - _map_min.y
+	var scale := minf(vp.x * 0.60 / world_w, vp.y * 0.94 / world_h)
+	var rect := Rect2(Vector2(vp.x * 0.03, (vp.y - world_h * scale) * 0.5),
+		Vector2(world_w * scale, world_h * scale))
+	var map_size := rect.size.y
+	# Sea base, then land: desert south-west, island, district cells.
 	c.draw_rect(rect, Color(0.08, 0.32, 0.55))
-	var cell_px := map_size / 20.0
+	if not _map_zoom_city:
+		var d0 := _w2m2(Vector2(-1300, 1000), rect)
+		var d1 := _w2m2(Vector2(-200, 2900), rect)
+		c.draw_rect(Rect2(d0, d1 - d0), Color(0.62, 0.50, 0.30))
+		var ic := _w2m2(ExpansionData.ISLAND_CENTRE, rect)
+		var ir := Vector2(ExpansionData.ISLAND_RADII.x * scale,
+			ExpansionData.ISLAND_RADII.y * scale)
+		var island_pts := PackedVector2Array()
+		for i in range(33):
+			var a := TAU * float(i) / 32.0
+			island_pts.append(ic + Vector2(cos(a) * ir.x, sin(a) * ir.y))
+		c.draw_colored_polygon(island_pts, Color(0.55, 0.58, 0.34))
+		c.draw_polyline(island_pts, Color(0.85, 0.76, 0.52), 2.0)
+		# P8-B3 Port Umbra: dark fog island east + boat channel.
+		var uc := _w2m2(Vector2(1780, -260), rect)
+		var ur := Vector2(310.0 * scale, 250.0 * scale)
+		var umbra_pts := PackedVector2Array()
+		for i in range(33):
+			var a2 := TAU * float(i) / 32.0
+			umbra_pts.append(uc + Vector2(cos(a2) * ur.x, sin(a2) * ur.y))
+		c.draw_colored_polygon(umbra_pts, Color(0.16, 0.20, 0.19))
+		c.draw_polyline(umbra_pts, Color(0.55, 0.65, 0.60), 2.0)
+		# Town streets (truthful centrelines).
+		for line2 in [[Vector2(1490, -260), Vector2(2075, -260)],
+				[Vector2(1620, -475), Vector2(1620, -45)],
+				[Vector2(1780, -475), Vector2(1780, -45)],
+				[Vector2(1940, -475), Vector2(1940, -45)],
+				[Vector2(1560, -400), Vector2(2010, -400)],
+				[Vector2(1560, -120), Vector2(2010, -120)]]:
+			c.draw_line(_w2m2(line2[0], rect), _w2m2(line2[1], rect),
+				Color(0.62, 0.66, 0.62, 0.9), 2.2)
+		# Buoyed boat route marina -> Port Umbra dock (dashed).
+		var route_a := _w2m2(Vector2(926, -255), rect)
+		var route_b := _w2m2(Vector2(1452, -260), rect)
+		for i in range(14):
+			var t0 := float(i) / 14.0
+			var t1 := t0 + 0.035
+			c.draw_line(route_a.lerp(route_b, t0),
+				route_a.lerp(route_b, t1), Color(0.45, 0.85, 1.0), 2.6)
+	var cell_px := 100.0 * scale
 	for gx in range(20):
 		for gz in range(20):
 			var cell = _grid.get_cell(gx, gz)
-			var r := Rect2(rect.position + Vector2(gx * cell_px, gz * cell_px),
-				Vector2(cell_px, cell_px))
+			var r := Rect2(_w2m2(Vector2(-1000.0 + gx * 100.0,
+				-1000.0 + gz * 100.0), rect), Vector2(cell_px, cell_px))
 			if cell.is_coastal_water:
 				continue
 			c.draw_rect(r, _district_color(cell.district))
@@ -416,6 +592,40 @@ func _draw_map(c: Control) -> void:
 					c.draw_line(ctr, ctr + Vector2(-cell_px * 0.5, 0), rc, wdt)
 				if cell.road_mask & CityGridData.DIR_E:
 					c.draw_line(ctr, ctr + Vector2(cell_px * 0.5, 0), rc, wdt)
+	# P8-B2: expansion roads (bridge, island loop, desert highway).
+	for line in ExpansionData.map_lines():
+		var pts := PackedVector2Array()
+		for p in line["pts"]:
+			pts.append(_w2m2(p, rect))
+		var col := Color(0.92, 0.80, 0.45, 0.95)
+		var wdt := 3.4 if line["kind"] != "road" else 2.4
+		c.draw_polyline(pts, Color(0.10, 0.12, 0.16, 0.9), wdt + 2.2)
+		c.draw_polyline(pts, col, wdt)
+	# Service pins in the expansion: gas station + motel.
+	_pin(c, rect, Vector3(ExpansionData.GAS_CENTRE.x, 0,
+		ExpansionData.GAS_CENTRE.y), Color(0.95, 0.55, 0.15),
+		Localization.t("Sahara Fuel (Gas)", "محطة وقود"), font,
+		Vector2(10, 5))
+	_pin(c, rect, Vector3(ExpansionData.MOTEL_CENTRE.x, 0,
+		ExpansionData.MOTEL_CENTRE.y), Color(0.85, 0.45, 0.85),
+		Localization.t("Desert Rose Motel", "فندق الصحراء"), font,
+		Vector2(10, 5))
+	# P8-B3 pins: ferry boat, Port Umbra places, race, photo, courier.
+	_pin(c, rect, Vector3(926, 0, -250), Color(0.45, 0.85, 1.0),
+		Localization.t("⛵ Boat to Port Umbra", "⛵ قارب ميناء الظلال"),
+		font, Vector2(10, -14))
+	_pin(c, rect, Vector3(1452, 0, -260), Color(0.45, 0.90, 0.85),
+		Localization.t("Umbra Dock", "رصيف الظلال"), font, Vector2(-86, -14))
+	_pin(c, rect, Vector3(1935, 0, -95), Color(0.95, 0.55, 0.30),
+		Localization.t("Warehouse 13", "مخزن 13"), font, Vector2(10, 5))
+	_pin(c, rect, Vector3(1780, 0, -330), Color(0.80, 0.60, 0.95),
+		Localization.t("Hotel Nocturne", "فندق نوكتورن"), font, Vector2(10, 5))
+	_pin(c, rect, Vector3(-750, 0, 790), Color(0.30, 0.75, 1.0),
+		Localization.t("🏁 Harbor Sprint Race", "🏁 سباق الميناء"),
+		font, Vector2(10, 5))
+	_pin(c, rect, Vector3(909, 0, -322), Color(1.0, 0.62, 0.20),
+		Localization.t("📦 Courier Jobs", "📦 مهام توصيل"), font,
+		Vector2(10, 14))
 	c.draw_rect(rect, Color(0.85, 0.90, 1.0, 0.9), false, 2.5)
 	# District + sea labels (Arabic).
 	var labels := [
@@ -427,21 +637,33 @@ func _draw_map(c: Control) -> void:
 		["Highway", "الطريق السريع", Vector3(0, 0, -750)],
 		["The Sea", "البحر", Vector3(-100, 0, -950)],
 		["The Sea", "البحر", Vector3(950, 0, 300)],
+		["Harbor Island", "جزيرة الميناء", Vector3(-50, 0, -2180)],
+		["Harbor Bridge", "جسر الميناء", Vector3(150, 0, -1400)],
+		["Desert Highway", "الطريق الصحراوي", Vector3(-560, 0, 1450)],
+		["The Desert", "الصحراء", Vector3(-1050, 0, 2400)],
+		["🌫 Port Umbra", "🌫 ميناء الظلال", Vector3(1780, 0, -585)],
 	]
 	for item in labels:
 		var p := _w2m(item[2], rect)
 		var txt := Localization.t(str(item[0]), str(item[1]))
+		var lsize := 19 if _map_zoom_city else 15
 		c.draw_string(font, p + Vector2(-109, 1), txt,
-			HORIZONTAL_ALIGNMENT_CENTER, 220, 19, Color(0, 0, 0, 0.75))
-		c.draw_string(font, p + Vector2(-110, 0), txt, HORIZONTAL_ALIGNMENT_CENTER, 220, 19,
+			HORIZONTAL_ALIGNMENT_CENTER, 220, lsize, Color(0, 0, 0, 0.75))
+		c.draw_string(font, p + Vector2(-110, 0), txt, HORIZONTAL_ALIGNMENT_CENTER, 220, lsize,
 			Color(0.94, 0.97, 1.0, 0.95))
 	# Gang territories.
-	for t in [[Localization.t("Violet Gang Turf", "حي العصابة البنفسجية"), Vector3(461, 0, -76), Color(0.72, 0.38, 1.0)],
-			[Localization.t("Red Gang Turf", "حي العصابة الحمراء"), Vector3(369, 0, -32), Color(0.90, 0.22, 0.22)],
-			[Localization.t("Harbor Gang Turf", "حي عصابة الميناء"), Vector3(847, 0, -331), Color(0.20, 0.85, 0.78)]]:
+	for t in [[Localization.t("⚠ Violet Gang Turf", "⚠ حي العصابة البنفسجية"), Vector3(461, 0, -76), Color(0.72, 0.38, 1.0)],
+			[Localization.t("⚠ Red Gang Turf", "⚠ حي العصابة الحمراء"), Vector3(369, 0, -32), Color(0.90, 0.22, 0.22)],
+			[Localization.t("⚠ Harbor Gang Turf", "⚠ حي عصابة الميناء"), Vector3(847, 0, -331), Color(0.20, 0.85, 0.78)]]:
 		var p := _w2m(t[1], rect)
-		c.draw_circle(p, 30.0 / 2000.0 * map_size, Color(t[2].r, t[2].g, t[2].b, 0.20))
-		c.draw_arc(p, 30.0 / 2000.0 * map_size, 0, TAU, 32, t[2], 1.6)
+		var gr := 30.0 * scale
+		c.draw_circle(p, gr, Color(t[2].r, t[2].g, t[2].b, 0.38))
+		c.draw_arc(p, gr, 0, TAU, 40, t[2], 2.6)
+		c.draw_arc(p, gr * 0.72, 0, TAU, 32, Color(t[2].r, t[2].g, t[2].b, 0.55), 1.4)
+		c.draw_string(font, p + Vector2(-99, gr + 17), t[0],
+			HORIZONTAL_ALIGNMENT_CENTER, 200, 15, Color(0, 0, 0, 0.8))
+		c.draw_string(font, p + Vector2(-100, gr + 16), t[0],
+			HORIZONTAL_ALIGNMENT_CENTER, 200, 15, t[2].lightened(0.35))
 	# Collectibles: remaining = tier dot, found = dim tick.
 	for e in _nodes:
 		var p := _w2m((e["node"] as Node3D).global_position, rect)
@@ -462,26 +684,42 @@ func _draw_map(c: Control) -> void:
 	# Phase 8 enterable buildings (gun shop/garage/police/hospital pins
 	# above stay as the service markers; these are the actual doors).
 	for m in InteriorManager.enterable_map_markers():
-		_pin(c, rect, m["pos"], m["color"],
+		_house_pin(c, rect, m["pos"], m["color"],
 			Localization.pick(m, "label"), font)
 	# Mission starts (state from MissionSystem).
 	if _missions and _missions.has_method("mission_states"):
-		var labelled := false
+		var pp0: Vector3 = _d.call("player_pos")
 		for m in _missions.call("mission_states"):
 			var p := _w2m(m["pos"], rect)
-			var col: Color = m["color"]
+			var col: Color = Color(1.0, 0.80, 0.22)
 			if m["state"] == "locked":
 				col = Color(0.45, 0.45, 0.48)
 			elif m["state"] == "done":
 				col = Color(0.35, 0.95, 0.45)
-			c.draw_rect(Rect2(p - Vector2(6, 6), Vector2(12, 12)), col)
-			c.draw_rect(Rect2(p - Vector2(6, 6), Vector2(12, 12)), Color.WHITE, false, 1.6)
-			if m["state"] == "available" and not labelled:
-				labelled = true
-				c.draw_string(font, p + Vector2(12, 5),
-					Localization.t("Next Mission: ", "المهمة التالية: ")
-						+ Localization.pick(m, "name"),
-					HORIZONTAL_ALIGNMENT_LEFT, 240, 16, Color(1.0, 0.92, 0.55))
+			c.draw_circle(p, 11.0, Color(0.05, 0.07, 0.11, 0.85))
+			c.draw_arc(p, 11.0, 0, TAU, 24, Color.WHITE, 1.8)
+			var star := PackedVector2Array()
+			for si in 10:
+				var ang := -PI * 0.5 + si * PI / 5.0
+				var rr := 8.5 if si % 2 == 0 else 3.6
+				star.append(p + Vector2(cos(ang), sin(ang)) * rr)
+			c.draw_colored_polygon(star, col)
+			var mpos: Vector3 = m["pos"]
+			var mdist := int(Vector2(pp0.x - mpos.x, pp0.z - mpos.z).length())
+			var mlabel := ""
+			if m["state"] == "available":
+				mlabel = Localization.t("★ MISSION: %s (%s) — %d m",
+					"★ مهمة: %s (%s) — %d م") % [Localization.pick(m, "name"),
+					Localization.pick(m, "giver"), mdist]
+			elif m["state"] == "locked":
+				mlabel = Localization.t("🔒 %s — %d m", "🔒 %s — %d م") % [
+					Localization.pick(m, "giver"), mdist]
+			else:
+				mlabel = Localization.t("✓ %s", "✓ %s") % Localization.pick(m, "name")
+			c.draw_string(font, p + Vector2(14, 6), mlabel,
+				HORIZONTAL_ALIGNMENT_LEFT, 320, 15,
+				Color(1.0, 0.92, 0.55) if m["state"] == "available"
+				else Color(0.85, 0.88, 0.92))
 	# Phase 9 story objective pin (gold diamond + label).
 	if _missions and _missions.has_method("story_map_markers"):
 		for m in _missions.call("story_map_markers"):
@@ -528,26 +766,35 @@ func _draw_map(c: Control) -> void:
 		HORIZONTAL_ALIGNMENT_LEFT, 340, 18, Color(0.90, 0.94, 1.0))
 	var legend := [
 		[Color(1.0, 0.25, 0.20), Localization.t("You & your heading", "موقعك واتجاهك")],
-		[Color(1.0, 0.85, 0.25), Localization.t("Mission available", "مهمة متاحة")],
-		[Color(0.45, 0.45, 0.48), Localization.t("Mission locked", "مهمة مقفلة")],
-		[Color(0.35, 0.95, 0.45), Localization.t("Mission complete", "مهمة مكتملة")],
+		[Color(1.0, 0.80, 0.22), Localization.t("★ Mission giver — go here to start", "★ صاحب مهمة — اذهب هنا للبدء")],
+		[Color(0.45, 0.45, 0.48), Localization.t("🔒 Mission locked (finish earlier jobs)", "🔒 مهمة مقفلة (أنهِ المهام السابقة)")],
+		[Color(0.35, 0.95, 0.45), Localization.t("✓ Mission complete", "✓ مهمة مكتملة")],
+		[Color(1.0, 0.78, 0.25), Localization.t("⌂ Enterable place — gold beam, press [E]", "⌂ مكان قابل للدخول — شعاع ذهبي، دوس [E]")],
 		[Color(1.0, 0.35, 0.30), Localization.t("Gun Shop", "محل الأسلحة")],
 		[Color(0.20, 0.80, 1.0), Localization.t("Garage & Service", "ورشة وخدمة")],
 		[Color(0.30, 0.55, 1.0), Localization.t("Police Station", "مركز الشرطة")],
 		[Color(0.35, 0.95, 0.55), Localization.t("Hospital", "المستشفى")],
-		[Color(0.95, 0.75, 0.35), Localization.t("Enterable building [E]", "مبنى قابل للدخول [E]")],
+		[Color(0.90, 0.22, 0.22), Localization.t("⚠ Red Gang Turf — danger", "⚠ حي العصابة الحمراء — خطر")],
+		[Color(0.72, 0.38, 1.0), Localization.t("⚠ Violet Gang Turf — danger", "⚠ حي العصابة البنفسجية — خطر")],
+		[Color(0.20, 0.85, 0.78), Localization.t("⚠ Harbor Gang Turf — danger", "⚠ حي عصابة الميناء — خطر")],
 		[Color(1.0, 0.82, 0.25), Localization.t("Story objective ★", "هدف القصة ★")],
 		[TIER_COLOR[0], Localization.t("Easy objective: 50 CR", "هدف سهل: 50 CR")],
 		[TIER_COLOR[1], Localization.t("Medium objective: 120 CR", "هدف متوسط: 120 CR")],
 		[TIER_COLOR[2], Localization.t("Hard objective: 300 CR", "هدف صعب: 300 CR")],
 		[Color(0.5, 0.9, 0.5), Localization.t("Objective collected ✓", "هدف تم جمعه ✓")],
+		[Color(0.92, 0.80, 0.45), Localization.t("Harbor Bridge → Island (north)", "جسر الميناء ← الجزيرة (شمال)")],
+		[Color(0.95, 0.55, 0.15), Localization.t("Desert Highway → Gas • Motel (south-west)", "الطريق الصحراوي ← وقود • فندق")],
+		[Color(0.45, 0.85, 1.0), Localization.t("⛵ Boat route → Port Umbra (east, swim too!)", "⛵ طريق القارب ← ميناء الظلال")],
+		[Color(0.30, 0.75, 1.0), Localization.t("🏁 Harbor Sprint race start [R]", "🏁 بداية سباق الميناء [R]")],
+		[Color(0.95, 0.45, 0.90), Localization.t("📸 Photo spots + ✨ hidden secrets", "📸 نقاط تصوير + ✨ أسرار مخفية")],
 	]
-	var ly := rect.position.y + 104.0
+	var ly := rect.position.y + 100.0
 	for item in legend:
 		c.draw_circle(Vector2(lx + 9, ly - 6), 7.0, item[0])
+		c.draw_arc(Vector2(lx + 9, ly - 6), 7.0, 0, TAU, 16, Color.WHITE, 1.2)
 		c.draw_string(font, Vector2(lx + 26, ly), item[1],
-			HORIZONTAL_ALIGNMENT_LEFT, 300, 17, Color(0.92, 0.95, 1.0))
-		ly += 30.0
+			HORIZONTAL_ALIGNMENT_LEFT, 360, 15, Color(0.92, 0.95, 1.0))
+		ly += 21.0
 	c.draw_string(font, Vector2(lx, ly + 16),
 		Localization.t("Milestone bonuses:", "مكافآت الإنجاز:"),
 		HORIZONTAL_ALIGNMENT_LEFT, 320, 16, Color(1.0, 0.85, 0.45))
@@ -558,7 +805,7 @@ func _draw_map(c: Control) -> void:
 		Localization.t("40: 1500 • All: 5000 CR", "40: 1500 • الكل: 5000 CR"),
 		HORIZONTAL_ALIGNMENT_LEFT, 320, 16, Color(1.0, 0.85, 0.45))
 	c.draw_string(font, Vector2(rect.position.x, vp.y - 18),
-		Localization.t("[M] or [Esc] close map", "[M] أو [Esc] إغلاق الخريطة"),
+		Localization.t("[M]/[Esc] close  •  [Z] city/world zoom", "[M]/[Esc] إغلاق  •  [Z] تقريب"),
 		HORIZONTAL_ALIGNMENT_LEFT, 400, 16,
 		Color(0.75, 0.82, 0.92))
 
@@ -569,6 +816,20 @@ func _pin(c: Control, rect: Rect2, pos: Vector3, col: Color, label: String, font
 	c.draw_circle(p, 2.4, Color.WHITE)
 	c.draw_string(font, p + label_off, label,
 		HORIZONTAL_ALIGNMENT_LEFT, 200, 15, Color.WHITE)
+
+## P8-B1 enterable-place map icon: house glyph + name.
+func _house_pin(c: Control, rect: Rect2, pos: Vector3, col: Color, label: String, font: Font) -> void:
+	var p := _w2m(pos, rect)
+	c.draw_circle(p, 11.0, Color(0.05, 0.07, 0.11, 0.85))
+	c.draw_arc(p, 11.0, 0, TAU, 24, Color(1.0, 0.82, 0.30), 1.8)
+	c.draw_colored_polygon(PackedVector2Array([
+		p + Vector2(-7, -1), p + Vector2(0, -8), p + Vector2(7, -1)]),
+		Color(1.0, 0.82, 0.30))
+	c.draw_rect(Rect2(p + Vector2(-5.5, -1), Vector2(11, 8)), col)
+	c.draw_rect(Rect2(p + Vector2(-5.5, -1), Vector2(11, 8)), Color.WHITE, false, 1.2)
+	c.draw_rect(Rect2(p + Vector2(-1.6, 2.5), Vector2(3.2, 4.5)), Color(0.08, 0.10, 0.14))
+	c.draw_string(font, p + Vector2(14, 6), label,
+		HORIZONTAL_ALIGNMENT_LEFT, 240, 15, Color.WHITE)
 
 func _draw_compass(c: Control) -> void:
 	if _map_open or _d == null:

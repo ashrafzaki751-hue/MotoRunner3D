@@ -14,9 +14,9 @@ const FACTION_EASTSIDE := 1
 const FACTION_HARBOR := 2
 const FACTION_FINANCIAL := 4
 const TERRITORIES := [
-	{"faction": FACTION_EASTSIDE, "name_ar": "حي العصابة الحمراء", "centre": Vector3(369, 0, -32), "radius": 30.0, "color": Color(0.90, 0.22, 0.22)},
-	{"faction": FACTION_HARBOR, "name_ar": "حي عصابة الميناء", "centre": Vector3(847, 0, -331), "radius": 30.0, "color": Color(0.20, 0.85, 0.78)},
-	{"faction": FACTION_FINANCIAL, "name_ar": "حي العصابة البنفسجية", "centre": Vector3(461, 0, -76), "radius": 30.0, "color": Color(0.72, 0.38, 1.0)},
+	{"faction": FACTION_EASTSIDE, "name_ar": "حي العصابة الحمراء", "name_en": "Red Gang Turf", "centre": Vector3(369, 0, -32), "radius": 30.0, "color": Color(0.90, 0.22, 0.22)},
+	{"faction": FACTION_HARBOR, "name_ar": "حي عصابة الميناء", "name_en": "Harbor Gang Turf", "centre": Vector3(847, 0, -331), "radius": 30.0, "color": Color(0.20, 0.85, 0.78)},
+	{"faction": FACTION_FINANCIAL, "name_ar": "حي العصابة البنفسجية", "name_en": "Violet Gang Turf", "centre": Vector3(461, 0, -76), "radius": 30.0, "color": Color(0.72, 0.38, 1.0)},
 ]
 const LINGER_SECONDS := 6.0
 const MAX_SHOOTERS := 4
@@ -26,12 +26,26 @@ var _rng := RandomNumberGenerator.new()
 var _hostile_until: Dictionary = {} # faction -> msec
 var _linger: Dictionary = {} # faction -> seconds inside
 var _warned: Dictionary = {}
+var _entered: Dictionary = {} # P8-B1 territory entry toast shown
 var _shoot_cd: Dictionary = {} # npc instance id -> seconds
 var _gun_props: Dictionary = {} # npc instance id -> MeshInstance3D
 var _tick: float = 0.0
 var _markers: Dictionary = {}
 
+# P8-1 localization helper (English primary, Arabic toggle).
+var _loc_script: GDScript = null
+var _loc_checked: bool = false
+func _t(en: String, ar: String) -> String:
+	if not _loc_checked:
+		_loc_checked = true
+		if ResourceLoader.exists("res://Scripts/Gameplay/Localization.gd"):
+			_loc_script = load("res://Scripts/Gameplay/Localization.gd")
+	if _loc_script != null:
+		return str(_loc_script.call("t", en, ar))
+	return en
+
 func setup(director: Node3D) -> void:
+	add_to_group("localization_changed") # P8-B1 territory label relabel
 	_d = director
 	_rng.seed = 777001
 	_spawn_financial_gang()
@@ -71,15 +85,126 @@ func _build_territory_marker(t: Dictionary) -> void:
 	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.add_child(ring)
 	var label := Label3D.new()
-	label.text = str(t["name_ar"])
-	label.position = Vector3(0, 6.5, 0)
-	label.font_size = 64
-	label.pixel_size = 0.010
+	label.name = "TerritoryLabel"
+	label.text = _t("⚠ " + str(t.get("name_en", t["name_ar"])), "⚠ " + str(t["name_ar"]))
+	label.position = Vector3(0, 7.5, 0)
+	label.font_size = 80
+	label.pixel_size = 0.011
 	label.modulate = color
-	label.outline_size = 14
-	label.outline_modulate = Color(0, 0, 0, 0.85)
+	label.outline_size = 16
+	label.outline_modulate = Color(0, 0, 0, 0.9)
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.no_depth_test = true
+	label.visibility_range_end = 280.0
 	node.add_child(label)
+	_build_territory_dressing(node, t, color)
+
+## P8-B1: gang turf you can SEE — coloured banners on poles around the
+## perimeter, flags, and graffiti panels with the gang initial near the
+## centre. All visibility-ranged; ~20 small meshes per territory.
+func _build_territory_dressing(node: Node3D, t: Dictionary, color: Color) -> void:
+	var radius := float(t["radius"])
+	var banner_mat := StandardMaterial3D.new()
+	banner_mat.albedo_color = color
+	banner_mat.emission_enabled = true
+	banner_mat.emission = color
+	banner_mat.emission_energy_multiplier = 0.55
+	banner_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	banner_mat.roughness = 0.85
+	var dark_mat := StandardMaterial3D.new()
+	dark_mat.albedo_color = Color(0.16, 0.16, 0.18)
+	dark_mat.roughness = 0.7
+	var pole_mesh := CylinderMesh.new()
+	pole_mesh.top_radius = 0.06
+	pole_mesh.bottom_radius = 0.08
+	pole_mesh.height = 5.6
+	pole_mesh.radial_segments = 8
+	var banner_mesh := QuadMesh.new()
+	banner_mesh.size = Vector2(1.15, 2.6)
+	var flag_mesh := QuadMesh.new()
+	flag_mesh.size = Vector2(1.7, 1.0)
+	for k in range(8):
+		var ang := TAU * float(k) / 8.0 + 0.2
+		var px := cos(ang) * (radius - 1.5)
+		var pz := sin(ang) * (radius - 1.5)
+		var pole := MeshInstance3D.new()
+		pole.mesh = pole_mesh
+		pole.material_override = dark_mat
+		pole.position = Vector3(px, 2.8, pz)
+		pole.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		pole.visibility_range_end = 240.0
+		node.add_child(pole)
+		var banner := MeshInstance3D.new()
+		banner.mesh = banner_mesh
+		banner.material_override = banner_mat
+		banner.position = Vector3(px, 3.9, pz)
+		banner.rotation.y = -ang + PI * 0.5
+		banner.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		banner.visibility_range_end = 240.0
+		node.add_child(banner)
+		if k % 2 == 0:
+			var flag := MeshInstance3D.new()
+			flag.mesh = flag_mesh
+			flag.material_override = banner_mat
+			flag.position = Vector3(px + cos(ang) * 0.85, 5.25, pz + sin(ang) * 0.85)
+			flag.rotation.y = -ang
+			flag.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			flag.visibility_range_end = 240.0
+			node.add_child(flag)
+	# Graffiti panels: dark wall slabs with gang-colour spray stripes +
+	# big initial, angled around the centre like tagged barriers.
+	var initial := str(t.get("name_en", "G")).substr(0, 1)
+	var panel_mesh := BoxMesh.new()
+	panel_mesh.size = Vector3(4.6, 2.3, 0.35)
+	for k in range(3):
+		var ang2 := TAU * float(k) / 3.0 + 0.7
+		var panel := MeshInstance3D.new()
+		panel.mesh = panel_mesh
+		panel.material_override = dark_mat
+		panel.position = Vector3(cos(ang2) * 9.0, 1.15, sin(ang2) * 9.0)
+		panel.rotation.y = -ang2 + PI * 0.5
+		panel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		panel.visibility_range_end = 200.0
+		node.add_child(panel)
+		var spray := MeshInstance3D.new()
+		var sm := QuadMesh.new()
+		sm.size = Vector2(4.2, 1.9)
+		spray.mesh = sm
+		var spray_mat := StandardMaterial3D.new()
+		spray_mat.albedo_color = Color(color.r, color.g, color.b, 0.88)
+		spray_mat.emission_enabled = true
+		spray_mat.emission = color
+		spray_mat.emission_energy_multiplier = 0.7
+		spray_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		spray_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		spray.material_override = spray_mat
+		spray.position = Vector3(0, 0, -0.20)
+		spray.rotation.y = PI
+		spray.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		spray.visibility_range_end = 200.0
+		panel.add_child(spray)
+		var tag := Label3D.new()
+		tag.text = initial
+		tag.font_size = 160
+		tag.pixel_size = 0.011
+		tag.modulate = Color.WHITE
+		tag.outline_size = 18
+		tag.outline_modulate = Color(0, 0, 0, 0.85)
+		tag.position = Vector3(0, 0.1, -0.26)
+		tag.rotation.y = PI
+		tag.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		tag.visibility_range_end = 200.0
+		panel.add_child(tag)
+
+## P8-B1: language toggled — relabel territory signs.
+func refresh() -> void:
+	for terr in TERRITORIES:
+		var mk = _markers.get(int(terr["faction"]))
+		if mk != null:
+			var lbl = mk.get_node_or_null("TerritoryLabel")
+			if lbl:
+				lbl.text = _t("⚠ " + str(terr.get("name_en", terr["name_ar"])),
+					"⚠ " + str(terr["name_ar"]))
 
 func territory_at(pos: Vector3) -> Dictionary:
 	for t in TERRITORIES:
@@ -107,12 +232,12 @@ func make_hostile(faction: int, reason_ar: String, seconds: float = 45.0) -> voi
 func on_member_attacked(npc) -> void:
 	var faction := int(npc.get("faction"))
 	if faction in [FACTION_EASTSIDE, FACTION_HARBOR, FACTION_FINANCIAL]:
-		make_hostile(faction, "العصابة تهاجمك دفاعاً عن صاحبها!")
+		make_hostile(faction, _t("The gang attacks to defend its own!", "العصابة تهاجمك دفاعاً عن صاحبها!"))
 
 func on_gunshot(pos: Vector3) -> void:
 	var t := territory_at(pos)
 	if not t.is_empty():
-		make_hostile(int(t["faction"]), "أطلقت النار في حي العصابة!")
+		make_hostile(int(t["faction"]), _t("You fired in gang turf!", "أطلقت النار في حي العصابة!"))
 
 ## Mission support: count living members of a faction near a centre.
 func alive_members(faction: int) -> int:
@@ -143,19 +268,51 @@ func _ensure_caps() -> void:
 			if _cap_done.has(id):
 				continue
 			_cap_done[id] = true
-			var cap := MeshInstance3D.new()
-			var bm := BoxMesh.new()
-			bm.size = Vector3(0.36, 0.13, 0.36)
-			cap.mesh = bm
+			# P8-5: domed gang cap + brim (was a floating slab box with
+			# no visibility range, left behind when the body LOD hid).
 			var m := StandardMaterial3D.new()
 			m.albedo_color = colors[faction]
 			m.emission_enabled = true
 			m.emission = colors[faction]
-			m.emission_energy_multiplier = 0.55
+			m.emission_energy_multiplier = 0.35
+			var dome := SphereMesh.new()
+			dome.radius = 0.150
+			dome.height = 0.20
+			dome.radial_segments = 14
+			dome.rings = 7
+			var cap := MeshInstance3D.new()
+			cap.mesh = dome
 			cap.material_override = m
-			cap.position = Vector3(0, 1.88, 0)
+			cap.position = Vector3(0, 1.71, 0)
+			cap.scale = Vector3(1.0, 0.78, 1.05)
 			cap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			cap.visibility_range_end = 90.0
 			(npc as Node3D).add_child(cap)
+			var brim_m := CylinderMesh.new()
+			brim_m.top_radius = 0.13
+			brim_m.bottom_radius = 0.13
+			brim_m.height = 0.018
+			brim_m.radial_segments = 14
+			var brim := MeshInstance3D.new()
+			brim.mesh = brim_m
+			brim.material_override = m
+			brim.position = Vector3(0, 1.68, -0.15)
+			brim.scale = Vector3(1.15, 1.0, 1.5)
+			brim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			brim.visibility_range_end = 90.0
+			(npc as Node3D).add_child(brim)
+			# P8-B1 gang colours on the torso too (front+back vest
+			# panels), so members read as a gang from any angle.
+			for vz in [-0.21, 0.21]:
+				var vest_mesh := BoxMesh.new()
+				vest_mesh.size = Vector3(0.46, 0.62, 0.05)
+				var vest := MeshInstance3D.new()
+				vest.mesh = vest_mesh
+				vest.material_override = m
+				vest.position = Vector3(0, 1.18, vz)
+				vest.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				vest.visibility_range_end = 90.0
+				(npc as Node3D).add_child(vest)
 
 func _process(delta: float) -> void:
 	if _d == null:
@@ -169,22 +326,27 @@ func _process(delta: float) -> void:
 		for terr0 in TERRITORIES:
 			var mk = _markers.get(int(terr0["faction"]))
 			if mk != null:
-				mk.visible = player_pos.distance_to(terr0["centre"]) < 130.0
+				mk.visible = player_pos.distance_to(terr0["centre"]) < 280.0 # P8-B1 seen from afar
 		var t := territory_at(player_pos)
 		for terr in TERRITORIES:
 			var faction := int(terr["faction"])
 			if not t.is_empty() and int(t["faction"]) == faction:
+				if not bool(_entered.get(faction, false)):
+					_entered[faction] = true
+					_d.call("feedback", _t("⚠ %s — gang turf. They are watching you.",
+						"⚠ %s — حي عصابة. هم يراقبونك.") % _t(str(terr.get("name_en", terr["name_ar"])), str(terr["name_ar"])))
 				_linger[faction] = float(_linger.get(faction, 0.0)) + 0.25
 				if bool(_d.call("is_armed")) and float(_linger[faction]) > 1.5:
-					make_hostile(faction, "دخلت حي العصابة مسلحاً!")
+					make_hostile(faction, _t("You entered gang turf armed!", "دخلت حي العصابة مسلحاً!"))
 				elif float(_linger[faction]) > LINGER_SECONDS:
-					make_hostile(faction, "العصابة لا تريدك في حيها!")
+					make_hostile(faction, _t("The gang wants you out of its turf!", "العصابة لا تريدك في حيها!"))
 				elif float(_linger[faction]) > 2.5 and not bool(_warned.get(faction, false)):
 					_warned[faction] = true
-					_d.call("feedback", "أنت في %s — غادر قبل أن يغضبوا" % str(terr["name_ar"]))
+					_d.call("feedback", _t("You are in %s — leave before they turn hostile", "أنت في %s — غادر قبل أن يغضبوا") % _t(str(terr.get("name_en", terr["name_ar"])), str(terr["name_ar"])))
 			else:
 				_linger[faction] = 0.0
 				_warned[faction] = false
+				_entered[faction] = false
 		# Cool-down: hostile gang far from the player stands down.
 		for terr in TERRITORIES:
 			var faction2 := int(terr["faction"])

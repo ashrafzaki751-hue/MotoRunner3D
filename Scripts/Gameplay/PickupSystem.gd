@@ -271,10 +271,11 @@ func _cyl_mesh(r: float, h: float) -> CylinderMesh:
 func _ring_mesh() -> TorusMesh:
 	if not _mesh_cache.has("ring"):
 		var tm := TorusMesh.new()
-		tm.inner_radius = 0.98
-		tm.outer_radius = 1.20
-		tm.rings = 36
-		tm.ring_segments = 8
+		# P8-8: was inner 0.98/outer 1.20 (2.4 m cartoon ring).
+		tm.inner_radius = 0.54
+		tm.outer_radius = 0.67
+		tm.rings = 40
+		tm.ring_segments = 6
 		_mesh_cache["ring"] = tm
 	return _mesh_cache["ring"]
 
@@ -306,35 +307,103 @@ func _item_color(kind: String, wid: int) -> Color:
 		return WEAPON_COLORS[wid]
 	return COLORS.get(kind, Color.WHITE)
 
-## Pulsing emissive ring + layered soft glow discs (Vice City halo).
-## Returns the ring instance so the caller can pulse its scale.
-func _halo_mesh() -> SphereMesh:
-	if not _mesh_cache.has("halo"):
-		var sm := SphereMesh.new()
-		sm.radius = 1.0
-		sm.height = 2.0
-		sm.radial_segments = 20
-		sm.rings = 12
-		_mesh_cache["halo"] = sm
-	return _mesh_cache["halo"]
-
+## P8-4/8: subtle professional presentation — one small ground ring
+## (1.34 m) + two faint ground discs. The old build added two
+## translucent glow SPHERES (r 1.05 + 0.62) around the item, which
+## read as a giant bubble hiding a tiny box (Ashraf photo); removed.
 func _add_ring_glow(parent: Node3D, color: Color) -> MeshInstance3D:
 	# y offsets clear sidewalk slabs (~0.15) so glow is never buried.
-	_part(parent, _disc_mesh(1.50), _glow_mat(color, 0.06, true), Vector3(0, 0.17, 0))
-	_part(parent, _disc_mesh(1.22), _glow_mat(color, 0.10, true), Vector3(0, 0.19, 0))
-	_part(parent, _disc_mesh(0.82), _glow_mat(color, 0.15, true), Vector3(0, 0.21, 0))
-	var ring := _part(parent, _ring_mesh(), _glow_mat(color, 1.0), Vector3(0, 0.24, 0))
-	# Vice-City halo: soft additive glow ball around the floating item.
-	var halo := _part(parent, _halo_mesh(), _glow_mat(color, 0.075, true), Vector3(0, 1.0, 0))
-	halo.scale = Vector3(1.05, 1.05, 1.05)
-	var halo2 := _part(parent, _halo_mesh(), _glow_mat(color, 0.10, true), Vector3(0, 1.0, 0))
-	halo2.scale = Vector3(0.62, 0.62, 0.62)
+	_part(parent, _disc_mesh(0.86), _glow_mat(color, 0.05, true), Vector3(0, 0.17, 0))
+	_part(parent, _disc_mesh(0.60), _glow_mat(color, 0.09, true), Vector3(0, 0.19, 0))
+	var ring := _part(parent, _ring_mesh(), _glow_mat(color, 0.92), Vector3(0, 0.22, 0))
 	return ring
+
+## P8-8: real 5-point star (extruded polygon) for the bribe pickup,
+## replacing two crossed prisms that read as a yellow slab.
+func _star_mesh() -> ArrayMesh:
+	if _mesh_cache.has("star"):
+		return _mesh_cache["star"]
+	var pts: Array[Vector2] = []
+	for i in range(10):
+		var r := 0.34 if i % 2 == 0 else 0.145
+		var a := PI * 0.5 + float(i) * TAU / 10.0
+		pts.append(Vector2(cos(a) * r, sin(a) * r))
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var d := 0.045
+	for i in range(10):
+		var a2 := pts[i]
+		var b2 := pts[(i + 1) % 10]
+		# front fan (centre vertex) + back fan + side quad
+		st.set_normal(Vector3(0, 0, 1))
+		st.add_vertex(Vector3(0, 0, d)); st.add_vertex(Vector3(a2.x, a2.y, d)); st.add_vertex(Vector3(b2.x, b2.y, d))
+		st.set_normal(Vector3(0, 0, -1))
+		st.add_vertex(Vector3(0, 0, -d)); st.add_vertex(Vector3(b2.x, b2.y, -d)); st.add_vertex(Vector3(a2.x, a2.y, -d))
+		var n := Vector3(b2.y - a2.y, a2.x - b2.x, 0).normalized()
+		st.set_normal(n)
+		st.add_vertex(Vector3(a2.x, a2.y, -d)); st.add_vertex(Vector3(b2.x, b2.y, -d)); st.add_vertex(Vector3(b2.x, b2.y, d))
+		st.add_vertex(Vector3(a2.x, a2.y, -d)); st.add_vertex(Vector3(b2.x, b2.y, d)); st.add_vertex(Vector3(a2.x, a2.y, d))
+	var m := st.commit()
+	_mesh_cache["star"] = m
+	return m
+
+## P8-4: real Quaternius weapon GLB (same models/specs WeaponRig
+## uses in hand), scaled to a readable pickup length. Returns null
+## if the GLB is missing so the procedural silhouette is the fallback.
+const _PICKUP_GUNS := {
+	1: ["res://Assets/Weapons/pistol_quaternius.glb", 0.11, Vector3(0.0, -0.013, 0.020), 2.6],
+	2: ["res://Assets/Weapons/smg_quaternius.glb", 0.18, Vector3(0.0, -0.075, -0.016), 1.35],
+	3: ["res://Assets/Weapons/shotgun_quaternius.glb", 0.17, Vector3(0.0, 0.052, 0.020), 1.18],
+	5: ["res://Assets/Weapons/rifle_quaternius.glb", 0.185, Vector3(0.0, -0.068, 0.039), 1.18],
+}
+var _gun_scenes: Dictionary = {}
+func _build_gun_glb(wid: int) -> Node3D:
+	if not _PICKUP_GUNS.has(wid):
+		return null
+	var spec: Array = _PICKUP_GUNS[wid]
+	if not _gun_scenes.has(wid):
+		_gun_scenes[wid] = load(str(spec[0])) if ResourceLoader.exists(str(spec[0])) else null
+	var scene: PackedScene = _gun_scenes[wid]
+	if scene == null:
+		return null
+	var root := Node3D.new()
+	root.name = "Spinner"
+	var holder := Node3D.new()
+	holder.rotation.y = PI * 0.5 # model +X muzzle -> -Z (as WeaponRig)
+	var k := float(spec[1]) * float(spec[3])
+	holder.scale = Vector3.ONE * k
+	holder.position = (spec[2] as Vector3) * float(spec[3])
+	root.add_child(holder)
+	var model := scene.instantiate() as Node3D
+	holder.add_child(model)
+	_polish_gun(model)
+	return root
+
+func _polish_gun(n: Node) -> void:
+	if n is MeshInstance3D:
+		var mi := n as MeshInstance3D
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visibility_range_end = 150.0
+		if mi.mesh != null:
+			for si in range(mi.mesh.get_surface_count()):
+				var m := mi.get_active_material(si)
+				if m is StandardMaterial3D:
+					var dup := (m as StandardMaterial3D).duplicate() as StandardMaterial3D
+					dup.albedo_color = dup.albedo_color.lerp(Color(0.55, 0.57, 0.60), 0.38)
+					dup.roughness = clampf(dup.roughness, 0.35, 0.8)
+					dup.metallic = maxf(dup.metallic, 0.35)
+					mi.set_surface_override_material(si, dup)
+	for c in n.get_children():
+		_polish_gun(c)
 
 ## Recognizable floating silhouette per kind/weapon, oversized like
 ## the reference so it reads at third-person distance. All parts use
 ## cached shared meshes/materials.
 func _build_silhouette(kind: String, wid: int, color: Color) -> Node3D:
+	if kind == "weapon":
+		var gun := _build_gun_glb(wid)
+		if gun != null:
+			return gun
 	var root := Node3D.new()
 	root.name = "Spinner"
 	var dark := _solid_mat(Color(0.18, 0.18, 0.22))
@@ -394,13 +463,14 @@ func _build_silhouette(kind: String, wid: int, color: Color) -> Node3D:
 			var green := _solid_mat(Color(0.35, 0.65, 0.38))
 			_part(root, _box_mesh(Vector3(0.72, 0.30, 0.42)), green, Vector3.ZERO, Vector3(0, 18, 0))
 			_part(root, _box_mesh(Vector3(0.20, 0.34, 0.46)), accent, Vector3.ZERO, Vector3(0, 18, 0))
-		"bribe": # gold star (crossed prisms)
-			var prism := PrismMesh.new()
-			prism.size = Vector3(0.85, 0.85, 0.22)
-			_part(root, prism, accent, Vector3.ZERO)
-			_part(root, prism, accent, Vector3.ZERO, Vector3(0, 0, 90))
+		"bribe": # P8-8 proper gold star, modest size
+			_part(root, _star_mesh(), _solid_mat(Color(0.96, 0.72, 0.16)), Vector3.ZERO)
 		_:
 			_part(root, _box_mesh(Vector3(0.5, 0.5, 0.5)), accent, Vector3.ZERO)
+	# P8-8: procedural kinds were oversized/cartoonish; 0.8x reads
+	# professional next to the smaller ring. Bat keeps full length.
+	if kind != "weapon":
+		root.scale = Vector3.ONE * 0.8
 	return root
 
 func _add_item(kind: String, pos: Vector3, respawn_s: float, wid: int) -> void:
@@ -412,14 +482,15 @@ func _add_item(kind: String, pos: Vector3, respawn_s: float, wid: int) -> void:
 	add_child(node)
 	var ring := _add_ring_glow(node, color)
 	var spinner := _build_silhouette(kind, wid, color)
-	spinner.position.y = 1.0
+	spinner.position.y = 0.95
+	spinner.rotation.x = -0.10
 	node.add_child(spinner)
 	var label_text: String = weapon_name(wid) if kind == "weapon" else _t({"health": "Health +", "armor": "Armor", "bribe": "Bribe ★", "ammo": "Ammo", "cash": "Cash"}.get(kind, kind), str(LABELS.get(kind, kind)))
 	var lbl := Label3D.new()
 	lbl.text = label_text
-	lbl.position = Vector3(0, 2.15, 0)
+	lbl.position = Vector3(0, 1.72, 0)
 	lbl.font_size = 56
-	lbl.pixel_size = 0.0046
+	lbl.pixel_size = 0.0032 # P8-8 was 0.0046 (huge "Bribe" text)
 	lbl.modulate = color
 	lbl.outline_size = 12
 	lbl.outline_modulate = Color(0, 0, 0, 0.85)
@@ -463,8 +534,8 @@ func _decorate_director_pickups() -> void:
 		(node as Node3D).add_child(holder)
 		var ring := _add_ring_glow(holder, color)
 		var spinner := _build_silhouette(kind, wid, color)
-		spinner.position.y = 1.0
-		spinner.scale = Vector3.ONE * 1.45
+		spinner.position.y = 0.95
+		spinner.rotation.x = -0.10
 		holder.add_child(spinner)
 		var core = pk.get("core")
 		if core is MeshInstance3D and is_instance_valid(core):
@@ -748,27 +819,27 @@ func _watch_events(delta: float) -> void:
 		return
 	if active_id != "" and active_id != _prev_active_id:
 		var m := _mission_def(missions, active_id)
-		show_banner("مهمة جديدة: %s" % str(m.get("name_ar", "شغل جديد")),
-			str(m.get("objective_ar", "")), "mission_start", 3.6)
+		show_banner(_t("New Mission: %s", "مهمة جديدة: %s") % _mfield(missions, m, "name"),
+			_mfield(missions, m, "objective"), "mission_start", 3.6)
 	if completed > _prev_completed:
 		var done := _done_ids(missions)
-		var name_ar := ""
+		var done_name := ""
 		for id in done.keys():
 			if not _prev_done_ids.has(id):
-				name_ar = str(_mission_def(missions, str(id)).get("name_ar", ""))
+				done_name = _mfield(missions, _mission_def(missions, str(id)), "name")
 		var gained := cash_now - _prev_cash
-		var sub := "الأجر +%d CR" % gained if gained > 0 else "أحسنت يا بطل!"
-		show_banner("اكتملت المهمة%s" % (": " + name_ar if name_ar != "" else ""),
+		var sub := _t("Pay +%d CR", "الأجر +%d CR") % gained if gained > 0 else _t("Well done!", "أحسنت يا بطل!")
+		show_banner(_t("Mission Complete%s", "اكتملت المهمة%s") % (": " + done_name if done_name != "" else ""),
 			sub, "mission_complete", 3.8)
 		_prev_done_ids = done
 	if failed > _prev_failed:
-		show_banner("فشلت المهمة", "لا تستسلم — حاول مرة أخرى عند صاحب الشغل",
+		show_banner(_t("Mission Failed", "فشلت المهمة"), _t("Don't give up — try again at the job giver", "لا تستسلم — حاول مرة أخرى عند صاحب الشغل"),
 			"mission_fail", 3.2)
 	if found > _prev_found:
 		for threshold in MILESTONE_BONUS.keys():
 			if _prev_found < int(threshold) and found >= int(threshold):
-				show_banner("إنجاز الأهداف: %d هدف!" % int(threshold),
-					"مكافأة إنجاز +%d CR — أكمل جمع الأهداف الذهبية" \
+				show_banner(_t("Objectives Milestone: %d!", "إنجاز الأهداف: %d هدف!") % int(threshold),
+					_t("Milestone bonus +%d CR — keep collecting the gold objectives", "مكافأة إنجاز +%d CR — أكمل جمع الأهداف الذهبية") \
 						% int(MILESTONE_BONUS[threshold]),
 					"milestone", 3.8)
 				_snd_stinger(true)
@@ -781,6 +852,13 @@ func _watch_events(delta: float) -> void:
 func _done_ids(missions: Node) -> Dictionary:
 	var ids = missions.get("_completed_ids")
 	return (ids as Dictionary).duplicate() if ids is Dictionary else {}
+
+## P8-1: localized mission field via MissionSystem._mfield (EN table
+## + Arabic originals); falls back to the *_ar value if unavailable.
+func _mfield(missions: Node, m: Dictionary, key: String) -> String:
+	if missions != null and missions.has_method("_mfield") and not m.is_empty():
+		return str(missions.call("_mfield", m, key))
+	return str(m.get(key + "_ar", ""))
 
 func _mission_def(missions: Node, id: String) -> Dictionary:
 	var defs = missions.get("MISSIONS")
@@ -928,7 +1006,7 @@ func _process(delta: float) -> void:
 		if d < 160.0:
 			var spinner := it["spinner"] as Node3D
 			spinner.rotate_y(delta * 1.7)
-			spinner.position.y = 1.0 \
+			spinner.position.y = 0.95 \
 				+ sin(_time * 2.2 + float(it["phase"])) * 0.12
 			var pulse := 1.0 + sin(_time * 3.4 + float(it["phase"])) * 0.07
 			it["pop"] = minf(float(it["pop"]) + delta * 2.6, 1.0)
@@ -947,7 +1025,7 @@ func _process(delta: float) -> void:
 			continue
 		var dsp := dc["spinner"] as Node3D
 		dsp.rotate_y(delta * 1.7)
-		dsp.position.y = 1.0 + sin(_time * 2.2 + float(dc["phase"])) * 0.12
+		dsp.position.y = 0.95 + sin(_time * 2.2 + float(dc["phase"])) * 0.12
 		var dpulse := 1.0 + sin(_time * 3.4 + float(dc["phase"])) * 0.07
 		(dc["ring"] as MeshInstance3D).scale = Vector3(dpulse, 1.0, dpulse)
 
@@ -999,8 +1077,8 @@ func _update_stunt(delta: float, fp: Vector3) -> void:
 			_stunt_cd = 5.0
 			Engine.time_scale = 0.35
 			_slowmo_t = 0.7
-			show_banner("قفزة بهلوانية! +%d CR" % reward,
-				"زمن الهواء %.1f ثانية" % _air_t, "reward", 3.0)
+			show_banner(_t("Stunt Jump! +%d CR", "قفزة بهلوانية! +%d CR") % reward,
+				_t("Air time %.1f seconds", "زمن الهواء %.1f ثانية") % _air_t, "reward", 3.0)
 			_snd_stinger(true)
 			print("[Pickups] stunt air=", snappedf(_air_t, 0.01),
 				" peak_kmh=", int(_air_peak_speed), " reward=", reward)
@@ -1014,13 +1092,13 @@ func toggle_taxi() -> void:
 		_clear_beacon()
 		if _taxi_lbl:
 			_taxi_lbl.visible = false
-		_feedback("انتهت وردية التاكسي")
+		_feedback(_t("Taxi shift ended", "انتهت وردية التاكسي"))
 		return
 	_taxi_state = 1
 	_taxi_target = _pick_taxi_point(_focus_pos())
 	_taxi_t = 0.0
 	_place_beacon(_taxi_target, Color(1.0, 0.85, 0.2))
-	_feedback("تاكسي: اذهب لالتقاط الراكب")
+	_feedback(_t("Taxi: pick up the passenger", "تاكسي: اذهب لالتقاط الراكب"))
 	print("[Pickups] taxi pickup at ", _taxi_target)
 
 func _pick_taxi_point(from: Vector3) -> Vector3:
@@ -1057,7 +1135,7 @@ func _place_beacon(pos: Vector3, color: Color) -> void:
 	cyl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_taxi_beacon.add_child(cyl)
 	var lbl := Label3D.new()
-	lbl.text = "تاكسي"
+	lbl.text = _t("TAXI", "تاكسي")
 	lbl.position.y = 4.2
 	lbl.font_size = 96
 	lbl.pixel_size = 0.008
@@ -1079,7 +1157,7 @@ func _update_taxi(delta: float, fp: Vector3) -> void:
 	var d := fp.distance_to(_taxi_target)
 	if _taxi_lbl:
 		_taxi_lbl.visible = true
-		_taxi_lbl.text = ("التقط الراكب — %dم" if _taxi_state == 1 else "وصّل الراكب — %dم") % int(d)
+		_taxi_lbl.text = (_t("Pick up the passenger — %d m", "التقط الراكب — %dم") if _taxi_state == 1 else _t("Drop off the passenger — %d m", "وصّل الراكب — %dم")) % int(d)
 	if d > 4.0:
 		return
 	if _taxi_state == 1:
@@ -1088,7 +1166,7 @@ func _update_taxi(delta: float, fp: Vector3) -> void:
 		_taxi_state = 2
 		_taxi_t = 0.0
 		_place_beacon(_taxi_target, Color(0.4, 1.0, 0.5))
-		_feedback("ركب الراكب! وصّله بسرعة")
+		_feedback(_t("Passenger aboard! Drive fast", "ركب الراكب! وصّله بسرعة"))
 		print("[Pickups] taxi dropoff at ", _taxi_target)
 	else:
 		var dist := _taxi_from.distance_to(_taxi_target)
@@ -1097,8 +1175,8 @@ func _update_taxi(delta: float, fp: Vector3) -> void:
 		_add_cash(fare + tip)
 		stats["taxi_fares"] = int(stats["taxi_fares"]) + 1
 		stats["taxi_earned"] = int(stats["taxi_earned"]) + fare + tip
-		show_banner("أجرة التاكسي +%d CR" % (fare + tip),
-			"بقشيش سرعة! الراكب التالي بانتظارك" if tip > 0 else "الراكب التالي بانتظارك",
+		show_banner(_t("Taxi Fare +%d CR", "أجرة التاكسي +%d CR") % (fare + tip),
+			_t("Speed tip! Next passenger is waiting", "بقشيش سرعة! الراكب التالي بانتظارك") if tip > 0 else _t("Next passenger is waiting", "الراكب التالي بانتظارك"),
 			"reward", 3.0)
 		_snd_ui()
 		print("[Pickups] taxi fare=", fare, " tip=", tip, " dist=", int(dist))

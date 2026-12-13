@@ -57,6 +57,18 @@ var _player_vel: Vector3 = Vector3.ZERO
 var _prev_player_pos: Vector3 = Vector3.ZERO
 var _vel_init: bool = false
 
+# P8-1 localization helper (English primary, Arabic toggle).
+var _loc_script: GDScript = null
+var _loc_checked: bool = false
+func _t(en: String, ar: String) -> String:
+	if not _loc_checked:
+		_loc_checked = true
+		if ResourceLoader.exists("res://Scripts/Gameplay/Localization.gd"):
+			_loc_script = load("res://Scripts/Gameplay/Localization.gd")
+	if _loc_script != null:
+		return str(_loc_script.call("t", en, ar))
+	return en
+
 func setup(director: Node3D) -> void:
 	_d = director
 	_factory = FactoryScript.new()
@@ -166,8 +178,8 @@ func damage_car(car_node: Node3D, dmg: float) -> void:
 				if float(c["hp"]) <= 0.0 and not bool(c.get("disabled", false)):
 					c["disabled"] = true
 					c["speed"] = 0.0
-					_d.call("feedback", "عطّلت سيارة شرطة!")
-					_d.call("report_crime", 1, "تدمير سيارة شرطة",
+					_d.call("feedback", _t("Police car disabled!", "عطّلت سيارة شرطة!"))
+					_d.call("report_crime", 1, _t("Destroyed a police car", "تدمير سيارة شرطة"),
 						"destroy_police_car", 6.0)
 				return
 
@@ -178,7 +190,7 @@ func melee_hit_car(origin: Vector3, fwd: Vector3, reach: float, dmg: float) -> b
 		if to_c.length() <= reach + 1.6 and to_c.length() > 0.05 \
 				and fwd.dot(to_c.normalized()) > 0.2:
 			damage_car(node, dmg)
-			_d.call("report_crime", 1, "تحطيم سيارة شرطة", "smash_police_car", 6.0)
+			_d.call("report_crime", 1, _t("Smashed a police car", "تحطيم سيارة شرطة"), "smash_police_car", 6.0)
 			return true
 	return false
 
@@ -232,7 +244,7 @@ func force_roadblock() -> bool:
 		"strip_pos": strip.global_position, "strip_used": false})
 	roadblocks_spawned += 1
 	_roadblock_cd = 42.0
-	_d.call("feedback", "حاجز شرطة أمامك!")
+	_d.call("feedback", _t("Police roadblock ahead!", "حاجز شرطة أمامك!"))
 	_d.call("_log", "roadblock set at %s dir=%s" % [str(centre), str(dir)])
 	return true
 
@@ -258,7 +270,7 @@ func _update_roadblocks(delta: float, player_pos: Vector3) -> void:
 				spike_hits += 1
 				_apply_spike_slow()
 				(b["strip"] as Node3D).scale.y = 0.35 # flattened, spent
-				_d.call("feedback", "مسامير! الإطارات تفرغ — السرعة تنهار")
+				_d.call("feedback", _t("Spike strip! Tyres deflating — speed collapsing", "مسامير! الإطارات تفرغ — السرعة تنهار"))
 				_d.call("_log", "spike strip hit player")
 
 func _apply_spike_slow() -> void:
@@ -285,7 +297,7 @@ func _update_heli(delta: float, stars: int, player_pos: Vector3) -> void:
 		var start := player_pos + Vector3(-40, 30, -40)
 		(_heli["node"] as Node3D).global_position = start
 		heli_active = true
-		_d.call("feedback", "مروحية شرطة فوقك!")
+		_d.call("feedback", _t("Police helicopter overhead!", "مروحية شرطة فوقك!"))
 		_d.call("_log", "police helicopter deployed")
 	elif stars < 5 and not _heli.is_empty():
 		_free_heli()
@@ -591,7 +603,7 @@ func _handle_contact(c: Dictionary, player_pos: Vector3, in_vehicle: bool,
 				var v: Vector3 = hero.get("velocity")
 				hero.set("velocity", v + fwd * 8.0 + Vector3(0, 2.2, 0))
 			_d.call("damage_player", 12.0, "police_ram")
-			_d.call("feedback", "سيارة الشرطة صدمتك!")
+			_d.call("feedback", _t("A police car rammed you!", "سيارة الشرطة صدمتك!"))
 		return
 	if pd >= 2.7 or float(c["speed"]) < 4.0:
 		return
@@ -608,7 +620,7 @@ func _handle_contact(c: Dictionary, player_pos: Vector3, in_vehicle: bool,
 			var v: Vector3 = veh.get("velocity")
 			veh.set("velocity", v * 0.80 + fwd * 4.5)
 		c["speed"] = float(c["speed"]) * 0.72
-		_d.call("feedback", "محاولة إيقاف قسرية من الشرطة!")
+		_d.call("feedback", _t("Police are forcing a stop!", "محاولة إيقاف قسرية من الشرطة!"))
 		_d.call("_log", "PIT hit on player vehicle")
 	else:
 		# Ordinary contact: match speed, push the unit out sideways.
@@ -722,7 +734,7 @@ func _update_bust_and_escape(delta: float, stars: int, player_pos: Vector3) -> v
 	if caught and slow_enough:
 		if not _bust_warned:
 			_bust_warned = true
-			_d.call("feedback", "الشرطة تقبض عليك — تحرك بسرعة!")
+			_d.call("feedback", _t("Police are arresting you — move!", "الشرطة تقبض عليك — تحرك بسرعة!"))
 		bust_progress += delta / 2.2
 		crime.set("_arrest_progress", 0.0) # our meter is authoritative
 		if bust_progress >= 1.0:
@@ -748,9 +760,9 @@ func _update_bust_and_escape(delta: float, stars: int, player_pos: Vector3) -> v
 			crime.set("wanted_level", maxi(0, stars - 1))
 			if stars - 1 <= 0:
 				escapes += 1
-				_d.call("feedback", "هربت من الشرطة! النجوم صفر")
+				_d.call("feedback", _t("You escaped the police! Wanted cleared", "هربت من الشرطة! النجوم صفر"))
 				_d.call("snd_stinger", "escape")
 				_stand_down()
 			else:
-				_d.call("feedback", "النجوم تنخفض... اختبئ أكثر (%d)" % (stars - 1))
+				_d.call("feedback", _t("Wanted level dropping... stay hidden (%d)", "النجوم تنخفض... اختبئ أكثر (%d)") % (stars - 1))
 			_d.call("_log", "escape decay stars %d -> %d" % [stars, stars - 1])

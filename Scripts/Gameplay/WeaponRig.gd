@@ -204,7 +204,14 @@ func _build_weapon_model(wid: int) -> Node3D:
 				holder.add_child(model)
 				_polish_downloaded(model)
 				return root
-	return _build_weapon_model_procedural(wid)
+	var model := _build_weapon_model_procedural(wid)
+	if wid == W_BAT:
+		# P8-9: bat barrel (-Z) rotated up-back in weapon space so the
+		# carry reads shoulder-ready instead of hanging by the leg with
+		# the tip clipping toward the ground (Ashraf photo). Grip stays
+		# at the origin/in the palm; swing overlay is arm-driven.
+		model.rotation.x = 2.0
+	return model
 
 ## Downloaded gun materials are near-black linear albedos; lift them
 ## toward the procedural palette so the guns read in daylight, and
