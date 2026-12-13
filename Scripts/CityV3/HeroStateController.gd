@@ -17,7 +17,7 @@ enum HeroState {
 }
 
 const MAX_DISMOUNT_SPEED_KMH: float = 12.0
-const MOUNT_INTERACT_RADIUS: float = 2.6
+const MOUNT_INTERACT_RADIUS: float = 3.2
 const CAR_INTERACT_RADIUS: float = 4.8
 
 @export var hero_path: NodePath = NodePath("../HeroV3")
@@ -72,6 +72,14 @@ const ENTRY_SIT_DUR := 0.36
 const SCOOTER_SEAT_LOCAL := Vector3(0.0, -0.20, 0.16)
 
 var _hero_in_mount_zone: bool = false
+# Program 9 WS1: spawn vehicles park down the sidewalk, not beside
+# the hero; curb motorcycles are mountable (see _nearest_curb_bike).
+var _scooter_parked: bool = false
+var _curb_cache: Array = []
+var _curb_cache_msec: int = -100000
+var _curb_scan_pos := Vector3(1e9, 0, 1e9)
+const BIKE_PARK_POS := Vector3(564.5, 0.5, -196.0)
+const SCOOTER_PARK_POS := Vector3(564.5, 0.25, -191.5)
 var _f_was_pressed: bool = false
 var _e_was_pressed: bool = false
 
@@ -111,6 +119,13 @@ func _ready() -> void:
 	car_seat_anchor.name = "CarSeatAnchor"
 	add_child(car_seat_anchor)
 
+	# Program 9 WS1 (motorcycle always beside the hero): BikeV2 used
+	# to spawn 3.0 m from the hero, so every start/restart put a bike
+	# at his elbow with a permanent [E] Mount prompt. Park it 20 m
+	# north along the shopfront instead; GameFlowUI captures this
+	# transform as the restart spot, so restarts park it there too.
+	if bike.global_position.distance_to(Vector3(564.0, 0.5, -176.0)) < 2.0:
+		bike.global_position = BIKE_PARK_POS
 	_setup_bike_anchors()
 	_apply_state(HeroState.ON_FOOT)
 
@@ -184,6 +199,12 @@ func _physics_process(delta: float) -> void:
 func _process(_delta: float) -> void:
 	if hero == null or bike == null:
 		return
+	# Scooter is assigned by CoastalTestRoot after _ready at 10 m from
+	# spawn; move it beside the parked bike once, same reason as above.
+	if not _scooter_parked and scooter != null and is_instance_valid(scooter):
+		_scooter_parked = true
+		if scooter.global_position.distance_to(Vector3(560.5, 0.25, -166.0)) < 2.0:
+			scooter.global_position = SCOOTER_PARK_POS
 
 	if state == HeroState.ON_BIKE and seat_anchor:
 		hero.global_transform = seat_anchor.global_transform
@@ -431,12 +452,93 @@ func _begin_presentation(veh: Node3D) -> void:
 	hero.begin_scripted_presentation()
 	hero.set_presentation_model_yaw(_seq_model_yaw)
 
+## Program 9 WS1 (won't mount): the city parks a static motorcycle
+## on many curbs (StaticCurbBike_*) but only the single BikeV2 and
+## the scooter were mountable, so pressing E beside the motorcycle
+## next to the hero did nothing. Curb bikes are now mountable: the
+## rideable bike takes the curb bike's place (curb visual hidden)
+## and the normal mount sequence runs. Selection is nearest-first
+## so E acts on the vehicle the player is actually standing at.
+func _nearest_curb_bike(max_dist: float) -> Node3D:
+	if hero == null:
+		return null
+	var now := Time.get_ticks_msec()
+	# Rescan at most every 2 s and only after moving 15 m, keeping
+	# candidates within 70 m (prompt calls this every frame).
+	if now - _curb_cache_msec > 2000 and hero.global_position.distance_to(_curb_scan_pos) > 15.0:
+		_curb_cache_msec = now
+		_curb_scan_pos = hero.global_position
+		_curb_cache.clear()
+		var stack: Array[Node] = [get_tree().root]
+		while not stack.is_empty():
+			var n: Node = stack.pop_back()
+			for ch in n.get_children():
+				stack.append(ch)
+			if n is Node3D and String(n.name).begins_with("StaticCurbBike") and (n as Node3D).visible \
+					and (n as Node3D).global_position.distance_to(hero.global_position) < 70.0:
+				_curb_cache.append(n)
+	var best: Node3D = null
+	var best_d := max_dist
+	for cb in _curb_cache:
+		if not is_instance_valid(cb) or not (cb as Node3D).visible:
+			continue
+		var d: float = hero.global_position.distance_to((cb as Node3D).global_position)
+		if d < best_d:
+			best_d = d
+			best = cb
+	return best
+
+func try_mount_curb_bike() -> bool:
+	if state != HeroState.ON_FOOT or hero == null or bike == null:
+		return false
+	var cb := _nearest_curb_bike(MOUNT_INTERACT_RADIUS + 0.6)
+	if cb == null:
+		return false
+	# The rideable bike replaces the parked visual in place.
+	bike.global_transform = Transform3D(
+		Basis(Vector3.UP, cb.global_rotation.y), cb.global_position + Vector3(0, 0.5, 0))
+	bike.velocity = Vector3.ZERO
+	bike.current_speed = 0.0
+	cb.visible = false
+	var col := cb.get_node_or_null("CollisionShape3D") as CollisionShape3D
+	if col == null:
+		for ch in cb.get_children():
+			if ch is CollisionShape3D:
+				col = ch
+	if col:
+		col.disabled = true
+	_curb_cache_msec = -100000
+	_begin_mount(bike, false, false)
+	return true
+
 func try_toggle_mount() -> bool:
 	if state == HeroState.ON_FOOT:
+		# Nearest mountable vehicle wins (bike / scooter / curb bike).
+		var best_d := 1e9
+		var best := ""
 		if is_hero_near_bike():
-			return try_mount()
+			best_d = hero.global_position.distance_to(bike.global_position)
+			best = "bike"
 		if is_hero_near_scooter():
-			return try_mount_scooter()
+			var d := hero.global_position.distance_to(scooter.global_position)
+			if d < best_d:
+				best_d = d
+				best = "scooter"
+		var cb := _nearest_curb_bike(MOUNT_INTERACT_RADIUS + 0.6)
+		if cb != null:
+			var d := hero.global_position.distance_to(cb.global_position)
+			if d < best_d:
+				best_d = d
+				best = "curb"
+		# A nearer car door wins over a farther bike (prompt agrees).
+		if best != "" and traffic_mgr and traffic_mgr.has_method("get_nearest_interactable_vehicle"):
+			var near_car: TrafficVehicleV4 = traffic_mgr.get_nearest_interactable_vehicle(hero.global_position, CAR_INTERACT_RADIUS)
+			if near_car != null and hero.global_position.distance_to(near_car.global_position) < best_d - 0.5:
+				return try_begin_car_enter()
+		match best:
+			"bike": return try_mount()
+			"scooter": return try_mount_scooter()
+			"curb": return try_mount_curb_bike()
 		if is_hero_near_boat():
 			return try_enter_boat()
 		return try_begin_car_enter()
@@ -806,13 +908,31 @@ func _step_exit_car_sequence(delta: float) -> void:
 func get_nearest_interact_prompt() -> String:
 	if state in [HeroState.ON_BIKE, HeroState.ON_CAR, HeroState.ON_SCOOTER, HeroState.ON_BOAT, HeroState.MOUNTING, HeroState.ENTERING_CAR, HeroState.EXITING_CAR]:
 		return ""
+	var prompt_d := 1e9
+	var prompt := ""
 	if is_hero_near_bike():
-		return "[E] Mount Bike"
+		prompt_d = hero.global_position.distance_to(bike.global_position)
+		prompt = "[E] Mount Bike"
 	if is_hero_near_scooter():
-		return "[E] Mount Scooter"
+		var d := hero.global_position.distance_to(scooter.global_position)
+		if d < prompt_d:
+			prompt_d = d
+			prompt = "[E] Mount Scooter"
+	var cb := _nearest_curb_bike(MOUNT_INTERACT_RADIUS + 0.6)
+	if cb != null and hero.global_position.distance_to(cb.global_position) < prompt_d:
+		prompt = "[E] Mount Motorcycle"
+	if prompt != "":
+		# A nearer car door still wins over a farther bike.
+		if traffic_mgr and traffic_mgr.has_method("get_nearest_interactable_vehicle"):
+			var near_car: TrafficVehicleV4 = traffic_mgr.get_nearest_interactable_vehicle(hero.global_position, CAR_INTERACT_RADIUS)
+			if near_car != null and hero.global_position.distance_to(near_car.global_position) < prompt_d - 0.5:
+				if near_car.is_occupied_by_npc():
+					return "[E] Hijack %s" % near_car.vehicle_display_name
+				return "[E] Enter %s" % near_car.vehicle_display_name
+		return prompt
 	if is_hero_near_boat():
 		return Localization.t("[E] Board Boat — sail to Port Umbra",
-			"[E] اركب القارب — أبحر إلى ميناء الظلال")
+			"[E]")
 	if traffic_mgr == null:
 		traffic_mgr = get_node_or_null(traffic_path)
 	if traffic_mgr and traffic_mgr.has_method("get_nearest_interactable_vehicle"):
