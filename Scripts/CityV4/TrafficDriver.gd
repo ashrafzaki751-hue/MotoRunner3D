@@ -337,11 +337,27 @@ static func _build_car_driver(variant: int) -> ArrayMesh:
 			Basis(Vector3.RIGHT, 0.18))
 	return g.build()
 
+# P8-10: dedicated saturated rider kit. The old build reused the car
+# palette, so grey shirt + grey pants + white helmet variants read as
+# a grey mannequin (Ashraf photo). Jackets/helmets are now always
+# saturated and mutually distinct; pants are denim/black/khaki only.
+const RIDER_JACKETS: Array[Color] = [
+	Color(0.72, 0.14, 0.12), Color(0.10, 0.30, 0.62), Color(0.08, 0.48, 0.42),
+	Color(0.88, 0.52, 0.10), Color(0.14, 0.14, 0.17), Color(0.42, 0.18, 0.52),
+	Color(0.16, 0.46, 0.20), Color(0.80, 0.72, 0.16),
+]
+const RIDER_PANTS: Array[Color] = [
+	Color(0.15, 0.20, 0.36), Color(0.11, 0.11, 0.13), Color(0.36, 0.30, 0.22),
+]
+const RIDER_HELMETS: Array[Color] = [
+	Color(0.85, 0.16, 0.14), Color(0.12, 0.32, 0.78), Color(0.95, 0.75, 0.12),
+	Color(0.10, 0.10, 0.12), Color(0.92, 0.92, 0.94), Color(0.10, 0.55, 0.50),
+]
 static func _build_bike_rider(variant: int, police: bool) -> ArrayMesh:
 	var p := _palette(variant)
-	var jacket: Color = Color(0.16, 0.34, 0.58) if police else p["shirt"].darkened(0.18)
-	var pants: Color = Color(0.13, 0.15, 0.22) if police else p["pants"]
-	var helmet: Color = HELMETS[0] if police else HELMETS[variant % HELMETS.size()]
+	var jacket: Color = Color(0.13, 0.30, 0.62) if police else RIDER_JACKETS[variant % RIDER_JACKETS.size()]
+	var pants: Color = Color(0.12, 0.14, 0.22) if police else RIDER_PANTS[(variant / 3) % RIDER_PANTS.size()]
+	var helmet: Color = Color(0.92, 0.92, 0.94) if police else RIDER_HELMETS[(variant * 5 + 1) % RIDER_HELMETS.size()]
 	var skin: Color = p["skin"]
 	var g := Geo.new()
 	# pelvis + torso leaning to the bars
@@ -357,6 +373,15 @@ static func _build_bike_rider(variant: int, police: bool) -> ArrayMesh:
 	# visor band
 	g.box(head_c + Vector3(0.0, 0.03, -0.105), Vector3(0.20, 0.055, 0.045), Color(0.06, 0.07, 0.10),
 		Basis(Vector3.RIGHT, 0.15))
+	# P8-10 helmet centre stripe + jacket back reflective band/zipper
+	# (the rider is mostly seen from behind in traffic).
+	var stripe_col := Color(0.95, 0.95, 0.97) if helmet != Color(0.92, 0.92, 0.94) else Color(0.80, 0.14, 0.12)
+	g.box(head_c + Vector3(0.0, 0.145, 0.01), Vector3(0.055, 0.035, 0.24), stripe_col,
+		Basis(Vector3.RIGHT, 0.22))
+	g.box(Vector3(0.0, 0.34, 0.045), Vector3(0.40, 0.055, 0.03), Color(0.88, 0.90, 0.92),
+		Basis(Vector3.RIGHT, -0.42))
+	g.box(Vector3(0.0, 0.30, 0.075), Vector3(0.035, 0.34, 0.025), jacket.darkened(0.45),
+		Basis(Vector3.RIGHT, -0.42))
 	# arms to the grips
 	for sx in [-1.0, 1.0]:
 		var shoulder := Vector3(sx * 0.23, 0.48, -0.14)

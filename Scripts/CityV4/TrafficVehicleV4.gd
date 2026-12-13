@@ -678,6 +678,9 @@ func evaluate_ai_slice(grid: CityGridData, signals: TrafficLightController, peds
 
 	var must_stop := false
 	var speed_cap := cruise_speed
+	# P8-B2: highway/bridge cruise (open road, no junctions).
+	if has_meta("exp_route"):
+		speed_cap = clampf(cruise_speed * 1.55, 18.0, 24.0)
 	var cell := grid.get_cell(current_cell.x, current_cell.y)
 	var fwd := -global_transform.basis.z
 	fwd.y = 0.0

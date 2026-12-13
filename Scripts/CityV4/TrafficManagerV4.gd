@@ -45,6 +45,9 @@ const VehicleV4Script := preload("res://Scripts/CityV4/TrafficVehicleV4.gd")
 const TrafficLightV4Script := preload("res://Scripts/CityV4/TrafficLightControllerV4.gd")
 const SignalVisualSyncScript := preload("res://Scripts/CityV4/TrafficSignalVisualSyncV4.gd")
 const FleetRegistry := preload("res://Scripts/CityV2/VehicleFleetRegistry.gd")
+# P8-B2: expansion excursions (Harbor Bridge / Desert Highway).
+const ExpansionData := preload("res://Scripts/CityV2/WorldExpansionData.gd")
+var _exp_route_cache: Dictionary = {}
 
 var _streamer = null
 var _bike: Node3D = null
@@ -253,7 +256,8 @@ func _physics_process(delta: float) -> void:
 		if _is_protected(v):
 			continue
 		var d := Vector2(v.global_position.x - bpos.x, v.global_position.z - bpos.z).length()
-		if d > RECYCLE_RADIUS or v.waypoints.is_empty():
+		var recycle_r := 270.0 if v.has_meta("exp_route") else RECYCLE_RADIUS
+		if d > recycle_r or v.waypoints.is_empty():
 			_queue_place(v, bpos, false)
 			recycle_count += 1
 			continue
@@ -302,6 +306,26 @@ func advance_vehicle_route(v: CharacterBody3D) -> void:
 	if not is_instance_valid(v) or _grid == null:
 		return
 	if _is_protected(v):
+		return
+	# P8-B2: an expansion excursion just finished — hand back to the
+	# city graph at its return cell and continue normally below.
+	if v.has_meta("exp_route"):
+		var end: Dictionary = ExpansionData.route_end(str(v.get_meta("exp_route")))
+		v.remove_meta("exp_route")
+		v.current_cell = end["cell"]
+		v.travel_dir = int(end["dir"])
+	# P8-B2 intercepts: city traffic reaching the bridge approach
+	# (9,3 heading north) or the desert highway junction (2,17
+	# heading south, where the grid ends) may take the excursion.
+	elif v.current_cell == Vector2i(9, 3) \
+			and v.travel_dir == CityGridData.DIR_N and _rng.randf() < 0.62:
+		_assign_expansion_route(v, "bridge", 0)
+		route_advances += 1
+		return
+	elif v.current_cell == Vector2i(2, 17) \
+			and v.travel_dir == CityGridData.DIR_S:
+		_assign_expansion_route(v, "desert", 0)
+		route_advances += 1
 		return
 	route_advances += 1
 	var nxt_cell := _step_cell(v.current_cell, v.travel_dir)
@@ -420,6 +444,8 @@ func _place_vehicle_near(v: CharacterBody3D, ref_pos: Vector3) -> void:
 	# protected vehicle, regardless of which caller asks.
 	if _is_protected(v):
 		return
+	if v.has_meta("exp_route"):
+		v.remove_meta("exp_route") # P8-B2: placement resets excursion
 	if v.has_method("clear_route"):
 		v.clear_route()
 	else:
@@ -427,6 +453,10 @@ func _place_vehicle_near(v: CharacterBody3D, ref_pos: Vector3) -> void:
 		v.wp_index = 0
 		v.current_speed = 0.0
 
+	# P8-B2: focus in expansion territory -> place on the bridge /
+	# desert route near the focus so traffic flows there too.
+	if ExpansionData.in_expansion(ref_pos) and _place_on_expansion(v, ref_pos):
+		return
 	var candidates: Array[CityGridData.CellData] = []
 	var center_cell := _grid.world_to_cell(ref_pos)
 	for dx in range(-2, 3):
@@ -697,3 +727,67 @@ func get_active_count() -> int:
 
 func get_signal_controller() -> TrafficLightControllerV4:
 	return _signals
+
+
+# ------------------------------------------------ P8-B2 expansion traffic
+func _expansion_route(route_id: String) -> Array:
+	if not _exp_route_cache.has(route_id):
+		var pts: Array = ExpansionData.bridge_route() if route_id == "bridge" \
+			else ExpansionData.desert_route()
+		var cum: Array[float] = [0.0]
+		for i in range(1, pts.size()):
+			cum.append(cum[i - 1] + (pts[i] as Vector3).distance_to(pts[i - 1]))
+		_exp_route_cache[route_id] = {"pts": pts, "cum": cum,
+			"total": cum[cum.size() - 1]}
+	return [_exp_route_cache[route_id]["pts"], _exp_route_cache[route_id]["cum"],
+		_exp_route_cache[route_id]["total"]]
+
+## Assign the excursion from waypoint index `from_idx` (0 = city end).
+func _assign_expansion_route(v: CharacterBody3D, route_id: String,
+		from_idx: int, spawn_pos := Vector3.INF) -> void:
+	var route := _expansion_route(route_id)
+	var pts: Array = route[0]
+	var wps: Array[Vector3] = []
+	if spawn_pos != Vector3.INF:
+		wps.append(spawn_pos)
+	for i in range(from_idx, pts.size()):
+		if spawn_pos != Vector3.INF and (pts[i] as Vector3).distance_to(spawn_pos) < 6.0:
+			continue
+		wps.append(pts[i])
+	if wps.size() < 2:
+		return
+	var end: Dictionary = ExpansionData.route_end(route_id)
+	v.set_meta("exp_route", route_id)
+	v.assign_route(end["report_cell"], CityGridData.DIR_S,
+		CityGridData.DIR_N if route_id == "bridge" else CityGridData.DIR_S,
+		wps)
+
+## Place a recycled vehicle on the expansion route 70-185 m from the
+## focus (same spawn discipline as city placement). False = fall
+## through to normal city placement.
+func _place_on_expansion(v: CharacterBody3D, ref_pos: Vector3) -> bool:
+	var route_id := "bridge" if ref_pos.z < -680.0 else "desert"
+	var route := _expansion_route(route_id)
+	var pts: Array = route[0]
+	var cum: Array = route[1]
+	var total: float = route[2]
+	for _attempt in range(16):
+		# Sample by arc length, keep the spawn in the focus annulus.
+		var s := _rng.randf() * total * 0.92
+		var idx := 0
+		while idx < cum.size() - 2 and float(cum[idx + 1]) < s:
+			idx += 1
+		var seg_len := maxf(float(cum[idx + 1]) - float(cum[idx]), 0.01)
+		var t := clampf((s - float(cum[idx])) / seg_len, 0.0, 1.0)
+		var pos: Vector3 = (pts[idx] as Vector3).lerp(pts[idx + 1], t)
+		var d := Vector2(pos.x - ref_pos.x, pos.z - ref_pos.z).length()
+		if d < 70.0 or d > 185.0:
+			continue
+		if _is_spawn_occupied(pos, v):
+			continue
+		var ahead: Vector3 = pts[mini(idx + 2, pts.size() - 1)]
+		if _is_heading_into_player([pos, ahead]):
+			continue
+		_assign_expansion_route(v, route_id, idx + 1, pos)
+		return v.has_meta("exp_route")
+	return false
