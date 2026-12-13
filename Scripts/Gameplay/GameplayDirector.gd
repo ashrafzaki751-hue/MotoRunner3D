@@ -154,6 +154,18 @@ var _prompt_lbl: Label = null
 var _shop_panel: PanelContainer = null
 var _crosshair: Control = null
 var _hitmarker: Label = null
+# P12 WS3 death-clarity: enemy HP bars + prominent player health.
+var _hp_bars: Dictionary = {} # instance id -> bar slot
+var _hp_bar_pool: Array = []
+var _health_fg: ColorRect = null
+var _health_bg: ColorRect = null
+var _health_lbl: Label = null
+var _low_hp_lbl: Label = null
+var _edge_rects: Array = []
+var _low_hp_active: bool = false
+var _heartbeat_t: float = 0.0
+var _hp_flash_t: float = 0.0
+var assist_hits: int = 0 # telemetry: shots snapped by aim assist
 var _damage_rect: ColorRect = null
 var _overlay_lbl: Label = null
 var _overlay_sub: Label = null
@@ -575,16 +587,24 @@ func _shoot(wid: int) -> bool:
 	rig.call("play_muzzle_flash", {W_PISTOL: 0.9, W_SMG: 0.8, W_SHOTGUN: 1.45, W_RIFLE: 1.15}.get(wid, 1.0))
 	snd_gunshot(wid)
 	# Per-weapon recoil: camera kick + arm kick + spread bloom.
-	var kick: float = {W_PISTOL: 0.010, W_SMG: 0.006, W_SHOTGUN: 0.026, W_RIFLE: 0.013}.get(wid, 0.008)
+	var kick: float = {W_PISTOL: 0.007, W_SMG: 0.0035, W_SHOTGUN: 0.022, W_RIFLE: 0.009}.get(wid, 0.006)
 	if "_cam_pitch" in hero:
 		hero.set("_cam_pitch", float(hero.get("_cam_pitch")) + kick)
 	rig.call("add_recoil", kick * 38.0)
-	_bloom = minf(_bloom + (0.010 if wid == W_SMG else (0.004 if wid == W_RIFLE else 0.006)), 0.045)
+	# P12 WS3 ROOT-CAUSE FIX (aimed shots missing people): the old
+	# spread was a random CUBE vector (magnitude up to sqrt(3)x) with
+	# bloom added BEFORE the shot and capped at 0.045 rad — after a
+	# few shots a centred pistol round landed ~0.6-1.0 m off the
+	# crosshair at 15 m, wider than a person. Now: disc spread,
+	# bloom applied to the NEXT shot, tiny aimed cone, modest hip
+	# cone (touch FIRE without AIM still hits what you face).
 	var pellets := 7 if wid == W_SHOTGUN else 1
-	var base_spread: float = {W_PISTOL: 0.0035, W_SMG: 0.011, W_SHOTGUN: 0.052, W_RIFLE: 0.0045}.get(wid, 0.006)
+	var base_spread: float = {W_PISTOL: 0.0012, W_SMG: 0.0042, W_SHOTGUN: 0.034, W_RIFLE: 0.0016}.get(wid, 0.002)
 	if not _aiming:
-		base_spread *= 2.1 # hip fire is genuinely inaccurate
+		base_spread *= 1.5 if wid == W_SHOTGUN else 2.4
 	var spread := base_spread + _bloom
+	_bloom = minf(_bloom + {W_SMG: 0.0016, W_RIFLE: 0.0008, W_SHOTGUN: 0.004}.get(wid, 0.0012),
+		0.0075 if _aiming else 0.014)
 	var max_range := float(w["range"]) * 1.6
 	# Crosshair point: where the camera ray lands (or max range).
 	var cam_o := camera_pos()
@@ -593,12 +613,24 @@ func _shoot(wid: int) -> bool:
 	var aim_point: Vector3 = cross["pos"]
 	var muzzle: Vector3 = rig.call("muzzle_world")
 	var speed: float = {W_PISTOL: 95.0, W_SMG: 100.0, W_SHOTGUN: 78.0, W_RIFLE: 140.0}.get(wid, 90.0)
+	# Touch aim assist: if the crosshair is roughly on a person
+	# (generous cone, occlusion-checked), converge on their chest
+	# or head with movement lead — a thumb cannot pixel-aim.
+	if wid != W_SHOTGUN:
+		var assist := _aim_assist(cam_o, cam_d, max_range, speed, muzzle)
+		if not assist.is_empty():
+			aim_point = assist["point"]
+			assist_hits += 1
 	var dmg := 11.0 if wid == W_SHOTGUN else float(w["dmg"])
 	for i in range(pellets):
 		var dir := (aim_point - muzzle).normalized()
 		if spread > 0.0:
-			dir = (dir + Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1),
-				_rng.randf_range(-1, 1)) * spread).normalized()
+			var right := dir.cross(Vector3.UP)
+			right = right.normalized() if right.length_squared() > 0.001 else Vector3.RIGHT
+			var upv := right.cross(dir).normalized()
+			var ang := _rng.randf() * TAU
+			var rad := spread * sqrt(_rng.randf())
+			dir = (dir + (right * cos(ang) + upv * sin(ang)) * rad).normalized()
 		rig.call("spawn_projectile", muzzle, dir, speed, dmg, wid, max_range)
 	# Ejected casing (shotgun ejects a shell too).
 	var mr = hero.get("model_root")
@@ -640,21 +672,22 @@ func _projectile_segment(a: Vector3, b: Vector3, proj: Dictionary) -> bool:
 	var headshot := false
 	var kind := str(hit["kind"])
 	if kind in ["ped", "npc"] and hit["target"] != null:
-		headshot = pos.y > (hit["target"] as Node3D).global_position.y + 1.42
+		headshot = pos.y > (hit["target"] as Node3D).global_position.y + 1.34
 		if headshot:
 			dmg *= 2.0
 			headshots += 1
 	projectile_hits += 1
-	_show_hitmarker()
 	if kind in ["ped", "npc"]:
 		show_damage_number(pos + Vector3(0, 0.25, 0), dmg, headshot)
+	else:
+		_show_hitmarker(false, false) # small white tick: wall/vehicle
 	match kind:
 		"ped":
 			rig.call("spawn_impact", pos, hit["normal"], "flesh")
-			damage_ped(hit["target"], dmg, dir, "gun", headshot)
+			damage_ped(hit["target"], dmg, dir, "gun", headshot, 0.0, pos)
 		"npc":
 			rig.call("spawn_impact", pos, hit["normal"], "flesh")
-			damage_faction_npc(hit["target"], dmg, "gun", dir)
+			damage_faction_npc(hit["target"], dmg, "gun", dir, 0.0, pos)
 		"police_car":
 			rig.call("spawn_impact", pos, hit["normal"], "spark")
 			police.call("damage_car", hit["target"], dmg)
@@ -666,6 +699,103 @@ func _projectile_segment(a: Vector3, b: Vector3, proj: Dictionary) -> bool:
 			rig.call("spawn_impact", pos, hit["normal"], "dust")
 	_log("proj hit kind=%s dist=%.1f dmg=%.1f head=%s" % [kind, travelled, dmg, str(headshot)])
 	return true
+
+## P12 WS3 touch aim assist: nearest person whose chest/head is
+## within a generous cone of the camera ray, with movement lead.
+## Occlusion-checked against world geometry so cover still works.
+func _aim_assist(cam_o: Vector3, cam_d: Vector3, max_range: float,
+		speed: float, muzzle: Vector3) -> Dictionary:
+	var best := {}
+	var best_score := 1.0
+	var candidates: Array = []
+	for ped in active_peds():
+		if int(_ped_entry(ped).get("mood", 0)) == 3:
+			continue
+		var vel := Vector3.ZERO
+		var pst := int(ped.get("state"))
+		if pst in [1, 5]:
+			vel = (ped.get("move_dir") as Vector3) \
+				* float(ped.get("walk_speed")) * (1.55 if pst == 5 else 1.0)
+		candidates.append([ped, vel])
+	if crime != null:
+		for npc in crime.get("_npcs"):
+			if not is_instance_valid(npc) or int(npc.get("ai_state")) == 3:
+				continue
+			var nvel := Vector3.ZERO
+			if int(npc.get("ai_state")) == 2:
+				var to_p := player_pos() - (npc as Node3D).global_position
+				to_p.y = 0.0
+				if to_p.length() > 0.1:
+					nvel = to_p.normalized() * float(npc.get("speed"))
+			candidates.append([npc, nvel])
+	for cand in candidates:
+		var node := cand[0] as Node3D
+		for h in [1.15, 1.62]:
+			var point := node.global_position + Vector3(0, h, 0)
+			var to_t := point - cam_o
+			var t := to_t.dot(cam_d)
+			if t < 2.5 or t > max_range:
+				continue
+			var perp: float
+			var thresh: float
+			if _aiming:
+				perp = (to_t - cam_d * t).length()
+				thresh = clampf(0.40 + t * 0.022, 0.48, 1.10)
+			else:
+				# Hip/touch: HORIZONTAL cone. Measured root cause of
+				# "bullets don't hit people I aim at": at default
+				# camera pitch the ray hits the ground ~7 m short of
+				# a person 15 m away the player is clearly facing
+				# (0/6 in harness). Facing = horizontal alignment;
+				# pitch is camera framing, not aim, without AIM held.
+				if cam_d.angle_to(to_t.normalized()) > 0.42:
+					continue
+				var fh := Vector3(cam_d.x, 0, cam_d.z).normalized()
+				var th := Vector3(to_t.x, 0, to_t.z)
+				var t_h := th.dot(fh)
+				if t_h < 2.5:
+					continue
+				perp = (th - fh * t_h).length()
+				thresh = clampf(0.45 + t_h * 0.030, 0.55, 1.35)
+			var score := perp / thresh
+			if score < best_score:
+				best_score = score
+				var lead: Vector3 = (cand[1] as Vector3) \
+					* (muzzle.distance_to(point) / maxf(speed, 1.0)) * 0.9
+				best = {"point": point + lead, "target": node, "t": t}
+	if best.is_empty():
+		return {}
+	# Cover check: world geometry between camera and target blocks.
+	var space := hero.get_world_3d().direct_space_state
+	var q := PhysicsRayQueryParameters3D.create(cam_o,
+		best["point"] as Vector3, 1 | 2)
+	q.exclude = [hero.get_rid()]
+	var res := space.intersect_ray(q)
+	if not res.is_empty() and cam_o.distance_to(res["position"]) \
+			< float(best["t"]) - 0.7:
+		return {}
+	return best
+
+## P12 WS3: people hit volume as a sphere chain (legs/hips/chest/
+## head). The old single sphere (centre 0.95, r 0.50) made heads
+## and legs invulnerable — aiming at a head guaranteed a miss.
+const PEOPLE_SPHERES := [[0.42, 0.44], [0.92, 0.48], [1.38, 0.44], [1.64, 0.30]]
+func _ray_people(origin: Vector3, dir: Vector3, base: Vector3) -> float:
+	var best_t := -1.0
+	var head_t := -1.0
+	for i in range(PEOPLE_SPHERES.size()):
+		var s: Array = PEOPLE_SPHERES[i]
+		var t := _ray_sphere(origin, dir,
+			base + Vector3(0, float(s[0]), 0), float(s[1]))
+		if t > 0.0 and (best_t < 0.0 or t < best_t):
+			best_t = t
+		if i == PEOPLE_SPHERES.size() - 1:
+			head_t = t
+	# A round through the head sphere counts as a head hit even
+	# though the overlapping chest sphere's surface is met first.
+	if head_t > 0.0 and (best_t < 0.0 or head_t < best_t + 0.45):
+		return head_t
+	return best_t
 
 ## Hitscan against physics (walls 1 | vehicles 2 | NPC hitboxes 8) plus
 ## manual sphere tests for realistic peds and police cars (no colliders).
@@ -690,16 +820,25 @@ func _hitscan(origin: Vector3, dir: Vector3, max_range: float) -> Dictionary:
 		elif collider != null and collider is CharacterBody3D:
 			best["kind"] = "vehicle"
 			best["target"] = collider
-	# Realistic peds: capsule approximated as a vertical segment sphere.
+	# Realistic peds + faction NPCs: sphere-chain body volume
+	# (manual test also covers NPCs, so gang/police are exactly as
+	# hittable as peds regardless of physics hitbox size).
 	for ped in active_peds():
 		var st := _ped_entry(ped)
 		if int(st.get("mood", 0)) == 3:
 			continue
-		var centre: Vector3 = (ped as Node3D).global_position + Vector3(0, 0.95, 0)
-		var t := _ray_sphere(origin, dir, centre, 0.50)
+		var t := _ray_people(origin, dir, (ped as Node3D).global_position)
 		if t > 0.0 and t < best_t:
 			best_t = t
 			best = {"hit": true, "pos": origin + dir * t, "normal": -dir, "kind": "ped", "target": ped}
+	if crime != null:
+		for npc in crime.get("_npcs"):
+			if not is_instance_valid(npc) or int(npc.get("ai_state")) == 3:
+				continue
+			var t3 := _ray_people(origin, dir, (npc as Node3D).global_position)
+			if t3 > 0.0 and t3 < best_t:
+				best_t = t3
+				best = {"hit": true, "pos": origin + dir * t3, "normal": -dir, "kind": "npc", "target": npc}
 	# Police cars.
 	if police:
 		for car in police.call("active_cars"):
@@ -781,12 +920,21 @@ func _face_node(node: Node3D, target: Vector3) -> void:
 ## legs and windmilling arms while friction eats the velocity, reels
 ## (head/torso snap), and only THEN decides to flee or fight. KO is
 ## an animated ragdoll-lite fall with a landing thud, not a snap.
-func damage_ped(ped, dmg: float, dir: Vector3, source: String, heavy: bool, kb_power: float = 0.0) -> void:
+func damage_ped(ped, dmg: float, dir: Vector3, source: String, heavy: bool, kb_power: float = 0.0, hit_pos: Vector3 = Vector3.ZERO) -> void:
 	var st := _ped_entry(ped)
 	if int(st["mood"]) == 3:
 		return
 	st["hp"] = float(st["hp"]) - dmg
 	st["flinch"] = 1.0
+	# P12 WS3: blood splatter + enemy HP bar + red hit marker on
+	# every flesh hit (gun exact point, melee chest approximation).
+	if source in ["gun", "melee"] and rig != null:
+		var bp := hit_pos if hit_pos != Vector3.ZERO \
+			else (ped as Node3D).global_position + Vector3(0, 1.15, 0)
+		rig.call("spawn_blood", bp, dir, ped,
+			(ped as Node3D).global_position.y, heavy)
+	show_enemy_hp_bar(ped, float(st["hp"]), 70.0)
+	_show_hitmarker(true, heavy or float(st["hp"]) <= 0.0)
 	var node := ped as Node3D
 	var kb := dir
 	kb.y = 0.0
@@ -1145,12 +1293,19 @@ func _restore_ped(ped, st: Dictionary) -> void:
 
 # ------------------------------------------------------- faction NPC hits
 ## Returns true if the NPC was knocked out by this hit.
-func damage_faction_npc(npc, dmg: float, source: String, dir: Vector3 = Vector3.ZERO, kb_power: float = 0.0) -> bool:
+func damage_faction_npc(npc, dmg: float, source: String, dir: Vector3 = Vector3.ZERO, kb_power: float = 0.0, hit_pos: Vector3 = Vector3.ZERO) -> bool:
 	if npc == null or not is_instance_valid(npc):
 		return false
 	var faction := int(npc.get("faction"))
 	var was_ko := int(npc.get("ai_state")) == 3
+	if source in ["gun", "melee"] and rig != null and not was_ko:
+		var bp := hit_pos if hit_pos != Vector3.ZERO \
+			else (npc as Node3D).global_position + Vector3(0, 1.15, 0)
+		rig.call("spawn_blood", bp, dir, npc,
+			(npc as Node3D).global_position.y, dmg >= 40.0)
 	crime.call("_damage_npc", npc, dmg)
+	show_enemy_hp_bar(npc, float(npc.get("hp")),
+		maxf(float(npc.get("max_hp")), 1.0))
 	# Program 5 item 3: knockback impulse + stagger that interrupts
 	# their swing (MeleeSystem foe brain); KO fall is animated here
 	# instead of the crime system's instant snap-flat.
@@ -1171,7 +1326,7 @@ func damage_faction_npc(npc, dmg: float, source: String, dir: Vector3 = Vector3.
 		var hm = npc.get("head_mesh")
 		if hm != null and is_instance_valid(hm):
 			(hm as Node3D).position = Vector3(0.0, 1.72, 0.0)
-	_show_hitmarker()
+	_show_hitmarker(true, ko)
 	if faction == 3: # police
 		report_crime(2 if ko else 1, _t("Assaulted the police", ""), "hit_police", 4.0)
 	elif faction == 0: # civilian faction NPC (hijack victim etc.)
@@ -1195,6 +1350,11 @@ func damage_player(amount: float, source: String) -> void:
 	crime.set("player_hp", maxf(float(crime.get("player_hp")) - dmg, 0.0))
 	_last_damage_msec = Time.get_ticks_msec()
 	_damage_flash_a = clampf(0.18 + dmg / 60.0, 0.18, 0.55)
+	_hp_flash_t = 0.35
+	if dmg >= 3.0 and rig != null and is_instance_valid(hero):
+		rig.call("spawn_blood",
+			player_pos() + Vector3(0, 1.15, 0), -hero_forward(), hero,
+			player_pos().y, dmg >= 12.0)
 	if float(crime.get("player_hp")) <= 0.0:
 		crime.call("_handle_player_knockout") # teleports + resets + signal
 	_log("player damaged %.0f from %s hp=%.0f" % [dmg, source, float(crime.get("player_hp"))])
@@ -1475,7 +1635,7 @@ func _build_shop() -> void:
 func _build_pickups() -> void:
 	_add_pickup("weapon", W_BAT, Vector3(568.0, 0, -116.0), _t("Bat", ""), Color(0.95, 0.75, 0.35))
 	_add_pickup("ammo", 0, Vector3(566.0, 0, -150.0), _t("Ammo", ""), Color(0.45, 0.85, 0.45))
-	_add_pickup("health", 0, Vector3(566.0, 0, -166.0), _t("Health", ""), Color(0.95, 0.40, 0.40))
+	_add_pickup("health", 0, Vector3(566.0, 0, -166.0), _t("Heart +60", ""), Color(0.95, 0.16, 0.22))
 	_add_pickup("weapon", W_SMG, Vector3(369.0, 0, -18.0), _t("Compact SMG", "SMG"), Color(0.95, 0.35, 0.35))
 	_add_pickup("weapon", W_SHOTGUN, Vector3(847.0, 0, -313.0), _t("Shotgun", "Shotgun"), Color(0.35, 0.85, 0.80))
 	_add_pickup("armor_cash", 0, Vector3(461.0, 0, -60.0), _t("Cash", ""), Color(0.75, 0.45, 1.0))
@@ -1529,7 +1689,7 @@ func _collect_pickup(pk: Dictionary) -> void:
 			feedback(_t("Ammo for all weapons", ""))
 		"health":
 			heal_player(60.0)
-			feedback(_t("Health restored (+60)", ""))
+			feedback(_t("Heart +60 health", ""))
 		"armor_cash":
 			add_cash(120, _t("Cash bag", ""))
 	pickups_taken += 1
@@ -1726,6 +1886,7 @@ func _build_hud(hud: Node) -> void:
 	_damage_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_damage_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(_damage_rect)
+	_build_health_overlay()
 	_overlay_lbl = _hud_label(_hud_root, "", 48, Color.WHITE)
 	_overlay_lbl.anchor_left = 0.5
 	_overlay_lbl.anchor_right = 0.5
@@ -1793,10 +1954,197 @@ func _update_damage_numbers(delta: float) -> void:
 			if float(slot["t"]) <= 0.0:
 				lbl.visible = false
 
-func _show_hitmarker() -> void:
-	_hitmarker_t = 0.16
+## Red X = flesh hit (bigger on headshot/KO), small white = world.
+func _show_hitmarker(flesh: bool = true, strong: bool = false) -> void:
+	_hitmarker_t = 0.30 if strong else (0.24 if flesh else 0.14)
 	if _hitmarker:
 		_hitmarker.visible = true
+		_hitmarker.add_theme_color_override("font_color",
+			Color(1.0, 0.22, 0.18) if flesh else Color(1, 1, 1, 0.85))
+		_hitmarker.add_theme_font_size_override("font_size",
+			32 if strong else (24 if flesh else 16))
+
+## P12 WS3 prominent player health: big bar bottom-left with heart
+## + number, low-health red edge pulse + flashing warning. Separate
+## overlay in the director HUD (ProfessionalHUD untouched).
+func _build_health_overlay() -> void:
+	for i in range(4):
+		var e := ColorRect.new()
+		e.color = Color(0.85, 0.06, 0.05, 0.0)
+		e.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		match i:
+			0: e.set_anchors_preset(Control.PRESET_TOP_WIDE); e.offset_bottom = 74
+			1: e.set_anchors_preset(Control.PRESET_BOTTOM_WIDE); e.offset_top = -74
+			2: e.set_anchors_preset(Control.PRESET_LEFT_WIDE); e.offset_right = 74
+			3: e.set_anchors_preset(Control.PRESET_RIGHT_WIDE); e.offset_left = -74
+		_hud_root.add_child(e)
+		_edge_rects.append(e)
+	_health_bg = ColorRect.new()
+	_health_bg.color = Color(0.02, 0.03, 0.05, 0.78)
+	_health_bg.anchor_top = 1.0
+	_health_bg.anchor_bottom = 1.0
+	_health_bg.offset_left = 14
+	_health_bg.offset_right = 258
+	_health_bg.offset_top = -58
+	_health_bg.offset_bottom = -34
+	_health_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(_health_bg)
+	_health_fg = ColorRect.new()
+	_health_fg.color = Color(0.30, 0.90, 0.42)
+	_health_fg.anchor_top = 1.0
+	_health_fg.anchor_bottom = 1.0
+	_health_fg.offset_left = 17
+	_health_fg.offset_right = 255
+	_health_fg.offset_top = -55
+	_health_fg.offset_bottom = -37
+	_health_fg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(_health_fg)
+	_health_lbl = _hud_label(_hud_root, "HEALTH 100", 19,
+		Color(1.0, 0.45, 0.48))
+	_health_lbl.anchor_top = 1.0
+	_health_lbl.anchor_bottom = 1.0
+	_health_lbl.offset_left = 16
+	_health_lbl.offset_right = 280
+	_health_lbl.offset_top = -86
+	_health_lbl.offset_bottom = -60
+	_low_hp_lbl = _hud_label(_hud_root, "LOW HEALTH - FIND A HEART!",
+		26, Color(1.0, 0.25, 0.20))
+	_low_hp_lbl.anchor_left = 0.5
+	_low_hp_lbl.anchor_right = 0.5
+	_low_hp_lbl.offset_left = -300
+	_low_hp_lbl.offset_right = 300
+	_low_hp_lbl.offset_top = 178
+	_low_hp_lbl.offset_bottom = 214
+	_low_hp_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_low_hp_lbl.visible = false
+
+func _update_health_overlay(delta: float) -> void:
+	if _health_fg == null or crime == null:
+		return
+	var hp := float(crime.get("player_hp"))
+	var frac := clampf(hp / maxf(float(crime.get("player_max_hp")), 1.0),
+		0.0, 1.0)
+	_health_fg.offset_right = 17.0 + 238.0 * frac
+	_health_fg.color = Color(0.92, 0.20, 0.16) if frac < 0.30 else \
+		(Color(0.98, 0.72, 0.20) if frac < 0.55 else Color(0.30, 0.90, 0.42))
+	_health_lbl.text = "HEALTH %d" % int(ceil(hp))
+	_hp_flash_t = maxf(0.0, _hp_flash_t - delta)
+	_health_bg.color = Color(0.55, 0.10, 0.08, 0.9) if _hp_flash_t > 0.0 \
+		else Color(0.02, 0.03, 0.05, 0.78)
+	_low_hp_active = frac < 0.35 and hp > 0.0
+	var t := Time.get_ticks_msec() * 0.001
+	if _low_hp_active:
+		var pulse := 0.5 + 0.5 * sin(t * 6.2)
+		var a := (0.16 + 0.30 * pulse) * clampf((0.35 - frac) / 0.35 + 0.45, 0.45, 1.0)
+		for e in _edge_rects:
+			(e as ColorRect).color.a = a
+		_low_hp_lbl.visible = sin(t * 5.0) > -0.35
+		_heartbeat_t -= delta
+		if _heartbeat_t <= 0.0:
+			_heartbeat_t = lerpf(0.55, 1.0, frac / 0.35)
+			if not audio_call(["play_heartbeat", "heartbeat"],
+					{0: [], 1: [0.9]}):
+				# Fallback thump until GameAudio gains a heartbeat
+				# sample (play_heartbeat hook above takes over).
+				audio_call(["play_impact"],
+					{3: ["soft", player_pos(), 0.15]})
+	else:
+		for e in _edge_rects:
+			(e as ColorRect).color.a = 0.0
+		_low_hp_lbl.visible = false
+		_heartbeat_t = 0.0
+
+## P12 WS3 enemy HP bar above the head once damaged: pooled quads,
+## green->amber->red, lingers 4.5 s after the last hit (empty red
+## bar on KO so death reads clearly).
+func show_enemy_hp_bar(target: Node3D, hp: float, max_hp: float) -> void:
+	if target == null or not is_instance_valid(target):
+		return
+	var id := target.get_instance_id()
+	var slot: Dictionary = _hp_bars.get(id, {})
+	if slot.is_empty():
+		slot = _hp_bar_slot()
+		if slot.is_empty():
+			return
+		_hp_bars[id] = slot
+	slot["target"] = target
+	slot["frac"] = clampf(hp / maxf(max_hp, 1.0), 0.0, 1.0)
+	slot["t"] = 4.5 if hp > 0.0 else 2.8
+	slot["pop"] = 1.0
+	(slot["node"] as Node3D).visible = true
+	var frac := float(slot["frac"])
+	(slot["fg"] as MeshInstance3D).scale.x = maxf(frac, 0.001)
+	(slot["mat"] as StandardMaterial3D).albedo_color = \
+		Color(0.92, 0.20, 0.16) if frac < 0.30 else \
+		(Color(0.98, 0.72, 0.20) if frac < 0.55 else Color(0.35, 0.92, 0.42))
+
+func _hp_bar_slot() -> Dictionary:
+	for slot in _hp_bar_pool:
+		if float(slot["t"]) <= 0.0:
+			return slot
+	if _hp_bar_pool.size() >= 16:
+		return {}
+	var node := Node3D.new()
+	node.name = "EnemyHPBar"
+	node.top_level = true
+	node.visible = false
+	add_child(node)
+	var bgmat := StandardMaterial3D.new()
+	bgmat.albedo_color = Color(0.02, 0.02, 0.03, 0.80)
+	bgmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bgmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bgmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	bgmat.no_depth_test = true
+	var bg := MeshInstance3D.new()
+	var bq := QuadMesh.new()
+	bq.size = Vector2(0.96, 0.15)
+	bg.mesh = bq
+	bg.material_override = bgmat
+	bg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.add_child(bg)
+	var fgmat := StandardMaterial3D.new()
+	fgmat.albedo_color = Color(0.35, 0.92, 0.42)
+	fgmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fgmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	fgmat.no_depth_test = true
+	var fg := MeshInstance3D.new()
+	var fq := QuadMesh.new()
+	fq.size = Vector2(0.90, 0.10)
+	fq.center_offset = Vector3(-0.45, 0, 0) # anchored at viewer-left
+	fg.mesh = fq
+	fg.material_override = fgmat
+	fg.position = Vector3(0.45, 0, 0.01)
+	fg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.add_child(fg)
+	var slot := {"node": node, "fg": fg, "mat": fgmat, "t": 0.0,
+		"frac": 1.0, "pop": 0.0, "target": null}
+	_hp_bar_pool.append(slot)
+	return slot
+
+func _update_hp_bars(delta: float) -> void:
+	var cam := camera_pos()
+	var dead: Array = []
+	for id in _hp_bars.keys():
+		var slot: Dictionary = _hp_bars[id]
+		slot["t"] = float(slot["t"]) - delta
+		var tgt = slot["target"]
+		if float(slot["t"]) <= 0.0 or tgt == null \
+				or not is_instance_valid(tgt):
+			(slot["node"] as Node3D).visible = false
+			slot["t"] = 0.0
+			dead.append(id)
+			continue
+		var node := slot["node"] as Node3D
+		var pos := (tgt as Node3D).global_position + Vector3(0, 2.08, 0)
+		node.global_position = pos
+		node.visible = pos.distance_to(cam) < 48.0
+		if node.visible and pos.distance_squared_to(cam) > 0.04:
+			node.look_at(cam, Vector3.UP)
+		slot["pop"] = maxf(0.0, float(slot["pop"]) - delta * 5.0)
+		var s := 1.0 + float(slot["pop"]) * 0.35
+		node.scale = Vector3(s, s, s)
+	for id in dead:
+		_hp_bars.erase(id)
 
 func _show_overlay(title: String, sub: String, color: Color) -> void:
 	_overlay_t = 3.6
@@ -1828,12 +2176,16 @@ func _update_hud(delta: float) -> void:
 	if _controls_hint_t > 0.0:
 		_controls_hint_t -= delta
 		_hint_lbl.visible = _controls_hint_t > 0.0
-	_crosshair.visible = _aiming and current_weapon() not in [W_FIST, W_BAT]
+	# P12 WS3: crosshair whenever a gun is out (touch FIRE has no
+	# separate aim hold) — faint hip, bright while aiming.
+	_crosshair.visible = can_act() and current_weapon() not in [W_FIST, W_BAT]
 	if _crosshair.visible:
-		# Crosshair breathes with recoil bloom (spread feedback).
+		_crosshair.modulate.a = 1.0 if _aiming else 0.55
 		_crosshair.pivot_offset = _crosshair.size * 0.5
-		var cs := 1.0 + _bloom * 26.0
+		var cs := 1.0 + _bloom * 18.0
 		_crosshair.scale = Vector2(cs, cs)
+	_update_health_overlay(delta)
+	_update_hp_bars(delta)
 	if _hud_t > 0.0:
 		return
 	_hud_t = 0.12
@@ -1881,7 +2233,7 @@ func _process(delta: float) -> void:
 	if _aiming:
 		face_direction(camera_forward(), clampf(14.0 * delta, 0.0, 1.0))
 	_aim_hold_t = maxf(0.0, _aim_hold_t - delta)
-	_bloom = maxf(0.0, _bloom - delta * 0.05)
+	_bloom = maxf(0.0, _bloom - delta * 0.10)
 	# Weapon pose state for the rig (carry/aim/fire poses, A2).
 	if rig:
 		var seated := bool(hero.get("is_seated"))

@@ -2,7 +2,9 @@ extends Node3D
 ## Program 3 / Phase B — gangs & territories.
 ## Builds on CrimePoliceWeaponSystem faction NPCs: Eastside (red) and
 ## Harbor (teal) already spawn there; this system adds the third
-## territory (Financial back-streets, purple), territory rings/labels,
+## territory (Financial back-streets, purple), subtle turf
+## dressing/labels (P12-WS2: muted flags + pavement tags, realistic
+## members with outfit tints and a bone-attached cap/bandana),
 ## and the hostility rules the old unconditional 15 m aggro lacked:
 ## a gang turns hostile when provoked (member attacked / gunshot in
 ## territory), when the player lingers inside the territory, or when
@@ -25,9 +27,11 @@ const FACTION_EASTSIDE := 1
 const FACTION_HARBOR := 2
 const FACTION_FINANCIAL := 4
 const TERRITORIES := [
-	{"faction": FACTION_EASTSIDE, "name_ar": "", "name_en": "Red Gang Turf", "centre": Vector3(369, 0, -32), "radius": 30.0, "color": Color(0.90, 0.22, 0.22)},
-	{"faction": FACTION_HARBOR, "name_ar": "", "name_en": "Harbor Gang Turf", "centre": Vector3(847, 0, -331), "radius": 30.0, "color": Color(0.20, 0.85, 0.78)},
-	{"faction": FACTION_FINANCIAL, "name_ar": "", "name_en": "Violet Gang Turf", "centre": Vector3(461, 0, -76), "radius": 30.0, "color": Color(0.72, 0.38, 1.0)},
+	# P12-WS2: muted cloth colours, not neon (Ashraf: gang scene
+	# unprofessional). Still distinct on map/minimap.
+	{"faction": FACTION_EASTSIDE, "name_ar": "", "name_en": "Red Gang Turf", "centre": Vector3(369, 0, -32), "radius": 30.0, "color": Color(0.62, 0.22, 0.20)},
+	{"faction": FACTION_HARBOR, "name_ar": "", "name_en": "Harbor Gang Turf", "centre": Vector3(847, 0, -331), "radius": 30.0, "color": Color(0.18, 0.50, 0.47)},
+	{"faction": FACTION_FINANCIAL, "name_ar": "", "name_en": "Violet Gang Turf", "centre": Vector3(461, 0, -76), "radius": 30.0, "color": Color(0.47, 0.33, 0.63)},
 ]
 const LINGER_SECONDS := 3.5
 const MAX_SHOOTERS := 2
@@ -144,7 +148,7 @@ func territory_states() -> Array:
 		var f := int(t["faction"])
 		var under := not _attack.is_empty() \
 			and int(_attack.get("faction", 0)) == f
-		var col: Color = Color(0.45, 1.0, 0.55) if is_turf_owned(f) \
+		var col: Color = Color(0.42, 0.78, 0.48) if is_turf_owned(f) \
 			else t["color"]
 		if under:
 			var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.010)
@@ -194,7 +198,7 @@ func _paint_owned_marker(faction: int) -> void:
 	var lbl = mk.get_node_or_null("TerritoryLabel")
 	if lbl:
 		lbl.text = "★ YOUR TURF"
-		lbl.modulate = Color(0.45, 1.0, 0.55)
+		lbl.modulate = Color(0.42, 0.78, 0.48)
 	for n in mk.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
 		var m: Material = mi.material_override
@@ -204,9 +208,7 @@ func _paint_owned_marker(faction: int) -> void:
 			var c: Color = dup.albedo_color
 			# Recolour gang-coloured dressing only (skip dark poles).
 			if c.r + c.g + c.b > 0.55:
-				dup.albedo_color = Color(0.30, 0.85, 0.42, c.a)
-				if dup.emission_enabled:
-					dup.emission = Color(0.30, 0.85, 0.42)
+				dup.albedo_color = Color(0.34, 0.60, 0.38, c.a)
 				mi.material_override = dup
 
 func capture_turf(faction: int) -> bool:
@@ -350,14 +352,14 @@ func _spawn_attackers(faction: int) -> void:
 		npc.set("speed", 4.0)
 		var label := Label3D.new()
 		label.text = "⚠ ATTACKER"
-		label.position = Vector3(0, 2.32, 0)
+		label.position = Vector3(0, 2.15, 0)
 		label.font_size = 52
-		label.pixel_size = 0.0058
+		label.pixel_size = 0.0038
 		label.modulate = Color(1.0, 0.35, 0.30)
 		label.outline_size = 10
 		label.outline_modulate = Color(0, 0, 0, 0.85)
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		label.visibility_range_end = 90.0
+		label.visibility_range_end = 35.0
 		(npc as Node3D).add_child(label)
 		list.append(npc)
 	_attack["attackers"] = list
@@ -442,7 +444,7 @@ func _paint_attack_marker(faction: int, on: bool) -> void:
 		lbl.modulate = Color(1.0, 0.30, 0.25)
 	elif is_turf_owned(faction):
 		lbl.text = "★ YOUR TURF"
-		lbl.modulate = Color(0.45, 1.0, 0.55)
+		lbl.modulate = Color(0.42, 0.78, 0.48)
 
 ## Restore gang colours after a loss (the owned paint duplicated
 ## materials per mesh, so rebuilding the marker is the clean undo).
@@ -537,17 +539,16 @@ func _build_attack_beacon() -> void:
 	_attack_beacon = MeshInstance3D.new()
 	_attack_beacon.name = "TurfAttackBeacon"
 	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.8
-	cyl.bottom_radius = 2.2
-	cyl.height = 46.0
-	cyl.radial_segments = 18
+	# P12-WS2: short, faint marker only (was a 46 m emissive beam).
+	# The warning pill + flashing map turf carry the alert.
+	cyl.top_radius = 0.30
+	cyl.bottom_radius = 0.65
+	cyl.height = 9.0
+	cyl.radial_segments = 14
 	var mat := StandardMaterial3D.new()
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(1.0, 0.22, 0.16, 0.25)
-	mat.emission_enabled = true
-	mat.emission = Color(1.0, 0.22, 0.16)
-	mat.emission_energy_multiplier = 2.2
+	mat.albedo_color = Color(0.85, 0.30, 0.24, 0.16)
 	cyl.material = mat
 	_attack_beacon.mesh = cyl
 	_attack_beacon.cast_shadow = \
@@ -628,7 +629,7 @@ func _refresh_attack_pill(player_pos: Vector3) -> void:
 	_attack_pill.visible = true
 	if _attack_beacon != null:
 		_attack_beacon.visible = true
-		_attack_beacon.global_position = centre + Vector3(0, 23, 0)
+		_attack_beacon.global_position = centre + Vector3(0, 4.5, 0)
 		_attack_beacon.rotate_y(0.06)
 
 func _spawn_financial_gang() -> void:
@@ -645,134 +646,106 @@ func _build_territory_marker(t: Dictionary) -> void:
 	_markers[int(t["faction"])] = node
 	add_child(node)
 	var color: Color = t["color"]
-	var ring := MeshInstance3D.new()
-	var tm := TorusMesh.new()
-	tm.inner_radius = float(t["radius"]) - 0.35
-	tm.outer_radius = float(t["radius"])
-	tm.rings = 48
-	tm.ring_segments = 6
-	ring.mesh = tm
-	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(color.r, color.g, color.b, 0.55)
-	m.emission_enabled = true
-	m.emission = color
-	m.emission_energy_multiplier = 1.1
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	ring.material_override = m
-	ring.position.y = 0.12
-	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	node.add_child(ring)
+	# P12-WS2: no neon ground ring, no giant banners. Subtle street
+	# dressing only (small flags + pavement tags, see below) and a
+	# small label readable only when close.
 	var label := Label3D.new()
 	label.name = "TerritoryLabel"
 	label.text = _t("⚠ " + str(t.get("name_en", t["name_ar"])), "⚠ " + str(t["name_ar"]))
-	label.position = Vector3(0, 7.5, 0)
-	label.font_size = 80
-	label.pixel_size = 0.011
-	label.modulate = color
-	label.outline_size = 16
-	label.outline_modulate = Color(0, 0, 0, 0.9)
+	label.position = Vector3(0, 2.6, 0)
+	label.font_size = 56
+	label.pixel_size = 0.0052
+	label.modulate = color.lightened(0.25)
+	label.outline_size = 10
+	label.outline_modulate = Color(0, 0, 0, 0.85)
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.no_depth_test = true
-	label.visibility_range_end = 280.0
+	label.no_depth_test = false
+	label.visibility_range_end = 42.0
 	node.add_child(label)
 	_build_territory_dressing(node, t, color)
 
-## P8-B1: gang turf you can SEE — coloured banners on poles around the
-## perimeter, flags, and graffiti panels with the gang initial near the
-## centre. All visibility-ranged; ~20 small meshes per territory.
+## P12-WS2 subtle turf dressing (replaces P8-B1 neon banners/flags/
+## graffiti slabs): four small cloth flags on short dark poles near
+## the perimeter and flat spray-paint tags on the pavement with the
+## gang initial. Muted colours, no emission, short visibility ranges
+## (~12 small meshes per territory, lighter than before).
 func _build_territory_dressing(node: Node3D, t: Dictionary, color: Color) -> void:
 	var radius := float(t["radius"])
-	var banner_mat := StandardMaterial3D.new()
-	banner_mat.albedo_color = color
-	banner_mat.emission_enabled = true
-	banner_mat.emission = color
-	banner_mat.emission_energy_multiplier = 0.55
-	banner_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	banner_mat.roughness = 0.85
+	var cloth_mat := StandardMaterial3D.new()
+	cloth_mat.albedo_color = color
+	cloth_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	cloth_mat.roughness = 0.95
+	cloth_mat.metallic_specular = 0.15
 	var dark_mat := StandardMaterial3D.new()
-	dark_mat.albedo_color = Color(0.16, 0.16, 0.18)
-	dark_mat.roughness = 0.7
+	dark_mat.albedo_color = Color(0.17, 0.17, 0.19)
+	dark_mat.roughness = 0.75
 	var pole_mesh := CylinderMesh.new()
-	pole_mesh.top_radius = 0.06
-	pole_mesh.bottom_radius = 0.08
-	pole_mesh.height = 5.6
+	pole_mesh.top_radius = 0.03
+	pole_mesh.bottom_radius = 0.045
+	pole_mesh.height = 3.1
 	pole_mesh.radial_segments = 8
-	var banner_mesh := QuadMesh.new()
-	banner_mesh.size = Vector2(1.15, 2.6)
 	var flag_mesh := QuadMesh.new()
-	flag_mesh.size = Vector2(1.7, 1.0)
-	for k in range(8):
-		var ang := TAU * float(k) / 8.0 + 0.2
-		var px := cos(ang) * (radius - 1.5)
-		var pz := sin(ang) * (radius - 1.5)
+	flag_mesh.size = Vector2(0.58, 0.40)
+	for k in range(4):
+		var ang := TAU * float(k) / 4.0 + 0.45
+		var px := cos(ang) * (radius - 3.0)
+		var pz := sin(ang) * (radius - 3.0)
 		var pole := MeshInstance3D.new()
+		pole.name = "TurfFlagPole"
 		pole.mesh = pole_mesh
 		pole.material_override = dark_mat
-		pole.position = Vector3(px, 2.8, pz)
+		pole.position = Vector3(px, 1.55, pz)
 		pole.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		pole.visibility_range_end = 240.0
+		pole.visibility_range_end = 85.0
 		node.add_child(pole)
-		var banner := MeshInstance3D.new()
-		banner.mesh = banner_mesh
-		banner.material_override = banner_mat
-		banner.position = Vector3(px, 3.9, pz)
-		banner.rotation.y = -ang + PI * 0.5
-		banner.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		banner.visibility_range_end = 240.0
-		node.add_child(banner)
-		if k % 2 == 0:
-			var flag := MeshInstance3D.new()
-			flag.mesh = flag_mesh
-			flag.material_override = banner_mat
-			flag.position = Vector3(px + cos(ang) * 0.85, 5.25, pz + sin(ang) * 0.85)
-			flag.rotation.y = -ang
-			flag.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			flag.visibility_range_end = 240.0
-			node.add_child(flag)
-	# Graffiti panels: dark wall slabs with gang-colour spray stripes +
-	# big initial, angled around the centre like tagged barriers.
+		var flag := MeshInstance3D.new()
+		flag.name = "TurfFlag"
+		flag.mesh = flag_mesh
+		flag.material_override = cloth_mat
+		# Hang from the pole top, slight per-flag angle variety.
+		flag.position = Vector3(px + cos(ang + 1.57) * 0.30, 2.82,
+			pz + sin(ang + 1.57) * 0.30)
+		flag.rotation.y = -ang + 0.35 * float(k % 2)
+		flag.rotation.z = 0.05 * float(k - 1)
+		flag.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		flag.visibility_range_end = 85.0
+		node.add_child(flag)
+	# Pavement spray tags: flat faded paint patch + gang initial,
+	# like a tag sprayed on the ground. No freestanding slabs.
 	var initial := str(t.get("name_en", "G")).substr(0, 1)
-	var panel_mesh := BoxMesh.new()
-	panel_mesh.size = Vector3(4.6, 2.3, 0.35)
-	for k in range(3):
-		var ang2 := TAU * float(k) / 3.0 + 0.7
-		var panel := MeshInstance3D.new()
-		panel.mesh = panel_mesh
-		panel.material_override = dark_mat
-		panel.position = Vector3(cos(ang2) * 9.0, 1.15, sin(ang2) * 9.0)
-		panel.rotation.y = -ang2 + PI * 0.5
-		panel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		panel.visibility_range_end = 200.0
-		node.add_child(panel)
-		var spray := MeshInstance3D.new()
-		var sm := QuadMesh.new()
-		sm.size = Vector2(4.2, 1.9)
-		spray.mesh = sm
-		var spray_mat := StandardMaterial3D.new()
-		spray_mat.albedo_color = Color(color.r, color.g, color.b, 0.88)
-		spray_mat.emission_enabled = true
-		spray_mat.emission = color
-		spray_mat.emission_energy_multiplier = 0.7
-		spray_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		spray_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		spray.material_override = spray_mat
-		spray.position = Vector3(0, 0, -0.20)
-		spray.rotation.y = PI
-		spray.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		spray.visibility_range_end = 200.0
-		panel.add_child(spray)
+	var paint_mat := StandardMaterial3D.new()
+	paint_mat.albedo_color = Color(color.r, color.g, color.b, 0.50)
+	paint_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	paint_mat.roughness = 1.0
+	paint_mat.metallic_specular = 0.05
+	var patch_mesh := QuadMesh.new()
+	patch_mesh.size = Vector2(1.7, 1.1)
+	patch_mesh.orientation = QuadMesh.FACE_Y
+	for k in range(5):
+		var ang2 := TAU * float(k) / 5.0 + 0.9
+		var dist := 8.0 + 3.5 * float(k % 2)
+		var patch := MeshInstance3D.new()
+		patch.name = "TurfGroundTag"
+		patch.mesh = patch_mesh
+		patch.material_override = paint_mat
+		patch.position = Vector3(cos(ang2) * dist, 0.20,
+			sin(ang2) * dist)
+		patch.rotation.y = -ang2 + 0.4
+		patch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		patch.visibility_range_end = 55.0
+		node.add_child(patch)
 		var tag := Label3D.new()
 		tag.text = initial
-		tag.font_size = 160
-		tag.pixel_size = 0.011
-		tag.modulate = Color.WHITE
-		tag.outline_size = 18
-		tag.outline_modulate = Color(0, 0, 0, 0.85)
-		tag.position = Vector3(0, 0.1, -0.26)
-		tag.rotation.y = PI
+		tag.font_size = 128
+		tag.pixel_size = 0.0042
+		tag.modulate = Color(0.96, 0.95, 0.92, 0.80)
+		tag.outline_size = 8
+		tag.outline_modulate = Color(color.r, color.g, color.b, 0.75)
+		tag.position = Vector3(0, 0.02, 0)
+		tag.rotation_degrees.x = -90.0
 		tag.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		tag.visibility_range_end = 200.0
-		panel.add_child(tag)
+		tag.visibility_range_end = 45.0
+		patch.add_child(tag)
 
 ## P8-B1: language toggled — relabel territory signs.
 func refresh() -> void:
@@ -847,63 +820,200 @@ func members(faction: int) -> Array:
 	return out
 
 var _cap_done: Dictionary = {}
+var _skel_done: Dictionary = {}
+var _prev_pos: Dictionary = {}
 
-## Coloured cap so faction identity survives the Nathan skeletal LOD
-## (which hides the coloured capsule).
+## P12-WS2 realistic gang members (replaces the emissive cap disc +
+## front/back vest BOXES that floated off the body in Ashraf's
+## screenshot). Members now look like ordinary people: the Nathan
+## model's own clothes get a per-member outfit tint (adjacent
+## members strongly different), the far capsule LOD gets a muted
+## varied clothing colour instead of a solid neon body, and gang
+## identity is one subtle bone-attached cap or bandana in a muted
+## gang colour (same proportions as the pedestrian accessories, so
+## it follows the head animation and never floats).
+const _OUTFIT_TINTS: Array[Color] = [
+	Color(1.0, 1.0, 1.0),        # white tee / blue jeans (stock)
+	Color(0.40, 0.54, 0.88),     # slate-blue top
+	Color(0.86, 0.50, 0.40),     # dusty rust top
+	Color(0.47, 0.64, 0.40),     # olive top
+	Color(0.34, 0.35, 0.40),     # charcoal top
+	Color(0.86, 0.73, 0.50),     # sand top
+]
+const _CAPSULE_COLS: Array[Color] = [
+	Color(0.30, 0.34, 0.46), Color(0.42, 0.30, 0.26),
+	Color(0.32, 0.38, 0.28), Color(0.24, 0.24, 0.28),
+	Color(0.48, 0.42, 0.34), Color(0.36, 0.28, 0.40),
+]
+const _SKIN_COLS: Array[Color] = [
+	Color(0.84, 0.68, 0.56), Color(0.72, 0.54, 0.42),
+	Color(0.58, 0.42, 0.32), Color(0.90, 0.74, 0.62),
+]
+
+func _member_variant(faction: int, idx: int) -> int:
+	# Faction offset keeps neighbouring gangs from matching too.
+	return (idx + faction) % _OUTFIT_TINTS.size()
+
 func _ensure_caps() -> void:
-	var colors := {FACTION_EASTSIDE: Color(0.85, 0.15, 0.15),
-		FACTION_HARBOR: Color(0.10, 0.70, 0.65), FACTION_FINANCIAL: Color(0.60, 0.25, 0.90)}
-	for faction in colors.keys():
+	for terr in TERRITORIES:
+		var faction := int(terr["faction"])
+		var accent: Color = terr["color"]
+		var idx := 0
 		for npc in members(faction):
+			var variant := _member_variant(faction, idx)
+			idx += 1
 			var id: int = npc.get_instance_id()
-			if _cap_done.has(id):
-				continue
-			_cap_done[id] = true
-			# P8-5: domed gang cap + brim (was a floating slab box with
-			# no visibility range, left behind when the body LOD hid).
-			var m := StandardMaterial3D.new()
-			m.albedo_color = colors[faction]
-			m.emission_enabled = true
-			m.emission = colors[faction]
-			m.emission_energy_multiplier = 0.35
-			var dome := SphereMesh.new()
-			dome.radius = 0.150
-			dome.height = 0.20
-			dome.radial_segments = 14
-			dome.rings = 7
-			var cap := MeshInstance3D.new()
-			cap.mesh = dome
-			cap.material_override = m
-			cap.position = Vector3(0, 1.71, 0)
-			cap.scale = Vector3(1.0, 0.78, 1.05)
-			cap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			cap.visibility_range_end = 90.0
-			(npc as Node3D).add_child(cap)
-			var brim_m := CylinderMesh.new()
-			brim_m.top_radius = 0.13
-			brim_m.bottom_radius = 0.13
-			brim_m.height = 0.018
-			brim_m.radial_segments = 14
-			var brim := MeshInstance3D.new()
-			brim.mesh = brim_m
-			brim.material_override = m
-			brim.position = Vector3(0, 1.68, -0.15)
-			brim.scale = Vector3(1.15, 1.0, 1.5)
-			brim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			brim.visibility_range_end = 90.0
-			(npc as Node3D).add_child(brim)
-			# P8-B1 gang colours on the torso too (front+back vest
-			# panels), so members read as a gang from any angle.
-			for vz in [-0.21, 0.21]:
-				var vest_mesh := BoxMesh.new()
-				vest_mesh.size = Vector3(0.46, 0.62, 0.05)
-				var vest := MeshInstance3D.new()
-				vest.mesh = vest_mesh
-				vest.material_override = m
-				vest.position = Vector3(0, 1.18, vz)
-				vest.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				vest.visibility_range_end = 90.0
-				(npc as Node3D).add_child(vest)
+			if not _cap_done.has(id):
+				_cap_done[id] = true
+				# Far LOD: muted varied clothes, varied skin.
+				var vm = npc.get("visual_mesh") as MeshInstance3D
+				if vm != null:
+					var m := StandardMaterial3D.new()
+					m.albedo_color = _CAPSULE_COLS[variant]
+					m.roughness = 0.92
+					vm.material_override = m
+				var hm = npc.get("head_mesh") as MeshInstance3D
+				if hm != null:
+					var hmat := StandardMaterial3D.new()
+					hmat.albedo_color = _SKIN_COLS[variant
+						% _SKIN_COLS.size()]
+					hmat.roughness = 0.65
+					hm.material_override = hmat
+			# Skeletal LOD appears later (near player): dress it once.
+			var skel_root = npc.get("skel_root")
+			if skel_root != null and not _skel_done.has(id):
+				_skel_done[id] = true
+				_dress_member(skel_root, variant, accent)
+			_face_movement(npc)
+
+## Outfit tint on the model's own materials + bone-attached cap /
+## bandana in the muted gang colour.
+func _dress_member(skel_root: Node, variant: int, accent: Color) -> void:
+	var tint: Color = _OUTFIT_TINTS[variant]
+	for n in skel_root.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		for surf in range(mi.mesh.get_surface_count()):
+			var base := mi.get_surface_override_material(surf)
+			if base == null:
+				base = mi.mesh.surface_get_material(surf)
+			if base is StandardMaterial3D:
+				var dup := (base as StandardMaterial3D).duplicate() \
+					as StandardMaterial3D
+				dup.albedo_color = tint
+				dup.emission_enabled = false
+				mi.set_surface_override_material(surf, dup)
+	var skeleton: Skeleton3D = null
+	for n in skel_root.find_children("*", "Skeleton3D", true, false):
+		skeleton = n as Skeleton3D
+		break
+	if skeleton == null:
+		return
+	var head_bone := ""
+	for i in range(skeleton.get_bone_count()):
+		var bn := skeleton.get_bone_name(i)
+		var low := bn.to_lower()
+		if "head" in low and "top" not in low and "end" not in low:
+			head_bone = bn
+			break
+	if head_bone == "":
+		return
+	# Bone unit factor (metre vs centimetre rigs), as in the
+	# pedestrian accessory code.
+	var f := 1.0
+	var bi := skeleton.find_bone(head_bone)
+	if bi >= 0:
+		var by := absf(skeleton.get_bone_global_rest(bi).origin.y)
+		if by > 20.0:
+			f = by / 1.55
+	var attach := BoneAttachment3D.new()
+	attach.name = "GangHeadwear"
+	attach.bone_name = head_bone
+	skeleton.add_child(attach)
+	var holder := Node3D.new()
+	holder.name = "GangHeadwearHolder"
+	# Bone axes (measured): X=up, Y=back, Z=left.
+	holder.transform = Transform3D(
+		Basis(Vector3(0, 0, -1), Vector3(1, 0, 0),
+			Vector3(0, -1, 0)).scaled(Vector3.ONE * f), Vector3.ZERO)
+	attach.add_child(holder)
+	var cloth := StandardMaterial3D.new()
+	cloth.albedo_color = accent.lerp(Color(0.24, 0.24, 0.27), 0.38) \
+		.darkened(0.10 + 0.06 * float(variant % 3))
+	cloth.roughness = 0.92
+	cloth.metallic_specular = 0.20
+	if variant % 2 == 0:
+		# Baseball cap: hemisphere dome + small front brim.
+		var dome := SphereMesh.new()
+		dome.radius = 0.100
+		dome.height = 0.200
+		dome.radial_segments = 16
+		dome.rings = 8
+		dome.is_hemisphere = true
+		var cap := MeshInstance3D.new()
+		cap.name = "GangCap"
+		cap.mesh = dome
+		cap.material_override = cloth
+		cap.position = Vector3(0, 0.104, -0.006)
+		cap.scale = Vector3(0.92, 0.55, 1.0)
+		cap.rotation.x = -0.10
+		cap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		cap.visibility_range_end = 70.0
+		holder.add_child(cap)
+		var brim_m := CylinderMesh.new()
+		brim_m.top_radius = 0.076
+		brim_m.bottom_radius = 0.076
+		brim_m.height = 0.012
+		brim_m.radial_segments = 16
+		var brim := MeshInstance3D.new()
+		brim.name = "GangCapBrim"
+		brim.mesh = brim_m
+		brim.material_override = cloth
+		brim.position = Vector3(0, 0.096, 0.104)
+		brim.scale = Vector3(1.0, 1.0, 1.50)
+		brim.rotation.x = 0.16
+		brim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		brim.visibility_range_end = 70.0
+		holder.add_child(brim)
+	else:
+		# Bandana: cloth band around the forehead.
+		var band_m := CylinderMesh.new()
+		band_m.top_radius = 0.100
+		band_m.bottom_radius = 0.103
+		band_m.height = 0.038
+		band_m.radial_segments = 16
+		var band := MeshInstance3D.new()
+		band.name = "GangBandana"
+		band.mesh = band_m
+		band.material_override = cloth
+		band.position = Vector3(0, 0.110, -0.004)
+		band.scale = Vector3(1.0, 1.0, 1.08)
+		band.rotation.x = -0.06
+		band.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		band.visibility_range_end = 70.0
+		holder.add_child(band)
+
+## Patrol members face where they walk (the crime system never
+## rotates them, so they slid sideways/backwards). Presentation
+## only: combat facing stays with the melee system (state 2).
+func _face_movement(npc) -> void:
+	var node := npc as Node3D
+	var id: int = npc.get_instance_id()
+	var pos := node.global_position
+	var prev: Vector3 = _prev_pos.get(id, pos)
+	_prev_pos[id] = pos
+	if int(npc.get("ai_state")) != 0:
+		return
+	var delta := pos - prev
+	delta.y = 0.0
+	var step := delta.length()
+	if step < 0.002 or step > 0.6:
+		return # idle, or a teleport/respawn jump
+	var dir := delta / step
+	# Model front is the npc's -Z.
+	var target_yaw := atan2(-dir.x, -dir.z)
+	node.rotation.y = lerp_angle(node.rotation.y, target_yaw, 0.18)
 
 func _process(delta: float) -> void:
 	if _d == null:
@@ -917,7 +1027,7 @@ func _process(delta: float) -> void:
 		for terr0 in TERRITORIES:
 			var mk = _markers.get(int(terr0["faction"]))
 			if mk != null:
-				mk.visible = player_pos.distance_to(terr0["centre"]) < 280.0 # P8-B1 seen from afar
+				mk.visible = player_pos.distance_to(terr0["centre"]) < 95.0 # P12-WS2 near-only dressing
 		_check_takeover(player_pos) # P10-2B
 		_update_attack(0.25, player_pos) # P11-WS2 retake attacks
 		var t := territory_at(player_pos)

@@ -18,7 +18,7 @@ extends Node3D
 ## all small; no textures, no downloads.
 
 const SPAWN_POS := Vector3(561.0, 0.5, -176.0)
-const GIVER_POS := Vector3(568.0, 0.0, -192.0) # Haj Mahmoud, delivery
+const GIVER_POS := Vector3(568.0, 0.0, -192.0) # Victor Hale, delivery
 const SHOP_POS := Vector3(568.5, 0.0, -158.0) # GameplayDirector.SHOP_POS
 const SAVE_PATH := "user://intro_guide.cfg"
 const GOLD := Color(1.0, 0.80, 0.22)
@@ -178,6 +178,13 @@ func _dist_m(target: Vector3) -> int:
 	var pp := _player_pos()
 	return int(round(Vector2(pp.x - target.x, pp.z - target.z).length()))
 
+func _card_open() -> bool:
+	# Briefing / travel / return cards own the screen (one text).
+	if _briefing_open():
+		return true
+	return _missions != null and _missions.has_method("travel_card_open") \
+		and bool(_missions.call("travel_card_open"))
+
 func _step_text() -> String:
 	var target := _target()
 	var nav := ""
@@ -188,16 +195,18 @@ func _step_text() -> String:
 			return ("1/5  Drag the left stick to move — follow the gold ★" if _touch_ui \
 				else "1/5  Move with WASD — follow the gold ★") + nav
 		1:
-			if _briefing_open():
-				return "2/5  ★ Tap START JOB to accept Haj Mahmoud's job" if _touch_ui \
-					else "2/5  ★ Press [G] to accept Haj Mahmoud's job"
-			return ("2/5  ★ First job: Haj Mahmoud — tap INTERACT at the gold ring" if _touch_ui \
-				else "2/5  ★ First job: Haj Mahmoud — press [G] at the gold ring") + nav
+			# P12-WS1: who Victor Hale is + touch START, always.
+			if _dist_m(GIVER_POS) <= 4:
+				return "2/5  ★ Victor Hale gives delivery jobs — tap START JOB below"
+			return "2/5  ★ YOUR FIRST JOB: Go to Victor Hale, the delivery boss" + nav
 		2:
 			if _mission_active():
-				return "3/5  Finish the job — earn 450 CR" + nav
-			return ("3/5  ★ Go back to Haj Mahmoud — tap INTERACT" if _touch_ui \
-				else "3/5  ★ Go back to Haj Mahmoud — press [G]") + nav
+				var banner: Dictionary = _missions.call("mission_banner")
+				var desc := str(banner.get("desc", ""))
+				if desc != "":
+					return ("3/5  ★ " + desc).left(86)
+				return "3/5  ★ Follow the gold marker — earn 450 CR"
+			return "3/5  ★ Go back to Victor Hale — tap RETRY JOB" + nav
 		3:
 			if _current_weapon() == 0:
 				return ("4/5  🔫 Tap WEAPON for your Pistol — Gun Shop sells more" if _touch_ui \
@@ -328,7 +337,7 @@ func _layout_pill() -> void:
 func _refresh_pill() -> void:
 	if _panel == null:
 		return
-	_panel.visible = step < 99 and _started
+	_panel.visible = step < 99 and _started and not _card_open()
 	if step < 99:
 		_lbl.text = _step_text()
 		_panel_sb.border_color = RED if step == 3 else GOLD
@@ -384,13 +393,13 @@ func _build_world_guidance() -> void:
 	var beam := MeshInstance3D.new()
 	beam.name = "GunShopBeam"
 	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.55
-	cyl.bottom_radius = 1.05
-	cyl.height = 42.0
+	cyl.top_radius = 0.16
+	cyl.bottom_radius = 0.30
+	cyl.height = 30.0
 	cyl.radial_segments = 12
 	beam.mesh = cyl
-	beam.material_override = _mat(RED, 0.20, 1.7)
-	beam.position = Vector3(SHOP_POS.x - 0.8, 21.0, SHOP_POS.z)
+	beam.material_override = _mat(RED, 0.10, 1.1)
+	beam.position = Vector3(SHOP_POS.x - 0.8, 15.0, SHOP_POS.z)
 	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	beam.visibility_range_end = 600.0
 	root.add_child(beam)

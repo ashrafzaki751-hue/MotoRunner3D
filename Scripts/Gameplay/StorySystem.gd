@@ -35,7 +35,7 @@ extends Node3D
 ## Program 11 WS2 — multiple endings: gang vs police vs independent
 ## choices are tracked through the story (three touch choice cards:
 ## the chip copy, the ledger photos, hotel backup — plus +1 Gang per
-## turf captured mid-story). At the finale Barai makes his offer and
+## turf captured mid-story). At the finale Vane makes his offer and
 ## the final pick weighs +3, but the ending is decided by the whole
 ## path (argmax alignment; the finale pick wins ties; if history
 ## overrules the pick, the scene says why). Three endings:
@@ -50,8 +50,8 @@ const InteriorMgrScript := preload("res://Scripts/CityV2/InteriorManager.gd")
 const SAVE_PATH := "user://motorunner_story.json"
 
 # Authored places (all previously proven reachable; interiors Phase 8).
-const POS_MAHMOUD := Vector3(568, 0, -192)     # Ch.1 delivery giver
-const POS_SABIR := Vector3(568, 0, -228)       # Ch.1 escort giver
+const POS_VICTOR := Vector3(568, 0, -192)     # Ch.1 delivery giver
+const POS_HENRY := Vector3(568, 0, -228)       # Ch.1 escort giver
 const POS_GUNSHOP := Vector3(566.8, 0.24, -170)
 const POS_GARAGE := Vector3(-137.5, 0.24, -115)
 const POS_POLICE := Vector3(-137.5, 0.24, -162)
@@ -75,18 +75,18 @@ const CHAPTER_TITLES_EN := {
 }
 const OBJ_TITLES_EN := {
 	"ch1_jobs": "Neighborhood Work",
-	"ch2_talk": "Haj Mahmoud's Word",
-	"ch2_gunshop": "Visiting Abu Fadi",
+	"ch2_talk": "Victor Hale's Word",
+	"ch2_gunshop": "Visiting Jack Mercer",
 	"ch2_garage": "Downtown Run",
 	"ch2_ambush": "Garage Ambush",
 	"ch2_hotel": "Eyes on the Corniche",
 	"ch2_cafe": "Coffee by the Sea",
-	"ch3_talk": "Uncle Sabir's Warning",
+	"ch3_talk": "Henry Ward's Warning",
 	"ch3_harbor": "The Harbor Shipment",
 	"ch3_escape": "Run the Ledger",
-	"ch3_house": "Um Sami's House",
+	"ch3_house": "Mrs. Russo's House",
 	"ch3_defend": "Defend the House",
-	"ch3_finale": "Al-Moallem Barai",
+	"ch3_finale": "Silas Vane",
 	"ch3_chase": "Corniche Chase",
 	"free_roam": "The City Breathes Easier",
 }
@@ -103,7 +103,7 @@ const OBJ_TITLES := {
 	"ch3_escape": "",
 	"ch3_house": "",
 	"ch3_defend": "",
-	"ch3_finale": "Al-Moallem Barai",
+	"ch3_finale": "Silas Vane",
 	"ch3_chase": "",
 	"free_roam": "",
 }
@@ -120,23 +120,23 @@ const OBJ_CHAPTER := {
 }
 # Hidden lore files inside enterable buildings (optional adventure).
 const LORE := {
-	"gunshop": "Barai File 1/5: Abu Fadi sold Barai's men 'hunting' ammo every Thursday. That hunt was hunting people.",
-	"garage": "Barai File 2/5: Barai's cars are repaired here with no invoices, plates changed every week.",
-	"police": "Barai File 3/5: Reports against Barai vanish from the board before they become cases. Someone inside is on the take.",
-	"hotel": "Barai File 4/5: Suite 707 is booked under an alias all year, paid in cash from a black bag.",
-	"house": "Barai File 5/5: Abu Sami hid a copy of the accounts at his mother's. Um Sami knew everything and stayed silent.",
+	"gunshop": "Vane File 1/5: Jack Mercer sold Vane's men 'hunting' ammo every Thursday. That hunt was hunting people.",
+	"garage": "Vane File 2/5: Vane's cars are repaired here with no invoices, plates changed every week.",
+	"police": "Vane File 3/5: Reports against Vane vanish from the board before they become cases. Someone inside is on the take.",
+	"hotel": "Vane File 4/5: Suite 707 is booked under an alias all year, paid in cash from a black bag.",
+	"house": "Vane File 5/5: Tony Russo hid a copy of the accounts at his mother's. Mrs. Russo knew everything and stayed silent.",
 }
 const SECRET_LINES := {
-	"gunshop": "Abu Fadi left money behind the crates 'for a rainy day'. The rainy day came early.",
-	"garage": "Master Hassan hides a savings tin above the old tyres. Mechanics save in silence.",
-	"police": "Money in the precinct safe with no case file. Captain Samih would love to hear about this.",
+	"gunshop": "Jack Mercer left money behind the crates 'for a rainy day'. The rainy day came early.",
+	"garage": "Walter Brooks hides a savings tin above the old tyres. Mechanics save in silence.",
+	"police": "Money in the precinct safe with no case file. Captain Marcus Reed would love to hear about this.",
 	"hospital": "The patients' family donations finally reached who deserves them: you.",
-	"house": "Um Sami left an envelope by the bed 'for whoever visits me'. Your visit paid off.",
+	"house": "Mrs. Russo left an envelope by the bed 'for whoever visits me'. Your visit paid off.",
 	"hotel": "The guest's forgotten bag by the plants is still there. The Corniche rewards those who look.",
-	"cafe": "Youssef hides the tips behind the counter. Seaside coffee is free today.",
-	"restaurant": "Chef Mahmoud saves from the fish tips. The sea is generous.",
-	"grocery": "Haj Ali forgot money in an old drawer. Groceries are a trust.",
-	"boutique": "Madame Sahar hid an envelope in the display dress. Fashion keeps secrets.",
+	"cafe": "Joseph hides the tips behind the counter. Seaside coffee is free today.",
+	"restaurant": "Chef Martin saves from the fish tips. The sea is generous.",
+	"grocery": "Mr. Grant forgot money in an old drawer. Groceries are a trust.",
+	"boutique": "Madame Claire hid an envelope in the display dress. Fashion keeps secrets.",
 }
 
 # Program 7 localization: English-primary, Arabic toggle.
@@ -272,47 +272,47 @@ const ENDING_BY_TRACK := {"gang": "kingpin", "police": "shield",
 	"independent": "legend"}
 const ENDINGS := {
 	"kingpin": {"title": "THE NEW KINGPIN", "track": "Gang",
-		"tagline": "Barai kept his word. So did you.",
-		"body": "The harbor answers to you now, and the Violet crew guards your doors. Um Sami's street pays no protection money — that was your first order. The city calls you Al-Moallem Ziad... and somewhere, Captain Samih is building a new file with your name on it.",
+		"tagline": "Vane kept his word. So did you.",
+		"body": "The harbor answers to you now, and the Violet crew guards your doors. Mrs. Russo's street pays no protection money — that was your first order. The city calls you Alex, the new boss... and somewhere, Captain Marcus Reed is building a new file with your name on it.",
 		"reward": "+8,000 CR · free hotel · Violet turf is yours · wanted cleared"},
 	"shield": {"title": "SHIELD OF THE CITY", "track": "Police",
 		"tagline": "The ledger closed the case. You closed the story.",
-		"body": "Barai is behind bars, his man inside the precinct is exposed, and Captain Samih calls you the bravest man in town. The hotel, the workshop and the precinct are your home now. The neighborhood sleeps safe — because Ziad stood between it and the dark.",
+		"body": "Vane is behind bars, his man inside the precinct is exposed, and Captain Marcus Reed calls you the bravest man in town. The hotel, the workshop and the precinct are your home now. The neighborhood sleeps safe — because Alex stood between it and the dark.",
 		"reward": "+5,000 CR · free hotel · half-price fines · full armor"},
 	"legend": {"title": "THE INDEPENDENT LEGEND", "track": "Independent",
-		"tagline": "No boss. No badge. Just Ziad.",
-		"body": "You refused Barai's money and Samih's badge alike. The ledger photos stay in your pocket — insurance against every power in the city. Gangs nod when you pass, police look the other way, and the Corniche tells your story to anyone who listens.",
+		"tagline": "No boss. No badge. Just Alex.",
+		"body": "You refused Vane's money and Marcus Reed's badge alike. The ledger photos stay in your pocket — insurance against every power in the city. Gangs nod when you pass, police look the other way, and the Corniche tells your story to anyone who listens.",
 		"reward": "+6,500 CR · free hotel · full armor · +300 XP"},
 }
 # Touch choice cards. options: [track, label, desc, points, cash,
 # phone_from, phone_text]. Order is always gang / police / independent.
 const CHOICE_POINTS := {
 	"chip": {"title": "THE CHIP — WHO GETS A COPY?",
-		"subtitle": "Master Hassan cracked Barai's ledger chip. A copy is worth a fortune to the right people.",
+		"subtitle": "Walter Brooks cracked Vane's ledger chip. A copy is worth a fortune to the right people.",
 		"options": [
-			["gang", "Sell a copy to the Violet gang", "Barai's rivals pay well for his secrets.", 2, 800, "Unknown Number", "Pleasure doing business. The Violet crew remembers its friends."],
-			["police", "Send a copy to Captain Samih", "Proof, in the right hands, early.", 2, 0, "Captain Samih", "You just made my case, Ziad. I owe you one."],
-			["independent", "Keep it for yourself", "Insurance nobody knows about.", 2, 0, "Karim", "Whatever you're holding, don't tell me. Just stay safe."],
+			["gang", "Sell a copy to the Violet gang", "Vane's rivals pay well for his secrets.", 2, 800, "Unknown Number", "Pleasure doing business. The Violet crew remembers its friends."],
+			["police", "Send a copy to Captain Marcus Reed", "Proof, in the right hands, early.", 2, 0, "Captain Marcus Reed", "You just made my case, Alex. I owe you one."],
+			["independent", "Keep it for yourself", "Insurance nobody knows about.", 2, 0, "Danny", "Whatever you're holding, don't tell me. Just stay safe."],
 		]},
 	"ledger": {"title": "THE LEDGER PHOTOS",
 		"subtitle": "You photographed every page of the harbor ledger before handing it in. What happens to the photos?",
 		"options": [
-			["gang", "Sell the photos to the Harbor gang", "They want Barai gone — for a price.", 2, 1200, "Unknown Number", "Barai's days are numbered. Your name is safe with us."],
-			["police", "Give Samih the photos too", "Everything on the table. Clean hands.", 2, 0, "Captain Samih", "Clean hands, Ziad. That's why this city can trust you."],
-			["independent", "Keep them as insurance", "If anyone comes for you, these come out.", 2, 0, "Karim", "Insurance, huh? Smart. Just don't get caught holding it."],
+			["gang", "Sell the photos to the Harbor gang", "They want Vane gone — for a price.", 2, 1200, "Unknown Number", "Vane's days are numbered. Your name is safe with us."],
+			["police", "Give Marcus Reed the photos too", "Everything on the table. Clean hands.", 2, 0, "Captain Marcus Reed", "Clean hands, Alex. That's why this city can trust you."],
+			["independent", "Keep them as insurance", "If anyone comes for you, these come out.", 2, 0, "Danny", "Insurance, huh? Smart. Just don't get caught holding it."],
 		]},
 	"backup": {"title": "THE HOTEL — HOW DO YOU GO IN?",
-		"subtitle": "Barai is waiting at the Corniche Hotel. Um Sami is safe. How do you walk in?",
+		"subtitle": "Vane is waiting at the Corniche Hotel. Mrs. Russo is safe. How do you walk in?",
 		"options": [
 			["gang", "Call in a gang favor", "The Violet crew watches the hotel doors.", 2, 0, "Unknown Number", "Our boys are on the doors. Nobody touches you tonight."],
-			["police", "Call Captain Samih for backup", "Uniforms outside, just in case.", 2, 0, "Captain Samih", "My men will be outside the hotel. Walk tall, Ziad."],
-			["independent", "Go in alone", "No debts. No witnesses. Just you.", 2, 0, "Karim", "Alone?! You're crazy. ...Come back alive, hero."],
+			["police", "Call Captain Marcus Reed for backup", "Uniforms outside, just in case.", 2, 0, "Captain Marcus Reed", "My men will be outside the hotel. Walk tall, Alex."],
+			["independent", "Go in alone", "No debts. No witnesses. Just you.", 2, 0, "Danny", "Alone?! You're crazy. ...Come back alive, hero."],
 		]},
 	"finale": {"title": "BARAI'S OFFER",
-		"subtitle": "Barai is offering you half the city. This choice weighs heaviest — but your whole path decides the ending.",
+		"subtitle": "Vane is offering you half the city. This choice weighs heaviest — but your whole path decides the ending.",
 		"options": [
-			["gang", "Take Barai's deal", "\"Run the harbor with me, Ziad. Half of everything.\"", 3, 0, "", ""],
-			["police", "Refuse — Samih gets him", "\"It's over, Barai. The ledger, the chip, all of it.\"", 3, 0, "", ""],
+			["gang", "Take Vane's deal", "\"Run the harbor with me, Alex. Half of everything.\"", 3, 0, "", ""],
+			["police", "Refuse — Marcus Reed gets him", "\"It's over, Vane. The ledger, the chip, all of it.\"", 3, 0, "", ""],
 			["independent", "Walk your own path", "\"I don't work for you. I don't work for anyone.\"", 3, 0, "", ""],
 		]},
 }
@@ -651,27 +651,27 @@ func _resolve_finale(pick: String) -> void:
 	if end_track != pick:
 		var line := ""
 		if pick == "gang":
-			line = "Barai laughs: \"After everything you did for Samih? No deal, boy.\" He runs!"
+			line = "Vane laughs: \"After everything you did for Marcus Reed? No deal, boy.\" He runs!"
 		elif pick == "police":
-			line = "Samih, on the phone: \"After the deals you cut, Ziad? You're on your own.\" Barai smiles..."
+			line = "Marcus Reed, on the phone: \"After the deals you cut, Alex? You're on your own.\" Vane smiles..."
 		else:
-			line = "Barai shakes his head: \"Alone? After the side you chose all along? No.\""
+			line = "Vane shakes his head: \"Alone? After the side you chose all along? No.\""
 		_toast(line)
 	if ending_id == "kingpin":
 		_cutscene_gang_epilogue()
 	else:
 		_set_objective("ch3_chase")
-		_toast("Barai fled the hotel! Get out after him, fast")
+		_toast("Vane fled the hotel! Get out after him, fast")
 
 func _cutscene_gang_epilogue() -> void:
 	var barai = _actors.get("barai")
 	var focus: Vector3 = (barai as Node3D).global_position \
 		if is_instance_valid(barai) else POS_HOTEL
 	var lines := [
-		["Al-Moallem Barai", "Half the harbor, Ziad. The hotel, the shipments, the crews — ours. I keep my word to partners."],
-		["Ziad", "Then hear my terms: Um Sami's street pays no protection money. Ever. And nobody touches my people."],
-		["Al-Moallem Barai", "Ha! A kingpin with a conscience. Fine — your street is sacred. The rest of the city pays."],
-		["Ziad", "Then we have a deal, Al-Moallem. This city just changed owners."],
+		["Silas Vane", "Half the harbor, Alex. The hotel, the shipments, the crews — ours. I keep my word to partners."],
+		["Alex", "Then hear my terms: Mrs. Russo's street pays no protection money. Ever. And nobody touches my people."],
+		["Silas Vane", "Ha! A kingpin with a conscience. Fine — your street is sacred. The rest of the city pays."],
+		["Alex", "Then we have a deal, boss. This city just changed owners."],
 	]
 	play_cutscene(lines, _two_shots(focus), "epilogue")
 
@@ -686,7 +686,7 @@ func _show_ending_screen(ending: String) -> void:
 	for eid in ["kingpin", "shield", "legend"]:
 		seen_lines.append(("✓ " + str(ENDINGS[eid]["title"]))
 			if seen_endings.has(eid) else "???")
-	_ending_stats.text = "Your path: %s\nBarai files %d/5 · Secrets %d/10\nRewards: %s\nEndings seen: %d/3 — %s\nStart a new game and choose differently to see them all." % [
+	_ending_stats.text = "Your path: %s\nVane files %d/5 · Secrets %d/10\nRewards: %s\nEndings seen: %d/3 — %s\nStart a new game and choose differently to see them all." % [
 		_lean_text(), lore_found.size(),
 		InteriorMgrScript.secrets_found_ids().size(),
 		str(def["reward"]), seen_endings.size(),
@@ -885,12 +885,12 @@ func _objective_timer(id: String) -> float:
 
 func objective_target() -> Vector3:
 	match objective:
-		"ch2_talk": return POS_MAHMOUD
+		"ch2_talk": return POS_VICTOR
 		"ch2_gunshop": return POS_GUNSHOP
 		"ch2_garage", "ch2_ambush": return POS_GARAGE
 		"ch2_hotel", "ch3_finale": return POS_HOTEL
 		"ch2_cafe": return POS_CAFE
-		"ch3_talk": return POS_SABIR
+		"ch3_talk": return POS_HENRY
 		"ch3_harbor": return POS_HARBOR_CRATE
 		"ch3_escape": return POS_POLICE
 		"ch3_house", "ch3_defend": return POS_HOUSE
@@ -907,8 +907,7 @@ func _dist_to(target: Vector3) -> int:
 
 func objective_text() -> String:
 	if failed:
-		return _t("Objective failed: %s — press [G] to retry",
-			": %s — [G]") % _tr(fail_reason)
+		return "Objective failed: %s — tap INTERACT to retry" % _tr(fail_reason)
 	var dist := _dist_to(objective_target())
 	var secs := int(ceil(maxf(timer, 0.0)))
 	var inside := InteriorMgrScript.inside_id
@@ -916,36 +915,36 @@ func objective_text() -> String:
 	var txt := ""
 	match objective:
 		"ch2_talk":
-			txt = ("Go to Haj Mahmoud — he needs to talk to you about something important (%d m)" % dist) if en else ("(%d)" % dist)
+			txt = ("Go to Victor Hale — he needs to talk to you about something important (%d m)" % dist) if en else ("(%d)" % dist)
 		"ch2_gunshop":
-			txt = (("Enter the gun shop and talk to Abu Fadi at the counter - tap ENTER (%d m)" % dist) if inside != "gunshop" else "Talk to Abu Fadi at the counter - tap ENTER") if en else (("[E] (%d)" % dist) if inside != "gunshop" else "[E]")
+			txt = (("Enter the gun shop and talk to Jack Mercer at the counter - tap ENTER (%d m)" % dist) if inside != "gunshop" else "Talk to Jack Mercer at the counter - tap ENTER") if en else (("[E] (%d)" % dist) if inside != "gunshop" else "")
 		"ch2_garage":
-			txt = (("Drive to Karim's downtown workshop and talk to Master Hassan (%d m)" % dist) if inside != "garage" else "Talk to Master Hassan at the counter [E]") if en else (("(%d)" % dist) if inside != "garage" else "[E]")
+			txt = (("Drive to Danny's downtown workshop and talk to Walter Brooks (%d m)" % dist) if inside != "garage" else "Talk to Walter Brooks at the counter — tap INTERACT") if en else (("(%d)" % dist) if inside != "garage" else "")
 		"ch2_ambush":
 			txt = ("Leave the workshop... someone is waiting outside" if inside == "garage" else ("Drop the purple gang's men (%d/%d)" % [_attackers_ko(), _attackers.size()])) if en else ("" if inside == "garage" else ("(%d/%d)" % [_attackers_ko(), _attackers.size()]))
 		"ch2_hotel":
-			txt = (("Drive to the Corniche and enter the Grand Corniche Hotel (%d m)" % dist) if inside != "hotel" else "Talk to Mr. Rami at reception [E]") if en else (("(%d)" % dist) if inside != "hotel" else "[E]")
+			txt = (("Drive to the Corniche and enter the Grand Corniche Hotel (%d m)" % dist) if inside != "hotel" else "Talk to Mr. Parker at reception — tap INTERACT") if en else (("(%d)" % dist) if inside != "hotel" else "")
 		"ch2_cafe":
-			txt = ("Meet Karim at the Seaside Café on the Corniche (%d m)" % dist) if en else ("(%d)" % dist)
+			txt = ("Meet Danny at the Seaside Café on the Corniche (%d m)" % dist) if en else ("(%d)" % dist)
 		"ch3_talk":
-			txt = ("Uncle Sabir needs you urgently at his spot (%d m)" % dist) if en else ("(%d)" % dist)
+			txt = ("Henry Ward needs you urgently at his spot (%d m)" % dist) if en else ("(%d)" % dist)
 		"ch3_harbor":
 			txt = ("Go to the harbor gang's turf and take the shipment ledger from the crates (%d m)" % dist) if en else ("(%d)" % dist)
 		"ch3_escape":
-			txt = ("Escape with the ledger to the downtown police station and hand it to Captain Samih (%d m) — %d s" % [dist, secs]) if en else ("(%d) — %d" % [dist, secs])
+			txt = ("Escape with the ledger to the downtown police station and hand it to Captain Marcus Reed (%d m) — %d s" % [dist, secs]) if en else ("(%d) — %d" % [dist, secs])
 		"ch3_house":
-			txt = (("Drive to the suburban apartment and check on Um Sami (%d m)" % dist) if inside != "house" else "Talk to Um Sami [E]") if en else (("(%d)" % dist) if inside != "house" else "[E]")
+			txt = (("Drive to the suburban apartment and check on Mrs. Russo (%d m)" % dist) if inside != "house" else "Talk to Mrs. Russo — tap INTERACT") if en else (("(%d)" % dist) if inside != "house" else "")
 		"ch3_defend":
-			txt = ("Get outside... Barai's men have arrived" if inside == "house" else ("Protect Um Sami's house and drop the attackers (%d/%d)" % [_attackers_ko(), _attackers.size()])) if en else ("" if inside == "house" else ("(%d/%d)" % [_attackers_ko(), _attackers.size()]))
+			txt = ("Get outside... Vane's men have arrived" if inside == "house" else ("Protect Mrs. Russo's house and drop the attackers (%d/%d)" % [_attackers_ko(), _attackers.size()])) if en else ("" if inside == "house" else ("(%d/%d)" % [_attackers_ko(), _attackers.size()]))
 		"ch3_finale":
 			if str(flags.get("ending_pending", "")) == "kingpin":
-				txt = "Seal the deal with Barai at the Corniche Hotel (%d m)" % dist if en else "(%d)" % dist
+				txt = "Seal the deal with Vane at the Corniche Hotel (%d m)" % dist if en else "(%d)" % dist
 			elif str(flags.get("pending_choice", "")) == "finale" or _choice_open == "finale":
-				txt = "Decide Barai's fate — the city remembers your choices" if en else ""
+				txt = "Decide Vane's fate — the city remembers your choices" if en else ""
 			else:
-				txt = (("Return to the Corniche Hotel and face whoever is waiting for you (%d m)" % dist) if inside != "hotel" else "Talk to Mr. Rami at reception [E]") if en else (("(%d)" % dist) if inside != "hotel" else "[E]")
+				txt = (("Return to the Corniche Hotel and face whoever is waiting for you (%d m)" % dist) if inside != "hotel" else "Talk to Mr. Parker at reception — tap INTERACT") if en else (("(%d)" % dist) if inside != "hotel" else "")
 		"ch3_chase":
-			txt = ("Get out after Barai, fast!" if inside == "hotel" else ("Chase Al-Moallem Barai and take him down before he escapes (%d m) — %d s" % [dist, secs])) if en else ("" if inside == "hotel" else ("(%d) — %d" % [dist, secs]))
+			txt = ("Get out after Vane, fast!" if inside == "hotel" else ("Chase Silas Vane and take him down before he escapes (%d m) — %d s" % [dist, secs])) if en else ("" if inside == "hotel" else ("(%d) — %d" % [dist, secs]))
 		_:
 			txt = ""
 	if inside != "" and LORE.has(inside) and not lore_found.has(inside):
@@ -1016,24 +1015,24 @@ func prompt_text() -> String:
 	if not _cs.is_empty() or _choice_open != "" or _ending_open:
 		return ""
 	if failed:
-		return _t("[G] Retry: %s", "[G] : %s") % objective_title(objective)
+		return "INTERACT - Retry: %s" % objective_title(objective)
 	if _lore_prop != null and is_instance_valid(_lore_prop) \
 			and _near(_lore_prop.global_position, 2.8):
-		return _t("[G] Take the hidden Barai file", "[G]")
+		return "INTERACT - Take the hidden Vane file"
 	match objective:
 		"ch2_talk":
-			if _near(POS_MAHMOUD, 3.8) and bool(_d.call("on_foot")):
-				return _t("[G] Talk to Haj Mahmoud — Story", "[G]")
+			if _near(POS_VICTOR, 3.8) and bool(_d.call("on_foot")):
+				return "INTERACT - Talk to Victor Hale — Story"
 		"ch2_cafe":
 			if _near(POS_CAFE + Vector3(0, 0, 6), 5.0) \
 					and bool(_d.call("on_foot")):
-				return _t("[G] Sit with Karim at the café — Story", "[G]")
+				return "INTERACT - Sit with Danny Cole at the café — Story"
 		"ch3_talk":
-			if _near(POS_SABIR, 3.8) and bool(_d.call("on_foot")):
-				return _t("[G] Talk to Uncle Sabir — Story", "[G]")
+			if _near(POS_HENRY, 3.8) and bool(_d.call("on_foot")):
+				return "INTERACT - Talk to Henry Ward — Story"
 		"ch3_harbor":
 			if _near(POS_HARBOR_CRATE, 3.2) and bool(_d.call("on_foot")):
-				return _t("[G] Take the shipment ledger", "[G]")
+				return "INTERACT - Take the shipment ledger"
 	return ""
 
 func try_interact() -> bool:
@@ -1051,7 +1050,7 @@ func try_interact() -> bool:
 		return true
 	match objective:
 		"ch2_talk":
-			if _near(POS_MAHMOUD, 3.8) and bool(_d.call("on_foot")):
+			if _near(POS_VICTOR, 3.8) and bool(_d.call("on_foot")):
 				_cutscene_ch2_intro()
 				return true
 		"ch2_cafe":
@@ -1060,7 +1059,7 @@ func try_interact() -> bool:
 				_cutscene_cafe()
 				return true
 		"ch3_talk":
-			if _near(POS_SABIR, 3.8) and bool(_d.call("on_foot")):
+			if _near(POS_HENRY, 3.8) and bool(_d.call("on_foot")):
 				_cutscene_ch3_intro()
 				return true
 		"ch3_harbor":
@@ -1124,7 +1123,7 @@ func _fail(reason_ar: String) -> void:
 		return
 	failed = true
 	fail_reason = reason_ar
-	_show_banner(_t("Objective Failed", ""), _t("%s — press [G] to retry", "%s — [G]") % _tr(reason_ar),
+	_show_banner("Objective Failed", "%s — tap INTERACT to retry" % _tr(reason_ar),
 		"mission_fail")
 	_d.call("snd_stinger", "mission_fail")
 	_d.call("_log", "story fail %s: %s" % [objective, reason_ar])
@@ -1219,27 +1218,27 @@ func on_counter_used(id: String) -> void:
 	match objective:
 		"ch2_gunshop":
 			if id == "gunshop":
-				_cutscene_counter("gunshop", "Abu Fadi", [
-					["Abu Fadi", "That chip isn't spare parts, Ziad. It's Al-Moallem Barai's whole ledger: protection money, shipments, and the names of everyone on his payroll."],
-					["Ziad", "Did Haj Mahmoud know?"],
-					["Abu Fadi", "The Haj was protecting it without knowing. The chip is encrypted — the only man who can crack it is Master Hassan at the downtown workshop."],
-					["Abu Fadi", "And watch yourself: the thief who took Uncle Reda's bag and the men who attacked Uncle Sabir — all Barai's. You're on his radar now."],
+				_cutscene_counter("gunshop", "Jack Mercer", [
+					["Jack Mercer", "That chip isn't spare parts, Alex. It's Silas Vane's whole ledger: protection money, shipments, and the names of everyone on his payroll."],
+					["Alex", "Did Victor Hale know?"],
+					["Jack Mercer", "Victor was protecting it without knowing. The chip is encrypted — the only man who can crack it is Walter Brooks at the downtown workshop."],
+					["Jack Mercer", "And watch yourself: the thief who took Frank Doyle's bag and the men who attacked Henry Ward — all Vane's. You're on his radar now."],
 				], "ch2_garage", 300)
 		"ch2_garage":
 			if id == "garage":
-				_cutscene_counter("garage", "Master Hassan", [
-					["Master Hassan", "I cracked the chip... unbelievable. Barai launders his money through the Corniche Hotel, and his shipments come through the harbor."],
-					["Ziad", "And the names on the payroll?"],
-					["Master Hassan", "One name is from inside the precinct, encrypted separately. Go to the hotel, ask Rami about suite 707, and watch his face."],
-					["Master Hassan", "Wait... that purple car outside isn't a customer's. Walk out with your eyes open, Ziad."],
+				_cutscene_counter("garage", "Walter Brooks", [
+					["Walter Brooks", "I cracked the chip... unbelievable. Vane launders his money through the Corniche Hotel, and his shipments come through the harbor."],
+					["Alex", "And the names on the payroll?"],
+					["Walter Brooks", "One name is from inside the precinct, encrypted separately. Go to the hotel, ask Mr. Parker about suite 707, and watch his face."],
+					["Walter Brooks", "Wait... that purple car outside isn't a customer's. Walk out with your eyes open, Alex."],
 				], "ch2_ambush", 0)
 		"ch2_hotel":
 			if id == "hotel":
-				_cutscene_counter("hotel", "Mr. Rami", [
-					["Ziad", "Suite 707 — whose name is the booking under?"],
-					["Mr. Rami", "I... I don't know anything about that suite! Bookings come straight from management."],
-					["Ziad", "Your face just said everything, Mr. Rami."],
-					["Mr. Rami", "Listen, Karim the mechanic is waiting for you at the Seaside Café. He told me to tell you. And don't come back here... please."],
+				_cutscene_counter("hotel", "Mr. Parker", [
+					["Alex", "Suite 707 — whose name is the booking under?"],
+					["Mr. Parker", "I... I don't know anything about that suite! Bookings come straight from management."],
+					["Alex", "Your face just said everything, Mr. Parker."],
+					["Mr. Parker", "Listen, Danny the mechanic is waiting for you at the Seaside Café. He told me to tell you. And don't come back here... please."],
 				], "ch2_cafe", 500)
 		"ch3_escape":
 			if id == "police":
@@ -1249,19 +1248,19 @@ func on_counter_used(id: String) -> void:
 					crime.set("wanted_cooldown", 0.0)
 					if crime.has_signal("wanted_changed"):
 						crime.wanted_changed.emit(0, "Story ledger handed in")
-				_cutscene_counter("police", "Captain Samih", [
-					["Captain Samih", "The harbor shipment ledger in your hand, with half the city chasing you? You're either mad or the bravest man in town."],
-					["Ziad", "The ledger has the name of the man on the take inside the precinct, sir."],
-					["Captain Samih", "I know. I've been waiting for proof to nail him. From today you're under my protection — and Barai is under my eye."],
-					["Captain Samih", "But be careful: when Barai loses a shipment, he goes after the people you love. Go check on Um Sami."],
+				_cutscene_counter("police", "Captain Marcus Reed", [
+					["Captain Marcus Reed", "The harbor shipment ledger in your hand, with half the city chasing you? You're either mad or the bravest man in town."],
+					["Alex", "The ledger has the name of the man on the take inside the precinct, sir."],
+					["Captain Marcus Reed", "I know. I've been waiting for proof to nail him. From today you're under my protection — and Vane is under my eye."],
+					["Captain Marcus Reed", "But be careful: when Vane loses a shipment, he goes after the people you love. Go check on Mrs. Russo."],
 				], "ch3_house", 1500)
 		"ch3_house":
 			if id == "house":
-				_cutscene_counter("house", "Um Sami", [
-					["Um Sami", "Ziad! You've grown, my boy. Sit, food is ready, and don't tell me you're full — I know you."],
-					["Ziad", "Um Sami, was Sami hiding Barai's accounts here?"],
-					["Um Sami", "I knew, and I stayed silent to protect him. But Barai sent me a threat yesterday... he said he'd come take what's his."],
-					["Ziad", "Nobody touches this house while I'm here."],
+				_cutscene_counter("house", "Mrs. Russo", [
+					["Mrs. Russo", "Alex! You've grown, my boy. Sit, food is ready, and don't tell me you're full — I know you."],
+					["Alex", "Mrs. Russo, was Tony hiding Vane's accounts here?"],
+					["Mrs. Russo", "I knew, and I stayed silent to protect him. But Vane sent me a threat yesterday... he said he'd come take what's his."],
+					["Alex", "Nobody touches this house while I'm here."],
 				], "ch3_defend", 0)
 		"ch3_finale":
 			if id == "hotel":
@@ -1296,13 +1295,13 @@ func _collect_lore(id: String) -> void:
 	lore_found.append(id)
 	_d.call("add_cash", 150)
 	_d.call("snd_pickup")
-	_toast(str(LORE.get(id, "Barai File")))
-	_show_banner(_t("Barai File %d/5", "%d/5") % lore_found.size(),
+	_toast(str(LORE.get(id, "Vane File")))
+	_show_banner(_t("Vane File %d/5", "%d/5") % lore_found.size(),
 		"+150 CR — the truth comes together piece by piece", "reward")
 	if lore_found.size() >= LORE.size() and not bool(flags.get("lore_all", false)):
 		flags["lore_all"] = true
 		_d.call("add_cash", 1000)
-		_show_banner("Barai Files Complete!", "The picture is complete +1000 CR", "milestone", 5.0)
+		_show_banner("Vane Files Complete!", "The picture is complete +1000 CR", "milestone", 5.0)
 	if _lore_prop != null and is_instance_valid(_lore_prop):
 		_lore_prop.queue_free()
 	_lore_prop = null
@@ -1476,7 +1475,7 @@ func _make_prop(pos: Vector3, kind: String, tracked: bool = true) -> Node3D:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(mi)
 	var label := Label3D.new()
-	label.text = _t("Shipment Ledger", "Shipment Ledger") if kind == "ledger" else _t("Barai File", "Barai File")
+	label.text = _t("Shipment Ledger", "Shipment Ledger") if kind == "ledger" else _t("Vane File", "Vane File")
 	label.position = Vector3(0, 1.05 if kind == "ledger" else 0.55, 0)
 	label.font_size = 48
 	label.pixel_size = 0.0058
@@ -1546,9 +1545,9 @@ func _build_marker() -> void:
 func _refresh_marker() -> void:
 	if _marker == null:
 		return
-	var talk := {"ch2_talk": [POS_MAHMOUD, _t("★ Story: Haj Mahmoud", "")],
-		"ch3_talk": [POS_SABIR, _t("★ Story: Uncle Sabir", "")],
-		"ch2_cafe": [POS_CAFE + Vector3(0, 0, 6), _t("★ Story: Karim", "")]}
+	var talk := {"ch2_talk": [POS_VICTOR, _t("★ Story: Victor Hale", "")],
+		"ch3_talk": [POS_HENRY, _t("★ Story: Henry Ward", "")],
+		"ch2_cafe": [POS_CAFE + Vector3(0, 0, 6), _t("★ Story: Danny", "")]}
 	if talk.has(objective) and not failed:
 		_marker.position = talk[objective][0]
 		_marker_label.text = str(talk[objective][1])
@@ -1612,13 +1611,13 @@ func _build_cutscene_ui() -> void:
 	_cs_text.add_theme_color_override("font_color", Color(0.96, 0.97, 1.0))
 	vbox.add_child(_cs_text)
 	var hint := Label.new()
-	hint.text = _t("[G] / Space: Next   •   [X]: Skip scene", "[G] / : • [X]:")
+	hint.text = "Tap NEXT to continue"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	hint.add_theme_font_size_override("font_size", 14)
 	hint.add_theme_color_override("font_color", Color(0.70, 0.78, 0.88))
 	vbox.add_child(hint)
 	_cs_skip_btn = Button.new()
-	_cs_skip_btn.text = _t("Skip [X]", "[X]")
+	_cs_skip_btn.text = "Skip scene"
 	_cs_skip_btn.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	_cs_skip_btn.position = Vector2(224, 76) # clear of minimap + weapon disc
 	_cs_skip_btn.custom_minimum_size = Vector2(110, 44)
@@ -1828,7 +1827,7 @@ func _cutscene_done(done_id: String) -> void:
 		"ch3_intro":
 			_set_objective("ch3_harbor")
 		"finale":
-			# P11-WS2: Barai's offer — the choice card decides
+			# P11-WS2: Vane's offer — the choice card decides
 			# deal vs chase (see _resolve_finale).
 			stage = 1
 			_queue_choice("finale")
@@ -1848,31 +1847,31 @@ func _giver_actor(mission_id: String, pos: Vector3, vest: Color,
 	return npc
 
 func _cutscene_ch2_intro() -> void:
-	_giver_actor("delivery", POS_MAHMOUD, Color(0.45, 0.85, 0.45), "Haj Mahmoud")
+	_giver_actor("delivery", POS_VICTOR, Color(0.45, 0.85, 0.45), "Victor Hale")
 	var lines := [
-		["Haj Mahmoud", "Ziad... the crate you delivered to Um Karim wasn't only spare parts. There was an accounts chip hidden in the lining."],
-		["Ziad", "What chip, Haj? And how do you know?"],
-		["Haj Mahmoud", "Samih confessed to me. He works for Al-Moallem Barai in secret, and the chip fell into his hands by mistake."],
-		["Haj Mahmoud", "Barai is behind Abu Sami's protection money, Uncle Reda's bag, and the attack on Uncle Sabir. Every job you did was bringing you closer to him."],
-		["Ziad", "Where is the chip now?"],
-		["Haj Mahmoud", "Um Karim hid it with Abu Fadi at the gun shop. Go to him, he'll tell you what to do. And take care of yourself, son."],
+		["Victor Hale", "Alex... the crate you delivered to Elena Brooks wasn't only spare parts. There was an accounts chip hidden in the lining."],
+		["Alex", "What chip, Victor? And how do you know?"],
+		["Victor Hale", "Marcus Reed confessed to me. He works for Silas Vane in secret, and the chip fell into his hands by mistake."],
+		["Victor Hale", "Vane is behind Tony Russo's protection money, Frank Doyle's bag, and the attack on Henry Ward. Every job you did was bringing you closer to him."],
+		["Alex", "Where is the chip now?"],
+		["Victor Hale", "Elena Brooks hid it with Jack Mercer at the gun shop. Go to him, he'll tell you what to do. And take care of yourself, son."],
 	]
-	play_cutscene(lines, _two_shots(POS_MAHMOUD), "ch2_intro")
+	play_cutscene(lines, _two_shots(POS_VICTOR), "ch2_intro")
 
 func _cutscene_cafe() -> void:
 	var karim_pos := POS_CAFE + Vector3(1.5, 0.25, 6)
 	var karim = _spawn_actor(0, karim_pos, Color(0.35, 0.65, 1.0),
-		"Karim the Mechanic")
+		"Danny Cole, the Mechanic")
 	_actors["karim"] = karim
 	# Scenic opener: high over the promenade, sea + hotel row behind.
 	var scenic := [Vector3(-398, 12, -884), Vector3(-472, 3, -928)]
 	var shots := [scenic] + _two_shots(karim_pos)
 	var lines := [
-		["Karim the Mechanic", "Look at the sea, Ziad... this Corniche is the most beautiful thing in the city, and Barai wants to buy it all with dirty money."],
-		["Ziad", "Rami said you were waiting for me. How did you know I was coming?"],
-		["Karim the Mechanic", "I repair the hotel's cars, I hear everything. Barai has a big shipment coming into the harbor, and its ledger is the proof that brings him down."],
-		["Karim the Mechanic", "But before you move, Uncle Sabir the witness needs you. He says Barai has started threatening the people around you."],
-		["Ziad", "Then we end this story at the roots."],
+		["Danny Cole, the Mechanic", "Look at the sea, Alex... this Corniche is the most beautiful thing in the city, and Vane wants to buy it all with dirty money."],
+		["Alex", "Mr. Parker said you were waiting for me. How did you know I was coming?"],
+		["Danny Cole, the Mechanic", "I repair the hotel's cars, I hear everything. Vane has a big shipment coming into the harbor, and its ledger is the proof that brings him down."],
+		["Danny Cole, the Mechanic", "But before you move, Henry Ward the witness needs you. He says Vane has started threatening the people around you."],
+		["Alex", "Then we end this story at the roots."],
 	]
 	play_cutscene(lines, shots, "cafe")
 
@@ -1888,20 +1887,20 @@ func _finish_chapter2() -> void:
 				weapons[2]["unlocked"] = true
 				weapons[2]["reserve"] = int(weapons[2]["reserve"]) + 120
 		unlocks["smg_gift"] = true
-		_show_banner("A Gift from Abu Fadi", "The Compact SMG is yours [3] + ammo", "weapon")
-	_chapter_complete(2, "Barai knows your name now. Go to Uncle Sabir")
+		_show_banner("A Gift from Jack Mercer", "The Compact SMG is yours [3] + ammo", "weapon")
+	_chapter_complete(2, "Vane knows your name now. Go to Henry Ward")
 	_set_objective("ch3_talk")
 
 func _cutscene_ch3_intro() -> void:
-	_giver_actor("escort", POS_SABIR, Color(0.45, 0.95, 0.90), "Uncle Sabir")
+	_giver_actor("escort", POS_HENRY, Color(0.45, 0.95, 0.90), "Henry Ward")
 	var lines := [
-		["Uncle Sabir", "Ziad, my lawyer says my case has become Barai's whole case. And he won't stay quiet."],
-		["Ziad", "Karim says the next shipment is at the harbor, and its ledger is complete proof."],
-		["Uncle Sabir", "The ledger sits in the heart of the harbor gang's turf, and its guards don't joke around. Take it, and police and gang will chase you at once."],
-		["Uncle Sabir", "Hand it to Captain Samih at the downtown precinct yourself. He's the only one I trust there."],
-		["Ziad", "I'll get it. And Barai will learn this city has people who protect it."],
+		["Henry Ward", "Alex, my lawyer says my case has become Vane's whole case. And he won't stay quiet."],
+		["Alex", "Danny says the next shipment is at the harbor, and its ledger is complete proof."],
+		["Henry Ward", "The ledger sits in the heart of the harbor gang's turf, and its guards don't joke around. Take it, and police and gang will chase you at once."],
+		["Henry Ward", "Hand it to Captain Marcus Reed at the downtown precinct yourself. He's the only one I trust there."],
+		["Alex", "I'll get it. And Vane will learn this city has people who protect it."],
 	]
-	play_cutscene(lines, _two_shots(POS_SABIR), "ch3_intro")
+	play_cutscene(lines, _two_shots(POS_HENRY), "ch3_intro")
 
 func _take_ledger() -> void:
 	for p in _props:
@@ -1915,7 +1914,7 @@ func _take_ledger() -> void:
 		gangs.call("make_hostile", 2, _t("The harbor gang saw you take the ledger!", ""))
 	_spawn_attackers(2, POS_HARBOR_CRATE, 2, Color(0.20, 0.85, 0.78),
 		"Harbor Guard")
-	_say("Captain Awad", "That ledger will cost you your neck, Ziad!")
+	_say("Captain Awad", "That ledger will cost you your neck, Alex!")
 	_toast("Ledger taken! Escape to the downtown police station")
 	_set_objective_keep_attackers("ch3_escape")
 
@@ -1931,7 +1930,7 @@ func _spawn_barai_outside() -> void:
 		return
 	var pos := POS_HOTEL + Vector3(3.0, 0.25, 6.0)
 	var barai = _spawn_actor(4, pos, Color(0.12, 0.10, 0.16),
-		"Al-Moallem Barai")
+		"Silas Vane")
 	_actors["barai"] = barai
 	_barai_route_i = 0
 	_barai_t = 0.0
@@ -1965,7 +1964,7 @@ func _cutscene_finale() -> void:
 					barai_pos + Vector3(0, 1.45, 0)],
 			]
 	var barai = _spawn_actor(4, barai_pos, Color(0.12, 0.10, 0.16),
-		"Al-Moallem Barai")
+		"Silas Vane")
 	_actors["barai"] = barai
 	# Low tier: no lobby bystanders (cutscene dressing scale).
 	var settings := get_tree().get_first_node_in_group("settings")
@@ -1982,11 +1981,11 @@ func _cutscene_finale() -> void:
 	if shots.is_empty():
 		shots = _two_shots(barai_pos)
 	var lines := [
-		["Al-Moallem Barai", "Ziad... the boy who ruined a year of my work in a week. Do you know what I paid just to learn your name?"],
-		["Ziad", "I saved you the trouble. I came myself."],
-		["Al-Moallem Barai", "This city is mine: the harbor, the hotel, even the precinct has my man on payroll. You're just a kid chasing an illusion."],
-		["Ziad", "The ledger and the chip are with Captain Samih now. The illusion is the one you're living in, Barai."],
-		["Al-Moallem Barai", "Then there's nothing left to say... Get him!"],
+		["Silas Vane", "Alex... the boy who ruined a year of my work in a week. Do you know what I paid just to learn your name?"],
+		["Alex", "I saved you the trouble. I came myself."],
+		["Silas Vane", "This city is mine: the harbor, the hotel, even the precinct has my man on payroll. You're just a kid chasing an illusion."],
+		["Alex", "The ledger and the chip are with Captain Marcus Reed now. The illusion is the one you're living in, Vane."],
+		["Silas Vane", "Then there's nothing left to say... Get him!"],
 	]
 	play_cutscene(lines, shots, "finale")
 
@@ -1995,27 +1994,27 @@ func _cutscene_epilogue() -> void:
 	var pp0: Vector3 = _d.call("player_pos")
 	var samih_pos := pp0 + Vector3(-2.2, 0.25, 2.2)
 	var samih = _spawn_actor(3, samih_pos, Color(0.14, 0.26, 0.58),
-		"Captain Samih")
+		"Captain Marcus Reed")
 	_actors["samih"] = samih
 	var karim_pos := pp0 + Vector3(2.6, 0.25, 2.6)
 	var karim = _spawn_actor(0, karim_pos, Color(0.35, 0.65, 1.0),
-		"Karim the Mechanic")
+		"Danny Cole, the Mechanic")
 	_actors["karim"] = karim
 	var scenic := [pp0 + Vector3(24, 12, 18), pp0 + Vector3(-30, 2, -6)]
 	var shots := _two_shots(samih_pos) + [scenic]
 	# P11-WS2: the epilogue speaks the ending the path earned.
 	var lines := [
-		["Captain Samih", "Al-Moallem Barai is under arrest, and the ledger and chip closed the case. This city owes you, Ziad."],
-		["Karim the Mechanic", "I came to the Corniche for fish and ended up in an action movie. Next time, the sea — no gangs."],
-		["Captain Samih", "The hotel, the workshop and the precinct are your home now: free stays at the hotel, and your fines with me at half price."],
-		["Ziad", "This city is home to all of us. And it still holds secrets and stories worth living."],
+		["Captain Marcus Reed", "Silas Vane is under arrest, and the ledger and chip closed the case. This city owes you, Alex."],
+		["Danny Cole, the Mechanic", "I came to the Corniche for fish and ended up in an action movie. Next time, the sea — no gangs."],
+		["Captain Marcus Reed", "The hotel, the workshop and the precinct are your home now: free stays at the hotel, and your fines with me at half price."],
+		["Alex", "This city is home to all of us. And it still holds secrets and stories worth living."],
 	]
 	if str(flags.get("ending_pending", "")) == "legend":
 		lines = [
-			["Captain Samih", "Barai is under arrest, Ziad. The badge is yours if you want it — my precinct could use a man like you."],
-			["Ziad", "Thank you, Captain. But I don't wear badges, and I don't take orders. From anyone."],
-			["Karim the Mechanic", "He turned down Barai's money AND the police badge. The Corniche will tell this story for years!"],
-			["Ziad", "This city is home to all of us. And it still holds secrets and stories worth living."],
+			["Captain Marcus Reed", "Vane is under arrest, Alex. The badge is yours if you want it — my precinct could use a man like you."],
+			["Alex", "Thank you, Captain. But I don't wear badges, and I don't take orders. From anyone."],
+			["Danny Cole, the Mechanic", "He turned down Vane's money AND the police badge. The Corniche will tell this story for years!"],
+			["Alex", "This city is home to all of us. And it still holds secrets and stories worth living."],
 		]
 	play_cutscene(lines, shots, "epilogue")
 
@@ -2036,7 +2035,7 @@ func _finish_chapter3() -> void:
 		var pickups := get_tree().get_first_node_in_group("pickups")
 		match ending:
 			"kingpin":
-				_d.call("add_cash", 8000, "Barai's partner")
+				_d.call("add_cash", 8000, "Vane's partner")
 				unlocks["gang_kingpin"] = true
 				var crime: Node = _d.get("crime")
 				if crime != null:
@@ -2064,8 +2063,8 @@ func _finish_chapter3() -> void:
 	_d.call("snd_stinger", "mission_complete")
 	_d.call("_log", "story chapter 3 complete ending=%s seen=%s" % [
 		ending, str(seen_endings)])
-	_publish_news("The Barai story ends: %s" % str(ENDINGS[ending]["title"]))
-	_phone_message("Karim", "It's over, hero. %s — that's what they're calling you now." % str(ENDINGS[ending]["title"]))
+	_publish_news("The Vane story ends: %s" % str(ENDINGS[ending]["title"]))
+	_phone_message("Danny", "It's over, hero. %s — that's what they're calling you now." % str(ENDINGS[ending]["title"]))
 	_set_objective("free_roam") # saves ending + seen_endings too
 	_show_ending_screen(ending)
 
@@ -2104,20 +2103,20 @@ func _process(delta: float) -> void:
 		"ch1_jobs":
 			if int(_missions.get("completed")) >= 5:
 				_chapter_complete(1,
-					"All the jobs are done... but the story is just beginning. Haj Mahmoud needs you")
+					"All the jobs are done... but the story is just beginning. Victor Hale needs you")
 				_set_objective("ch2_talk")
 		"ch2_ambush":
 			_update_fight(POS_GARAGE, 4, 3, Color(0.55, 0.20, 0.75),
-				"Gang Man", "Master Hassan", "They were waiting for you! The chip is yours now — go to the hotel and ask about suite 707.",
+				"Gang Man", "Walter Brooks", "They were waiting for you! The chip is yours now — go to the hotel and ask about suite 707.",
 				800)
 		"ch3_defend":
 			_update_fight(POS_HOUSE, 1, 4, Color(0.85, 0.20, 0.20),
-				"Barai's Man", "Um Sami", "God protect you, son. Barai himself is waiting at the hotel... go face him and finish this.",
+				"Vane's Man", "Mrs. Russo", "God protect you, son. Vane himself is waiting at the hotel... go face him and finish this.",
 				1200)
 		"ch3_escape":
 			timer -= 0.15
 			if timer <= 0.0:
-				_fail("The ledger reached Barai's men before the precinct")
+				_fail("The ledger reached Vane's men before the precinct")
 			elif bool((_d.get("crime") as Node).get("is_jailed")):
 				_fail("Arrested with the ledger on you")
 		"ch3_chase":
@@ -2166,7 +2165,7 @@ func _update_fight(door: Vector3, faction: int, count: int, vest: Color,
 			stage = 1
 			_spawn_attackers(faction, door + Vector3(0, 0, 4), count, vest,
 				name_ar)
-			_say(name_ar, "That's Ziad! Barai said he doesn't walk out of here!")
+			_say(name_ar, "That's Alex! Vane said he doesn't walk out of here!")
 			_toast(_t("Ambush! Drop the attackers (%d)", "! (%d)") % count)
 		return
 	if _attackers_ko() >= _attackers.size() and not _attackers.is_empty():
@@ -2194,25 +2193,25 @@ func _update_chase(delta: float) -> void:
 		if not is_instance_valid(barai):
 			return
 	if int(barai.get("ai_state")) == 3:
-		_say("Captain Samih", "I wanted him walking to the police car... but this works too.")
+		_say("Captain Marcus Reed", "I wanted him walking to the police car... but this works too.")
 		_cutscene_epilogue()
 		return
 	if stage == 0:
 		if InteriorMgrScript.inside_id == "":
 			stage = 1
 			_standing.erase(barai)
-			_say("Al-Moallem Barai", "This city is mine! Nobody catches me!")
+			_say("Silas Vane", "This city is mine! Nobody catches me!")
 		else:
 			return
 	timer -= delta
 	if timer <= 0.0:
-		_fail("Barai escaped the Corniche and vanished")
+		_fail("Vane escaped the Corniche and vanished")
 		return
 	_barai_t += delta
 	var pace := 6.3 if _barai_t < 30.0 else 5.1
 	if _barai_t >= 30.0 and not _warned.has("barai_tired"):
 		_warned["barai_tired"] = true
-		_toast("Barai is tiring and slowing — this is your chance!")
+		_toast("Vane is tiring and slowing — this is your chance!")
 	barai.set("speed", pace / 0.65)
 	if int(barai.get("ai_state")) == 2:
 		barai.set("ai_state", 0) # he runs, he doesn't brawl
@@ -2236,6 +2235,6 @@ func _update_chase(delta: float) -> void:
 		barai.set("ai_state", 3) # tackled
 		barai.set("state_timer", 60.0)
 		barai.set("hp", maxf(float(barai.get("hp")), 25.0))
-		_toast("You took Al-Moallem Barai down on the Corniche!")
+		_toast("You took Silas Vane down on the Corniche!")
 		_d.call("snd_pickup")
 		_cutscene_epilogue()

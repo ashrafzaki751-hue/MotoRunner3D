@@ -1,4 +1,14 @@
 extends Node
+## PROGRAM 12 WS4 (Ashraf: the playing music is annoying; make it
+## sound effects, not music): ALL music stations are REMOVED. This
+## system is now SFX-only: one optional "City Sounds" station
+## (recorded crossroads ambience) that is OFF by default, never
+## auto-starts on a fresh profile, and only plays after the player
+## explicitly taps the Sounds button / presses R. That explicit
+## choice is persisted (user://motorunner_audio.cfg) and restored;
+## no saved choice = OFF. Engine/footstep/gun/impact SFX live in
+## GameAudio and are unaffected.
+##
 ## RadioSystem — GTA-style switchable radio (Program 4 Phase E).
 ##
 ## Ashraf: street ambience sounded like annoying wind; he prefers a
@@ -55,7 +65,9 @@ extends Node
 const RADIO_DIR: String = "res://Assets/Audio/Radio/"
 # Base programme levels (files loudnormed ~-16 LUFS; music elec -14.3).
 const TALK_DB: float = -12.5    # was -9.0 (5 dB over idle engine)
-const MUSIC_DB: float = -15.0   # was -12.0
+const MUSIC_DB: float = -15.0   # legacy, unused: music removed (P12 WS4)
+const CITY_SOUNDS_DB: float = -18.0 # recorded ambience, optional only
+const SAVE_PATH: String = "user://motorunner_audio.cfg"
 const JINGLE_DB: float = -16.0  # was -14.0
 const ON_FOOT_TRIM_DB: float = -3.0
 # Engine-effort sidechain.
@@ -84,16 +96,14 @@ const BASE_FALL_DB_S: float = 10.0
 const TRIM_SLEW_DB_S: float = 3.0
 const BANNER_SEC: float = 3.2
 
+# P12 WS4: SFX only. The clip is a full res:// path (see _stream);
+# it is the same recorded crossroads ambience GameAudio ships,
+# crossfade-looped, played only on explicit player request.
 const STATIONS: Array = [
 	{
-		"name": "Music Station — Electronic", "name_ar": "",
-		"db": MUSIC_DB,
-		"clips": ["music_electronic_1", "music_electronic_2", "music_electronic_3"],
-	},
-	{
-		"name": "City Radio — Calm", "name_ar": "",
-		"db": MUSIC_DB,
-		"clips": ["music_calm_1", "music_calm_2"],
+		"name": "City Sounds", "name_ar": "",
+		"db": CITY_SOUNDS_DB,
+		"clips": ["res://Assets/Audio/Program3/city_ambience"],
 	},
 ]
 
@@ -135,9 +145,11 @@ func _ready() -> void:
 	_player.finished.connect(_on_clip_finished)
 	add_child(_player)
 	_build_ui()
-	print("[Radio] ready stations=%d" % STATIONS.size())
+	_station = _load_saved_station() # -1 (off) unless player chose on
+	print("[Radio] ready stations=%d music=OFF station=%d" % [
+		STATIONS.size(), _station])
 	if _station >= 0 and not _muted and not _player.playing:
-		_play_clip(_clip_idx) # station was set before _ready
+		_play_clip(_clip_idx) # explicit saved choice, never a default
 
 func _build_ui() -> void:
 	var layer := CanvasLayer.new()
@@ -173,7 +185,7 @@ func _build_ui() -> void:
 	# (top-right is the minimap; bottom-right is the speed card).
 	_button = Button.new()
 	_button.name = "RadioButton"
-	_button.text = Localization.t("Radio [R]", "Radio [R]")
+	_button.text = Localization.t("Sounds [R]", "Sounds [R]")
 	add_to_group("localization_changed")
 	_button.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	_button.offset_left = 14.0
@@ -230,14 +242,28 @@ func cycle_station() -> void:
 	_station += 1
 	if _station >= STATIONS.size():
 		_station = -1
+	_save_station()
 	_apply_station(true)
+
+func _load_saved_station() -> int:
+	var cfg := ConfigFile.new()
+	if cfg.load(SAVE_PATH) != OK:
+		return -1 # fresh profile: OFF, no music/ambience auto-start
+	return clampi(int(cfg.get_value("audio", "sounds_station", -1)),
+			-1, STATIONS.size() - 1)
+
+func _save_station() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("audio", "sounds_station", _station)
+	cfg.save(SAVE_PATH)
 
 func refresh() -> void:
 	if _button:
-		_button.text = Localization.t("Radio [R]", "Radio [R]")
+		_button.text = Localization.t("Sounds [R]", "Sounds [R]")
 
 func set_station(idx: int, show_banner: bool = true) -> void:
 	_station = clampi(idx, -1, STATIONS.size() - 1)
+	_save_station()
 	_apply_station(show_banner)
 
 func _apply_station(show_banner: bool) -> void:
@@ -247,7 +273,7 @@ func _apply_station(show_banner: bool) -> void:
 	if _station < 0:
 		_player.stop()
 		if show_banner:
-			_show_banner(Localization.t("Radio — Off", "Radio — Off"))
+			_show_banner(Localization.t("Sounds — Off", "Sounds — Off"))
 		print("[Radio] off")
 		return
 	if show_banner:
@@ -285,15 +311,18 @@ func _on_clip_finished() -> void:
 func _stream(clip_name: String) -> AudioStream:
 	if _cache.has(clip_name):
 		return _cache[clip_name]
-	var path := RADIO_DIR + clip_name + ".ogg"
+	var path := clip_name + ".ogg" if clip_name.begins_with("res://") \
+			else RADIO_DIR + clip_name + ".ogg"
 	var s: AudioStream = null
 	var imported := "res://.godot/imported/%s.ogg-%s.oggvorbisstr" % [
-		clip_name, path.md5_text()]
+		clip_name.get_file(), path.md5_text()]
 	if FileAccess.file_exists(imported):
 		s = load(path) as AudioStream
 	if s == null and FileAccess.file_exists(path):
 		s = AudioStreamOggVorbis.load_from_file(path)
 	if s != null:
+		if s is AudioStreamOggVorbis:
+			(s as AudioStreamOggVorbis).loop = true # ambience bed loops
 		_cache[clip_name] = s
 	return s
 
@@ -303,7 +332,7 @@ func _stream(clip_name: String) -> AudioStream:
 ## deepen (never shallow) the current duck.
 ## P10-2C: verify every station clip + jingle file loads.
 func audit_clips() -> Dictionary:
-	var names: Array = ["radio_jingle"]
+	var names: Array = [] # P12 WS4: no jingle/music clips to audit
 	for st in STATIONS:
 		for clip_name in st["clips"]:
 			names.append(clip_name)
@@ -348,9 +377,6 @@ func set_muted(m: bool) -> void:
 func _station_base_db() -> float:
 	if _station < 0:
 		return -60.0
-	var clips: Array = STATIONS[_station]["clips"]
-	if String(clips[_clip_idx]) == "radio_jingle":
-		return JINGLE_DB
 	return float(STATIONS[_station]["db"])
 
 ## Combined duck: deepest single sidechain wins (ducking never
@@ -371,12 +397,7 @@ func _mix_db() -> float:
 func engine_duck_target_db() -> float:
 	if _station < 0 or _muted or _player == null or not _player.playing:
 		return 0.0
-	var clips: Array = STATIONS[_station]["clips"]
-	var depth := ENGINE_UNDER_MUSIC_DB
-	if String(clips[_clip_idx]) == "radio_jingle":
-		depth = ENGINE_UNDER_JINGLE_DB
-	elif _station == 0:
-		depth = ENGINE_UNDER_TALK_DB
+	var depth := ENGINE_UNDER_MUSIC_DB # ambience ducks engine slightly
 	var audible := clampf(1.0 - absf(duck_db()) / 10.0, 0.0, 1.0)
 	return depth * audible
 
@@ -456,6 +477,7 @@ func get_debug_state() -> Dictionary:
 	if _station >= 0:
 		clip_name = String(STATIONS[_station]["clips"][_clip_idx])
 	return {
+		"music_enabled": false,
 		"station": _station,
 		"station_name": String(STATIONS[_station]["name"]) if _station >= 0 else "off",
 		"clip": clip_name,

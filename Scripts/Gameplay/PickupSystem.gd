@@ -72,14 +72,22 @@ const SPAWNS := [
 	["weapon", Vector3(461.0, 0.0, -60.0), 180.0, 5],  # assault rifle, purple gang heart (risk/reward)
 	["ammo", Vector3(566.0, 0.0, -146.0), 75.0, 0],    # rifle ammo by the gun shop
 	["cash", Vector3(850.0, 0.0, 150.0), 180.0, 0],     # far east-south
+	# --- P12 WS3 hearts (clear red heart, +60): spawn/hospital/gangs
+	["heart", Vector3(556.0, 0.0, -168.0), 45.0, 0],    # beside spawn avenue
+	["heart", Vector3(-108.0, 0.0, -128.0), 45.0, 0],   # hospital block
+	["heart", Vector3(466.0, 0.0, -78.0), 60.0, 0],     # purple gang edge
+	["heart", Vector3(374.0, 0.0, -54.0), 60.0, 0],     # red gang streets
+	["heart", Vector3(836.0, 0.0, -326.0), 60.0, 0],    # harbor gang edge
+	["heart", Vector3(-338.0, 0.0, -912.0), 60.0, 0],   # corniche promenade
 ]
 const LABELS := {"health": "", "armor": "", "bribe": "",
-	"ammo": "", "cash": ""}
+	"ammo": "", "cash": "", "heart": ""}
 const WEAPON_AR := ["Fists", "Pistol", "SMG", "Shotgun", "", ""]
 const WEAPON_EN := ["Fists", "Pistol", "Compact SMG", "Shotgun", "Bat", "Assault Rifle"]
 # Vice City colour coding: ring/glow colour per kind, per weapon.
 const COLORS := {
-	"health": Color(1.0, 0.42, 0.55),
+	"health": Color(1.0, 0.20, 0.28),
+	"heart": Color(1.0, 0.14, 0.22),
 	"armor": Color(0.35, 1.0, 0.45),
 	"bribe": Color(1.0, 0.85, 0.25),
 	"ammo": Color(1.0, 0.80, 0.20),
@@ -178,6 +186,10 @@ var _taxi_target: Vector3 = Vector3.ZERO
 var _taxi_from: Vector3 = Vector3.ZERO
 var _taxi_t: float = 0.0
 var _taxi_beacon: Node3D = null
+# P12 WS3 emergency heart: appears near the player at low HP.
+var _emergency: Dictionary = {}
+var _emergency_t: float = 0.0
+var _emergency_cd: float = 0.0
 var _rng := RandomNumberGenerator.new()
 
 func setup(hero: Node3D, hero_state: Node, crime: Node, svc: Node, bike: Node3D, hud: Node) -> void:
@@ -191,6 +203,11 @@ func setup(hero: Node3D, hero_state: Node, crime: Node, svc: Node, bike: Node3D,
 	add_to_group("promo_banners")
 	for s in SPAWNS:
 		_add_item(str(s[0]), s[1], float(s[2]), int(s[3]))
+	_add_item("heart", Vector3(0, -50, 0), 0.0, 0)
+	_emergency = _items[_items.size() - 1]
+	_emergency["emergency"] = true
+	_emergency["active"] = false
+	(_emergency["node"] as Node3D).visible = false
 	if hud:
 		_build_banner_ui(hud)
 		_taxi_lbl = Label.new()
@@ -267,6 +284,44 @@ func _cyl_mesh(r: float, h: float) -> CylinderMesh:
 		cm.radial_segments = 14
 		_mesh_cache[key] = cm
 	return _mesh_cache[key]
+
+func _sphere_mesh(r: float) -> SphereMesh:
+	var key := "sph|%.3f" % r
+	if not _mesh_cache.has(key):
+		var sm := SphereMesh.new()
+		sm.radius = r
+		sm.height = r * 2.0
+		sm.radial_segments = 16
+		sm.rings = 8
+		_mesh_cache[key] = sm
+	return _mesh_cache[key]
+
+func _cone_mesh(r: float, h: float) -> CylinderMesh:
+	var key := "cone|%.3f|%.3f" % [r, h]
+	if not _mesh_cache.has(key):
+		var cm := CylinderMesh.new()
+		cm.top_radius = r
+		cm.bottom_radius = 0.03
+		cm.height = h
+		cm.radial_segments = 16
+		_mesh_cache[key] = cm
+	return _mesh_cache[key]
+
+## P12 WS3 clear red heart: two lobes + tapered point, glossy
+## emissive red, flattened front-to-back so it reads as a heart
+## from any angle while spinning. Optional white cross (health).
+func _build_heart(root: Node3D, with_cross: bool) -> void:
+	var red := _glow_mat(Color(0.92, 0.08, 0.14), 1.0)
+	var l := _part(root, _sphere_mesh(0.27), red, Vector3(-0.21, 0.20, 0))
+	l.scale = Vector3(1, 1, 0.62)
+	var r := _part(root, _sphere_mesh(0.27), red, Vector3(0.21, 0.20, 0))
+	r.scale = Vector3(1, 1, 0.62)
+	var cone := _part(root, _cone_mesh(0.40, 0.66), red, Vector3(0, -0.16, 0))
+	cone.scale = Vector3(1, 1, 0.62)
+	if with_cross:
+		var white := _glow_mat(Color(1, 1, 1), 1.0)
+		_part(root, _box_mesh(Vector3(0.34, 0.11, 0.06)), white, Vector3(0, 0.08, 0.17))
+		_part(root, _box_mesh(Vector3(0.11, 0.34, 0.06)), white, Vector3(0, 0.08, 0.17))
 
 func _ring_mesh() -> TorusMesh:
 	if not _mesh_cache.has("ring"):
@@ -446,11 +501,10 @@ func _build_silhouette(kind: String, wid: int, color: Color) -> Node3D:
 			_part(root, _box_mesh(Vector3(0.78, 0.22, 0.32)), vest, Vector3(0, 0.42, 0))
 			_part(root, _box_mesh(Vector3(0.50, 0.16, 0.34)), accent, Vector3(0, 0.12, 0))
 			_part(root, _box_mesh(Vector3(0.50, 0.12, 0.34)), dark, Vector3(0, -0.28, 0))
-		"health": # white case + red cross
-			var white := _solid_mat(Color(0.92, 0.92, 0.90))
-			_part(root, _box_mesh(Vector3(0.72, 0.52, 0.30)), white, Vector3.ZERO)
-			_part(root, _box_mesh(Vector3(0.44, 0.15, 0.34)), accent, Vector3.ZERO)
-			_part(root, _box_mesh(Vector3(0.15, 0.44, 0.34)), accent, Vector3.ZERO)
+		"health": # P12 WS3 heart + white cross (was a plain case)
+			_build_heart(root, true)
+		"heart": # P12 WS3 clear red heart
+			_build_heart(root, false)
 		"ammo": # olive crate + brass tips
 			var olive := _solid_mat(Color(0.30, 0.34, 0.18))
 			var brass := _solid_mat(Color(0.85, 0.62, 0.25))
@@ -506,23 +560,23 @@ func _add_item(kind: String, pos: Vector3, respawn_s: float, wid: int) -> void:
 	node.visible = false
 	add_child(node)
 	var ring := _add_ring_glow(node, color)
-	if kind == "weapon":
+	if kind in ["weapon", "heart"]:
 		_add_weapon_beam(node, color)
 	var spinner := _build_silhouette(kind, wid, color)
 	spinner.position.y = 0.95
 	spinner.rotation.x = -0.10
 	node.add_child(spinner)
-	var label_text: String = ("WEAPON: " + weapon_name(wid)) if kind == "weapon" else _t({"health": "Health +", "armor": "Armor", "bribe": "Bribe ★", "ammo": "Ammo", "cash": "Cash"}.get(kind, kind), str(LABELS.get(kind, kind)))
+	var label_text: String = ("WEAPON: " + weapon_name(wid)) if kind == "weapon" else _t({"health": "HEART +60", "heart": "HEART +60", "armor": "Armor", "bribe": "Bribe ★", "ammo": "Ammo", "cash": "Cash"}.get(kind, kind), str(LABELS.get(kind, kind)))
 	var lbl := Label3D.new()
 	lbl.text = label_text
 	lbl.position = Vector3(0, 1.72, 0)
-	lbl.font_size = 56 if kind == "weapon" else 48
-	lbl.pixel_size = 0.0035 if kind == "weapon" else 0.0030
+	lbl.font_size = 56 if kind in ["weapon", "heart", "health"] else 48
+	lbl.pixel_size = 0.0035 if kind in ["weapon", "heart", "health"] else 0.0030
 	lbl.modulate = color
 	lbl.outline_size = 12
 	lbl.outline_modulate = Color(0, 0, 0, 0.85)
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	lbl.visibility_range_end = 45.0 if kind == "weapon" else 25.0
+	lbl.visibility_range_end = 50.0 if kind in ["weapon", "heart", "health"] else 25.0
 	node.add_child(lbl)
 	_items.append({"kind": kind, "wid": wid, "pos": pos, "node": node,
 		"spinner": spinner, "ring": ring, "active": true, "respawn": 0.0,
@@ -624,8 +678,27 @@ func _snd_stinger(success: bool) -> void:
 ## Public API (group "promo_banners"): queue an animated Arabic
 ## banner. kind: mission_start/mission_complete/mission_fail/
 ## milestone/weapon/reward/info.
+## P12 integration: one text at a time. While a mission briefing /
+## travel / return card owns the screen, mission banners are dropped
+## (the card already says it) and any other banner waits its turn.
+func _mission_card_open() -> bool:
+	var director := get_tree().get_first_node_in_group("gameplay_director") \
+		if is_inside_tree() else null
+	if director == null:
+		return false
+	var missions = director.get("missions")
+	if missions == null or not is_instance_valid(missions):
+		return false
+	if missions.has_method("travel_card_open") \
+			and bool(missions.call("travel_card_open")):
+		return true
+	return str(missions.get("_briefing_id")) != ""
+
 func show_banner(title: String, sub: String = "", kind: String = "info",
 		hold_s: float = 3.2) -> void:
+	if kind in ["mission_start", "mission_complete", "mission_fail"] \
+			and _mission_card_open():
+		return # the card is the one text on screen
 	if _banner_root == null:
 		_feedback(title) # headless/no-HUD fallback keeps the news
 		return
@@ -730,7 +803,7 @@ func _banner_layout() -> void:
 	var w := minf(520.0, vp.x * 0.94)
 	var h := 76.0 if _banner_sub.text != "" else 58.0
 	h = minf(h, maxf(vp.y * 0.20, 54.0))
-	_banner_y = 84.0 # WS2: below compact objective line, no overlap
+	_banner_y = 138.0 # P12: below the intro pill, never overlapping it
 	# Pin minimum sizes first: an autowrap label measured at zero
 	# width otherwise inflates the panel to full-screen height.
 	_banner_sub.custom_minimum_size = Vector2(maxf(w - 140.0, 120.0), 20.0)
@@ -761,6 +834,10 @@ func _banner_next() -> void:
 
 func _update_banner(delta: float) -> void:
 	if _banner_root == null:
+		return
+	if _mission_card_open():
+		_banner_panel.visible = false # wait until the card closes
+		_banner_sweep.visible = false
 		return
 	if _banner_state == 0:
 		if not _banner_queue.is_empty():
@@ -902,15 +979,18 @@ func _collect(it: Dictionary) -> bool:
 	var kind := str(it["kind"])
 	var wid := int(it.get("wid", 0))
 	match kind:
-		"health":
+		"health", "heart":
 			var hp := float(_crime.get("player_hp"))
 			var mx := float(_crime.get("player_max_hp"))
 			if hp >= mx - 0.5:
 				return false
-			_crime.set("player_hp", minf(hp + 50.0, mx))
+			_crime.set("player_hp", minf(hp + 60.0, mx))
 			_last_hp = float(_crime.get("player_hp"))
-			_feedback(_t("Health +50", ""))
-			_snd_ui()
+			_feedback(_t("Heart +60 health (%d)", "") % int(_last_hp))
+			_snd_stinger(true)
+			if bool(it.get("emergency", false)):
+				_emergency_cd = 45.0
+				_emergency_t = 0.0
 		"armor":
 			if armor >= 99.5:
 				return false
@@ -1024,6 +1104,8 @@ func _process(delta: float) -> void:
 	for it in _items:
 		var node := it["node"] as Node3D
 		if not bool(it["active"]):
+			if bool(it.get("emergency", false)):
+				continue # emergency heart only via _update_emergency_heart
 			it["respawn"] = float(it["respawn"]) - delta
 			if float(it["respawn"]) <= 0.0:
 				it["active"] = true
@@ -1063,6 +1145,7 @@ func _process(delta: float) -> void:
 		if _slowmo_t <= 0.0:
 			Engine.time_scale = 1.0
 	_stunt_cd = maxf(_stunt_cd - delta, 0.0)
+	_update_emergency_heart(delta, hp)
 	_update_stunt(delta, fp)
 	_update_taxi(delta, fp)
 func _vehicle() -> Node3D:
@@ -1113,6 +1196,57 @@ func _update_stunt(delta: float, fp: Vector3) -> void:
 				" peak_kmh=", int(_air_peak_speed), " reward=", reward)
 		_air_t = 0.0
 		_air_peak_speed = 0.0
+
+# ------------------------------------------------- P12 WS3 emergency heart
+## When the player is near death a heart appears a few metres away
+## (red beam + label), so recovery is always findable. Walk over it.
+func _update_emergency_heart(delta: float, hp: float) -> void:
+	if _emergency.is_empty() or _crime == null:
+		return
+	_emergency_cd = maxf(0.0, _emergency_cd - delta)
+	var mx := maxf(float(_crime.get("player_max_hp")), 1.0)
+	if bool(_emergency["active"]):
+		_emergency_t -= delta
+		if _emergency_t <= 0.0 or hp > mx * 0.62:
+			_emergency["active"] = false
+			(_emergency["node"] as Node3D).visible = false
+			_emergency_cd = maxf(_emergency_cd, 20.0)
+		return
+	if hp <= 0.0 or hp > mx * 0.35 or _emergency_cd > 0.0:
+		return
+	if bool(_crime.get("is_jailed")):
+		return
+	var fp := _focus_pos()
+	var fwd := Vector3.FORWARD
+	var mr = _hero.get("model_root") if _hero else null
+	if mr != null and is_instance_valid(mr):
+		fwd = -(mr as Node3D).global_transform.basis.z
+		fwd.y = 0.0
+		fwd = fwd.normalized() if fwd.length_squared() > 0.01 else Vector3.FORWARD
+	var side := Vector3(-fwd.z, 0, fwd.x)
+	var pos := fp + fwd * 7.0 + side * 2.0
+	pos.y = fp.y
+	_emergency["pos"] = pos
+	(_emergency["node"] as Node3D).position = pos
+	_emergency["active"] = true
+	_emergency["pop"] = 0.0
+	_emergency_t = 30.0
+	_feedback(_t("LOW HEALTH! A heart appeared nearby - grab it!", ""))
+	show_banner(_t("HEART NEARBY", ""),
+		_t("Follow the red beam to restore your health", ""), "info", 3.0)
+	print("[Pickups] emergency heart at ", pos, " hp=", hp)
+
+func emergency_heart_state() -> Dictionary:
+	if _emergency.is_empty():
+		return {"active": false}
+	return {"active": bool(_emergency["active"]), "pos": _emergency["pos"]}
+
+func heart_positions() -> Array:
+	var out: Array = []
+	for it in _items:
+		if str(it["kind"]) == "heart" and not bool(it.get("emergency", false)):
+			out.append(it["pos"])
+	return out
 
 # ---------------------------------------------------------------- taxi
 func toggle_taxi() -> void:

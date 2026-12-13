@@ -23,11 +23,11 @@ const SAVE_PATH := "user://motorunner_living.cfg"
 const DISTRICTS := ["Financial District", "Downtown", "Coastal", "Harbor",
 	"Eastside", "Desert", "Port Umbra", "Harbor Island"]
 const GIVER_LINES := {
-	"Haj Mahmoud": "The shipment went smooth. More work soon, hero.",
-	"Karim the Mechanic": "Your driving is getting famous. Race again?",
-	"Uncle Reda, Kiosk Owner": "You saved my money bag. Tea is on me!",
-	"Uncle Sabir, the Witness": "I sleep safe thanks to you, son.",
-	"Abu Sami, Workshop Owner": "The workshop respects you now.",
+	"Victor Hale": "The shipment went smooth. More work soon, Alex.",
+	"Danny Cole": "Your driving is getting famous. Race again?",
+	"Frank Doyle": "You saved my money bag. Coffee is on me!",
+	"Henry Ward": "I sleep safe thanks to you.",
+	"Tony Russo": "The workshop respects you now.",
 }
 const LORE := [
 	["umbra_chapel", "Chapel Note", Vector3(1786, 1.7, -424),
@@ -132,7 +132,7 @@ func _ready() -> void:
 	_ensure_daily()
 	_news("Moto City wakes up: another bright day on the coast")
 	_feed_add("Welcome to Moto City. Your story starts now.")
-	_message("Haj Mahmoud", "You have my number now. Jobs pay well, hero.", false)
+	_message("Victor Hale", "You have my number now. Jobs pay well, Alex.", false)
 
 # ------------------------------------------------------------- persistence
 func _load_cfg() -> void:
@@ -428,7 +428,8 @@ func _message(from_name: String, text: String, notify := true) -> void:
 	if notify and not _phone_open:
 		_unread += 1
 		_update_phone_btn()
-		_toast("💬 " + from_name + ": " + text)
+		if not _mission_card_open():
+			_toast("💬 " + from_name + ": " + text)
 	phone_message.emit(from_name, text)
 	if _phone_open and _phone_tab == "msgs":
 		_refresh_phone()
@@ -544,8 +545,24 @@ func _update_bubbles(delta: float) -> void:
 				ped.set("walk_speed", 2.6)
 
 # ------------------------------------------------------------- calls
+## P12 integration: a mission briefing/travel/return card owns the
+## screen - the phone never rings (or toasts) over it.
+func _mission_card_open() -> bool:
+	if _d == null:
+		return false
+	var missions: Node = _d.get("missions")
+	if missions == null or not is_instance_valid(missions):
+		return false
+	if missions.has_method("travel_card_open") \
+			and bool(missions.call("travel_card_open")):
+		return true
+	return str(missions.get("_briefing_id")) != ""
+
 func _start_call() -> void:
 	if not _call.is_empty():
+		return
+	if _mission_card_open():
+		_call_cd = maxf(_call_cd, 25.0) # ring later, not over the card
 		return
 	var names := GIVER_LINES.keys()
 	var from_name := str(names[_rng.randi() % names.size()])
@@ -556,6 +573,10 @@ func _start_call() -> void:
 func _update_call(delta: float) -> void:
 	if _call.is_empty():
 		return
+	if _mission_card_open():
+		_call_banner.visible = false # paused while a card is open
+		return
+	_call_banner.visible = true
 	_call["t"] = float(_call["t"]) - delta
 	if float(_call["t"]) <= 0.0:
 		_message(str(_call["from"]), "Missed your call. " + str(_call["line"]))
@@ -897,7 +918,7 @@ func take_selfie() -> void:
 	_records["photos"] = int(_records["photos"]) + 1
 	_daily_add("photo", 1.0)
 	_feed_add("You posted a selfie in " + _district_now + ". Likes incoming!")
-	_message("Karim the Mechanic", "Nice selfie! The city loves it.", false)
+	_message("Danny Cole", "Nice selfie! The city loves it.", false)
 	_save_cfg()
 	if _phone_open:
 		_refresh_phone()

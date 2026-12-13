@@ -29,31 +29,31 @@ const SAVE_PATH := "user://motorunner_progress.json"
 # Chain order = array order: each mission unlocks the next.
 # pos = where the giver stands (map pin + marker ring + actor).
 const MISSIONS := [
-	{"id": "delivery", "name_ar": "", "giver_ar": "Haj Mahmoud",
-		"pos": Vector3(568, 0, -192), "reward": 450, "bonus_max": 150, "time": 180.0,
+	{"id": "delivery", "name_ar": "", "giver_ar": "Victor Hale",
+		"pos": Vector3(568, 0, -192), "reward": 450, "bonus_max": 150, "time": 300.0,
 		"color": Color(0.45, 0.85, 0.45), "difficulty_ar": "",
 		"brief_ar": "",
 		"objective_ar": "",
 		"fail_ar": ""},
-	{"id": "race", "name_ar": "", "giver_ar": "Karim the Mechanic",
-		"pos": Vector3(550, 0, -252), "reward": 700, "bonus_max": 250, "time": 110.0,
+	{"id": "race", "name_ar": "", "giver_ar": "Danny Cole, the Mechanic",
+		"pos": Vector3(550, 0, -252), "reward": 700, "bonus_max": 250, "time": 300.0,
 		"color": Color(0.35, 0.65, 1.0), "difficulty_ar": "",
 		"brief_ar": "",
 		"objective_ar": "",
 		"fail_ar": ""},
-	{"id": "chase", "name_ar": "", "giver_ar": "",
-		"pos": Vector3(568, 0, -164), "reward": 800, "bonus_max": 200, "time": 100.0,
+	{"id": "chase", "name_ar": "", "giver_ar": "Frank Doyle",
+		"pos": Vector3(568, 0, -164), "reward": 800, "bonus_max": 200, "time": 180.0,
 		"color": Color(1.0, 0.65, 0.25), "difficulty_ar": "",
 		"brief_ar": "",
 		"objective_ar": "",
 		"fail_ar": ""},
-	{"id": "escort", "name_ar": "", "giver_ar": "",
+	{"id": "escort", "name_ar": "", "giver_ar": "Henry Ward",
 		"pos": Vector3(568, 0, -228), "reward": 1200, "bonus_max": 300, "time": 300.0,
 		"color": Color(0.45, 0.95, 0.90), "difficulty_ar": "",
 		"brief_ar": "",
 		"objective_ar": "",
 		"fail_ar": ""},
-	{"id": "gang", "name_ar": "", "giver_ar": "",
+	{"id": "gang", "name_ar": "", "giver_ar": "Tony Russo",
 		"pos": Vector3(550, 0, -152), "reward": 1700, "bonus_max": 400, "time": 300.0,
 		"color": Color(0.85, 0.40, 1.0), "difficulty_ar": "",
 		"brief_ar": "",
@@ -65,43 +65,90 @@ const MISSIONS := [
 # Program 7: English-primary mission text (global-standard briefings).
 # Arabic originals stay in MISSIONS; _mfield() picks via Localization.
 const MISSION_EN := {
-	"delivery": {"name": "Haj Mahmoud's Shipment", "giver": "Haj Mahmoud",
+	"delivery": {"name": "Victor Hale's Shipment", "giver": "Victor Hale, Logistics Manager",
 		"difficulty": "Easy \u2605",
-		"brief": "Haj Mahmoud: \"My nephew Samih is waiting at the north-west corner with a crate of spare parts. Um Karim needs it down south before her workshop closes.\"\nYou: \"What's in the crate, Haj?\"\nHaj Mahmoud: \"Sensitive parts. One hard hit and they're scrap. Deliver it yourself, bring me the receipt, and I'll make it worth your while.\"",
-		"objective": "Pick up the crate from Samih, deliver it to Um Karim in the south, then return the receipt to Haj Mahmoud.",
+		"who": "Victor Hale runs a delivery company. He is giving you your first delivery job.",
+		"route": "Harbor Island \u2192 Desert Rose Motel \u2192 Port Umbra \u2192 back to the city",
+		"brief": "Victor Hale: \"My courier Marcus Reed is waiting on Harbor Island with a crate of spare parts. Take it to Elena Brooks at the Desert Rose Motel, then bring the receipt to my agent Sophia Reed in Port Umbra.\"\nYou: \"And after that?\"\nVictor Hale: \"After that you come back to the city and I pay you. One hard hit and the parts are scrap, so be careful.\"",
+		"objective": "1) Collect the crate from Marcus Reed on Harbor Island.  2) Deliver it to Elena Brooks at the Desert Rose Motel.  3) Give the receipt to Sophia Reed in Port Umbra.",
 		"fail": "Fails if: time runs out, the crate is wrecked by impacts, or you get arrested."},
-	"race": {"name": "Karim's Street Race", "giver": "Karim the Mechanic",
+	"race": {"name": "Danny Cole's Desert Race", "giver": "Danny Cole, the Mechanic",
 		"difficulty": "Medium \u2605\u2605",
-		"brief": "Karim: \"The boys bet nobody can beat my time around this block, and my car is in the shop. Grab a car and break the record.\"\nYou: \"And the police?\"\nKarim: \"Get busted and the bet is gone. And don't wreck the car — it isn't yours!\"",
-		"objective": "Get a car, clear all five checkpoints around the block, and finish back at Karim.",
+		"who": "Danny Cole is a street racer and mechanic. He is giving you a desert time-trial job.",
+		"route": "Desert Highway \u2192 Desert Turnaround \u2192 back to the city",
+		"brief": "Danny Cole: \"Nobody has beaten my Desert Highway time. I will send you to the desert gas station. Get a car, hit every checkpoint to the turnaround and back, and the bet money is yours.\"\nYou: \"And the police?\"\nDanny Cole: \"Get busted and the bet is gone. And do not wreck the car \u2014 it is not yours!\"",
+		"objective": "Travel to the Desert Highway, get a car at the gas station, clear all five checkpoints, and finish back at the gas station.",
 		"fail": "Fails if: time runs out, the car is wrecked, or you get arrested."},
-	"chase": {"name": "Uncle Reda's Money Bag", "giver": "Uncle Reda, Kiosk Owner",
+	"chase": {"name": "Frank Doyle's Money Bag", "giver": "Frank Doyle, Kiosk Owner",
 		"difficulty": "Medium \u2605\u2605",
-		"brief": "Uncle Reda: \"Thief! He snatched the money bag from my kiosk and ran south — that's the rent money!\"\nYou: \"Where is he headed?\"\nUncle Reda: \"His hideout, south-west corner. Take him down and bring the bag back — but don't kill him!\"",
-		"objective": "Chase the thief down before he reaches his hideout, recover the bag, and return it to Uncle Reda.",
-		"fail": "Fails if: the thief reaches his hideout, you kill him, or you get arrested."},
-	"escort": {"name": "Protect the Witness", "giver": "Uncle Sabir, the Witness",
+		"who": "Frank Doyle owns a kiosk in the city. A thief stole his money bag and fled to Port Umbra.",
+		"route": "Port Umbra \u2192 Umbra Dock \u2192 back to the city",
+		"brief": "Frank Doyle: \"Thief! He snatched the money bag from my kiosk \u2014 that is the rent money! He ran to Port Umbra, to the old warehouse.\"\nYou: \"Where do I take him down?\"\nFrank Doyle: \"Catch him before the warehouse, take the bag, and bring it to me at Umbra Dock. Do not kill him!\"",
+		"objective": "Travel to Port Umbra, chase the thief down before the warehouse, recover the bag, and return it to Frank Doyle at Umbra Dock.",
+		"fail": "Fails if: the thief reaches the warehouse, you kill him, or you get arrested."},
+	"escort": {"name": "Protect the Witness", "giver": "Henry Ward, the Witness",
 		"difficulty": "Hard \u2605\u2605\u2605",
-		"brief": "Uncle Sabir: \"I'm a witness in a big case, and the gang wants me silent before I reach my lawyer in the south.\"\nYou: \"Shall we take a car?\"\nUncle Sabir: \"No — a car draws attention. We walk, and you stay at my side. Don't leave me alone.\"",
-		"objective": "Walk with Uncle Sabir to the lawyer's office in the south and protect him from attackers.",
-		"fail": "Fails if: Uncle Sabir goes down, you abandon him for too long, or you get arrested."},
-	"gang": {"name": "Old Scores", "giver": "Abu Sami, Workshop Owner",
+		"who": "Henry Ward is a witness in a big court case. The gang wants him silent before he reaches his lawyer.",
+		"route": "Harbor Island south \u2192 Harbor Island north \u2192 back to the city",
+		"brief": "Henry Ward: \"My lawyer is waiting on the north side of Harbor Island. Walk me there and keep me alive.\"\nYou: \"Shall we take a car?\"\nHenry Ward: \"No \u2014 a car draws attention. We walk, and you stay at my side. Do not leave me alone.\"",
+		"objective": "Travel to Harbor Island, walk with Henry Ward to his lawyer on the north side, and protect him from attackers.",
+		"fail": "Fails if: Henry Ward goes down, you abandon him for too long, or you get arrested."},
+	"gang": {"name": "Old Scores", "giver": "Tony Russo, Workshop Owner",
 		"difficulty": "Very Hard \u2605\u2605\u2605\u2605",
-		"brief": "Abu Sami: \"The purple gang shakes down every workshop on the street. Yesterday they took my money bag and stashed it in the heart of their turf, west of here.\"\nYou: \"You want me to walk in and take it back?\"\nAbu Sami: \"Drop the guards, grab the bag, and run. The moment you take it, the police will move.\"",
-		"objective": "Enter the purple gang's turf, drop 3 of its guards, take the money bag, and return to Abu Sami.",
+		"who": "Tony Russo owns a workshop in the city. A gang stole his money bag and hid it in Port Umbra.",
+		"route": "Port Umbra Warehouse \u2192 Harbor Island \u2192 back to the city",
+		"brief": "Tony Russo: \"The purple gang shakes down every workshop on the street. They took my money bag to their warehouse in Port Umbra.\"\nYou: \"You want me to walk in and take it back?\"\nTony Russo: \"Drop the guards, grab the bag, then travel to Harbor Island and give it to me there. The moment you take it, the police will move.\"",
+		"objective": "Travel to the Port Umbra warehouse, drop 3 gang guards, take the money bag, then give it to Tony Russo on Harbor Island.",
 		"fail": "Fails if: you get arrested, you go down, or the escape timer runs out after grabbing the bag."},
 }
 
-# Authored stage locations (all previously proven reachable streets).
-const DELIVERY_PICKUP := Vector3(538, 0, -150)   # Samih, NW corner
-const DELIVERY_DROP := Vector3(568, 0, -292)     # Um Karim, south sidewalk
-const RACE_GATES := [Vector3(450, 0, -252), Vector3(450, 0, -152),
-	Vector3(550, 0, -152), Vector3(550, 0, -222), Vector3(550, 0, -252)]
-const THIEF_SPAWN := Vector3(566, 0.25, -170)
-const THIEF_ROUTE := [Vector3(550, 0.25, -206), Vector3(538, 0.25, -252),
-	Vector3(500, 0.25, -292), Vector3(450, 0.25, -292)] # last = hideout
-const ESCORT_SAFEHOUSE := Vector3(568, 0, -322)  # lawyer's office, south
-const GANG_CENTRE := Vector3(461, 0, -76)
+# P12-WS1 mission travel structure (Ashraf): a mission moves the
+# player place to place through its stages, then returns him to the
+# original city. Givers stay in the city (the offer point); every
+# stage objective lives at an existing world place (Harbor Island,
+# Desert Highway / Desert Rose Motel, Port Umbra). Travel is a
+# touch card + TeleportService fade; mechanics are unchanged.
+const CITY_HOME := Vector3(561, 0.5, -176) # original city spawn
+const DELIVERY_PICKUP := Vector3(-30, 1.6, -2080)  # Marcus, Harbor Island
+const DELIVERY_DROP := Vector3(-695, 0, 2180)      # Elena, Desert Rose Motel
+const DELIVERY_RECEIPT := Vector3(1512, 1.4, -238) # Sophia, Port Umbra board
+const RACE_START := Vector3(-845, 0, 1520)         # desert gas station
+const RACE_GATES := [Vector3(-743, 0, 1750), Vector3(-743, 0, 2180),
+	Vector3(-750, 0, 2680), Vector3(-757, 0, 2180), Vector3(-845, 0, 1520)]
+const THIEF_SPAWN := Vector3(1780, 1.65, -300)     # Port Umbra hotel street
+const THIEF_ROUTE := [Vector3(1780, 1.65, -210), Vector3(1880, 1.65, -160),
+	Vector3(1935, 1.65, -95)] # last = warehouse hideout
+const CHASE_RETURN := Vector3(1512, 1.4, -238)     # Frank at Umbra Dock board
+const ESCORT_START := Vector3(-170, 1.6, -2080)    # Henry, Harbor Island SW
+const ESCORT_SAFEHOUSE := Vector3(-170, 1.6, -2280) # lawyer, Harbor Island NW
+const GANG_CENTRE := Vector3(1912, 1.4, -95)       # Port Umbra warehouse front
+const GANG_RETURN := Vector3(-30, 1.6, -2080)      # Tony, Harbor Island
+# id -> stage -> [place, arrive_pos, facing_yaw, objective_line]
+const TRAVEL := {
+	"delivery": {
+		0: ["Harbor Island", Vector3(-30, 1.9, -2060), 0.0,
+			"Collect the crate from Marcus Reed"],
+		1: ["Desert Rose Motel", Vector3(-725, 0.5, 2180), -1.57,
+			"Deliver the crate to Elena Brooks"],
+		2: ["Port Umbra", Vector3(1500, 1.7, -238), -1.57,
+			"Give the receipt to Sophia Reed"]},
+	"race": {
+		0: ["Desert Highway", Vector3(-845, 0.5, 1500), 3.14,
+			"Get a car at the gas station, then hit every checkpoint"]},
+	"chase": {
+		0: ["Port Umbra", Vector3(1780, 1.7, -324), 0.0,
+			"Chase the thief \u2014 stop him before the warehouse"],
+		2: ["Umbra Dock", Vector3(1500, 1.7, -238), -1.57,
+			"Give the money bag to Frank Doyle"]},
+	"escort": {
+		0: ["Harbor Island", Vector3(-170, 1.9, -2058), 0.0,
+			"Walk with Henry Ward to his lawyer in the north"]},
+	"gang": {
+		0: ["Port Umbra Warehouse", Vector3(1880, 1.7, -95), -1.57,
+			"Drop 3 gang guards and take the money bag"],
+		3: ["Harbor Island", Vector3(-30, 1.9, -2060), 0.0,
+			"Give the money bag to Tony Russo"]},
+}
 
 var completed: int = 0
 var failed: int = 0
@@ -141,6 +188,18 @@ var _marker_nodes: Dictionary = {} # id -> {node, mat, label}
 var _briefing_id: String = ""
 var _brief_panel: PanelContainer = null
 var _brief_lbl: Label = null
+# P12-WS1 travel UI: big touch START JOB button at the giver, one
+# travel card per stage place, one return-to-city card at the end.
+var _start_btn: Button = null
+var _travel_card: PanelContainer = null
+var _travel_lbl: Label = null
+var _travel_btn: Button = null
+var _return_card: PanelContainer = null
+var _return_lbl: Label = null
+var _return_btn: Button = null
+var _travel_for_stage: int = -1 # stage whose travel card is open
+var _traveled_stages: Dictionary = {} # stage -> true (this mission)
+var _return_open: bool = false
 var _beacon_label: Label3D = null
 var _beacon_ring: MeshInstance3D = null
 var _route_dashes: Array = [] # pooled GPS route dashes
@@ -226,6 +285,7 @@ func setup(director: Node3D) -> void:
 		_build_start_marker(m)
 	_build_beacon()
 	_build_briefing_panel()
+	_build_mission_ui()
 	_refresh_markers()
 	map_system = MapSystemScript.new()
 	map_system.name = "MapSystem"
@@ -359,8 +419,9 @@ func _refresh_markers() -> void:
 		mat.albedo_color = Color(col.r, col.g, col.b, 0.9)
 		mat.emission = col
 		var label: Label3D = e["label"]
-		# P8-B1: giver + mission name on the floating label.
-		label.text = "★ %s%s\n%s" % [_mfield(m, "giver"), suffix, _mfield(m, "name")]
+		# P12-WS1: ONE short line (name + JOB); the offer card and
+		# START JOB button carry the details. No stacked texts.
+		label.text = "★ %s — JOB%s" % [_giver_short(m), suffix]
 		label.modulate = col
 		# P8-B1: beam only for the available next mission start.
 		var beam: MeshInstance3D = e.get("beam")
@@ -369,13 +430,14 @@ func _refresh_markers() -> void:
 			var bmat := beam.material_override as StandardMaterial3D
 			if bmat:
 				var gold := Color(1.0, 0.80, 0.22)
-				bmat.albedo_color = Color(gold.r, gold.g, gold.b, 0.30)
+				bmat.albedo_color = Color(gold.r, gold.g, gold.b, 0.10)
 				bmat.emission = gold
 		if not _completed_ids.has(id) and is_unlocked(id):
 			label.modulate = Color(1.0, 0.85, 0.30)
 
 
-## P8-B1: floating giver label carries live distance (4 Hz).
+## P12-WS1: giver label/beam only while approaching (7-40 m).
+## At the giver they hide: the START JOB button is the one text.
 func _update_marker_distances() -> void:
 	if _d == null:
 		return
@@ -386,18 +448,27 @@ func _update_marker_distances() -> void:
 			continue
 		var label: Label3D = e["label"]
 		var pos: Vector3 = m["pos"]
-		var dist := int(Vector2(pp.x - pos.x, pp.z - pos.z).length())
+		var dist := Vector2(pp.x - pos.x, pp.z - pos.z).length()
 		var suffix := ""
 		if _completed_ids.has(str(m["id"])):
 			suffix = " ✓"
 		elif not is_unlocked(str(m["id"])):
 			suffix = " 🔒"
-		label.text = "★ %s%s\n%s — %d m" % [_mfield(m, "giver"), suffix,
-			_mfield(m, "name"), dist]
+		label.text = "★ %s — JOB%s · %d m" % [_giver_short(m), suffix,
+			int(dist)]
+		label.visible = dist > 7.0 and dist < 40.0
+		var beam: MeshInstance3D = e.get("beam")
+		if beam:
+			beam.visible = dist > 7.0 \
+				and not _completed_ids.has(str(m["id"])) \
+				and is_unlocked(str(m["id"])) and not is_active()
 		var ring: MeshInstance3D = e.get("ring")
 		if ring:
 			var pulse := 1.0 + sin(Time.get_ticks_msec() * 0.004) * 0.12
 			ring.scale = Vector3(pulse, 1.0, pulse)
+
+func _giver_short(m: Dictionary) -> String:
+	return _mfield(m, "giver").split(",")[0]
 
 func _build_start_marker(m: Dictionary) -> void:
 	var node := Node3D.new()
@@ -425,36 +496,36 @@ func _build_start_marker(m: Dictionary) -> void:
 	var label := Label3D.new()
 	label.text = "★ %s" % _mfield(m, "giver")
 	# WS2 declutter: giver name/distance only within 25 m, small.
-	label.position = Vector3(0, 3.2, 0)
-	label.font_size = 52
-	label.pixel_size = 0.0032
+	label.position = Vector3(0, 2.9, 0)
+	label.font_size = 44
+	label.pixel_size = 0.0026
 	label.modulate = color
 	label.outline_size = 10
 	label.outline_modulate = Color(0, 0, 0, 0.9)
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.visibility_range_end = 25.0
+	label.visibility_range_end = 40.0
 	node.add_child(label)
 	ring.visibility_range_end = 160.0
-	# P8-B1: tall gold beam over the available mission START, visible
-	# across the district like the objective beam.
+	# P12-WS1: subtle narrow beam (Ashraf: the giant yellow beam
+	# filled the screen). Ground ring stays; beam hides up close.
 	var beam := MeshInstance3D.new()
 	beam.name = "MissionStartBeam"
 	var bm := CylinderMesh.new()
-	bm.top_radius = 0.55
-	bm.bottom_radius = 1.05
-	bm.height = 42.0
+	bm.top_radius = 0.16
+	bm.bottom_radius = 0.30
+	bm.height = 30.0
 	bm.radial_segments = 12
 	beam.mesh = bm
 	var bmat := StandardMaterial3D.new()
-	bmat.albedo_color = Color(color.r, color.g, color.b, 0.20)
+	bmat.albedo_color = Color(color.r, color.g, color.b, 0.10)
 	bmat.emission_enabled = true
 	bmat.emission = color
-	bmat.emission_energy_multiplier = 1.7
+	bmat.emission_energy_multiplier = 1.1
 	bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	bmat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	beam.material_override = bmat
-	beam.position.y = 21.0
+	beam.position.y = 15.0
 	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	beam.visibility_range_end = 600.0
 	node.add_child(beam)
@@ -467,25 +538,30 @@ func _build_briefing_panel() -> void:
 	layer.layer = 30
 	add_child(layer)
 	_brief_panel = PanelContainer.new()
-	_brief_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_brief_panel.position = Vector2(-270, -545)
-	_brief_panel.custom_minimum_size = Vector2(540, 0)
+	_brief_panel.anchor_left = 0.5
+	_brief_panel.anchor_right = 0.5
+	_brief_panel.anchor_top = 0.5
+	_brief_panel.anchor_bottom = 0.5
+	_brief_panel.offset_left = -340
+	_brief_panel.offset_right = 340
+	_brief_panel.offset_top = -338
+	_brief_panel.offset_bottom = 338
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.04, 0.07, 0.12, 0.94)
 	sb.border_color = Color(1.0, 0.82, 0.25)
 	sb.set_border_width_all(2)
 	sb.set_corner_radius_all(10)
-	sb.set_content_margin_all(12)
+	sb.set_content_margin_all(14)
 	_brief_panel.add_theme_stylebox_override("panel", sb)
 	_brief_panel.visible = false
 	layer.add_child(_brief_panel)
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 10)
+	vbox.add_theme_constant_override("separation", 8)
 	_brief_panel.add_child(vbox)
 	_brief_lbl = Label.new()
 	_brief_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_brief_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_brief_lbl.add_theme_font_size_override("font_size", 16)
+	_brief_lbl.add_theme_font_size_override("font_size", 15)
 	_brief_lbl.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0))
 	vbox.add_child(_brief_lbl)
 	# P10-WS3: touch-first briefing - big START / NOT NOW buttons
@@ -493,7 +569,8 @@ func _build_briefing_panel() -> void:
 	var btn_row := HBoxContainer.new()
 	btn_row.add_theme_constant_override("separation", 12)
 	vbox.add_child(btn_row)
-	var start_btn := _brief_button("START JOB", Color(0.85, 0.62, 0.10))
+	var start_btn := _brief_button("▶ START JOB", Color(0.85, 0.62, 0.10))
+	start_btn.name = "BriefingStartJob"
 	start_btn.pressed.connect(func() -> void: try_interact())
 	btn_row.add_child(start_btn)
 	var later_btn := _brief_button("NOT NOW", Color(0.22, 0.26, 0.32))
@@ -503,9 +580,9 @@ func _build_briefing_panel() -> void:
 func _brief_button(text: String, bg: Color) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(252, 54)
+	b.custom_minimum_size = Vector2(252, 64)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.add_theme_font_size_override("font_size", 19)
+	b.add_theme_font_size_override("font_size", 22)
 	b.add_theme_color_override("font_color", Color.WHITE)
 	b.add_theme_color_override("font_hover_color", Color.WHITE)
 	b.add_theme_color_override("font_pressed_color", Color.WHITE)
@@ -520,12 +597,16 @@ func _brief_button(text: String, bg: Color) -> Button:
 
 func _show_briefing(m: Dictionary) -> void:
 	_briefing_id = str(m["id"])
-	_brief_lbl.text = _t("%s — %s\n%s\n\nOBJECTIVE: %s\n%s\nREWARD: %d CR + performance bonus up to %d CR   •   %s\n\nTap START JOB below to begin",
-		"%s — %s\n%s : %s\n%s\n: %d CR + %d CR • : %s [G] [B]") % [
-		_mfield(m, "name"), _mfield(m, "giver"), _mfield(m, "brief"),
-		_mfield(m, "objective"), _mfield(m, "fail"), int(m["reward"]),
-		int(m["bonus_max"]), _mfield(m, "difficulty")]
+	# P12-WS1 plain English offer: who, where you travel, what to
+	# do, reward. One card, one decision.
+	_brief_lbl.text = "★ %s\n%s\n\n%s\n\n%s\n\nWHAT TO DO:\n%s\n\n✈ YOU WILL TRAVEL:\n%s\n\n💰 REWARD: %d CR (+ bonus up to %d CR)   •   %s\n%s" % [
+		_mfield(m, "name"), _mfield(m, "giver"), _mfield(m, "who"),
+		_mfield(m, "brief"), _mfield(m, "objective"),
+		_mfield(m, "route"), int(m["reward"]), int(m["bonus_max"]),
+		_mfield(m, "difficulty"), _mfield(m, "fail")]
 	_brief_panel.visible = true
+	if _start_btn:
+		_start_btn.visible = false
 	_d.call("audio_call", ["play_ui"], {1: ["click"]})
 
 func _hide_briefing() -> void:
@@ -533,21 +614,196 @@ func _hide_briefing() -> void:
 	if _brief_panel:
 		_brief_panel.visible = false
 
+
+# ------------------------------------------------- P12-WS1 travel UI
+## Big touch START JOB button at a giver (replaces the old bottom
+## prompt line that overlapped the JOBS button), one travel card
+## per stage place, and a return-to-city card when the job ends.
+func _build_mission_ui() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "MissionTravelLayer"
+	layer.layer = 32
+	add_child(layer)
+	_start_btn = Button.new()
+	_start_btn.name = "MissionStartJobButton"
+	_start_btn.anchor_left = 0.5
+	_start_btn.anchor_right = 0.5
+	_start_btn.anchor_top = 1.0
+	_start_btn.anchor_bottom = 1.0
+	_start_btn.offset_left = -230
+	_start_btn.offset_right = 230
+	_start_btn.offset_top = -182
+	_start_btn.offset_bottom = -110
+	_start_btn.add_theme_font_size_override("font_size", 23)
+	_start_btn.add_theme_color_override("font_color", Color.WHITE)
+	_start_btn.add_theme_color_override("font_hover_color", Color.WHITE)
+	_start_btn.add_theme_color_override("font_pressed_color", Color.WHITE)
+	for state_name in ["normal", "hover", "pressed"]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.80, 0.55, 0.06, 0.96) if state_name == "normal" \
+			else Color(0.95, 0.68, 0.10, 0.98)
+		sb.border_color = Color(1.0, 0.90, 0.45)
+		sb.set_border_width_all(2)
+		sb.set_corner_radius_all(16)
+		_start_btn.add_theme_stylebox_override(state_name, sb)
+	_start_btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	_start_btn.focus_mode = Control.FOCUS_NONE
+	_start_btn.visible = false
+	_start_btn.pressed.connect(func() -> void: try_interact())
+	layer.add_child(_start_btn)
+	_travel_card = _make_card(layer, "MissionTravelCard")
+	_travel_lbl = _travel_card.get_child(0).get_child(0) as Label
+	_travel_btn = _travel_card.get_child(0).get_child(1) as Button
+	_travel_btn.name = "MissionTravelButton"
+	_travel_btn.pressed.connect(_do_travel)
+	_return_card = _make_card(layer, "MissionReturnCard")
+	_return_lbl = _return_card.get_child(0).get_child(0) as Label
+	_return_btn = _return_card.get_child(0).get_child(1) as Button
+	_return_btn.name = "MissionReturnButton"
+	_return_btn.text = "🏠 RETURN TO THE CITY"
+	_return_btn.pressed.connect(_do_return)
+
+func _make_card(layer: CanvasLayer, card_name: String) -> PanelContainer:
+	var card := PanelContainer.new()
+	card.name = card_name
+	card.anchor_left = 0.5
+	card.anchor_right = 0.5
+	card.anchor_top = 0.5
+	card.anchor_bottom = 0.5
+	card.offset_left = -300
+	card.offset_right = 300
+	card.offset_top = -170
+	card.offset_bottom = 170
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.04, 0.07, 0.12, 0.95)
+	sb.border_color = Color(1.0, 0.82, 0.25)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(14)
+	sb.set_content_margin_all(18)
+	card.add_theme_stylebox_override("panel", sb)
+	card.visible = false
+	layer.add_child(card)
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 16)
+	card.add_child(vbox)
+	var lbl := Label.new()
+	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lbl.add_theme_font_size_override("font_size", 21)
+	lbl.add_theme_color_override("font_color", Color(0.96, 0.98, 1.0))
+	vbox.add_child(lbl)
+	var btn := _brief_button("✈ TRAVEL", Color(0.80, 0.55, 0.06))
+	btn.custom_minimum_size = Vector2(0, 72)
+	btn.add_theme_font_size_override("font_size", 24)
+	vbox.add_child(btn)
+	return card
+
+## True while a travel/return card owns the screen (intro pill and
+## mission timer yield to it: one text at a time).
+func travel_card_open() -> bool:
+	return _travel_for_stage >= 0 or _return_open
+
+func _update_start_button() -> void:
+	if _start_btn == null or _d == null:
+		return
+	if is_active() or _briefing_id != "" or travel_card_open():
+		_start_btn.visible = false
+		return
+	var m := _nearest_start()
+	if m.is_empty():
+		_start_btn.visible = false
+		return
+	_start_btn.visible = true
+	if not is_unlocked(str(m["id"])):
+		var idx := _mission_index(str(m["id"]))
+		_start_btn.text = "🔒 Finish \"%s\" first" % _mfield(MISSIONS[idx - 1], "name")
+	elif str(m["id"]) == _last_failed_id:
+		_start_btn.text = "▶ RETRY JOB — %s · %d CR" % [_giver_short(m), int(m["reward"])]
+	elif _completed_ids.has(str(m["id"])):
+		_start_btn.text = "▶ PLAY AGAIN — %s · %d CR" % [_giver_short(m), int(m["reward"])]
+	else:
+		_start_btn.text = "▶ START JOB — %s · %d CR" % [_giver_short(m), int(m["reward"])]
+
+func _travel_entry(stage: int) -> Array:
+	var plan: Dictionary = TRAVEL.get(active_id(), {})
+	return plan.get(stage, [])
+
+## Stage reached a new place: show its travel card (timer paused).
+func _maybe_show_travel_card() -> void:
+	if not is_active() or _travel_for_stage >= 0 or _return_open:
+		return
+	if _traveled_stages.has(_stage):
+		return
+	var entry := _travel_entry(_stage)
+	if entry.is_empty():
+		_traveled_stages[_stage] = true
+		return
+	_travel_for_stage = _stage
+	_travel_lbl.text = "✈ TRAVEL TO:\n%s\n\n★ %s\n\n%s" % [
+		str(entry[0]), str(entry[3]), _mfield(_active, "name")]
+	_travel_btn.text = "✈ TRAVEL TO %s" % str(entry[0]).to_upper()
+	_travel_card.visible = true
+	if _start_btn:
+		_start_btn.visible = false
+
+func _do_travel() -> void:
+	if _travel_for_stage < 0:
+		return
+	var entry := _travel_entry(_travel_for_stage)
+	_traveled_stages[_travel_for_stage] = true
+	_travel_for_stage = -1
+	_travel_card.visible = false
+	if entry.is_empty():
+		return
+	_teleport(entry[1], float(entry[2]))
+	_d.call("feedback", "📍 %s — %s" % [str(entry[0]), str(entry[3])])
+	_refresh_objective()
+
+func _teleport(dest: Vector3, yaw: float) -> void:
+	var svc := get_tree().get_first_node_in_group("teleport_service")
+	if svc != null and svc.has_method("teleport_hero"):
+		svc.call("teleport_hero", dest, yaw)
+	else:
+		_d.call("_log", "mission travel: no teleport service")
+
+func _show_return_card(title: String, body: String) -> void:
+	_return_open = true
+	_travel_for_stage = -1
+	if _travel_card:
+		_travel_card.visible = false
+	if _start_btn:
+		_start_btn.visible = false
+	_return_lbl.text = "%s\n\n%s" % [title, body]
+	_return_card.visible = true
+
+func _do_return() -> void:
+	if not _return_open:
+		return
+	if not bool(_d.call("on_foot")):
+		_return_lbl.text += "\n\nGet out of the vehicle first."
+		return
+	_return_open = false
+	_return_card.visible = false
+	_teleport(CITY_HOME, 0.0)
+	_d.call("feedback", "🏠 Back in the city")
+
 func _build_beacon() -> void:
 	# Program 7: tall vertical light beam (visible across the district,
 	# like the reference) + ground ring + floating distance readout.
 	_beacon = MeshInstance3D.new()
 	_beacon.name = "GameplayMissionBeacon"
 	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.55
-	cyl.bottom_radius = 1.55
-	cyl.height = 44.0
+	cyl.top_radius = 0.16
+	cyl.bottom_radius = 0.42
+	cyl.height = 30.0
 	cyl.radial_segments = 18
 	_beacon_mat = StandardMaterial3D.new()
 	_beacon_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_beacon_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_beacon_mat.emission_enabled = true
-	_beacon_mat.emission_energy_multiplier = 2.2
+	_beacon_mat.emission_energy_multiplier = 1.2
 	cyl.material = _beacon_mat
 	_beacon.mesh = cyl
 	_beacon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -567,7 +823,7 @@ func _build_beacon() -> void:
 	add_child(_beacon_ring)
 	_beacon_label = Label3D.new()
 	_beacon_label.font_size = 56
-	_beacon_label.pixel_size = 0.0045
+	_beacon_label.pixel_size = 0.0032
 	_beacon_label.visibility_range_end = 40.0
 	_beacon_label.modulate = Color(1.0, 0.88, 0.40)
 	_beacon_label.outline_size = 16
@@ -596,7 +852,7 @@ func _build_beacon() -> void:
 
 func _set_beacon_color(c: Color) -> void:
 	if _beacon_mat:
-		_beacon_mat.albedo_color = Color(c.r, c.g, c.b, 0.22)
+		_beacon_mat.albedo_color = Color(c.r, c.g, c.b, 0.10)
 		_beacon_mat.emission = c
 
 # ------------------------------------------------------------ dialogue
@@ -810,30 +1066,17 @@ func _nearest_start() -> Dictionary:
 	return best
 
 func prompt_text() -> String:
-	if is_active() or _briefing_id != "":
+	if is_active() or _briefing_id != "" or travel_card_open():
 		return ""
 	if story != null:
 		var sp := str(story.call("prompt_text"))
 		if sp != "":
 			return sp
-	var m := _nearest_start()
-	if m.is_empty():
-		return ""
-	if not is_unlocked(str(m["id"])):
-		var idx := _mission_index(str(m["id"]))
-		return _t("🔒 %s won't work with you yet — finish \"%s\" first",
-			"🔒 %s — «%s»") % [
-			_mfield(m, "giver"), _mfield(MISSIONS[idx - 1], "name")]
-	if str(m["id"]) == _last_failed_id:
-		return _t("INTERACT - Retry: %s — %s", "[G] : %s — %s") % [
-			_mfield(m, "name"), _mfield(m, "giver")]
-	if _completed_ids.has(str(m["id"])):
-		return _t("INTERACT - Talk to %s — \"%s\" (replay)", "[G] %s — «%s» ()") % [
-			_mfield(m, "giver"), _mfield(m, "name")]
-	return _t("INTERACT - Talk to %s — %s (%s)", "[G] %s — %s (%s)") % [
-		_mfield(m, "giver"), _mfield(m, "name"), _mfield(m, "difficulty")]
+	return ""
 
 func try_interact() -> bool:
+	if travel_card_open():
+		return true # a travel/return card owns the screen; tap it
 	if story != null and bool(story.call("try_interact")):
 		return true
 	if is_active():
@@ -849,7 +1092,8 @@ func try_interact() -> bool:
 	if str(m["id"]) == _last_failed_id and is_unlocked(str(m["id"])):
 		return retry_mission()
 	if not is_unlocked(str(m["id"])):
-		_d.call("feedback", prompt_text())
+		var idx := _mission_index(str(m["id"]))
+		_d.call("feedback", "🔒 Finish \"%s\" first" % _mfield(MISSIONS[idx - 1], "name"))
 		return true
 	_show_briefing(m)
 	return true
@@ -862,8 +1106,7 @@ func _unhandled_input(event: InputEvent) -> void:
 # ------------------------------------------------------------ lifecycle
 func start_mission(id: String, force: bool = false) -> bool:
 	if is_active():
-		_d.call("feedback", _t("Finish the job in hand first, or press [B] to abandon it",
-			"[B]"))
+		_d.call("feedback", "Finish the job in hand first")
 		return false
 	if not force and not is_unlocked(id):
 		var idx := _mission_index(id)
@@ -877,6 +1120,8 @@ func start_mission(id: String, force: bool = false) -> bool:
 	if m.is_empty():
 		return false
 	_active = m.duplicate()
+	_traveled_stages.clear()
+	_travel_for_stage = -1
 	_stage = 0
 	_step = 0
 	_timer = float(m["time"])
@@ -895,6 +1140,7 @@ func start_mission(id: String, force: bool = false) -> bool:
 		"gang": _setup_gang()
 	_last_failed_id = "" if _last_failed_id == id else _last_failed_id
 	_refresh_objective()
+	_maybe_show_travel_card() # accept -> travel to the first place
 	return true
 
 func abandon() -> void:
@@ -933,7 +1179,7 @@ func on_npc_damaged(npc, ko: bool) -> void:
 				# A >45 hp single hit is a gunshot/headshot, not a tackle.
 				if _thief_prev_hp - float(npc.get("hp")) > 45.0:
 					_warned["thief_shot"] = true
-					_fail("You killed the thief! Uncle Reda wanted the bag, not a body")
+					_fail("You killed the thief! Frank Doyle wanted the bag, not a body")
 				else:
 					_thief_down("You took him down")
 		"gang":
@@ -942,15 +1188,17 @@ func on_npc_damaged(npc, ko: bool) -> void:
 				_toast(_t("Dropped %d of 3 gang guards", "%d 3") % _step)
 				if _step >= 3 and _stage == 1:
 					_stage = 2
-					_say("Abu Sami", "Good! The bag is in the heart of the turf — grab it and run.")
+					_say("Tony Russo", "Good! The bag is in the heart of the turf — grab it and run.")
 					_refresh_objective()
 
 func _role_name_ar(role: String) -> String:
 	match role:
-		"client": return "Samih"
-		"drop": return "Um Karim"
-		"vip": return "Uncle Sabir"
+		"client": return "Marcus Reed"
+		"drop": return "Elena Brooks"
+		"vip": return "Henry Ward"
 		"lawyer": return "The Lawyer"
+		"receipt": return "Sophia Reed"
+		"return": return str(_active.get("giver_ar", "Your contact"))
 		"giver": return str(_active.get("giver_ar", "The Boss"))
 	return "The Man"
 
@@ -996,14 +1244,17 @@ func _complete(closing_speaker: String, closing_line: String) -> void:
 	var idx := _mission_index(done_id)
 	if idx >= 0 and idx + 1 < MISSIONS.size():
 		var nxt: Dictionary = MISSIONS[idx + 1]
-		_toast(_t("🔓 New job with %s: \"%s\" — marked on the map [M]",
-			"🔓 %s: «%s» — [M]") % [
+		_toast(_t("🔓 New job with %s: \"%s\" — marked ★ in the city",
+			"🔓 %s: «%s»") % [
 			_mfield(nxt, "giver"), _mfield(nxt, "name")])
 	elif idx == MISSIONS.size() - 1:
 		_toast(_t("🏆 All jobs done! The city's golden collectibles remain",
 			""))
 	_d.call("add_cash", base + bonus) # no toast: the queue owns the slot
 	_d.call("snd_stinger", "mission_complete")
+	_show_return_card("🏆 MISSION COMPLETE",
+		"%s\n\n💰 You earned %d CR (pay %d + bonus %d).\n\nNow return to the original city." % [
+			done_name, base + bonus, base, bonus])
 	_d.call("_log", "mission complete %s base=%d bonus=%d" % [done_id, base, bonus])
 
 func _fail(msg_ar: String) -> void:
@@ -1015,11 +1266,12 @@ func _fail(msg_ar: String) -> void:
 	_last_failed_id = fail_id
 	_last_fail_reason = msg_ar
 	_cleanup()
-	_toast((_t("MISSION FAILED — %s: %s. Return to the giver and press [G] to retry.",
-		"%s: %s — [G]") % [fail_name, _tr(msg_ar)])
-		if _t("en", "ar") == "en" else
-		"%s: %s — [G]" % [name_ar, msg_ar])
+	_toast("MISSION FAILED — %s: %s" % [fail_name, _tr(msg_ar)])
 	_d.call("snd_stinger", "mission_fail")
+	if fail_id != "":
+		_show_return_card("✖ MISSION FAILED",
+			"%s\n\n%s.\n\nReturn to the city, then tap RETRY JOB at the giver to try again." % [
+				fail_name, _tr(msg_ar)])
 	_d.call("_log", "mission fail %s: %s" % [name_ar, msg_ar])
 
 ## Program 7 guidance APIs for HUD/map agents.
@@ -1105,31 +1357,37 @@ func _cleanup() -> void:
 
 # ------------------------------------------------------------ setups
 func _setup_delivery() -> void:
-	var samih = _spawn_actor(0, DELIVERY_PICKUP + Vector3(0, 0.25, 0),
-		Color(0.30, 0.55, 0.85), "Samih", "package")
-	var um = _spawn_actor(0, DELIVERY_DROP + Vector3(0, 0.25, 0),
-		Color(0.75, 0.35, 0.55), "Um Karim")
-	_actors["client"] = samih
-	_actors["drop"] = um
-	_say("Haj Mahmoud", "Samih is waiting at the north-west corner. Don't keep him waiting.")
+	var marcus = _spawn_actor(0, DELIVERY_PICKUP + Vector3(0, 0.25, 0),
+		Color(0.30, 0.55, 0.85), "Marcus Reed", "package")
+	var elena = _spawn_actor(0, DELIVERY_DROP + Vector3(0, 0.25, 0),
+		Color(0.75, 0.35, 0.55), "Elena Brooks")
+	var sophia = _spawn_actor(0, DELIVERY_RECEIPT + Vector3(0, 0.25, 0),
+		Color(0.25, 0.65, 0.55), "Sophia Reed")
+	_actors["client"] = marcus
+	_actors["drop"] = elena
+	_actors["receipt"] = sophia
+	_say("Victor Hale", "Marcus Reed is waiting on Harbor Island. Do not keep him waiting.")
 
 func _setup_race() -> void:
-	_stage = 1 if bool(_d.call("in_vehicle")) else 0
-	_say("Karim the Mechanic", "Checkpoints around the block, finish line right here. Show us your driving!")
+	_stage = 0 # travel separates you from any city car; get one there
+	_say("Danny Cole", "Desert Highway, five checkpoints, finish at the gas station. Show us your driving!")
 
 func _setup_chase() -> void:
 	var thief = _spawn_actor(0, THIEF_SPAWN, Color(0.85, 0.30, 0.20),
 		"The Thief", "bag", false)
 	thief.set("speed", 10.2) # crime PATROL moves at speed*0.65 ~= 6.6 m/s
 	_actors["thief"] = thief
+	var frank = _spawn_actor(0, CHASE_RETURN + Vector3(0, 0.25, 0),
+		Color(1.0, 0.65, 0.25), "Frank Doyle")
+	_actors["return"] = frank
 	_thief_prev_hp = 100.0
 	_thief_t = 0.0
 	_thief_route_i = 0
-	_say("Uncle Reda", "There he goes, running south! Catch him before his hideout!")
+	_say("Frank Doyle", "There he goes, running to the warehouse! Catch him before he gets there!")
 
 func _setup_escort() -> void:
-	var vip = _spawn_actor(0, Vector3(568, 0.25, -228),
-		Color(0.20, 0.22, 0.30), "Uncle Sabir", "bag", false)
+	var vip = _spawn_actor(0, ESCORT_START + Vector3(0, 0.25, 0),
+		Color(0.20, 0.22, 0.30), "Henry Ward", "bag", false)
 	vip.set("speed", 0.0)
 	var lawyer = _spawn_actor(0, ESCORT_SAFEHOUSE + Vector3(0, 0.25, 0),
 		Color(0.35, 0.30, 0.55), "The Lawyer")
@@ -1137,13 +1395,13 @@ func _setup_escort() -> void:
 	_actors["lawyer"] = lawyer
 	_waves_done = 0
 	_vip_abandon_t = 0.0
-	_say("Uncle Sabir", "The lawyer is waiting south. Stay beside me, don't leave me.")
+	_say("Henry Ward", "The lawyer is waiting on the north side of the island. Stay beside me, do not leave me.")
 
 func _setup_gang() -> void:
-	# Defenders are at their posts in their own turf when work starts.
+	# Defenders hold the Port Umbra warehouse when work starts.
 	var gangs: Node = _d.get("gangs")
-	var posts := [Vector3(453, 0.25, -68), Vector3(469, 0.25, -68),
-		Vector3(453, 0.25, -84), Vector3(469, 0.25, -84)]
+	var posts := [Vector3(1900, 1.65, -80), Vector3(1924, 1.65, -80),
+		Vector3(1900, 1.65, -110), Vector3(1924, 1.65, -110)]
 	var members: Array = gangs.call("members", 4)
 	for i in range(members.size()):
 		var npc = members[i]
@@ -1163,7 +1421,10 @@ func _setup_gang() -> void:
 			hm.visible = true
 			hm.position = Vector3(0, 1.72, 0)
 	_make_prop(GANG_CENTRE + Vector3(0, 0, 2), "bag")
-	_say("Abu Sami", "Their turf is west, bag in the middle. Take a weapon before you go.")
+	var tony = _spawn_actor(0, GANG_RETURN + Vector3(0, 0.25, 0),
+		Color(0.85, 0.40, 1.0), "Tony Russo")
+	_actors["return"] = tony
+	_say("Tony Russo", "The warehouse guards have the bag. Take a weapon before you go.")
 
 # ------------------------------------------------------------ objectives
 func _objective_target() -> Vector3:
@@ -1172,10 +1433,10 @@ func _objective_target() -> Vector3:
 			match _stage:
 				0: return DELIVERY_PICKUP
 				1: return DELIVERY_DROP
-				_: return _active["pos"]
+				_: return DELIVERY_RECEIPT
 		"race":
 			return RACE_GATES[clampi(_step, 0, RACE_GATES.size() - 1)] \
-				if _stage == 1 else _active["pos"]
+				if _stage == 1 else RACE_START
 		"chase":
 			match _stage:
 				0:
@@ -1185,8 +1446,8 @@ func _objective_target() -> Vector3:
 				1:
 					return (_props[0] as Node3D).global_position \
 						if not _props.is_empty() and is_instance_valid(_props[0]) \
-						else _active["pos"]
-				_: return _active["pos"]
+						else CHASE_RETURN
+				_: return CHASE_RETURN
 		"escort":
 			var vip = _actors.get("vip")
 			if is_instance_valid(vip):
@@ -1195,7 +1456,7 @@ func _objective_target() -> Vector3:
 					return (vip as Node3D).global_position
 			return ESCORT_SAFEHOUSE
 		"gang":
-			return _active["pos"] if _stage == 3 else GANG_CENTRE
+			return GANG_RETURN if _stage == 3 else GANG_CENTRE
 	return Vector3.ZERO
 
 func _objective_text() -> String:
@@ -1207,28 +1468,28 @@ func _objective_text() -> String:
 	match active_id():
 		"delivery":
 			match _stage:
-				0: return _t("%s Go to Samih at the north-west corner and collect the crate (%d m) — %d s", "(%d) — %d") % [arrow, dist, secs] if _t("en", "ar") == "en" else "(%d) — %d" % [dist, secs]
-				1: return _t("%s Deliver the crate to Um Karim in the south (%d m) — crate condition %d%% — %d s", "(%d) — %d%% — %d") % [arrow, dist, int(_condition), secs] if _t("en", "ar") == "en" else "(%d) — %d%% — %d" % [dist, int(_condition), secs]
-				_: return _t("%s Return the receipt to Haj Mahmoud (%d m) — %d s", "(%d) — %d") % [arrow, dist, secs] if _t("en", "ar") == "en" else "(%d) — %d" % [dist, secs]
+				0: return "%s Harbor Island: collect crate from Marcus (%d m) — %d s" % [arrow, dist, secs]
+				1: return "%s Desert Motel: deliver crate to Elena (%d m) — %d s" % [arrow, dist, secs]
+				_: return "%s Port Umbra: give receipt to Sophia (%d m) — %d s" % [arrow, dist, secs]
 		"race":
 			if _stage == 0:
-				return _t("%s Get a car and return to the start line at Karim (%d m) — %d s", "(%d) — %d") % [arrow, dist, secs] if _t("en", "ar") == "en" else "(%d) — %d" % [dist, secs]
-			return _t("%s Checkpoint %d/5 (%d m) — car condition %d%% — %d s", "%d/5 (%d) — %d%% — %d") % [arrow, _step + 1, dist, int(_condition), secs] if _t("en", "ar") == "en" else "%d/5 (%d) — %d%% — %d" % [_step + 1, dist, int(_condition), secs]
+				return "%s Desert Highway: get a car at the gas station (%d m)" % [arrow, dist] % [arrow, dist, secs]
+			return "%s Checkpoint %d/5 (%d m) — %d s" % [arrow, _step + 1, dist, secs]
 		"chase":
 			match _stage:
-				0: return _t("%s Chase the thief and take him down before his hideout (%d m) — %d s", "(%d) — %d") % [arrow, dist, secs] if _t("en", "ar") == "en" else "(%d) — %d" % [dist, secs]
-				1: return _t("%s Pick up the money bag (%d m)", "(%d)") % [arrow, dist] if _t("en", "ar") == "en" else "(%d)" % dist
-				_: return _t("%s Return the bag to Uncle Reda at the kiosk (%d m)", "(%d)") % [arrow, dist] if _t("en", "ar") == "en" else "(%d)" % dist
+				0: return "%s Port Umbra: stop the thief (%d m) — %d s" % [arrow, dist, secs]
+				1: return "%s Pick up the money bag (%d m)" % [arrow, dist]
+				_: return "%s Umbra Dock: give the bag to Frank Doyle (%d m)" % [arrow, dist]
 		"escort":
 			var vip = _actors.get("vip")
 			var hp := int(vip.get("hp")) if is_instance_valid(vip) else 0
-			return _t("%s Escort Uncle Sabir to the lawyer in the south (%d m) — his health %d — stay close", "(%d) — %d") % [arrow, dist, hp] if _t("en", "ar") == "en" else "(%d) — %d" % [dist, hp]
+			return "%s Harbor Island: walk Henry to his lawyer (%d m) — health %d" % [arrow, dist, hp]
 		"gang":
 			match _stage:
-				0: return _t("%s Go to the purple gang's turf in the west (%d m)", "(%d)") % [arrow, dist] if _t("en", "ar") == "en" else "(%d)" % dist
-				1: return _t("%s Drop the gang guards (%d/3) — the bag is in the heart of the turf (%d m)", "(%d/3) — (%d)") % [arrow, _step, dist] if _t("en", "ar") == "en" else "(%d/3) — (%d)" % [_step, dist]
-				2: return _t("%s Take the money bag from the heart of the turf (%d m)", "(%d)") % [arrow, dist] if _t("en", "ar") == "en" else "(%d)" % dist
-				_: return _t("%s Escape and return the bag to Abu Sami (%d m) — police on you, %d s", "(%d) — %d") % [arrow, dist, secs] if _t("en", "ar") == "en" else "(%d) — %d" % [dist, secs]
+				0: return "%s Port Umbra warehouse: get inside (%d m)" % [arrow, dist]
+				1: return "%s Drop the gang guards (%d/3) — the bag is here (%d m)" % [arrow, _step, dist]
+				2: return "%s Take the money bag (%d m)" % [arrow, dist]
+				_: return "%s Harbor Island: give bag to Tony (%d m) — %d s" % [arrow, dist, secs]
 	return ""
 
 func _refresh_objective() -> void:
@@ -1236,7 +1497,7 @@ func _refresh_objective() -> void:
 		return
 	_d.call("set_objective", _objective_text())
 	var target := _objective_target()
-	_beacon.global_position = target + Vector3(0, 21.0, 0)
+	_beacon.global_position = target + Vector3(0, 15.0, 0)
 	_beacon.visible = true
 	if _beacon_ring:
 		_beacon_ring.global_position = target + Vector3(0, 0.18, 0)
@@ -1245,8 +1506,8 @@ func _refresh_objective() -> void:
 		var pp: Vector3 = _d.call("player_pos")
 		var dist := int(Vector2(pp.x - target.x, pp.z - target.z).length())
 		_beacon_label.text = "%s %d m" % [_direction_arrow(target), dist]
-		_beacon_label.global_position = target + Vector3(0, 5.2, 0)
-		_beacon_label.visible = dist > 4
+		_beacon_label.global_position = target + Vector3(0, 4.2, 0)
+		_beacon_label.visible = dist > 7
 	_update_route_dashes(target)
 	# Gold = go/do, red = danger/escape, green = bring it back.
 	var returning := (active_id() == "delivery" and _stage == 2) \
@@ -1278,7 +1539,7 @@ func _update_route_dashes(target: Vector3) -> void:
 			if Vector2(pos.x - pp.x, pos.z - pp.z).length() > 130.0:
 				d.visible = false
 				continue
-			d.global_position = Vector3(pos.x, 0.32, pos.z)
+			d.global_position = Vector3(pos.x, target.y + 0.32, pos.z)
 			d.rotation.y = atan2(b.x - a.x, b.z - a.z)
 			d.visible = true
 	while idx < _route_dashes.size():
@@ -1343,8 +1604,11 @@ func _process(delta: float) -> void:
 	if _tick_t <= 0.0:
 		_tick_t = 0.25
 		_update_givers()
-		_update_marker_distances() # P8-B1
+		_update_marker_distances()
+		_update_start_button()
 	_update_standing(delta)
+	if travel_card_open():
+		return # card owns the screen; timer and stages pause
 	if _briefing_id != "":
 		var bm := _nearest_start()
 		if bm.is_empty() or str(bm["id"]) != _briefing_id:
@@ -1386,6 +1650,8 @@ func _process(delta: float) -> void:
 		"chase": _update_chase(delta)
 		"escort": _update_escort(delta)
 		"gang": _update_gang(delta)
+	if is_active():
+		_maybe_show_travel_card() # stage moved to a new place
 
 func _update_delivery(delta: float) -> void:
 	match _stage:
@@ -1398,31 +1664,31 @@ func _update_delivery(delta: float) -> void:
 					if prop:
 						prop.visible = false
 				_carried = _make_prop(_d.call("player_pos"), "package")
-				_say("Samih", "Take the crate, and mind the bumps. Um Karim waits south.")
+				_say("Marcus Reed", "Take the crate, and mind the bumps. Elena Brooks is at the Desert Rose Motel.")
 				_d.call("snd_pickup")
 				_refresh_objective()
 		1:
 			_update_condition(delta, "The crate")
 			if not is_active():
 				return
-			if _handover(DELIVERY_DROP, 3.0, "Get out and hand the crate to Um Karim yourself"):
+			if _handover(DELIVERY_DROP, 3.0, "Get out and hand the crate to Elena Brooks yourself"):
 				_stage = 2
 				if _carried != null and is_instance_valid(_carried):
 					_props.erase(_carried)
 					_carried.queue_free()
 					_carried = null
-				_say("Um Karim", "Crate arrived safe, bless you. Take the receipt to Haj Mahmoud.")
+				_say("Elena Brooks", "Crate arrived safe, thank you. Take the receipt to Sophia Reed in Port Umbra.")
 				_d.call("snd_pickup")
 				_refresh_objective()
 		2:
-			if _handover(_active["pos"], 3.4, "Get out and give the receipt to Haj Mahmoud"):
-				_complete("Haj Mahmoud", "Receipt delivered, crate intact. You're a man who can be relied on.")
+			if _handover(DELIVERY_RECEIPT, 3.4, "Get out and give the receipt to Sophia Reed"):
+				_complete("Sophia Reed", "Receipt delivered, crate intact. Victor Hale will pay you back in the city.")
 
 func _update_race(delta: float) -> void:
 	if _stage == 0:
-		if bool(_d.call("in_vehicle")) and _near(_active["pos"], 30.0):
+		if bool(_d.call("in_vehicle")) and _near(RACE_START, 40.0):
 			_stage = 1
-			_say("Karim the Mechanic", "Good, the car is ready. Go!")
+			_say("Danny Cole", "Good, the car is ready. Go!")
 			_refresh_objective()
 		return
 	_update_condition(delta, "The car")
@@ -1431,7 +1697,7 @@ func _update_race(delta: float) -> void:
 	if not bool(_d.call("in_vehicle")):
 		if not _warned.has("race_foot"):
 			_warned["race_foot"] = true
-			_say("Karim the Mechanic", "You got out of the car? The clock is running, champ!")
+			_say("Danny Cole", "You got out of the car? The clock is running, champ!")
 		return
 	_warned.erase("race_foot")
 	var gate: Vector3 = RACE_GATES[_step]
@@ -1439,7 +1705,7 @@ func _update_race(delta: float) -> void:
 		_step += 1
 		_d.call("snd_pickup")
 		if _step >= RACE_GATES.size():
-			_complete("Karim the Mechanic", "You broke the record! The boys can't believe it — the bet is yours.")
+			_complete("Danny Cole", "You broke the record! Nobody can believe it — the bet money is yours.")
 		else:
 			_toast(_t("Checkpoint %d/5 — keep going!", "%d/5 — !") % _step)
 			_refresh_objective()
@@ -1468,9 +1734,9 @@ func _update_chase(delta: float) -> void:
 			if hp < _thief_prev_hp - 45.0: # a gunshot, not a tackle
 				_warned["thief_shot"] = true
 				if int(thief.get("ai_state")) == 3 or hp <= 0.0:
-					_fail("You killed the thief! Uncle Reda wanted the bag, not a body")
+					_fail("You killed the thief! Frank Doyle wanted the bag, not a body")
 					return
-				_say("Uncle Reda", "Don't kill him, son! Just take him down!")
+				_say("Frank Doyle", "Don't kill him, son! Just take him down!")
 			_thief_prev_hp = hp
 			if int(thief.get("ai_state")) == 2:
 				thief.set("ai_state", 0) # he keeps running, doesn't brawl
@@ -1496,7 +1762,7 @@ func _update_chase(delta: float) -> void:
 			var target := wp
 			if away.length() < 16.0 and away.length() > 0.1:
 				target = wp + away.normalized() * 7.0
-			target.y = 0.25
+			target.y = THIEF_SPAWN.y
 			thief.set("patrol_target", target)
 			thief.set("home_pos", target)
 			if pp.distance_to(node.global_position) < 2.3 \
@@ -1508,19 +1774,19 @@ func _update_chase(delta: float) -> void:
 						"Get out and grab the bag yourself"):
 				_carried = _props[0]
 				_stage = 2
-				_toast("Bag recovered! Return it to Uncle Reda at the kiosk")
+				_toast("Bag recovered! Travel to Umbra Dock and give it to Frank Doyle")
 				_d.call("snd_pickup")
 				_refresh_objective()
 		2:
-			if _handover(_active["pos"], 3.4, "Get out and give the bag to Uncle Reda"):
-				_complete("Uncle Reda", "The rent money is back! God bless you, son.")
+			if _handover(CHASE_RETURN, 3.4, "Get out and give the bag to Frank Doyle"):
+				_complete("Frank Doyle", "The rent money is back! Thank you, my friend.")
 
 func _update_escort(delta: float) -> void:
 	var vip = _actors.get("vip")
 	if not is_instance_valid(vip):
 		return
 	if int(vip.get("ai_state")) == 3:
-		_fail("Uncle Sabir is down!")
+		_fail("Henry Ward is down!")
 		return
 	if int(vip.get("ai_state")) == 2:
 		vip.set("ai_state", 0) # he cowers/follows, never brawls
@@ -1533,9 +1799,9 @@ func _update_escort(delta: float) -> void:
 		_vip_abandon_t += delta
 		if _vip_abandon_t > 6.0 and not _warned.has("vip_alone"):
 			_warned["vip_alone"] = true
-			_say("Uncle Sabir", "Where are you?! I'm alone here!")
+			_say("Henry Ward", "Where are you?! I'm alone here!")
 		if _vip_abandon_t > 20.0:
-			_fail("You left Uncle Sabir alone; he fled in fear")
+			_fail("You left Henry Ward alone; he fled in fear")
 			return
 	else:
 		_vip_abandon_t = 0.0
@@ -1545,12 +1811,12 @@ func _update_escort(delta: float) -> void:
 		vip.set("patrol_target", vip_node.global_position)
 		if not _warned.has("vip_wait"):
 			_warned["vip_wait"] = true
-			_say("Uncle Sabir", "Wait for me! I can't run after you.")
+			_say("Henry Ward", "Wait for me! I can't run after you.")
 	elif dist_player > 3.2:
 		_warned.erase("vip_wait")
 		vip.set("speed", 3.6 / 0.65)
 		var target := pp
-		target.y = 0.25
+		target.y = vip_node.global_position.y
 		vip.set("patrol_target", target)
 		vip.set("home_pos", target)
 	else:
@@ -1558,19 +1824,19 @@ func _update_escort(delta: float) -> void:
 		vip.set("patrol_target", vip_node.global_position)
 	# Ambushes at street progress points, not on a magic timer: they
 	# run in from side streets ahead of the VIP.
-	var thresholds := [-262.0, -292.0, -312.0]
+	var thresholds := [-2140.0, -2200.0, -2260.0] # island west loop
 	if _waves_done < thresholds.size() \
 			and vip_node.global_position.z < thresholds[_waves_done]:
 		_waves_done += 1
 		for i in range(2):
 			var pos := vip_node.global_position + Vector3(
 				-20.0 if i == 0 else 12.0, 0, -16.0 + float(i) * 8.0)
-			pos.y = 0.25
+			pos.y = vip_node.global_position.y
 			var attacker = _spawn_actor(4, pos, Color(0.55, 0.20, 0.75),
 				"Attacker", "", false)
 			attacker.set("speed", 5.4)
 			_attackers.append(attacker)
-		_say("Uncle Sabir", "That's them! They're coming for me — protect me!")
+		_say("Henry Ward", "That's them! They're coming for me — protect me!")
 		_d.call("_log", "escort ambush %d at vip z=%.0f" % [
 			_waves_done, vip_node.global_position.z])
 	# Attackers hunt the VIP until the player engages them.
@@ -1590,9 +1856,9 @@ func _update_escort(delta: float) -> void:
 				a.set("attack_cd", 1.2)
 				var crime: Node = _d.get("crime")
 				crime.call("_damage_npc", vip, 7.0)
-				_toast(_t("Uncle Sabir is being attacked! Health %d", "! %d") % int(vip.get("hp")))
+				_toast(_t("Henry Ward is being attacked! Health %d", "! %d") % int(vip.get("hp")))
 				if int(vip.get("ai_state")) == 3:
-					_fail("Uncle Sabir is down!")
+					_fail("Henry Ward is down!")
 					return
 	if vip_node.global_position.distance_to(ESCORT_SAFEHOUSE + Vector3(0, 0.25, 0)) < 6.0 \
 			and dist_player < 10.0 and bool(_d.call("on_foot")):
@@ -1607,7 +1873,7 @@ func _update_gang(delta: float) -> void:
 				_stage = 1
 				_arrived = true
 				var gangs: Node = _d.get("gangs")
-				gangs.call("make_hostile", 4, _t("Gang guards spotted you in their turf!", ""))
+				gangs.call("make_hostile", 4, "Gang guards spotted you at the warehouse!")
 				_refresh_objective()
 		1:
 			pass # KOs counted in on_npc_damaged
@@ -1618,13 +1884,13 @@ func _update_gang(delta: float) -> void:
 					_carried = _props[0]
 				_stage = 3
 				_timer = 120.0 # police response window for the escape
-				_d.call("report_crime", 2, _t("Robbed the gang turf", ""), "gang_bag", 1.0)
-				_say("Abu Sami", "Police are moving! Get back here fast, into the workshop.")
+				_d.call("report_crime", 2, "Robbed the gang warehouse", "gang_bag", 1.0)
+				_say("Tony Russo", "Police are moving! Travel to Harbor Island and give me the bag there.")
 				_refresh_objective()
 		3:
-			if _handover(_active["pos"], 4.0, "Get out and bring the bag into the workshop"):
+			if _handover(GANG_RETURN, 4.0, "Get out and give the bag to Tony Russo"):
 				var crime: Node = _d.get("crime")
 				if crime != null:
-					crime.set("wanted_level", 0) # hidden inside the workshop
+					crime.set("wanted_level", 0) # escaped to Harbor Island
 					crime.set("wanted_cooldown", 0.0)
-				_complete("Abu Sami", "The bag is back and the gang learned its lesson. Our account is closed.")
+				_complete("Tony Russo", "The bag is back and the gang learned its lesson. Our account is closed.")

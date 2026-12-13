@@ -109,6 +109,15 @@ var _casings: Array = []
 var _casing_idx: int = 0
 var _decals: Array = []
 var _decal_idx: int = 0
+# P12 WS3 blood: pooled spray bursts + ground pools + wound decals.
+var _blood: Array = []
+var _blood_idx: int = 0
+var _blood_ground: Array = []
+var _blood_ground_idx: int = 0
+var _wounds: Array = []
+var _wound_idx: int = 0
+var blood_bursts: int = 0
+var blood_decals_placed: int = 0
 var _segment_cb: Callable # director: (a, b, proj) -> bool consumed
 var projectiles_fired: int = 0
 var projectiles_hit: int = 0
@@ -477,12 +486,12 @@ func _build_fx_pools() -> void:
 	tmat.albedo_color = Color(1.0, 0.86, 0.46)
 	tmat.emission_enabled = true
 	tmat.emission = Color(1.0, 0.76, 0.32)
-	tmat.emission_energy_multiplier = 4.0
+	tmat.emission_energy_multiplier = 5.5
 	tmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	for i in range(28):
 		var mi := MeshInstance3D.new()
 		var bm := BoxMesh.new()
-		bm.size = Vector3(0.020, 0.020, 0.85)
+		bm.size = Vector3(0.013, 0.013, 0.62)
 		mi.mesh = bm
 		mi.material_override = tmat
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -497,7 +506,7 @@ func _build_fx_pools() -> void:
 		_impacts.append({
 			"dust": _particles(16, 0.55, Color(0.72, 0.64, 0.52, 0.85), 0.11, 1.2, 3.2, -3.5, 65.0),
 			"spark": _particles(18, 0.38, Color(1.0, 0.80, 0.40, 1.0), 0.055, 2.2, 5.5, -9.0, 55.0),
-			"flesh": _particles(12, 0.45, Color(0.55, 0.10, 0.10, 0.9), 0.09, 1.0, 2.6, -6.0, 60.0)})
+			"flesh": _particles(18, 0.50, Color(0.58, 0.06, 0.06, 0.95), 0.10, 1.2, 3.2, -7.0, 55.0)})
 	# Muzzle smoke.
 	for i in range(4):
 		_smokes.append(_particles(7, 0.85, Color(0.78, 0.80, 0.84, 0.38), 0.16, 0.5, 1.3, 1.6, 40.0))
@@ -534,6 +543,96 @@ func _build_fx_pools() -> void:
 		mi3.top_level = true
 		add_child(mi3)
 		_decals.append({"node": mi3, "t": 0.0})
+	_build_blood_pools()
+
+## P12 WS3: blood splatter pools (fixed, shared materials, no
+## textures): directional spray bursts, flat ground pools that
+## linger, and wound decals that follow the victim's body.
+func _build_blood_pools() -> void:
+	for i in range(8):
+		var p := _particles(30, 0.55, Color(0.62, 0.05, 0.05, 0.95),
+			0.075, 1.7, 4.4, -7.5, 34.0)
+		_blood.append(p)
+	var gmat := StandardMaterial3D.new()
+	gmat.albedo_color = Color(0.34, 0.02, 0.02, 0.55)
+	gmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	gmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	gmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	for i in range(28):
+		var mi := MeshInstance3D.new()
+		var q := QuadMesh.new()
+		q.size = Vector2(0.62, 0.62)
+		mi.mesh = q
+		mi.material_override = gmat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visible = false
+		mi.top_level = true
+		add_child(mi)
+		_blood_ground.append({"node": mi, "t": 0.0, "s": 1.0})
+	var wmat := StandardMaterial3D.new()
+	wmat.albedo_color = Color(0.46, 0.03, 0.03, 0.80)
+	wmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	wmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	wmat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	wmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	for i in range(20):
+		var mi2 := MeshInstance3D.new()
+		var q2 := QuadMesh.new()
+		q2.size = Vector2(0.20, 0.25)
+		mi2.mesh = q2
+		mi2.material_override = wmat
+		mi2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi2.visible = false
+		mi2.top_level = true
+		add_child(mi2)
+		_wounds.append({"node": mi2, "t": 0.0, "target": null,
+			"local": Vector3.ZERO})
+
+## Blood splatter at a flesh hit: spray along the bullet's travel
+## direction, a wound decal riding the victim, and a pool on the
+## ground under/behind them. ground_y = victim's feet height.
+func spawn_blood(pos: Vector3, dir: Vector3, target: Node3D = null,
+		ground_y: float = -999.0, heavy: bool = false) -> void:
+	var d := dir.normalized() if dir.length_squared() > 0.01 else Vector3.FORWARD
+	var p := _blood[_blood_idx % _blood.size()] as GPUParticles3D
+	_blood_idx += 1
+	p.global_position = pos
+	p.global_transform = Transform3D(Basis.IDENTITY, pos)
+	var pm := p.process_material as ParticleProcessMaterial
+	pm.direction = (d + Vector3(0, 0.28, 0)).normalized()
+	pm.spread = 30.0 if heavy else 38.0
+	pm.initial_velocity_min = 2.0 if heavy else 1.5
+	pm.initial_velocity_max = 5.2 if heavy else 4.0
+	p.amount = 42 if heavy else 30
+	p.restart()
+	p.emitting = true
+	blood_bursts += 1
+	if target != null and is_instance_valid(target):
+		var slot: Dictionary = _wounds[_wound_idx % _wounds.size()]
+		_wound_idx += 1
+		slot["target"] = target
+		slot["local"] = target.global_transform.affine_inverse() * pos
+		slot["t"] = 8.0
+		var wmi := slot["node"] as MeshInstance3D
+		wmi.global_position = pos
+		wmi.scale = Vector3.ONE * (1.25 if heavy else 1.0)
+		wmi.visible = true
+		blood_decals_placed += 1
+	var gy := ground_y if ground_y > -900.0 else pos.y - 1.1
+	var gslot: Dictionary = _blood_ground[_blood_ground_idx % _blood_ground.size()]
+	_blood_ground_idx += 1
+	var gmi := gslot["node"] as MeshInstance3D
+	var flat := Vector3(d.x, 0, d.z)
+	flat = flat.normalized() if flat.length_squared() > 0.01 else Vector3.FORWARD
+	var gs := randf_range(0.7, 1.1) * (1.3 if heavy else 1.0)
+	gslot["s"] = gs
+	gslot["t"] = 22.0
+	var gbasis := (Basis(Vector3.UP, atan2(flat.x, flat.z))
+		* Basis(Vector3.RIGHT, -PI * 0.5)).scaled(Vector3(gs, gs * 1.5, 1.0))
+	gmi.global_transform = Transform3D(gbasis,
+		Vector3(pos.x + flat.x * 0.30, gy + 0.035, pos.z + flat.z * 0.30))
+	gmi.visible = true
+	blood_decals_placed += 1
 
 func set_weapon(wid: int) -> void:
 	_current = wid
@@ -743,6 +842,28 @@ func _process(delta: float) -> void:
 			slot["t"] = float(slot["t"]) - delta
 			if float(slot["t"]) <= 0.0:
 				(slot["node"] as MeshInstance3D).visible = false
+	# P12 WS3 blood decal lifetimes (ground pools linger, then shrink).
+	for slot in _blood_ground:
+		if float(slot["t"]) > 0.0:
+			slot["t"] = float(slot["t"]) - delta
+			var gmi := slot["node"] as MeshInstance3D
+			if float(slot["t"]) <= 0.0:
+				gmi.visible = false
+			elif float(slot["t"]) < 2.0:
+				var k := clampf(float(slot["t"]) / 2.0, 0.01, 1.0)
+				gmi.scale = Vector3(k, k, k)
+	for slot in _wounds:
+		if float(slot["t"]) > 0.0:
+			slot["t"] = float(slot["t"]) - delta
+			var wmi := slot["node"] as MeshInstance3D
+			var tgt = slot["target"]
+			if float(slot["t"]) <= 0.0 or tgt == null \
+					or not is_instance_valid(tgt):
+				wmi.visible = false
+				slot["t"] = 0.0
+			else:
+				wmi.global_position = (tgt as Node3D).global_transform \
+					* (slot["local"] as Vector3)
 	_apply_pose(delta)
 
 ## Carry/aim arm poses blended from the live clip pose. Runs at
