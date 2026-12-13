@@ -72,6 +72,23 @@ const _CHATTER: Array[String] = [
 ]
 const _GREETS: Array[String] = ["صباح الخير!", "أهلاً وسهلاً!", "نهارك سعيد!", "إزيك يا بطل!"]
 const _REACT_LINES: Array[String] = ["يا ساتر!", "إيه ده؟!", "ابعد يا عم!", "صوّر صوّر!"]
+# P8-1: English twins for every ped bubble line (say() translates).
+const _LINE_EN := {
+	"الجو حلو النهاردة!": "Lovely weather today!", "سمعت آخر خبر؟": "Heard the latest news?",
+	"الأسعار ولعت يا عم": "Prices are crazy, man", "رايح السوق تجيب إيه؟": "What are you getting at the market?",
+	"الكورنيش بالليل تحفة": "The Corniche at night is stunning", "استنى عليا هنا": "Wait for me here",
+	"ضحكتني والله!": "You crack me up!", "إحنا اتأخرنا كده": "We are running late",
+	"شوف العربية دي!": "Look at that car!", "قهوة على البحر؟": "Coffee by the sea?",
+	"المدينة صاحية النهاردة": "The city is alive today", "خلي بالك من الطريق": "Mind the road",
+	"صباح الخير!": "Good morning!", "أهلاً وسهلاً!": "Welcome!", "نهارك سعيد!": "Have a nice day!",
+	"إزيك يا بطل!": "How are you, champ?", "يا ساتر!": "Oh no!", "إيه ده؟!": "What was that?!",
+	"ابعد يا عم!": "Stay back!", "صوّر صوّر!": "Film it, film it!",
+	"تعالى يا باشا، طازة!": "Come here, fresh goods!", "أحلى خضار في المدينة!": "Best vegetables in town!",
+	"قرب قرب، الأسعار حلوة!": "Step closer, great prices!", "أنا قلت لك لأ!": "I told you no!",
+	"اسمعني بس الأول!": "Just hear me out first!", "ده كلام ما يمشيش!": "That won't fly!",
+	"ههههه!": "Hahaha!", "يا نهار أبيض!": "Oh my!", "مش قادر، ضحكتني!": "I can't, you killed me!",
+}
+const _Localization := preload("res://Scripts/Gameplay/Localization.gd")
 
 class RealisticPedAgent extends Node3D:
 	# Phase 6 (Life): per-agent outfit tints. Clothing surfaces are matched
@@ -113,6 +130,17 @@ class RealisticPedAgent extends Node3D:
 		[Vector2(-575.0, -822.0), Vector2(-225.0, -822.0)], # south-road sidewalk
 	]
 
+	# P8-B2: expansion walk segments (island promenade/loop, gas
+	# forecourt, motel walkway). No peds on the desert road itself.
+	const EXPANSION_SEGS: Array = [
+		[Vector3(-180.0, 1.65, -2066.0), Vector3(60.0, 1.65, -2066.0)],
+		[Vector3(-238.0, 1.65, -2132.0), Vector3(-238.0, 1.65, -2108.0)],
+		[Vector3(-892.0, 0.10, 1488.0), Vector3(-838.0, 0.10, 1488.0)],
+		[Vector3(-892.0, 0.10, 1544.0), Vector3(-838.0, 0.10, 1544.0)],
+		[Vector3(-612.0, 0.10, 2152.0), Vector3(-612.0, 0.10, 2210.0)],
+		[Vector3(-656.0, 0.10, 2276.0), Vector3(-626.0, 0.10, 2276.0)],
+	]
+	var ground_y: float = DISTRICT_GROUND_Y # P8-B2 per-ped ground
 	var ped_id: int = 0
 	var height_scale: float = 1.0 # Phase 6: per-agent height variety (0.94–1.05)
 	var is_active: bool = false
@@ -126,6 +154,7 @@ class RealisticPedAgent extends Node3D:
 	var anim_player: AnimationPlayer
 	var skeleton: Skeleton3D
 	var _current_anim: String = ""
+	var _idle_snapshot: Array = [] # P8-5 Nathan passing-frame pose
 	var distance_walked: float = 0.0
 	var _fade_in_timer: float = 0.0
 	# Program 5 item 7 (movement naturalness): smoothed speed (accel/
@@ -163,10 +192,10 @@ class RealisticPedAgent extends Node3D:
 	var sit_blend: float = 0.0
 	var _model_node: Node3D = null
 	var _phone_prop: MeshInstance3D = null
-	var _bag_prop: MeshInstance3D = null
+	var _bag_prop: Node3D = null # P8-11 assembled bag (body/rim/handles/stripe)
 	static var _phone_mesh: BoxMesh = null
 	static var _phone_mat: StandardMaterial3D = null
-	static var _bag_mesh: BoxMesh = null
+	static var _bag_meshes: Dictionary = {} # P8-11 shared bag part meshes
 
 	# VRAM round 3: model build deferred until first activation. Each
 	# skinned instance duplicates ~1.5-2.1 MB of geometry buffers, and
@@ -253,23 +282,62 @@ class RealisticPedAgent extends Node3D:
 			_phone_mat.albedo_color = Color(0.08, 0.09, 0.12)
 			_phone_mat.roughness = 0.35
 			_phone_mat.metallic_specular = 0.7
-			_bag_mesh = BoxMesh.new()
-			_bag_mesh.size = Vector3(0.34, 0.40, 0.15)
+			# P8-11: shared part meshes for a real shopping bag
+			# (tapered-look body, dark opening rim, handles, stripe)
+			# instead of one plain pink box.
+			for spec in [["body", Vector3(0.34, 0.38, 0.16)],
+					["base", Vector3(0.30, 0.05, 0.13)],
+					["rim", Vector3(0.355, 0.045, 0.175)],
+					["stripe", Vector3(0.345, 0.09, 0.165)],
+					["handle_v", Vector3(0.018, 0.13, 0.018)],
+					["handle_h", Vector3(0.018, 0.018, 0.11)]]:
+				var bm := BoxMesh.new()
+				bm.size = spec[1]
+				_bag_meshes[spec[0]] = bm
 		_phone_prop = MeshInstance3D.new()
 		_phone_prop.mesh = _phone_mesh
 		_phone_prop.material_override = _phone_mat
 		_phone_prop.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_phone_prop.visible = false
 		add_child(_phone_prop)
+		# Natural retail palette (kraft/cream/navy/burgundy/teal);
+		# the old flat pink box read as a toy block in Ashraf's photo.
+		var bag_cols: Array[Color] = [Color(0.76, 0.62, 0.42), Color(0.92, 0.88, 0.78),
+			Color(0.16, 0.24, 0.42), Color(0.45, 0.16, 0.22), Color(0.14, 0.42, 0.44)]
 		var bag_mat := StandardMaterial3D.new()
-		var bag_cols: Array[Color] = [Color(0.85, 0.45, 0.30), Color(0.30, 0.55, 0.80),
-			Color(0.90, 0.80, 0.55), Color(0.45, 0.70, 0.45), Color(0.80, 0.40, 0.60)]
 		bag_mat.albedo_color = bag_cols[ped_id % bag_cols.size()]
 		bag_mat.roughness = 0.85
-		_bag_prop = MeshInstance3D.new()
-		_bag_prop.mesh = _bag_mesh
-		_bag_prop.material_override = bag_mat
-		_bag_prop.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var dark_mat := StandardMaterial3D.new()
+		dark_mat.albedo_color = bag_mat.albedo_color.darkened(0.45)
+		dark_mat.roughness = 0.9
+		var stripe_mat := StandardMaterial3D.new()
+		stripe_mat.albedo_color = Color(0.95, 0.93, 0.88) if ped_id % 2 == 0 else Color(0.85, 0.62, 0.20)
+		stripe_mat.roughness = 0.7
+		_bag_prop = Node3D.new()
+		for part in [["body", bag_mat, Vector3.ZERO],
+				["base", dark_mat, Vector3(0, -0.185, 0)],
+				["rim", dark_mat, Vector3(0, 0.20, 0)],
+				["stripe", stripe_mat, Vector3(0, 0.08, 0)]]:
+			var mi := MeshInstance3D.new()
+			mi.mesh = _bag_meshes[part[0]]
+			mi.material_override = part[1]
+			mi.position = part[2]
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_bag_prop.add_child(mi)
+		for hx in [-0.09, 0.09]: # two loop handles rising to the hand
+			for hz in [-0.045, 0.045]:
+				var hv := MeshInstance3D.new()
+				hv.mesh = _bag_meshes["handle_v"]
+				hv.material_override = dark_mat
+				hv.position = Vector3(hx, 0.28, hz)
+				hv.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				_bag_prop.add_child(hv)
+			var hh := MeshInstance3D.new()
+			hh.mesh = _bag_meshes["handle_h"]
+			hh.material_override = dark_mat
+			hh.position = Vector3(hx, 0.345, 0)
+			hh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_bag_prop.add_child(hh)
 		_bag_prop.visible = false
 		add_child(_bag_prop)
 
@@ -459,37 +527,56 @@ class RealisticPedAgent extends Node3D:
 
 	# Round-10 Fix 4 helpers (coastal district walk segments).
 	func _in_district() -> bool:
-		return DISTRICT_RECT.has_point(Vector2(global_position.x, global_position.z))
+		if DISTRICT_RECT.has_point(Vector2(global_position.x, global_position.z)):
+			return true
+		# P8-B2 expansion ped zones.
+		var p := Vector2(global_position.x, global_position.z)
+		return Rect2(-330.0, -2420.0, 560.0, 520.0).has_point(p) \
+			or Rect2(-940.0, 1440.0, 160.0, 170.0).has_point(p) \
+			or Rect2(-700.0, 2080.0, 160.0, 230.0).has_point(p)
+
+	func _active_segs() -> Array:
+		# Segment set for wherever this ped currently is.
+		if DISTRICT_RECT.has_point(Vector2(global_position.x, global_position.z)):
+			return DISTRICT_SEGS.map(func(seg): return [
+				Vector3(seg[0].x, DISTRICT_GROUND_Y, seg[0].y),
+				Vector3(seg[1].x, DISTRICT_GROUND_Y, seg[1].y)])
+		return EXPANSION_SEGS
 
 	func _district_next_target(rng: RandomNumberGenerator) -> Vector3:
-		# Nearest segment: head to its far end. A segment the ped is not on
-		# yet: head to its nearest point first.
-		var best: Array = DISTRICT_SEGS[0]
+		# Nearest segment (district or P8-B2 expansion): head to its
+		# far end; not on it yet: head to its nearest point first.
+		var segs := _active_segs()
+		var best: Array = segs[0]
 		var best_d := 1.0e9
-		for seg in DISTRICT_SEGS:
-			var a: Vector2 = seg[0]
-			var b: Vector2 = seg[1]
+		var here := Vector2(global_position.x, global_position.z)
+		for seg in segs:
+			var a := Vector2(seg[0].x, seg[0].z)
+			var b := Vector2(seg[1].x, seg[1].z)
 			var ab := b - a
-			var t := clampf((Vector2(global_position.x, global_position.z) - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
-			var d := (a + ab * t).distance_squared_to(Vector2(global_position.x, global_position.z))
+			var t := clampf((here - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
+			var d := (a + ab * t).distance_squared_to(here)
 			if d < best_d:
 				best_d = d
 				best = seg
-		var a2: Vector2 = best[0]
-		var b2: Vector2 = best[1]
-		if best_d > 36.0: # not on this segment yet (>6 m away)
+		ground_y = float(best[0].y)
+		if best_d > 36.0:
+			var a2 := Vector2(best[0].x, best[0].z)
+			var b2 := Vector2(best[1].x, best[1].z)
 			var ab2 := b2 - a2
-			var t2 := clampf((Vector2(global_position.x, global_position.z) - a2).dot(ab2) / ab2.length_squared(), 0.0, 1.0)
+			var t2 := clampf((here - a2).dot(ab2) / ab2.length_squared(), 0.0, 1.0)
 			var np := a2 + ab2 * t2
-			return Vector3(np.x, DISTRICT_GROUND_Y, np.y)
+			return Vector3(np.x, ground_y, np.y)
 		if rng.randf() < 0.25: # occasionally stroll to another segment
-			var seg2: Array = DISTRICT_SEGS[rng.randi() % DISTRICT_SEGS.size()]
-			var p: Vector2 = seg2[0] if rng.randf() < 0.5 else seg2[1]
-			return Vector3(p.x, DISTRICT_GROUND_Y, p.y)
-		var da := Vector2(global_position.x, global_position.z).distance_squared_to(a2)
-		var db := Vector2(global_position.x, global_position.z).distance_squared_to(b2)
-		var far: Vector2 = b2 if da >= db else a2
-		return Vector3(far.x, DISTRICT_GROUND_Y, far.y)
+			var seg2: Array = segs[rng.randi() % segs.size()]
+			# Only stroll within the same zone (segments are far apart
+			# between island/gas/motel; the walk would cross the road).
+			if (seg2[0] as Vector3).distance_to(global_position) < 260.0:
+				ground_y = float(seg2[0].y)
+				return seg2[0] if rng.randf() < 0.5 else seg2[1]
+		var da := here.distance_squared_to(Vector2(best[0].x, best[0].z))
+		var db := here.distance_squared_to(Vector2(best[1].x, best[1].z))
+		return best[1] if da >= db else best[0]
 
 	static func _hash01(a: int, salt: int) -> float:
 		var h := a * 374761393 + salt * 2246822519
@@ -514,6 +601,8 @@ class RealisticPedAgent extends Node3D:
 		position = Vector3(0.0, -50.0, 0.0)
 		if anim_player and anim_player.is_playing():
 			anim_player.pause()
+		_current_anim = "" # P8-5: was kept, so _play() early-returned
+		# on recycle and the ped stayed paused in rest/T pose.
 
 	func step_movement(delta: float) -> void:
 		if not is_active:
@@ -568,7 +657,7 @@ class RealisticPedAgent extends Node3D:
 			global_position += mv
 			# Round-10 Fix 4: district peds stand on the module deck, not on
 			# the grid sidewalk height.
-			global_position.y = DISTRICT_GROUND_Y if on_district_ground else PedestrianNavigation.SIDEWALK_Y
+			global_position.y = ground_y if on_district_ground else PedestrianNavigation.SIDEWALK_Y
 			distance_walked += mv.length()
 			# Rate-limited turning (was look_at snap): stroll turns are
 			# lazy, panic turns whip around; ease-out near heading.
@@ -647,7 +736,14 @@ class RealisticPedAgent extends Node3D:
 		if not is_active or skeleton == null:
 			return
 		if anim_player == null or not anim_player.is_playing():
-			skeleton.reset_bone_poses()
+			if not _idle_snapshot.is_empty():
+				# P8-5: restore Nathan's standing snapshot (reset put
+				# him in T-pose); overlay offsets then add on top.
+				for bi in range(mini(_idle_snapshot.size(), skeleton.get_bone_count())):
+					skeleton.set_bone_pose_rotation(bi, _idle_snapshot[bi][0])
+					skeleton.set_bone_pose_position(bi, _idle_snapshot[bi][1])
+			else:
+				skeleton.reset_bone_poses()
 		var t := float(Time.get_ticks_msec()) * 0.001 + _phase
 		var fleeing := state == 6 or (state == 5 and walk_speed >= 2.6)
 		# Panic arms-up weight: fast raise, hold, melt into sprint pump.
@@ -1165,6 +1261,18 @@ class RealisticPedAgent extends Node3D:
 			return
 		if anim_player.has_animation("Take 001") and not anim_player.has_animation("Walk"):
 			if anim_name == "Idle":
+				# P8-5: Nathan has no Idle clip. Pausing + the overlay's
+				# reset_bone_poses() put him in T-pose. Instead seek to
+				# the walk cycle's passing frame (legs together, arms
+				# by his sides), snapshot that pose once, and let
+				# apply_overlay restore it while idle.
+				if _idle_snapshot.is_empty() and skeleton != null:
+					anim_player.play("Take 001")
+					anim_player.seek(anim_player.current_animation_length * 0.25, true)
+					anim_player.advance(0.0)
+					for bi in range(skeleton.get_bone_count()):
+						_idle_snapshot.append([skeleton.get_bone_pose_rotation(bi),
+							skeleton.get_bone_pose_position(bi)])
 				if anim_player.is_playing():
 					anim_player.pause()
 				_current_anim = "Idle"
@@ -1183,8 +1291,8 @@ class RealisticPedAgent extends Node3D:
 			anim_player.speed_scale = (walk_speed / 1.45) * 1.5 * tempo
 		elif anim_name == "Idle":
 			anim_player.speed_scale = 1.0
-		if _current_anim == anim_name:
-			return
+		if _current_anim == anim_name and anim_player.is_playing():
+			return # P8-5: same-but-paused must replay (T-pose bug)
 		if anim_player.has_animation(anim_name):
 			anim_player.play(anim_name, 0.16)
 			_current_anim = anim_name
@@ -1321,6 +1429,7 @@ func living_debug() -> Dictionary:
 ## a ped must be near, off cooldown, and a slot must be free — chatter
 ## is seasoning, never spam.
 func say(ped, text: String, dur: float = 2.6) -> bool:
+	text = _Localization.t(str(_LINE_EN.get(text, text)), text) # P8-1
 	if ped == null or not ped.is_active or ped.bubble_cd > 0.0:
 		return false
 	var slot: Dictionary = {}
@@ -1650,9 +1759,42 @@ func _try_spawn_district(player_pos: Vector3) -> bool:
 				return true
 	return false
 
+func _try_spawn_expansion(player_pos: Vector3) -> bool:
+	# P8-B2: island / gas station / motel strollers.
+	var p := Vector2(player_pos.x, player_pos.z)
+	var in_zone := Rect2(-330.0, -2420.0, 560.0, 520.0).has_point(p) \
+		or Rect2(-940.0, 1440.0, 160.0, 170.0).has_point(p) \
+		or Rect2(-700.0, 2080.0, 160.0, 230.0).has_point(p)
+	if not in_zone:
+		return false
+	for _a in range(10):
+		var seg: Array = RealisticPedAgent.EXPANSION_SEGS[
+			_rng.randi() % RealisticPedAgent.EXPANSION_SEGS.size()]
+		var a: Vector3 = seg[0]
+		var b: Vector3 = seg[1]
+		if a.distance_to(player_pos) > 300.0 and b.distance_to(player_pos) > 300.0:
+			continue
+		var t := _rng.randf()
+		var sp := a.lerp(b, t)
+		var d2 := sp.distance_squared_to(player_pos)
+		if d2 < SPAWN_MIN_DIST * SPAWN_MIN_DIST or d2 > SPAWN_MAX_DIST * SPAWN_MAX_DIST:
+			continue
+		for ped in _pool.items:
+			if not ped.is_active:
+				ped.on_district_ground = true
+				ped.ground_y = sp.y
+				ped.activate(sp, b if t < 0.5 else a,
+					_rng.randf_range(1.25, 1.65))
+				ped.roll_walk_variant(_rng)
+				total_spawns += 1
+				return true
+	return false
+
 func _try_spawn_near(player_pos: Vector3) -> bool:
 	if not is_instance_valid(_grid):
 		return false
+	if _try_spawn_expansion(player_pos):
+		return true
 	# Round-10 Fix 4: district first when the player is there — the grid
 	# spawner below can never place anyone on the district's sidewalks.
 	if _try_spawn_district(player_pos):
