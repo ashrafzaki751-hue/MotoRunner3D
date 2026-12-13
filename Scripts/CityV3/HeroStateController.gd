@@ -905,6 +905,28 @@ func _step_exit_car_sequence(delta: float) -> void:
 		hero.velocity = Vector3.ZERO
 	car_exit_count += 1
 
+## Hotfix: a car prompt must mean a car the player can SEE, near
+## him. The 4.8 m entry radius showed "[E] Enter Executive Luxury
+## Sedan" for a car behind the camera. Prompt radius is tighter and
+## the target must be in front of the camera; E-entry radius itself
+## is unchanged.
+const CAR_PROMPT_RADIUS: float = 3.6
+func _prompt_target_visible(target_pos: Vector3) -> bool:
+	if hero == null:
+		return false
+	if hero.global_position.distance_to(target_pos) > CAR_PROMPT_RADIUS:
+		return false
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if cam == null:
+		return true
+	var to_t := target_pos - cam.global_position
+	to_t.y = 0.0
+	if to_t.length() < 0.01:
+		return true
+	var fwd := -cam.global_transform.basis.z
+	fwd.y = 0.0
+	return fwd.normalized().dot(to_t.normalized()) > 0.15
+
 func get_nearest_interact_prompt() -> String:
 	if state in [HeroState.ON_BIKE, HeroState.ON_CAR, HeroState.ON_SCOOTER, HeroState.ON_BOAT, HeroState.MOUNTING, HeroState.ENTERING_CAR, HeroState.EXITING_CAR]:
 		return ""
@@ -925,7 +947,7 @@ func get_nearest_interact_prompt() -> String:
 		# A nearer car door still wins over a farther bike.
 		if traffic_mgr and traffic_mgr.has_method("get_nearest_interactable_vehicle"):
 			var near_car: TrafficVehicleV4 = traffic_mgr.get_nearest_interactable_vehicle(hero.global_position, CAR_INTERACT_RADIUS)
-			if near_car != null and hero.global_position.distance_to(near_car.global_position) < prompt_d - 0.5:
+			if near_car != null and _prompt_target_visible(near_car.global_position) and hero.global_position.distance_to(near_car.global_position) < prompt_d - 0.5:
 				if near_car.is_occupied_by_npc():
 					return "[E] Hijack %s" % near_car.vehicle_display_name
 				return "[E] Enter %s" % near_car.vehicle_display_name
@@ -936,13 +958,13 @@ func get_nearest_interact_prompt() -> String:
 	if traffic_mgr == null:
 		traffic_mgr = get_node_or_null(traffic_path)
 	if traffic_mgr and traffic_mgr.has_method("get_nearest_interactable_vehicle"):
-		var car: TrafficVehicleV4 = traffic_mgr.get_nearest_interactable_vehicle(hero.global_position, CAR_INTERACT_RADIUS)
-		if car != null:
+		var car: TrafficVehicleV4 = traffic_mgr.get_nearest_interactable_vehicle(hero.global_position, CAR_PROMPT_RADIUS)
+		if car != null and _prompt_target_visible(car.global_position):
 			if car.is_occupied_by_npc():
 				return "[E] Hijack %s" % car.vehicle_display_name
 			return "[E] Enter %s" % car.vehicle_display_name
-	var static_car: StaticBody3D = _find_nearest_static_car(hero.global_position, CAR_INTERACT_RADIUS)
-	if static_car != null:
+	var static_car: StaticBody3D = _find_nearest_static_car(hero.global_position, CAR_PROMPT_RADIUS)
+	if static_car != null and _prompt_target_visible(static_car.global_position):
 		return "[E] Enter %s" % str(static_car.get_meta("car_name", "Vehicle"))
 	return ""
 
