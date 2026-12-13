@@ -7,7 +7,7 @@ extends Control
 
 static var instance: InputForensicOverlay = null
 
-var log_file_path: String = "D:/سباق دراجات/CityV2_Review/forensic_input_stream.log"
+var log_file_path: String = "D:/ /CityV2_Review/forensic_input_stream.log"
 var log_file: FileAccess = null
 
 var mouse_motion_count: int = 0

@@ -13,8 +13,8 @@ signal door_state_changed(is_open: bool)
 @export var open_angle_deg: float = 90.0
 @export var door_width: float = 1.15
 @export var door_height: float = 2.6
-@export var prompt_text_open: String = "فتح الباب [E]"
-@export var prompt_text_close: String = "إغلاق الباب [E]"
+@export var prompt_text_open: String = "[E]"
+@export var prompt_text_close: String = "[E]"
 
 var _left_wing: Node3D = null
 var _right_wing: Node3D = null

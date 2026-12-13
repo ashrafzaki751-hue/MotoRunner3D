@@ -322,7 +322,7 @@ static func _draw_storefront_cafe(img: Image, ox: int, oy: int) -> void:
 	_draw_rect(img, Rect2i(ox, oy, 256, 256), Color(0.22, 0.14, 0.08, 1.0))
 	# Base kickplate stone
 	_draw_rect(img, Rect2i(ox, oy + 236, 256, 20), Color(0.16, 0.17, 0.18, 1.0))
-	# Top signage fascia board: "COASTAL CAFE | قهوة الشاطئ"
+	# Top signage fascia board: "COASTAL CAFE |  "
 	_draw_rect(img, Rect2i(ox + 12, oy + 12, 232, 42), Color(0.12, 0.08, 0.04, 1.0))
 	_draw_rect(img, Rect2i(ox + 16, oy + 16, 224, 34), Color(0.72, 0.52, 0.24, 1.0)) # Warm gold sign border
 	_draw_rect(img, Rect2i(ox + 18, oy + 18, 220, 30), Color(0.18, 0.10, 0.05, 1.0)) # Sign background
@@ -345,7 +345,7 @@ static func _draw_storefront_seafood(img: Image, ox: int, oy: int) -> void:
 	# Marine navy blue & brass facade
 	_draw_rect(img, Rect2i(ox, oy, 256, 256), Color(0.08, 0.14, 0.24, 1.0))
 	_draw_rect(img, Rect2i(ox, oy + 236, 256, 20), Color(0.18, 0.20, 0.22, 1.0))
-	# Top fascia sign: "SEAFOOD & GRILL | مأكولات بحرية"
+	# Top fascia sign: "SEAFOOD & GRILL |  "
 	_draw_rect(img, Rect2i(ox + 12, oy + 12, 232, 44), Color(0.05, 0.08, 0.15, 1.0))
 	_draw_rect(img, Rect2i(ox + 16, oy + 16, 224, 36), Color(0.82, 0.68, 0.26, 1.0)) # Brass border
 	_draw_rect(img, Rect2i(ox + 18, oy + 18, 220, 32), Color(0.08, 0.16, 0.28, 1.0))
@@ -367,7 +367,7 @@ static func _draw_storefront_market(img: Image, ox: int, oy: int) -> void:
 	# Clean emerald green & modern white facade
 	_draw_rect(img, Rect2i(ox, oy, 256, 256), Color(0.10, 0.36, 0.20, 1.0))
 	_draw_rect(img, Rect2i(ox, oy + 236, 256, 20), Color(0.24, 0.25, 0.26, 1.0))
-	# Top fascia sign: "CITY SUPERMARKET | سوبرماركت المدينة"
+	# Top fascia sign: "CITY SUPERMARKET |  "
 	_draw_rect(img, Rect2i(ox + 10, oy + 12, 236, 44), Color(0.92, 0.94, 0.92, 1.0))
 	_draw_rect(img, Rect2i(ox + 14, oy + 16, 228, 36), Color(0.12, 0.52, 0.26, 1.0))
 	# White typography bar in center
@@ -388,7 +388,7 @@ static func _draw_storefront_boutique(img: Image, ox: int, oy: int) -> void:
 	# Luxury black marble & champagne gold trim
 	_draw_rect(img, Rect2i(ox, oy, 256, 256), Color(0.12, 0.12, 0.14, 1.0))
 	_draw_rect(img, Rect2i(ox, oy + 236, 256, 20), Color(0.08, 0.08, 0.09, 1.0))
-	# Top sign: "BOUTIQUE FASHION & PHARMACY | أزياء وصيدلية"
+	# Top sign: "BOUTIQUE FASHION & PHARMACY |  "
 	_draw_rect(img, Rect2i(ox + 12, oy + 12, 232, 44), Color(0.06, 0.06, 0.08, 1.0))
 	_draw_rect(img, Rect2i(ox + 16, oy + 16, 224, 36), Color(0.85, 0.72, 0.42, 1.0)) # Gold trim
 	_draw_rect(img, Rect2i(ox + 18, oy + 18, 220, 32), Color(0.10, 0.10, 0.12, 1.0))

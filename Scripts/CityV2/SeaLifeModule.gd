@@ -246,7 +246,7 @@ func _build_buoys() -> void:
 	# Marina ferry sign + recall bell post.
 	var sign := Label3D.new()
 	sign.text = _t("⛵ Ferry to Port Umbra — board the boat,\nfollow the buoys east",
-		"⛵ عبّارة ميناء الظلال — اركب القارب واتبع العوامات شرقاً")
+		"")
 	sign.font_size = 64
 	sign.pixel_size = 0.008
 	sign.modulate = Color(0.80, 0.95, 1.0)
@@ -258,7 +258,7 @@ func _build_buoys() -> void:
 	sign.visibility_range_end = 260.0
 	_buoys.add_child(sign)
 	var bell_label := Label3D.new()
-	bell_label.text = _t("🔔 [G] Call the boat", "🔔 [G] نادِ القارب")
+	bell_label.text = _t("🔔 [G] Call the boat", "🔔 [G]")
 	bell_label.font_size = 56
 	bell_label.pixel_size = 0.006
 	bell_label.modulate = Color(1.0, 0.92, 0.65)
@@ -330,7 +330,7 @@ func _enter_swim(fall_speed: float) -> void:
 	if not _swim_taught:
 		_swim_taught = true
 		_feedback(_t("🏊 Swimming! WASD swim, Shift sprint stroke, reach shore or a ladder to climb out.",
-			"🏊 سباحة! تحرك بـ WASD وShift للسرعة، واصل للشاطئ أو سلم للخروج."))
+			"🏊 ! WASD Shift ."))
 
 func _exit_swim(place: Vector3) -> void:
 	_hero.call("set_swim_mode", false)
@@ -376,7 +376,7 @@ func _swim_tick(delta: float) -> void:
 			if _toast_t <= 0.0:
 				_toast_t = 6.0
 				_feedback(_t("🌊 The current pushes you back — stay inside the buoys.",
-					"🌊 التيار يدفعك للخلف — ابقَ داخل العوامات."))
+					""))
 		# Shore exits.
 		var r_umbra := SeaDataScript.ellipse_r(hp,
 			SeaDataScript.UMBRA_CENTRE, SeaDataScript.UMBRA_RADII)
@@ -413,7 +413,7 @@ func _swim_tick(delta: float) -> void:
 		var prompt := ""
 		for ladder in LADDERS:
 			if hp.distance_to(ladder[0]) < 4.2:
-				prompt = _t("[E] Climb out", "[E] اصعد للخارج")
+				prompt = _t("[E] Climb out", "[E]")
 				break
 		if _prompt_label:
 			_prompt_label.text = prompt
@@ -445,7 +445,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if _boat and _boat.has_method("recall_to"):
 			_boat.call("recall_to", SeaDataScript.MARINA_BERTH, -PI * 0.5)
 			_feedback(_t("🔔 The boat drifts back to the marina berth.",
-				"🔔 القارب يعود إلى مرسى المارينا."))
+				""))
 		return
 	if key.keycode == KEY_E and bool(_hero.get("swim_mode")):
 		# Boarding the boat from the water takes priority nearby.
@@ -507,9 +507,9 @@ func _process(delta: float) -> void:
 		var dist := int(_boat.global_position.distance_to(target))
 		if _obj_label:
 			_obj_label.text = (_t("⛵ Sail east to Port Umbra — %d m  (follow the buoys)",
-				"⛵ أبحر شرقاً إلى ميناء الظلال — %d م") % dist) if to_umbra \
+				"⛵ — %d") % dist) if to_umbra \
 				else (_t("⛵ Sail west to the Grand Marina — %d m",
-				"⛵ أبحر غرباً إلى المارينا — %d م") % dist)
+				"⛵ — %d") % dist)
 			_obj_label.visible = true
 		if _beam:
 			_beam.visible = true

@@ -16,7 +16,7 @@ enum InteriorType {
 }
 
 @export var interior_type: InteriorType = InteriorType.CAFE
-@export var interior_name_ar: String = "مقهى الشاطئ"
+@export var interior_name_ar: String = ""
 @export var room_width: float = 14.8
 @export var room_depth: float = 11.6
 @export var room_height: float = 3.6
@@ -154,8 +154,8 @@ func _build_room_structure() -> void:
 	_door.position = Vector3(0.0, 0.0, 0.0)
 	_door.door_width = door_width * 0.5
 	_door.door_height = door_height
-	_door.prompt_text_open = "فتح الباب [E]"
-	_door.prompt_text_close = "إغلاق الباب [E]"
+	_door.prompt_text_open = "[E]"
+	_door.prompt_text_close = "[E]"
 	add_child(_door)
 
 ## -----------------------------------------------------------------------------
@@ -277,9 +277,9 @@ func _build_cafe_interior(wood_mat: Material, metal_mat: Material, atlas_mat: Ma
 	# Interactive Counter Zone
 	_counter = InteractiveCounterScript.new()
 	_counter.name = "CafeCounter"
-	_counter.counter_name = "مقهى الشاطئ"
-	_counter.prompt_text = "طلب قهوة [E]"
-	_counter.feedback_message = "تم استلام طلبك: قهوة إسبريسو ساخنة ☕ بنجاح!"
+	_counter.counter_name = ""
+	_counter.prompt_text = "[E]"
+	_counter.feedback_message = ""
 	_counter.position = Vector3(0.0, 0.0, 7.5)
 	_furniture_root.add_child(_counter)
 
@@ -315,9 +315,9 @@ func _build_restaurant_interior(wood_mat: Material, metal_mat: Material, atlas_m
 	# Interactive Counter Zone
 	_counter = InteractiveCounterScript.new()
 	_counter.name = "RestaurantCounter"
-	_counter.counter_name = "مطعم المأكولات البحرية"
-	_counter.prompt_text = "تصفح القائمة والطلب [E]"
-	_counter.feedback_message = "طبق اليوم: سمك السلمون المشوي مع الأرز البحري 🐟"
+	_counter.counter_name = ""
+	_counter.prompt_text = "[E]"
+	_counter.feedback_message = ""
 	_counter.position = Vector3(0.0, 0.0, 7.5)
 	_furniture_root.add_child(_counter)
 
@@ -353,9 +353,9 @@ func _build_grocery_interior(wood_mat: Material, metal_mat: Material, atlas_mat:
 	# Interactive Checkout Zone
 	_counter = InteractiveCounterScript.new()
 	_counter.name = "GroceryCounter"
-	_counter.counter_name = "سوبرماركت التموينات"
-	_counter.prompt_text = "شراء السلع والدفع [E]"
-	_counter.feedback_message = "تم شراء مستلزمات البقالة والمشروبات 🛒 بنجاح!"
+	_counter.counter_name = ""
+	_counter.prompt_text = "[E]"
+	_counter.feedback_message = ""
 	_counter.position = Vector3(2.5, 0.0, 2.5)
 	_furniture_root.add_child(_counter)
 
@@ -398,9 +398,9 @@ func _build_boutique_interior(wood_mat: Material, metal_mat: Material, atlas_mat
 	# Interactive Counter Zone
 	_counter = InteractiveCounterScript.new()
 	_counter.name = "BoutiqueCounter"
-	_counter.counter_name = "بوتيك الأزياء"
-	_counter.prompt_text = "استعراض تشكيلة الملابس [E]"
-	_counter.feedback_message = "تم استعراض واختيار تشكيلة الأزياء الصيفية 👔 بنجاح!"
+	_counter.counter_name = ""
+	_counter.prompt_text = "[E]"
+	_counter.feedback_message = ""
 	_counter.position = Vector3(3.8, 0.0, 7.2)
 	_furniture_root.add_child(_counter)
 

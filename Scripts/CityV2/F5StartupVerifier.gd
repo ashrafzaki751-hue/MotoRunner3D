@@ -4,8 +4,8 @@ extends Node
 ## If launched with --verify-f5, executes full functional test suite and quits.
 ## If launched normally by the user via Godot F5, frees itself immediately without interfering.
 
-const LOG_PATH := "D:/سباق دراجات/CityV2_Review/f5_startup_verification.log"
-const SCREENSHOT_PATH := "D:/سباق دراجات/CityV2_Review/task13_6_f5_startup_verification.png"
+const LOG_PATH := "D:/ /CityV2_Review/f5_startup_verification.log"
+const SCREENSHOT_PATH := "D:/ /CityV2_Review/task13_6_f5_startup_verification.png"
 const MALE_HERO_V3_PATH := "res://Character_Integration_Test/Models/GTA_Male_Hero_V3.glb"
 
 var _log_file: FileAccess = null

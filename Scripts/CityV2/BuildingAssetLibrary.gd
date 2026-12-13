@@ -401,6 +401,7 @@ instance uniform vec4 glass_color : source_color = vec4(0.30, 0.48, 0.66, 1.0);
 instance uniform vec4 accent_color : source_color = vec4(0.16, 0.34, 0.52, 1.0);
 instance uniform float win_density = 1.0;
 instance uniform float palette_mode = 0.0; // P8-B1 0 commercial, 1 suburban, 2 industrial
+instance uniform float win_scale = 1.0; // P9-WS3 facade window rhythm
 
 varying vec3 world_pos;
 varying vec3 world_normal;
@@ -465,7 +466,7 @@ void fragment() {
 	float wall_mask = peach * vertical * smoothstep(3.6, 4.6, world_pos.y) * win_density;
 	vec3 tangent = normalize(cross(vec3(0.0, 1.0, 0.0), world_normal) + vec3(0.0001));
 	float u = dot(world_pos, tangent);
-	vec2 cell_sz = vec2(2.05, 3.05);
+	vec2 cell_sz = vec2(2.05, 3.05) * win_scale; // P9-WS3
 	vec2 cell_id = floor(vec2(u, world_pos.y) / cell_sz);
 	vec2 f = fract(vec2(u, world_pos.y) / cell_sz);
 	float win = step(0.24, f.x) * step(f.x, 0.76) * step(0.30, f.y) * step(f.y, 0.84);
@@ -516,14 +517,21 @@ void fragment() {
 # District ids match CityGridData.District.
 # ============================================================
 const PALETTES: Dictionary = {
-	# FINANCIAL: blue-grey glass towers
+	# FINANCIAL: P9-WS3 task 10 -- was 6 blue-grey near-duplicates, so
+	# the spawn avenue read as one repeated glass slab. Now 10 distinct
+	# families (glass blue/teal/emerald, white stone, sandstone, bronze,
+	# brick, charcoal, champagne, slate) with contrasting glass/accent.
 	1: [
-		[Color(0.48, 0.56, 0.66), Color(0.22, 0.42, 0.64), Color(0.10, 0.22, 0.38)],
-		[Color(0.72, 0.75, 0.78), Color(0.30, 0.50, 0.68), Color(0.16, 0.30, 0.46)],
-		[Color(0.34, 0.48, 0.52), Color(0.16, 0.44, 0.52), Color(0.08, 0.28, 0.34)],
-		[Color(0.68, 0.65, 0.60), Color(0.26, 0.44, 0.60), Color(0.36, 0.30, 0.22)],
-		[Color(0.30, 0.36, 0.46), Color(0.20, 0.40, 0.62), Color(0.72, 0.58, 0.28)],
-		[Color(0.60, 0.68, 0.74), Color(0.34, 0.56, 0.72), Color(0.14, 0.36, 0.50)],
+		[Color(0.42, 0.55, 0.70), Color(0.16, 0.38, 0.66), Color(0.08, 0.20, 0.40)],
+		[Color(0.88, 0.87, 0.83), Color(0.28, 0.48, 0.62), Color(0.55, 0.42, 0.24)],
+		[Color(0.22, 0.48, 0.50), Color(0.10, 0.52, 0.55), Color(0.85, 0.70, 0.35)],
+		[Color(0.80, 0.66, 0.48), Color(0.30, 0.44, 0.56), Color(0.42, 0.28, 0.16)],
+		[Color(0.26, 0.30, 0.38), Color(0.20, 0.42, 0.66), Color(0.80, 0.62, 0.26)],
+		[Color(0.62, 0.36, 0.28), Color(0.30, 0.44, 0.54), Color(0.88, 0.80, 0.66)],
+		[Color(0.55, 0.68, 0.62), Color(0.18, 0.54, 0.46), Color(0.12, 0.32, 0.28)],
+		[Color(0.72, 0.58, 0.42), Color(0.36, 0.50, 0.62), Color(0.30, 0.20, 0.12)],
+		[Color(0.48, 0.52, 0.62), Color(0.14, 0.34, 0.58), Color(0.78, 0.34, 0.24)],
+		[Color(0.84, 0.76, 0.62), Color(0.24, 0.52, 0.60), Color(0.16, 0.44, 0.48)],
 	],
 	# DOWNTOWN: brick / warm varied
 	0: [
@@ -574,7 +582,7 @@ static func height_jitter(gx: int, gz: int, quadrant: int) -> float:
 	h = (h ^ (h >> 13)) * 1274126177
 	h = h ^ (h >> 16)
 	var r := float(absi(h) % 1000) / 1000.0
-	return 0.82 + r * 0.50 # P8-B1 wider skyline variety (was 0.90..1.20)
+	return 0.78 + r * 0.64 # P9-WS3 task 10: 0.78..1.42 skyline variety
 
 static var _glb_night_mat: ShaderMaterial = null
 static var _kit_mats: Dictionary = {} # P8-B1 kit id -> ShaderMaterial
@@ -631,9 +639,21 @@ static func build_building_node(key: String, vis_end: float = 460.0, district: i
 	# palette at identity height.
 	var pal := palette_for(district, gx, gz, quadrant, key)
 	var hj := height_jitter(gx, gz, quadrant) if (gx != 0 or gz != 0) else 1.0
+	# P9-WS3 task 10: per-building footprint jitter (0.90..1.07 per
+	# axis, hash of the quadrant) so neighbours differ in bulk as well
+	# as height/colour; returned size carries it, so colliders and the
+	# fitted ground floors stay truthful.
+	var fx := 1.0
+	var fz := 1.0
+	var win_sc := 1.0
+	if gx != 0 or gz != 0:
+		var fh := (gx * 2246822519) ^ (gz * 3266489917) ^ (quadrant * 668265263)
+		fx = 0.90 + float(absi(fh) % 100) / 100.0 * 0.17
+		fz = 0.90 + float(absi(fh >> 7) % 100) / 100.0 * 0.17
+		win_sc = [0.78, 1.0, 1.28][absi(fh >> 13) % 3]
 	var root := Node3D.new()
 	root.name = "LibBldg_" + key
-	root.scale.y = hj
+	root.scale = Vector3(fx, hj, fz)
 	for item in data["meshes"]:
 		var mi := MeshInstance3D.new()
 		mi.mesh = item["mesh"]
@@ -651,13 +671,16 @@ static func build_building_node(key: String, vis_end: float = 460.0, district: i
 		mi.set_instance_shader_parameter("glass_color", pal[1])
 		mi.set_instance_shader_parameter("accent_color", pal[2])
 		mi.set_instance_shader_parameter("palette_mode", float(kit))
+		mi.set_instance_shader_parameter("win_scale", win_sc) # P9-WS3
 		# Houses carry modelled windows; warehouses get sparse ones.
 		mi.set_instance_shader_parameter("win_density",
 			0.0 if kit == 1 else (0.45 if kit == 2 else 1.0))
 		root.add_child(mi)
 
 	var size: Vector3 = data["size"]
+	size.x *= fx
 	size.y *= hj
+	size.z *= fz
 	return {"node": root, "size": size}
 
 ## Pre-warms every model in the library (all categories) so streaming never

@@ -4,9 +4,12 @@ extends Control
 ## Program 5 Item 5 — professional GTA/Gangstar-style HUD overlay.
 ## Layout (matched to Ashraf's reference screenshots, original art):
 ##  - circular minimap top-left (CoastalMinimapHUD, separate control)
-##    with health/armor arcs + collectibles/district pill under it
-##  - mission banner top-centre: dark translucent panel, orange icon,
-##    Arabic title + objective, direction arrow + distance, chevrons
+##    with health/armor arcs + tiny district pill under it
+##  - mission banner top-centre: compact panel shown ~5 s on mission/
+##    objective change, then collapses to one small objective line
+##    (title + distance/timer). WS2 declutter (Ashraf: screen crowded
+##    with words): only minimap/health, weapon+ammo, money, wanted
+##    stars and a small clock are permanent.
 ##  - weapon disc top-right: ammo count, white weapon silhouette,
 ##    reserve; clock above, money + wanted stars below (Vice City stack)
 ##  - speedometer arc bottom-right while driving (fuel + vehicle bars)
@@ -38,6 +41,15 @@ var _pill_lbl: Label
 var _dist_lbl: Label
 var _timer_lbl: Label
 var _weapon_icons: Dictionary = {} # weapon_id -> Texture2D (optional art)
+# WS2: banner full->compact timing + foreign-HUD declutter cache.
+var _banner_key: String = ""
+var _banner_full_t: float = 0.0
+var _declutter_t: float = 0.0
+var _label_sweep_t: float = 0.0
+var _dc: Dictionary = {} # name -> cached foreign Control
+var _tut_raw: String = ""
+var _tut_show_t: float = 0.0
+var _touch_ui: bool = false
 
 func _ready() -> void:
 	add_to_group("localization_changed") # Program 7: live EN/AR relabel
@@ -50,6 +62,9 @@ func _ready() -> void:
 		if tex:
 			_weapon_icons[wid] = tex
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_touch_ui = DisplayServer.is_touchscreen_available() \
+		or OS.has_feature("android") or OS.has_feature("ios") \
+		or OS.get_environment("MOTO_FORCE_TOUCH") == "1"
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	_font = ThemeDB.fallback_font
 	_num_font = _font
@@ -60,15 +75,17 @@ func _ready() -> void:
 	_banner_sb = _sb(COL_PANEL, 12)
 	_pill_sb = _sb(Color(0.04, 0.06, 0.09, 0.62), 999)
 	_disc_sb = _sb(Color(0.10, 0.16, 0.24, 0.55), 999)
-	_title_lbl = _mk_label(21, Color.WHITE)
-	_desc_lbl = _mk_label(15, Color(0.88, 0.92, 0.98))
+	_title_lbl = _mk_label(18, Color.WHITE)
+	_desc_lbl = _mk_label(12, Color(0.88, 0.92, 0.98))
 	_desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_clock_lbl = _mk_label(20, Color(0.92, 0.96, 1.0), true)
-	_money_lbl = _mk_label(26, COL_MONEY, true)
-	_weapon_name_lbl = _mk_label(15, Color(0.92, 0.96, 1.0))
-	_pill_lbl = _mk_label(15, Color(0.95, 0.97, 1.0))
-	_dist_lbl = _mk_label(15, COL_ORANGE, true)
-	_timer_lbl = _mk_label(17, Color(1.0, 0.45, 0.40), true)
+	_desc_lbl.max_lines_visible = 2
+	_desc_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_clock_lbl = _mk_label(16, Color(0.92, 0.96, 1.0), true)
+	_money_lbl = _mk_label(22, COL_MONEY, true)
+	_weapon_name_lbl = _mk_label(13, Color(0.92, 0.96, 1.0))
+	_pill_lbl = _mk_label(12, Color(0.95, 0.97, 1.0, 0.85))
+	_dist_lbl = _mk_label(13, COL_ORANGE, true)
+	_timer_lbl = _mk_label(15, Color(1.0, 0.45, 0.40), true)
 	resized.connect(queue_redraw)
 
 ## Load a weapon icon without error spam when the PNG exists but
@@ -124,60 +141,96 @@ func set_state(s: Dictionary) -> void:
 	visible = bool(s.get("show_hud", true))
 	if not visible:
 		return
+	# WS2: full banner only when mission/objective text changes.
+	var key := ""
+	if bool(s.get("banner_show", false)):
+		key = Localization.pick(s, "banner_title") + "|" \
+			+ Localization.pick(s, "banner_desc")
+	if key != _banner_key:
+		_banner_key = key
+		_banner_full_t = 5.0 if key != "" else 0.0
 	_layout_labels()
 	queue_redraw()
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if _banner_full_t > 0.0:
+		_banner_full_t = maxf(_banner_full_t - delta, 0.0)
+		if visible:
+			_layout_labels()
+			queue_redraw()
+	# WS2 declutter of HUD pieces owned by other systems (tutorial
+	# box, Map/Radio/Taxi/Quality buttons, controls strip, prompts,
+	# floating enter/pickup labels). Throttled + cached; see below.
+	_declutter_t -= delta
+	if _declutter_t <= 0.0:
+		_declutter_t = 0.4
+		_declutter_tick()
+	_label_sweep_t -= delta
+	if _label_sweep_t <= 0.0:
+		_label_sweep_t = 2.5
+		_label3d_sweep()
 	# Pulse animations only (stars flash while escaping, low-HP
-	# vignette, mission arrow ring): cheap 2D redraw, no allocations.
+	# vignette): cheap 2D redraw, no allocations.
 	if visible and (bool(_s.get("escaping", false))
-			or float(_s.get("hp_frac", 1.0)) < 0.30
-			or bool(_s.get("banner_show", false))):
+			or float(_s.get("hp_frac", 1.0)) < 0.30):
 		queue_redraw()
 
 # ------------------------------------------------------------ layout
 func _banner_rect() -> Rect2:
-	var w := minf(600.0, size.x - 560.0)
-	w = maxf(w, 380.0)
-	return Rect2((size.x - w) * 0.5, 14.0, w, 84.0)
+	# Full banner ~5 s, then a 30 px objective line (WS2).
+	var full := _banner_full_t > 0.0
+	var w := minf(520.0 if full else 460.0, size.x - 520.0)
+	w = maxf(w, 340.0)
+	var h := 66.0
+	if _banner_full_t <= 0.0:
+		h = 30.0
+	elif _banner_full_t < 0.6:
+		h = lerpf(30.0, 66.0, _banner_full_t / 0.6)
+	return Rect2((size.x - w) * 0.5, 10.0, w, h)
 
 func _weapon_centre() -> Vector2:
-	return Vector2(size.x - 82.0, 112.0)
+	return Vector2(size.x - 66.0, 96.0)
 
 func _layout_labels() -> void:
 	var show := bool(_s.get("banner_show", false))
 	var br := _banner_rect()
+	var full := _banner_full_t > 0.6
 	_title_lbl.visible = show
-	_desc_lbl.visible = show
+	_desc_lbl.visible = show and full
 	_dist_lbl.visible = show
 	_timer_lbl.visible = show and float(_s.get("banner_timer", -1.0)) >= 0.0
 	if show:
 		_title_lbl.text = Localization.pick(_s, "banner_title")
 		_title_lbl.text_direction = Localization.text_direction()
-		_title_lbl.position = br.position + Vector2(58, 6)
-		_title_lbl.size = Vector2(br.size.x - 150, 28)
+		_title_lbl.add_theme_font_size_override("font_size",
+			18 if full else 14)
+		_title_lbl.position = br.position + Vector2(48, 4 if full else 5)
+		_title_lbl.size = Vector2(br.size.x - (130 if full else 175),
+			24 if full else 20)
 		_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_title_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		_desc_lbl.text = Localization.pick(_s, "banner_desc")
 		_desc_lbl.text_direction = Localization.text_direction()
-		_desc_lbl.position = br.position + Vector2(58, 34)
-		_desc_lbl.size = Vector2(br.size.x - 150, 46)
+		_desc_lbl.position = br.position + Vector2(48, 30)
+		_desc_lbl.size = Vector2(br.size.x - 130, 30)
 		_desc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_dist_lbl.text = Localization.t("%d m", "%d م") % int(_s.get("banner_dist", 0))
-		_dist_lbl.position = br.position + Vector2(br.size.x - 86, 54)
-		_dist_lbl.size = Vector2(76, 22)
+		_dist_lbl.text = Localization.t("%d m", "%d m") % int(_s.get("banner_dist", 0))
+		_dist_lbl.position = br.position + Vector2(
+			br.size.x - (76 if full else 122), 40 if full else 5)
+		_dist_lbl.size = Vector2(68, 20)
 		_dist_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		var t := int(maxf(float(_s.get("banner_timer", 0.0)), 0.0))
 		_timer_lbl.text = "%d:%02d" % [t / 60, t % 60]
-		_timer_lbl.position = br.position + Vector2(6, 54)
-		_timer_lbl.size = Vector2(48, 22)
+		_timer_lbl.position = br.position + Vector2(4, 36 if full else 5)
+		_timer_lbl.size = Vector2(44, 20)
 		_timer_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_clock_lbl.text = str(_s.get("clock", ""))
-	_clock_lbl.position = Vector2(size.x - 150, 8)
-	_clock_lbl.size = Vector2(132, 26)
+	_clock_lbl.position = Vector2(size.x - 150, 6)
+	_clock_lbl.size = Vector2(132, 22)
 	_clock_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_money_lbl.text = "$ " + _fmt_money(int(_s.get("cash", 0)))
-	_money_lbl.position = Vector2(size.x - 220, 178)
-	_money_lbl.size = Vector2(202, 32)
+	_money_lbl.position = Vector2(size.x - 220, 148)
+	_money_lbl.size = Vector2(202, 28)
 	_money_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	var wname := Localization.pick(_s, "weapon_name")
 	if wname == "" or (not Localization.is_arabic()
@@ -185,20 +238,19 @@ func _layout_labels() -> void:
 		wname = Localization.weapon_name(int(_s.get("weapon_id", 0)))
 	_weapon_name_lbl.text = wname
 	var wc := _weapon_centre()
-	_weapon_name_lbl.position = wc + Vector2(-70, 24)
-	_weapon_name_lbl.size = Vector2(140, 22)
+	_weapon_name_lbl.position = wc + Vector2(-70, 18)
+	_weapon_name_lbl.size = Vector2(140, 20)
 	_weapon_name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var district := Localization.pick(_s, "district")
 	if district == "" or (not Localization.is_arabic()
 			and not _s.has("district_en")):
 		district = _district_en_fallback(str(_s.get("district_ar", "")))
-	_pill_lbl.text = Localization.t("Objectives %d/%d  •  %s",
-			"الأهداف %d/%d  •  %s") % [
-		int(_s.get("collect_found", 0)), int(_s.get("collect_total", 50)),
-		district]
-	_pill_lbl.position = Vector2(44, 220)
-	_pill_lbl.size = Vector2(260, 24)
-	_pill_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	# WS2: objectives counter removed from the permanent HUD (it lives
+	# on the map/pause); only a tiny translucent district tag remains.
+	_pill_lbl.text = district
+	_pill_lbl.position = Vector2(38, 216)
+	_pill_lbl.size = Vector2(160, 18)
+	_pill_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 
 ## Until the root feeds district_en, map the known Arabic district
 ## names so the English pill never shows Arabic.
@@ -206,13 +258,13 @@ func _district_en_fallback(ar: String) -> String:
 	if Localization.is_arabic():
 		return ar
 	match ar:
-		"الحي المالي": return "Financial District"
-		"وسط البلد", "وسط المدينة": return "Downtown"
-		"المنطقة الصناعية", "الصناعية والميناء": return "Industrial District"
-		"الطريق السريع": return "Highway"
-		"الساحلية": return "Coastal"
-		"الكورنيش والمارينا": return "Corniche & Marina"
-		"الضواحي": return "Suburbs"
+		"Financial District": return "Financial District"
+		"Downtown", "": return "Downtown"
+		"Industrial District", "": return "Industrial District"
+		"Highway": return "Highway"
+		"Coastal": return "Coastal"
+		"Corniche & Marina": return "Corniche & Marina"
+		"Suburbs": return "Suburbs"
 		_: return ar
 
 func _fmt_money(v: int) -> String:
@@ -251,68 +303,57 @@ func _draw_low_hp() -> void:
 	draw_rect(Rect2(size.x - d, 0, d, size.y), col)
 
 func _draw_pill() -> void:
-	# Collectibles + district pill under the minimap (Gangstar-style
-	# consumable pills), cyan diamond = collectible.
-	var r := Rect2(14, 218, 296, 28)
+	# Tiny district tag under the minimap (WS2).
+	var r := Rect2(12, 214, 196, 22)
 	draw_style_box(_pill_sb, r)
-	var c := Vector2(32, 232)
+	var c := Vector2(26, 225)
 	draw_colored_polygon(PackedVector2Array([
-		c + Vector2(0, -8), c + Vector2(6, 0), c + Vector2(0, 8),
-		c + Vector2(-6, 0)]), COL_CYAN)
+		c + Vector2(0, -5), c + Vector2(4, 0), c + Vector2(0, 5),
+		c + Vector2(-4, 0)]), Color(COL_CYAN.r, COL_CYAN.g, COL_CYAN.b, 0.8))
 
 func _draw_banner() -> void:
 	var br := _banner_rect()
-	# Side chevrons (Gangstar mission switcher look, decorative).
-	for side in [-1.0, 1.0]:
-		var cr := Rect2(br.position.x + (br.size.x + 8.0 if side > 0.0 else -52.0),
-			br.position.y + 8.0, 44, 60)
-		draw_style_box(_banner_sb, cr)
-		var cc := cr.get_center()
-		var pts := PackedVector2Array([
-			cc + Vector2(-7.0 * side, -13), cc + Vector2(9.0 * side, 0),
-			cc + Vector2(-7.0 * side, 13), cc + Vector2(-2.0 * side, 0)])
-		draw_colored_polygon(pts, Color(1, 1, 1, 0.9))
+	var full := _banner_full_t > 0.6
+	# WS2: no decorative chevrons; compact panel, smaller icon/badge.
 	draw_style_box(_banner_sb, br)
-	# Orange mission icon (briefcase) top-left inside the panel.
-	var ic := br.position + Vector2(14, 12)
-	draw_rect(Rect2(ic, Vector2(32, 26)), COL_ORANGE)
-	draw_rect(Rect2(ic + Vector2(9, -6), Vector2(14, 7)), COL_ORANGE, false, 3.0)
-	draw_rect(Rect2(ic + Vector2(0, 11), Vector2(32, 4)), Color(0.55, 0.28, 0.05))
-	draw_circle(ic + Vector2(16, 13), 3.5, Color.WHITE)
+	var ic := br.position + Vector2(12, 10 if full else 7)
+	draw_rect(Rect2(ic, Vector2(24, 18)), COL_ORANGE)
+	draw_rect(Rect2(ic + Vector2(6, -5), Vector2(12, 6)), COL_ORANGE, false, 2.5)
+	draw_rect(Rect2(ic + Vector2(0, 8), Vector2(24, 3)), Color(0.55, 0.28, 0.05))
+	draw_circle(ic + Vector2(12, 9), 2.5, Color.WHITE)
 	# Direction arrow badge right: triangle rotated by relative bearing.
-	var badge := br.position + Vector2(br.size.x - 48, 30)
-	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.005)
-	draw_circle(badge, 21.0, Color(0.10, 0.16, 0.24, 0.85))
-	draw_arc(badge, 21.0, 0, TAU, 32,
-		Color(COL_ORANGE.r, COL_ORANGE.g, COL_ORANGE.b, 0.55 + 0.45 * pulse), 2.5, true)
+	var badge := br.position + Vector2(br.size.x - 40, 24 if full else 15)
+	draw_circle(badge, 15.0, Color(0.10, 0.16, 0.24, 0.85))
+	draw_arc(badge, 15.0, 0, TAU, 32,
+		Color(COL_ORANGE.r, COL_ORANGE.g, COL_ORANGE.b, 0.8), 2.0, true)
 	var bearing := float(_s.get("banner_bearing", 0.0))
 	var dir := Vector2(sin(bearing), -cos(bearing))
 	var side_v := Vector2(-dir.y, dir.x)
 	draw_colored_polygon(PackedVector2Array([
-		badge + dir * 14.0,
-		badge - dir * 9.0 + side_v * 8.0,
-		badge - dir * 4.0,
-		badge - dir * 9.0 - side_v * 8.0]), COL_ORANGE)
+		badge + dir * 10.0,
+		badge - dir * 7.0 + side_v * 6.0,
+		badge - dir * 3.0,
+		badge - dir * 7.0 - side_v * 6.0]), COL_ORANGE)
 
 func _draw_weapon_disc() -> void:
 	var c := _weapon_centre()
-	var r := 62.0
-	draw_circle(c, r, Color(0.10, 0.16, 0.24, 0.55))
+	var r := 48.0
+	draw_circle(c, r, Color(0.10, 0.16, 0.24, 0.50))
 	draw_arc(c, r, 0, TAU, 48, Color(1, 1, 1, 0.28), 2.0, true)
 	var wid := int(_s.get("weapon_id", 0))
 	var mag := int(_s.get("mag", 0))
 	var reserve := int(_s.get("reserve", 0))
 	# Ammo count on top inside the disc (Gangstar "32"), reserve below.
 	if wid in [1, 2, 3]:
-		_num_text(str(mag), c + Vector2(0, -26), 34,
+		_num_text(str(mag), c + Vector2(0, -20), 28,
 			Color(1.0, 0.40, 0.35) if mag == 0 else Color.WHITE)
-		_num_text("/ " + str(reserve), c + Vector2(0, 60), 19,
+		_num_text("/ " + str(reserve), c + Vector2(0, 46), 16,
 			Color(0.85, 0.90, 0.96, 0.9))
 	else:
-		_num_text("∞", c + Vector2(0, 58), 22, Color(0.85, 0.90, 0.96, 0.9))
+		_num_text("∞", c + Vector2(0, 44), 18, Color(0.85, 0.90, 0.96, 0.9))
 	if _weapon_icons.has(wid):
 		var tex: Texture2D = _weapon_icons[wid]
-		var box := Vector2(88, 50)
+		var box := Vector2(68, 40)
 		var sc := minf(box.x / maxf(tex.get_width(), 1.0),
 			box.y / maxf(tex.get_height(), 1.0))
 		var sz := Vector2(tex.get_width(), tex.get_height()) * sc
@@ -377,12 +418,12 @@ func _draw_stars() -> void:
 	var escaping := bool(_s.get("escaping", false))
 	var flash := escaping and (Time.get_ticks_msec() / 350) % 2 == 0
 	for i in 5:
-		var c := Vector2(size.x - 30.0 - i * 34.0, 232.0)
+		var c := Vector2(size.x - 26.0 - i * 28.0, 192.0)
 		var filled := i < wanted
 		var col := Color(1, 1, 1, 0.45) if flash else COL_GOLD
 		if not filled:
 			col = Color(1, 1, 1, 0.20)
-		draw_colored_polygon(_star_points(c, 14.0, 6.0), col)
+		draw_colored_polygon(_star_points(c, 11.0, 5.0), col)
 
 func _star_points(c: Vector2, r_out: float, r_in: float) -> PackedVector2Array:
 	var pts := PackedVector2Array()
@@ -393,8 +434,9 @@ func _star_points(c: Vector2, r_out: float, r_in: float) -> PackedVector2Array:
 	return pts
 
 func _draw_speedo() -> void:
-	var c := Vector2(size.x - 332.0, size.y - 108.0)
-	var r := 60.0
+	# Desktop: speedo in the corner (no pedals). Touch: left of pedals.
+	var c := Vector2(size.x - (332.0 if _touch_ui else 92.0), size.y - 100.0)
+	var r := 54.0
 	draw_circle(c, r, Color(0.05, 0.07, 0.10, 0.62))
 	draw_arc(c, r, 0, TAU, 48, Color(1, 1, 1, 0.22), 2.0, true)
 	var spd := float(_s.get("speed_kmh", 0.0))
@@ -410,20 +452,20 @@ func _draw_speedo() -> void:
 		var d := Vector2(cos(ang), sin(ang))
 		draw_line(c + d * (r - 20.0), c + d * (r - 15.0),
 			Color(1, 1, 1, 0.55), 2.0, true)
-	_num_text(str(int(round(spd))), c + Vector2(0, 2), 40, Color.WHITE)
-	_num_text("km/h", c + Vector2(0, 30), 16, Color(0.80, 0.87, 0.94))
+	_num_text(str(int(round(spd))), c + Vector2(0, 2), 36, Color.WHITE)
+	_num_text("km/h", c + Vector2(0, 28), 14, Color(0.80, 0.87, 0.94))
 	# Fuel + vehicle condition mini-bars under the dial.
-	_mini_bar(c + Vector2(-46, 66), 92.0, float(_s.get("fuel_pct", 100.0)) / 100.0,
-		Color(1.0, 0.72, 0.25), Localization.t("Fuel", "وقود"))
-	_mini_bar(c + Vector2(-46, 86), 92.0,
+	_mini_bar(c + Vector2(-46, 60), 92.0, float(_s.get("fuel_pct", 100.0)) / 100.0,
+		Color(1.0, 0.72, 0.25), Localization.t("Fuel", "Fuel"))
+	_mini_bar(c + Vector2(-46, 78), 92.0,
 		float(_s.get("vehicle_hp_pct", 100.0)) / 100.0,
-		Color(0.45, 0.90, 0.50), Localization.t("Body", "حالة"))
+		Color(0.45, 0.90, 0.50), Localization.t("Body", "Body"))
 
 func _mini_bar(pos: Vector2, w: float, frac: float, col: Color, label: String) -> void:
 	draw_rect(Rect2(pos, Vector2(w, 7)), Color(0, 0, 0, 0.55))
 	draw_rect(Rect2(pos, Vector2(w * clampf(frac, 0.0, 1.0), 7)), col)
 	draw_string(_font, pos + Vector2(-52, 8), label,
-		HORIZONTAL_ALIGNMENT_RIGHT, 46, 13, Color(0.88, 0.92, 0.97))
+		HORIZONTAL_ALIGNMENT_RIGHT, 46, 11, Color(0.88, 0.92, 0.97))
 
 func _arc_line(c: Vector2, r: float, a0: float, a1: float, frac: float,
 		col: Color, width: float) -> void:
@@ -438,3 +480,187 @@ func _arc_line(c: Vector2, r: float, a0: float, a1: float, frac: float,
 		draw_line(prev, p, col, width, true)
 		prev = p
 	draw_circle(prev, width * 0.5, col)
+
+# ---------------------------------------------------- WS2 declutter
+## Presentation-only pass over HUD pieces owned by other systems
+## (their files are outside this workstream's boundary): tutorial
+## box (MapSystem), Map/Radio/Taxi/Quality buttons (MapSystem /
+## RadioSystem / CoastalTestRoot), controls strip + prompts
+## (GameplayDirector / CoastalTestRoot), floating enter/pickup
+## labels (InteriorManager / GameplayDirector / GangSystem).
+## Everything here is idempotent (absolute caps / meta flags), so
+## when an owner fixes its own piece this pass becomes a no-op.
+## Recommend the parent fold these into the owning files and then
+## delete this section.
+func _find_cached(node_name: String) -> Node:
+	var n: Node = _dc.get(node_name)
+	if n != null and is_instance_valid(n):
+		return n
+	n = get_tree().root.find_child(node_name, true, false)
+	if n != null:
+		_dc[node_name] = n
+	return n
+
+func _idle_fade(b: Button, alpha: float) -> void:
+	if b.has_meta("ws2_idle"):
+		return
+	b.set_meta("ws2_idle", true)
+	b.modulate.a = alpha
+	b.mouse_entered.connect(func() -> void: b.modulate.a = 1.0)
+	b.mouse_exited.connect(func() -> void: b.modulate.a = alpha)
+
+func _declutter_tick() -> void:
+	if not visible:
+		return
+	# Map: tiny translucent pill under the minimap (Pause is styled
+	# in GameFlowUI itself; only its idle fade is set here).
+	var map_btn := _find_cached("TouchMapBtn") as Button
+	if map_btn and not map_btn.has_meta("ws2_small"):
+		map_btn.set_meta("ws2_small", true)
+		map_btn.position = Vector2(14, 242)
+		map_btn.custom_minimum_size = Vector2(64, 30)
+		map_btn.size = Vector2(64, 30)
+		map_btn.add_theme_font_size_override("font_size", 13)
+		_idle_fade(map_btn, 0.60)
+	var pause_btn := _find_cached("TouchPauseBtn") as Button
+	if pause_btn:
+		_idle_fade(pause_btn, 0.60)
+	# Radio: small, idle-faded, above the joystick corner.
+	var radio := _find_cached("RadioButton") as Button
+	if radio and not radio.has_meta("ws2_small"):
+		radio.set_meta("ws2_small", true)
+		radio.offset_left = 14.0
+		radio.offset_right = 106.0
+		radio.offset_top = -232.0
+		radio.offset_bottom = -198.0
+		radio.add_theme_font_size_override("font_size", 14)
+		_idle_fade(radio, 0.55)
+	# Taxi/Quality row: smaller, idle-faded, clear of the prompt line.
+	var row := _find_cached("PhaseGTouchButtons") as Control
+	if row and not row.has_meta("ws2_small"):
+		row.set_meta("ws2_small", true)
+		row.offset_left = 470.0
+		row.offset_right = -470.0
+		row.offset_top = -42.0
+		row.offset_bottom = -12.0
+		for ch in row.get_children():
+			if ch is Button:
+				(ch as Button).custom_minimum_size = Vector2(72, 28)
+				(ch as Button).add_theme_font_size_override("font_size", 13)
+				_idle_fade(ch as Button, 0.55)
+	# Vehicle prompt: one small line, above tutorial/buttons.
+	var prompt := _find_cached("VehicleInteractPrompt") as Label
+	if prompt and not prompt.has_meta("ws2_small"):
+		prompt.set_meta("ws2_small", true)
+		prompt.anchor_left = 0.5
+		prompt.anchor_right = 0.5
+		prompt.offset_left = -170.0
+		prompt.offset_right = 170.0
+		prompt.offset_top = -148.0
+		prompt.offset_bottom = -120.0
+		prompt.add_theme_font_size_override("font_size", 15)
+	# Persistent controls strip: the menu + tutorial already teach
+	# these; GTA-style HUD carries no permanent key list.
+	var hint := _dc.get("hint_strip") as Label
+	if hint != null and is_instance_valid(hint):
+		# Owner re-shows it per-frame while its timer runs; expire
+		# the timer through the owner's own mechanism, once.
+		if not hint.has_meta("ws2_expired"):
+			hint.set_meta("ws2_expired", true)
+			var director := get_tree().get_first_node_in_group(
+				"gameplay_director")
+			if director and "_controls_hint_t" in director:
+				director.set("_controls_hint_t", 0.0)
+		hint.visible = false
+	else:
+		for l in get_tree().root.find_children("*", "Label", true, false):
+			var t := (l as Label).text
+			if "[K] Block" in t or ("[1-6]" in t and "[G]" in t):
+				_dc["hint_strip"] = l
+				(l as Label).visible = false
+				break
+	_declutter_tutorial()
+
+func _declutter_tutorial() -> void:
+	var panel := _find_cached("TutorialPanel") as PanelContainer
+	if panel == null:
+		return
+	var lbl: Label = null
+	for ch in panel.get_children():
+		if ch is Label:
+			lbl = ch as Label
+	if lbl == null:
+		return
+	if not panel.has_meta("ws2_small"):
+		panel.set_meta("ws2_small", true)
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.04, 0.07, 0.12, 0.62)
+		sb.border_color = Color(1.0, 0.82, 0.25, 0.45)
+		sb.set_border_width_all(1)
+		sb.set_corner_radius_all(10)
+		sb.content_margin_left = 14.0
+		sb.content_margin_right = 14.0
+		sb.content_margin_top = 7.0
+		sb.content_margin_bottom = 7.0
+		panel.add_theme_stylebox_override("panel", sb)
+		panel.custom_minimum_size = Vector2(920, 0)
+		# Anchored panel: set offsets directly (position setter
+		# double-counts the centre anchor and lands off-screen).
+		panel.anchor_left = 0.5
+		panel.anchor_right = 0.5
+		panel.anchor_top = 1.0
+		panel.anchor_bottom = 1.0
+		panel.offset_left = -460.0
+		panel.offset_right = 460.0
+		panel.offset_top = -108.0
+		panel.offset_bottom = -62.0
+		lbl.add_theme_font_size_override("font_size", 14)
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	# New step text from MapSystem: strip the HOW TO PLAY header and
+	# the skip line, keep the one hint line, show ~4.5 s, auto-hide.
+	if lbl.text != _tut_raw and lbl.text != "":
+		var lines := lbl.text.split("\n")
+		if lines.size() >= 3:
+			_tut_raw = lbl.text
+			lbl.text = lines[1].strip_edges() + "  [H]"
+			_tut_show_t = 6.0
+			panel.visible = true
+	if _tut_show_t > 0.0:
+		_tut_show_t -= 0.4
+		if _tut_show_t <= 0.0:
+			panel.visible = false
+
+## Floating world text: enter/mission/pickup labels only within
+## 25 m and small; building signage capped at 90 m; gang turf at
+## 45 m. Absolute caps + meta flag = idempotent, no compounding.
+func _label3d_sweep() -> void:
+	if not visible:
+		return
+	for n in get_tree().root.find_children("*", "Label3D", true, false):
+		var l := n as Label3D
+		if l.has_meta("ws2_capped"):
+			continue
+		l.set_meta("ws2_capped", true)
+		var t := l.text
+		if t.length() <= 4 and t != "" and (t[0].is_valid_int() or t[0] == "-"):
+			continue # damage numbers / counters: leave alone
+		var range_cap := 40.0
+		var pixel_cap := 0.005
+		if "[E]" in t or "Walk in" in t or "ENTER" in t or t.begins_with("★") \
+				or "Photo Spot" in t or "Courier" in t or "Secret" in t \
+				or "Harbor Sprint" in t or t == "TAXI" or "Boat" in t \
+				or t in ["Health", "Ammo", "Bat", "Bribe ★", "Armor", "Cash",
+					"Pistol", "Compact SMG", "Shotgun", "Assault Rifle",
+					"GUN SHOP"]:
+			range_cap = 25.0
+			pixel_cap = 0.0038
+		elif "Gang Turf" in t or t in ["V", "R", "T"]:
+			range_cap = 45.0
+			pixel_cap = 0.006
+		elif l.font_size >= 140:
+			range_cap = 90.0 # building signage
+			pixel_cap = 0.0045
+		if l.visibility_range_end <= 0.0 or l.visibility_range_end > range_cap:
+			l.visibility_range_end = range_cap
+		l.pixel_size = minf(l.pixel_size, pixel_cap)
+		l.no_depth_test = false

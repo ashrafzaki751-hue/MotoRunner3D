@@ -561,8 +561,14 @@ func _dst_commit(st: SurfaceTool, mat: Material, node_name: String, vis_end: flo
 		mi.name = node_name
 		mi.mesh = mesh
 		mi.material_override = mat
-		mi.set_meta("p6_vis_base", vis_end)
-		mi.visibility_range_end = vis_end * CityCellBuilder.dressing_vis_scale(node_name)
+		var eff_end := vis_end
+		if node_name in ["Dressing_PalmFronds", "Dressing_PalmBark",
+				"Row_PalmFronds", "Row_PalmBark"]:
+			eff_end = maxf(vis_end, 520.0) # P9-WS3 task 5: no palm pop-in
+			mi.visibility_range_end_margin = 60.0
+			mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		mi.set_meta("p6_vis_base", eff_end)
+		mi.visibility_range_end = eff_end * CityCellBuilder.dressing_vis_scale(node_name)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
 

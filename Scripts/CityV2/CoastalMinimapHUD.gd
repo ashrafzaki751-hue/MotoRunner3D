@@ -20,7 +20,7 @@ var _map_tex: ImageTexture
 var _player_pos: Vector3 = Vector3.ZERO
 var _player_yaw: float = 0.0
 var _district_name: String = "Coastal"
-var _district_ar: String = "الساحلية"
+var _district_ar: String = "Coastal"
 var _grid_data: CityGridData
 var _font: Font
 var _fuel_stations: Array[Vector3] = []
@@ -167,11 +167,11 @@ func _get_district_label(d: int) -> String:
 
 func _get_district_ar(d: int) -> String:
 	match d:
-		CityGridData.District.DOWNTOWN: return "وسط البلد"
-		CityGridData.District.FINANCIAL: return "الحي المالي"
-		CityGridData.District.INDUSTRIAL: return "المنطقة الصناعية"
-		CityGridData.District.HIGHWAY: return "الطريق السريع"
-		_: return "الساحلية"
+		CityGridData.District.DOWNTOWN: return "Downtown"
+		CityGridData.District.FINANCIAL: return "Financial District"
+		CityGridData.District.INDUSTRIAL: return "Industrial District"
+		CityGridData.District.HIGHWAY: return "Highway"
+		_: return "Coastal"
 
 # -------------------------------------------------------------- draw
 func _centre() -> Vector2:

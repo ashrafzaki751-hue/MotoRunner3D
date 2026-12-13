@@ -75,17 +75,17 @@ static func zone_name(pos: Vector3) -> Array:
 	var umbra_dx := (pos.x - 1780.0) / 310.0
 	var umbra_dz := (pos.z + 260.0) / 250.0
 	if umbra_dx * umbra_dx + umbra_dz * umbra_dz < 1.56:
-		return ["Port Umbra", "ميناء الظلال"]
+		return ["Port Umbra", ""]
 	if pos.x > 1000.0 and pos.z > -900.0 and pos.z < 500.0:
-		return ["The Sea — Port Umbra Channel", "البحر — قناة ميناء الظلال"]
+		return ["The Sea — Port Umbra Channel", ""]
 	if pos.z < -1950.0 and pos.x > -420.0 and pos.x < 320.0:
-		return ["Harbor Island", "جزيرة الميناء"]
+		return ["Harbor Island", ""]
 	if pos.z < -760.0 and pos.x > -420.0 and pos.x < 320.0:
-		return ["Harbor Bridge", "جسر الميناء"]
+		return ["Harbor Bridge", ""]
 	if pos.z > 1950.0 and pos.x < -520.0:
-		return ["The Desert", "الصحراء"]
+		return ["The Desert", ""]
 	if pos.z > 700.0 and pos.x < -560.0:
-		return ["Desert Highway", "الطريق الصحراوي"]
+		return ["Desert Highway", ""]
 	return []
 
 # ---------------------------------------------------------------- routes

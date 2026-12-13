@@ -902,7 +902,7 @@ func _ghost_ship() -> void:
 		ship.rotation_degrees.z = 5.5
 		add_child(ship)
 	var label := Label3D.new()
-	label.text = _t("☠ The Drowned Bride", "☠ العروس الغارقة")
+	label.text = _t("☠ The Drowned Bride", "")
 	label.font_size = 72
 	label.pixel_size = 0.010
 	label.modulate = Color(0.75, 0.85, 0.82, 0.9)
@@ -987,17 +987,17 @@ func _ghosts_spawn() -> void:
 func _door_labels() -> void:
 	var gy := SeaDataScript.UMBRA_Y
 	var labels := [
-		[_t("⌂ Warehouse 13 — walk in", "⌂ مخزن 13 — ادخل"),
+		[_t("⌂ Warehouse 13 — walk in", ""),
 			SeaDataScript.UMBRA_WAREHOUSE + Vector3(-23, 6.5, 0)],
-		[_t("⌂ Hotel Nocturne — walk in", "⌂ فندق نوكتورن — ادخل"),
+		[_t("⌂ Hotel Nocturne — walk in", ""),
 			SeaDataScript.UMBRA_HOTEL + Vector3(0, 6.0, 14.5)],
-		[_t("⌂ Abandoned House — walk in", "⌂ بيت مهجور — ادخل"),
+		[_t("⌂ Abandoned House — walk in", ""),
 			Vector3(1650, gy + 5.2, -151)],
-		[_t("⌂ St. Fog Chapel — walk in", "⌂ كنيسة الضباب — ادخل"),
+		[_t("⌂ St. Fog Chapel — walk in", ""),
 			SeaDataScript.UMBRA_CHAPEL + Vector3(0, 6.4, 19.5)],
-		[_t("★ Notice Board — missions [E]", "★ لوحة المهام [E]"),
+		[_t("★ Notice Board — missions [E]", "★ [E]"),
 			SeaDataScript.UMBRA_NOTICE + Vector3(0, 4.6, 0)],
-		[_t("🔔 Dock Bell [G] — call the boat", "🔔 جرس الرصيف [G]"),
+		[_t("🔔 Dock Bell [G] — call the boat", "🔔 [G]"),
 			Vector3(1448, 5.2, -253.2)],
 	]
 	for item in labels:
@@ -1030,7 +1030,7 @@ func _make_cargo() -> Node3D:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.add_child(mi)
 	var label := Label3D.new()
-	label.text = _t("📦 Drowned Cargo [E]", "📦 شحنة الغرقى [E]")
+	label.text = _t("📦 Drowned Cargo [E]", "📦 [E]")
 	label.font_size = 64
 	label.pixel_size = 0.007
 	label.modulate = Color(0.65, 1.0, 0.92)
@@ -1126,34 +1126,34 @@ func _set_objective(text: String, marker_pos: Vector3,
 func _start_mission() -> void:
 	if _mission != "":
 		_feedback(_t("Finish the current job first.",
-			"أنهِ المهمة الحالية أولاً."))
+			""))
 		return
 	if not bool(_state.get("m1_done", false)):
 		_mission = "m1_go"
 		_mission_t = 300.0
 		_feedback(_t("★ Cargo of the Drowned — recover the crate from Warehouse 13.",
-			"★ شحنة الغرقى — استعد الصندوق من مخزن 13."))
+			""))
 		_set_objective(_t("★ Cargo of the Drowned: enter Warehouse 13",
-			"★ شحنة الغرقى: ادخل مخزن 13"),
+			""),
 			SeaDataScript.UMBRA_WAREHOUSE + Vector3(-23, 0, 0),
-			_t("Warehouse 13", "مخزن 13"))
+			_t("Warehouse 13", "Warehouse 13"))
 	elif not bool(_state.get("m2_done", false)):
 		_mission = "m2_chapel"
 		_mission_t = 300.0
 		_feedback(_t("★ Escape the Fog — ring the chapel bell… if you dare.",
-			"★ الهروب من الضباب — اقرع جرس الكنيسة… إن تجرأت."))
+			""))
 		_set_objective(_t("★ Escape the Fog: ring the St. Fog chapel bell [E]",
-			"★ الهروب من الضباب: اقرع جرس الكنيسة [E]"),
+			"★ : [E]"),
 			SeaDataScript.UMBRA_CHAPEL + Vector3(0, 0, 19.5),
-			_t("Chapel Bell", "جرس الكنيسة"))
+			_t("Chapel Bell", ""))
 	else:
 		_feedback(_t("Port Umbra has no more work. The fog keeps the rest.",
-			"لا عمل آخر في ميناء الظلال. الضباب يحتفظ بالباقي."))
+			""))
 
 func _fail_mission(reason_en: String, reason_ar: String) -> void:
-	_feedback(_t("✖ Mission failed — ", "✖ فشلت المهمة — ")
+	_feedback(_t("✖ Mission failed — ", "")
 		+ _t(reason_en, reason_ar)
-		+ _t(" Retry at the notice board.", " حاول مجدداً من لوحة المهام."))
+		+ _t(" Retry at the notice board.", ""))
 	_mission = ""
 	_stand_down()
 	_set_objective("", Vector3.ZERO, "")
@@ -1174,7 +1174,7 @@ func _mission_tick(delta: float) -> void:
 		return
 	_mission_t -= delta
 	if _mission_t <= 0.0:
-		_fail_mission("the fog closed in.", "أغلق الضباب عليك.")
+		_fail_mission("the fog closed in.", "")
 		return
 	var hp := _hero.global_position
 	var mins := int(_mission_t) / 60
@@ -1185,7 +1185,7 @@ func _mission_tick(delta: float) -> void:
 			if _obj_label:
 				_obj_label.text = _t(
 					"★ Cargo of the Drowned: take the crate in Warehouse 13 [E]",
-					"★ شحنة الغرقى: خذ الصندوق في مخزن 13 [E]") + clock
+					"★ : 13 [E]") + clock
 		"m1_cargo", "m1_return":
 			if _cargo_node:
 				_cargo_node.global_position = hp + Vector3(0, 2.25, 0)
@@ -1193,7 +1193,7 @@ func _mission_tick(delta: float) -> void:
 			if _obj_label:
 				_obj_label.text = _t(
 					"★ Carry the cargo back to your boat at the dock!",
-					"★ احمل الشحنة إلى قاربك عند الرصيف!") + clock
+					"") + clock
 			if hp.distance_to(SeaDataScript.UMBRA_DOCK) < 16.0 \
 					or (_boat and hp.distance_to(_boat.global_position) < 9.0):
 				_state["m1_done"] = true
@@ -1201,28 +1201,28 @@ func _mission_tick(delta: float) -> void:
 					_cargo_node.position = SeaDataScript.UMBRA_DOCK \
 						+ Vector3(2.0, 1.6, 3.0)
 				_complete_mission(800, "Cargo of the Drowned complete",
-					"اكتملت شحنة الغرقى")
+					"")
 				_feedback(_t("The crate whispers. You do not open it. +800 CR",
-					"الصندوق يهمس. لا تفتحه. +800 CR"))
+					". . +800 CR"))
 		"m2_chapel":
 			if _obj_label:
 				_obj_label.text = _t(
 					"★ Escape the Fog: ring the chapel bell [E]",
-					"★ الهروب من الضباب: اقرع جرس الكنيسة [E]") + clock
+					"★ : [E]") + clock
 		"m2_escape":
 			if _obj_label:
 				_obj_label.text = _t(
 					"★ ESCAPE! Reach the boat and sail away from Port Umbra!",
-					"★ اهرب! صل إلى القارب وابتعد عن ميناء الظلال!") + clock
+					"") + clock
 			var on_boat := _hero_state != null \
 				and int(_hero_state.get("state")) == 6 # ON_BOAT
 			if on_boat and _boat and _boat.global_position.distance_to(
 					SeaDataScript.UMBRA_DOCK) > 175.0:
 				_state["m2_done"] = true
 				_complete_mission(1000, "Escape the Fog complete",
-					"اكتمل الهروب من الضباب")
+					"")
 				_feedback(_t("The bell stops. The fog lets you go. +1000 CR",
-					"توقف الجرس. الضباب يتركك ترحل. +1000 CR"))
+					". . +1000 CR"))
 
 func _unhandled_input(event: InputEvent) -> void:
 	if _hero == null or not (event is InputEventKey):
@@ -1236,7 +1236,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if _boat and _boat.has_method("recall_to"):
 			_boat.call("recall_to", SeaDataScript.UMBRA_BERTH, -PI * 0.5)
 			_feedback(_t("🔔 The boat drifts back to the pier.",
-				"🔔 القارب يعود إلى الرصيف."))
+				""))
 		return
 	if key.keycode != KEY_E:
 		return
@@ -1247,23 +1247,23 @@ func _unhandled_input(event: InputEvent) -> void:
 		_mission = "m1_return"
 		_mission_t = maxf(_mission_t, 210.0)
 		_feedback(_t("⚠ The Umbra gang heard that. RUN to the boat!",
-			"⚠ عصابة الظلال سمعت ذلك. اهرب إلى القارب!"))
+			""))
 		_ambush(3)
 		_set_objective(_t("★ Carry the cargo back to your boat!",
-			"★ احمل الشحنة إلى قاربك!"),
-			SeaDataScript.UMBRA_DOCK, _t("Your Boat", "قاربك"))
+			""),
+			SeaDataScript.UMBRA_DOCK, _t("Your Boat", ""))
 	elif _mission == "m2_chapel" and hp.distance_to(
 			SeaDataScript.UMBRA_CHAPEL + Vector3(0, 0, 19.5)) < 8.0:
 		_mission = "m2_escape"
 		_mission_t = 240.0
 		_feedback(_t("🔔 The bell tolls itself. They are coming — ESCAPE!",
-			"🔔 الجرس يقرع نفسه. إنهم قادمون — اهرب!"))
+			""))
 		_ambush(5)
 		for crow in _crows:
 			crow["speed"] = float(crow["speed"]) * 2.6
 			crow["radius"] = float(crow["radius"]) * 1.7
-		_set_objective(_t("★ ESCAPE to your boat!", "★ اهرب إلى قاربك!"),
-			SeaDataScript.UMBRA_DOCK, _t("Your Boat", "قاربك"))
+		_set_objective(_t("★ ESCAPE to your boat!", ""),
+			SeaDataScript.UMBRA_DOCK, _t("Your Boat", ""))
 
 # ============================================================ process
 func _process(delta: float) -> void:
@@ -1301,7 +1301,7 @@ func _process(delta: float) -> void:
 	if not _arrived and SeaDataScript.in_umbra(hp):
 		_arrived = true
 		_feedback(_t("🌫 Port Umbra — population 0. Missions at the notice board.",
-			"🌫 ميناء الظلال — السكان 0. المهام عند لوحة الإعلانات."))
+			""))
 	# Ghosts vanish when approached, return later.
 	for g in _ghosts:
 		var node := g["node"] as Node3D
@@ -1318,7 +1318,7 @@ func _process(delta: float) -> void:
 			if not bool(g["seen"]):
 				g["seen"] = true
 				_feedback(_t("👻 Something was standing there…",
-					"👻 كان هناك شيء واقف…"))
+					""))
 	# Gang proximity hostility (outside scripted ambushes).
 	_warned_t = maxf(_warned_t - delta, 0.0)
 	for npc in _npcs:
@@ -1331,7 +1331,7 @@ func _process(delta: float) -> void:
 			if _warned_t <= 0.0:
 				_warned_t = 14.0
 				_feedback(_t("⚠ The Umbra gang attacks!",
-					"⚠ عصابة الظلال تهاجم!"))
+					""))
 		elif d > 75.0 and int(npc.get("ai_state")) == 2 \
 				and _mission == "":
 			npc.set("ai_state", 0)

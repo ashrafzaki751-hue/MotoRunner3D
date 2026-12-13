@@ -31,6 +31,10 @@ var _steer_held: float = 0.0
 var _gas_held: bool = false
 var _brake_held: bool = false
 var _i18n: Dictionary = {} # button name -> [en, ar, font_en, font_ar]
+# WS2 declutter: touch discs/joystick only where touch exists (or
+# MOTO_FORCE_TOUCH=1 for verification). Desktop keeps a clean screen;
+# keyboard/mouse already cover every disc action.
+var _touch_enabled: bool = false
 
 func setup(p_hero: Node3D, p_bike: Node3D, p_state: Node, p_crime: Node, p_ui: Node) -> void:
 	_hero = p_hero
@@ -40,6 +44,9 @@ func setup(p_hero: Node3D, p_bike: Node3D, p_state: Node, p_crime: Node, p_ui: N
 	_game_ui = p_ui
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_touch_enabled = DisplayServer.is_touchscreen_available() \
+		or OS.has_feature("android") or OS.has_feature("ios") \
+		or OS.get_environment("MOTO_FORCE_TOUCH") == "1"
 	add_to_group("localization_changed") # Program 7: live EN/AR relabel
 	_build_buttons()
 	refresh()
@@ -49,7 +56,7 @@ func setup(p_hero: Node3D, p_bike: Node3D, p_state: Node, p_crime: Node, p_ui: N
 func _disc_style(alpha: float) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.08, 0.10, 0.14, alpha)
-	sb.border_color = Color(1, 1, 1, 0.35)
+	sb.border_color = Color(1, 1, 1, 0.25)
 	sb.set_border_width_all(2)
 	sb.set_corner_radius_all(999)
 	sb.anti_aliasing = true
@@ -68,8 +75,8 @@ func _add_disc(name: String, text_en: String, radius: float, font_sz: int,
 	b.add_theme_color_override("font_color", Color(1, 1, 1, 0.92))
 	b.add_theme_color_override("font_pressed_color", Color.WHITE)
 	b.add_theme_color_override("font_hover_color", Color.WHITE)
-	b.add_theme_stylebox_override("normal", _disc_style(0.42))
-	b.add_theme_stylebox_override("hover", _disc_style(0.50))
+	b.add_theme_stylebox_override("normal", _disc_style(0.30))
+	b.add_theme_stylebox_override("hover", _disc_style(0.42))
 	b.add_theme_stylebox_override("pressed", _disc_style(0.68))
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	b.focus_mode = Control.FOCUS_NONE
@@ -82,50 +89,50 @@ func _add_disc(name: String, text_en: String, radius: float, font_sz: int,
 
 func _build_buttons() -> void:
 	# ---- on foot cluster (bottom-right, reference arrangement)
-	var fire := _add_disc("TouchFire", "◎\nFIRE", 54, 17, false, "◎\nإطلاق")
+	var fire := _add_disc("TouchFire", "◎\nFIRE", 50, 16, false, "")
 	fire.button_down.connect(func() -> void:
 		_fire_held = true
 		_fire_t = 0.0
 		if _crime_sys: _crime_sys.try_attack())
 	fire.button_up.connect(func() -> void: _fire_held = false)
-	var run := _add_disc("TouchRun", "RUN", 42, 17, false, "جري")
+	var run := _add_disc("TouchRun", "RUN", 40, 16, false, "")
 	run.button_down.connect(func() -> void:
 		if _hero: _hero.touch_sprint = true)
 	run.button_up.connect(func() -> void:
 		if _hero: _hero.touch_sprint = false)
-	var jump := _add_disc("TouchJump", "JUMP", 42, 17, false, "قفز")
+	var jump := _add_disc("TouchJump", "JUMP", 40, 16, false, "")
 	jump.button_down.connect(func() -> void:
 		if _hero: _hero.touch_jump = true)
-	var aim := _add_disc("TouchAim", "AIM", 38, 15, false, "تصويب")
+	var aim := _add_disc("TouchAim", "AIM", 38, 15, false, "")
 	aim.button_down.connect(func() -> void: _send_rmb(true))
 	aim.button_up.connect(func() -> void: _send_rmb(false))
-	var enter := _add_disc("TouchEnter", "RIDE", 38, 15, false, "ركوب")
+	var enter := _add_disc("TouchEnter", "RIDE", 38, 15, false, "")
 	enter.pressed.connect(func() -> void:
 		if _hero_state: _hero_state.try_toggle_mount())
-	var interact := _add_disc("TouchInteract", "INTERACT", 36, 11, false, "تفاعل")
+	var interact := _add_disc("TouchInteract", "INTERACT", 36, 11, false, "")
 	interact.pressed.connect(func() -> void: _send_key(KEY_G))
-	var weapon := _add_disc("TouchWeapon", "WEAPON", 32, 12, false, "سلاح")
+	var weapon := _add_disc("TouchWeapon", "WEAPON", 32, 12, false, "Weapon")
 	weapon.pressed.connect(func() -> void:
 		if _crime_sys: _crime_sys.cycle_weapon())
-	var reload_b := _add_disc("TouchReload", "RELOAD", 30, 11, false, "تعبئة")
+	var reload_b := _add_disc("TouchReload", "RELOAD", 30, 11, false, "")
 	reload_b.pressed.connect(func() -> void:
 		if _crime_sys: _crime_sys.try_reload())
 	# ---- driving cluster
-	var steer_l := _add_disc("TouchSteerLeft", "◀", 56, 30, true)
+	var steer_l := _add_disc("TouchSteerLeft", "◀", 52, 28, true)
 	steer_l.button_down.connect(func() -> void: _steer_held = -1.0)
 	steer_l.button_up.connect(func() -> void:
 		if _steer_held < 0.0: _steer_held = 0.0)
-	var steer_r := _add_disc("TouchSteerRight", "▶", 56, 30, true)
+	var steer_r := _add_disc("TouchSteerRight", "▶", 52, 28, true)
 	steer_r.button_down.connect(func() -> void: _steer_held = 1.0)
 	steer_r.button_up.connect(func() -> void:
 		if _steer_held > 0.0: _steer_held = 0.0)
-	var gas := _add_disc("TouchGas", "GAS", 46, 17, true, "بنزين")
+	var gas := _add_disc("TouchGas", "GAS", 46, 17, true, "")
 	gas.button_down.connect(func() -> void: _gas_held = true)
 	gas.button_up.connect(func() -> void: _gas_held = false)
-	var brake := _add_disc("TouchBrake", "BRAKE", 44, 15, true, "فرامل")
+	var brake := _add_disc("TouchBrake", "BRAKE", 44, 15, true, "")
 	brake.button_down.connect(func() -> void: _brake_held = true)
 	brake.button_up.connect(func() -> void: _brake_held = false)
-	var exit_b := _add_disc("TouchExit", "EXIT", 40, 15, true, "نزول")
+	var exit_b := _add_disc("TouchExit", "EXIT", 40, 15, true, "")
 	exit_b.pressed.connect(func() -> void:
 		if _hero_state: _hero_state.try_toggle_mount())
 
@@ -178,9 +185,9 @@ func _layout() -> void:
 
 func _apply_visibility() -> void:
 	for b in _foot_btns:
-		b.visible = not _in_vehicle
+		b.visible = _touch_enabled and not _in_vehicle
 	for b in _veh_btns:
-		b.visible = _in_vehicle
+		b.visible = _touch_enabled and _in_vehicle
 
 func _send_rmb(pressed: bool) -> void:
 	var ev := InputEventMouseButton.new()
@@ -247,7 +254,7 @@ func _push_vehicle_input() -> void:
 		v.set("touch_brake", _brake_held)
 
 func _input(event: InputEvent) -> void:
-	if not visible or _in_vehicle:
+	if not visible or _in_vehicle or not _touch_enabled:
 		return
 	var vp_h := get_viewport_rect().size.y
 	_joy_center = Vector2(118.0, vp_h - 118.0)
@@ -285,15 +292,15 @@ func _push_joy() -> void:
 		_hero.touch_move_input = _joy_vec
 
 func _draw() -> void:
-	if _in_vehicle:
+	if _in_vehicle or not _touch_enabled:
 		return
 	var vp_h := get_viewport_rect().size.y
 	_joy_center = Vector2(118.0, vp_h - 118.0)
-	draw_circle(_joy_center, _joy_radius, Color(0.08, 0.10, 0.14, 0.38))
+	draw_circle(_joy_center, _joy_radius, Color(0.08, 0.10, 0.14, 0.28))
 	draw_arc(_joy_center, _joy_radius, 0.0, TAU, 40,
 		Color(1, 1, 1, 0.35), 2.0, true)
 	draw_arc(_joy_center, _joy_radius * 0.62, 0.0, TAU, 32,
 		Color(1, 1, 1, 0.14), 1.5, true)
-	draw_circle(_joy_center + _joy_knob, 27.0, Color(1, 1, 1, 0.42))
+	draw_circle(_joy_center + _joy_knob, 27.0, Color(1, 1, 1, 0.34))
 	draw_arc(_joy_center + _joy_knob, 27.0, 0.0, TAU, 32,
 		Color(1, 1, 1, 0.55), 2.0, true)

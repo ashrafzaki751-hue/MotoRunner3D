@@ -207,6 +207,7 @@ func _ready() -> void:
 	if minimap and minimap.has_method("setup"):
 		minimap.setup(streamer.grid_data)
 	_build_modern_hud()
+	_build_ws3_signposting() # P9-WS3 task 10 world signposting
 
 	_crime_sys = CrimeSystemScript.new()
 	_crime_sys.name = "CrimePoliceWeaponSystem"
@@ -634,7 +635,7 @@ func _feed_professional_hud(spd_now: int, focus_pos: Vector3, facing_yaw: float)
 	var wid := 0
 	var mag := 0
 	var reserve := 0
-	var weapon_ar := "قبضة"
+	var weapon_ar := "Fists"
 	var reloading := false
 	if _crime_sys:
 		hp_frac = clampf(_crime_sys.player_hp / maxf(_crime_sys.player_max_hp, 1.0), 0.0, 1.0)
@@ -687,8 +688,8 @@ func _feed_professional_hud(spd_now: int, focus_pos: Vector3, facing_yaw: float)
 					# P8-1: was hardcoded Arabic (name_ar/giver_ar) even in
 					# English mode; mission_states() already localizes
 					# name/giver/difficulty, so use those + t() chrome.
-					banner_title = Localization.t("Next Mission: ", "المهمة التالية: ") + str(st.get("name", ""))
-					banner_desc = Localization.t("Meet %s (%s) at the gold marker — Reward %d CR", "قابل %s (%s) عند العلامة الذهبية — المكافأة %d") % [
+					banner_title = Localization.t("Next Mission: ", "Next Mission: ") + str(st.get("name", ""))
+					banner_desc = Localization.t("Meet %s (%s) at the gold marker — Reward %d CR", "Meet %s (%s) at the gold marker — Reward %d CR") % [
 						str(st.get("giver", "")), str(st.get("difficulty", "")),
 						int(st.get("reward", 0))]
 					banner_target = next_pos
@@ -698,7 +699,7 @@ func _feed_professional_hud(spd_now: int, focus_pos: Vector3, facing_yaw: float)
 		if bool(mi.get("active", false)):
 			banner_show = true
 			banner_title = str(mi.get("title", ""))
-			banner_desc = Localization.t("Head to the orange marker on the map", "اتجه إلى العلامة البرتقالية على الخريطة")
+			banner_desc = Localization.t("Head to the orange marker on the map", "Head to the orange marker on the map")
 			banner_target = mi.get("target", Vector3.ZERO)
 	var banner_dist := 0
 	var banner_bearing := 0.0
@@ -1060,16 +1061,16 @@ func _build_phase_g_touch_buttons(hud: Node) -> void:
 	row.offset_bottom = -16.0
 	row.add_theme_constant_override("separation", 10)
 	hud.add_child(row)
-	var taxi := _hud_pill_button("TouchTaxi", Localization.t("Taxi", "تاكسي"))
+	var taxi := _hud_pill_button("TouchTaxi", Localization.t("Taxi", "Taxi"))
 	taxi.pressed.connect(func() -> void:
 		if pickup_system:
 			pickup_system.call("toggle_taxi"))
 	row.add_child(taxi)
-	var qual := _hud_pill_button("TouchQuality", Localization.t("Quality", "جودة"))
+	var qual := _hud_pill_button("TouchQuality", Localization.t("Quality", "Quality"))
 	qual.pressed.connect(func() -> void:
 		if settings_system:
 			settings_system.call("cycle_quality")
-			qual.text = Localization.t("Quality: ", "جودة: ") + str(settings_system.call("quality_name")))
+			qual.text = Localization.t("Quality: ", "Quality: ") + str(settings_system.call("quality_name")))
 	row.add_child(qual)
 
 func _hud_pill_button(btn_name: String, text: String) -> Button:
@@ -1119,3 +1120,155 @@ func _exit_tree() -> void:
 	StreetTextureGenerator._cached_curb_mat = null
 	StreetTextureGenerator._cached_tactile_mat = null
 	StreetTextureGenerator._cached_hazard_mat = null
+
+# ============================================================
+# P9-WS3 task 10 -- world signposting + guided opening route.
+# Ashraf still could not see/find the diverse endless city: from
+# spawn there was no cue that Harbor Bridge (north-west), the
+# Desert Highway (south-west) or the Marina boat to Port Umbra
+# (east) exist. One guide gantry over the spawn avenue, direction
+# signs at the first junctions and along each route, and coloured
+# ground chevrons for the first stretch (blue = north to bridge /
+# marina junction, orange = south to desert). Two batched draw
+# calls total (atlas faces + vertex-colour boards/posts/chevrons),
+# no colliders (posts stand on sidewalk edges), English only.
+# Atlas: Assets/CityV2/Textures/ws3_direction_signs.png (in-house).
+# ============================================================
+const _WS3_SIGN_CELLS := {
+	"guide": Rect2(0.0, 0.0, 0.5, 0.5),
+	"bridge_up": Rect2(0.5, 0.0, 0.5, 0.25),
+	"bridge_left": Rect2(0.5, 0.25, 0.5, 0.25),
+	"marina_right": Rect2(0.5, 0.5, 0.5, 0.25),
+	"desert_down": Rect2(0.5, 0.75, 0.5, 0.25),
+	"desert_left": Rect2(0.0, 0.5, 0.5, 0.25),
+	"corniche_left": Rect2(0.0, 0.75, 0.5, 0.25),
+}
+
+func _build_ws3_signposting() -> void:
+	var root := Node3D.new()
+	root.name = "WS3Signposting"
+	add_child(root)
+	var st_face := SurfaceTool.new()
+	st_face.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_board := SurfaceTool.new()
+	st_board.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st_board.set_color(Color.WHITE)
+	# [cell, centre, yaw_deg (face normal), width, height, post_ground_y]
+	var signs := [
+		# Guide gantry over the spawn avenue, facing the spawn point.
+		["guide", Vector3(550, 6.6, -208), 0.0, 11.0, 5.5],
+		# First junction north of spawn: bridge straight, marina right.
+		["bridge_up", Vector3(541, 3.6, -238), 0.0, 7.0, 1.75],
+		["marina_right", Vector3(559, 3.6, -238), 0.0, 7.0, 1.75],
+		# Southbound from spawn toward the desert route.
+		["desert_down", Vector3(559, 3.6, -112), 180.0, 7.0, 1.75],
+		# North ring road, westbound: bridge + corniche turns.
+		["bridge_left", Vector3(170, 3.6, -741), 90.0, 7.0, 1.75],
+		["corniche_left", Vector3(-170, 3.6, -741), 90.0, 7.0, 1.75],
+		# East street to the marina / Port Umbra boat.
+		["marina_right", Vector3(750, 3.6, -259), -90.0, 7.0, 1.75],
+		["marina_right", Vector3(895, 3.6, -259), -90.0, 7.0, 1.75],
+		# South ring road westbound + desert highway entry.
+		["desert_left", Vector3(-350, 3.6, 741), 90.0, 7.0, 1.75],
+		["desert_left", Vector3(-650, 3.6, 741), 90.0, 7.0, 1.75],
+		["desert_down", Vector3(-741, 3.6, 640), 180.0, 7.0, 1.75],
+	]
+	for s in signs:
+		var centre: Vector3 = s[1]
+		var yaw := deg_to_rad(float(s[2]))
+		var w := float(s[3])
+		var h := float(s[4])
+		var basis := Basis(Vector3.UP, yaw)
+		# Backing board + posts (vertex-colour batch).
+		_ws3_box(st_board, Transform3D(basis, centre),
+			Vector3(0, 0, -0.09), Vector3(w + 0.24, h + 0.24, 0.16),
+			Color(0.16, 0.20, 0.24))
+		var post_top := centre.y - h * 0.5
+		for px in [-w * 0.36, w * 0.36]:
+			var post_c := centre + basis * Vector3(px, 0, -0.09)
+			_ws3_box(st_board, Transform3D(basis,
+				Vector3(post_c.x, post_top * 0.5, post_c.z)),
+				Vector3.ZERO, Vector3(0.22, post_top, 0.22),
+				Color(0.42, 0.46, 0.50))
+		# Atlas face.
+		var r: Rect2 = _WS3_SIGN_CELLS[s[0]]
+		var hw := w * 0.5
+		var hh := h * 0.5
+		var corners := [Vector3(-hw, -hh, 0), Vector3(hw, -hh, 0),
+			Vector3(hw, hh, 0), Vector3(-hw, hh, 0)]
+		var uvs := [Vector2(r.position.x, r.position.y + r.size.y),
+			Vector2(r.position.x + r.size.x, r.position.y + r.size.y),
+			Vector2(r.position.x + r.size.x, r.position.y),
+			Vector2(r.position.x, r.position.y)]
+		var nrm := basis * Vector3(0, 0, 1)
+		for idx in [0, 1, 2, 0, 2, 3]:
+			st_face.set_normal(nrm)
+			st_face.set_uv(uvs[idx])
+			st_face.add_vertex(centre + basis * corners[idx])
+	# Guided opening route chevrons on the spawn sidewalk: blue north
+	# (bridge / marina junction), orange south (desert route).
+	for i in range(5):
+		_ws3_chevron(st_board, Vector3(559.8, 0.27, -192.0 - i * 12.0),
+			-1.0, Color(0.20, 0.55, 1.0))
+	for i in range(3):
+		_ws3_chevron(st_board, Vector3(559.8, 0.27, -160.0 + i * 12.0),
+			1.0, Color(1.0, 0.55, 0.15))
+	var face_mat := StandardMaterial3D.new()
+	face_mat.albedo_texture = load(
+		"res://Assets/CityV2/Textures/ws3_direction_signs.png")
+	face_mat.roughness = 0.55
+	face_mat.emission_enabled = true
+	face_mat.emission_texture = face_mat.albedo_texture
+	face_mat.emission_energy_multiplier = 0.30
+	face_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var face_mi := MeshInstance3D.new()
+	face_mi.name = "DirectionSignFaces"
+	face_mi.mesh = st_face.commit()
+	face_mi.material_override = face_mat
+	face_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	face_mi.custom_aabb = AABB(Vector3(-900, 0, -900), Vector3(1900, 30, 1900))
+	root.add_child(face_mi)
+	var board_mat := StandardMaterial3D.new()
+	board_mat.vertex_color_use_as_albedo = true
+	board_mat.roughness = 0.7
+	var board_mi := MeshInstance3D.new()
+	board_mi.name = "DirectionSignBoards"
+	board_mi.mesh = st_board.commit()
+	board_mi.material_override = board_mat
+	board_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	board_mi.custom_aabb = AABB(Vector3(-900, 0, -900), Vector3(1900, 30, 1900))
+	root.add_child(board_mi)
+
+func _ws3_box(st: SurfaceTool, xf: Transform3D, local_c: Vector3,
+		size: Vector3, tint: Color) -> void:
+	var hx := size.x * 0.5
+	var hy := size.y * 0.5
+	var hz := size.z * 0.5
+	var faces := [
+		[Vector3(0, 0, 1), Vector3(-hx, -hy, hz), Vector3(hx, -hy, hz), Vector3(hx, hy, hz), Vector3(-hx, hy, hz)],
+		[Vector3(0, 0, -1), Vector3(hx, -hy, -hz), Vector3(-hx, -hy, -hz), Vector3(-hx, hy, -hz), Vector3(hx, hy, -hz)],
+		[Vector3(1, 0, 0), Vector3(hx, -hy, hz), Vector3(hx, -hy, -hz), Vector3(hx, hy, -hz), Vector3(hx, hy, hz)],
+		[Vector3(-1, 0, 0), Vector3(-hx, -hy, -hz), Vector3(-hx, -hy, hz), Vector3(-hx, hy, hz), Vector3(-hx, hy, -hz)],
+		[Vector3(0, 1, 0), Vector3(-hx, hy, hz), Vector3(hx, hy, hz), Vector3(hx, hy, -hz), Vector3(-hx, hy, -hz)],
+		[Vector3(0, -1, 0), Vector3(-hx, -hy, -hz), Vector3(hx, -hy, -hz), Vector3(hx, -hy, hz), Vector3(-hx, -hy, hz)],
+	]
+	st.set_color(tint)
+	for f in faces:
+		var n: Vector3 = xf.basis * f[0]
+		for idx in [1, 2, 3, 1, 3, 4]:
+			st.set_normal(n)
+			st.add_vertex(xf * (local_c + f[idx]))
+	st.set_color(Color.WHITE)
+
+func _ws3_chevron(st: SurfaceTool, centre: Vector3, dir_z: float,
+		tint: Color) -> void:
+	# Flat ground arrowhead pointing along dir_z (-1 north, +1 south).
+	var tip := centre + Vector3(0, 0, dir_z * 1.15)
+	var left := centre + Vector3(-0.85, 0, -dir_z * 0.75)
+	var right := centre + Vector3(0.85, 0, -dir_z * 0.75)
+	var notch := centre + Vector3(0, 0, -dir_z * 0.25)
+	st.set_color(tint)
+	st.set_normal(Vector3.UP)
+	for v in [tip, left, notch, tip, notch, right]:
+		st.add_vertex(v)
+	st.set_color(Color.WHITE)

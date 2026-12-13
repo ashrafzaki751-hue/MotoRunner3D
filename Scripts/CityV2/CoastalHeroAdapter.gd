@@ -85,7 +85,7 @@ func _ready() -> void:
 		camera.top_level = true # spring arm must never move the render camera
 		camera.current = true # Guarantee this camera is immediately active
 
-	_p8_professional_outfit()
+	_p9_professional_outfit()
 
 	# Capture mouse cursor on start
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -241,33 +241,86 @@ func _physics_process(delta: float) -> void:
 					model_root.rotation.y = lerp_angle(model_root.rotation.y, atan2(-slide_dir.x, -slide_dir.z), clampf(20.0 * delta, 0.0, 1.0))
 
 
-## P8-3 professional outfit: the hero model geometry is a short-sleeve
-## resort shirt + shorts (Ashraf photo: blue checkered shirt/shorts).
-## Shirt/shorts textures are re-authored as a dark jacket + denim, and
-## snug bone-attached shells add the missing long jacket sleeves and
-## full jeans legs, so the rig/animations (Idle/Walk/Run + weapon
-## poses) are untouched. 8 small cylinders, shared materials.
-func _p8_professional_outfit() -> void:
+## Program 9 WS1 hero outfit rebuild (Ashraf rejected the navy blocky
+## suit twice). Root causes measured from the GLB: loose short sleeves
+## reach x=+-0.38 (shoulder pads), loose shorts x=+-0.24 with a near-
+## black waistband/stitching panel (black hip box), flat navy shirt +
+## near-black navy shorts textures (all-navy), and P8 cylinder shells
+## far wider than the limbs (shin cylinder r=0.116 vs calf r~0.045).
+## Fix, rig/animations untouched: hide the sleeve + shorts surfaces,
+## repaint the shirt texture as a charcoal jacket over a light tee,
+## and add slim tapered elliptical tube shells that follow the actual
+## limb profile (deltoid->wrist, thigh->ankle) plus a denim pelvis,
+## belt and jacket hem. Jacket charcoal / tee light grey / jeans blue
+## are three clearly different colours at player distance.
+func _p9_professional_outfit() -> void:
 	var skel: Skeleton3D = null
 	for n in find_children("*", "Skeleton3D", true, false):
 		skel = n
 		break
 	if skel == null:
 		return
+	# Hide the geometry that reads as shoulder pads / hip box.
+	var hidden := StandardMaterial3D.new()
+	hidden.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	hidden.albedo_color = Color(0, 0, 0, 0)
+	hidden.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	hidden.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var charcoal := StandardMaterial3D.new()
+	charcoal.albedo_color = Color(0.145, 0.150, 0.165)
+	charcoal.roughness = 0.82
+	var dark_metal := StandardMaterial3D.new()
+	dark_metal.albedo_color = Color(0.25, 0.26, 0.28)
+	dark_metal.roughness = 0.45
+	dark_metal.metallic = 0.6
+	for n in find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		for s in range(mi.mesh.get_surface_count()):
+			var mat := mi.mesh.surface_get_material(s)
+			if mat == null:
+				continue
+			var mname := mat.resource_name.to_lower()
+			if "loose sleeves" in mname or "sleeve hems" in mname \
+					or "shorts" in mname:
+				mi.set_surface_override_material(s, hidden)
+			elif "collar facing" in mname:
+				mi.set_surface_override_material(s, charcoal)
+			elif "buttons" in mname:
+				mi.set_surface_override_material(s, dark_metal)
+	# Fabric materials with procedural weave (no new texture files,
+	# no residency cost beyond two 256px runtime images).
 	var jacket := StandardMaterial3D.new()
-	jacket.albedo_color = Color(0.10, 0.12, 0.17)
-	jacket.roughness = 0.72
+	jacket.albedo_texture = _p9_fabric_texture(Color(0.245, 0.255, 0.275),
+		Color(0.16, 0.16, 0.18), Color(0.20, 0.20, 0.22))
+	jacket.roughness = 0.84
 	var denim := StandardMaterial3D.new()
-	denim.albedo_color = Color(0.13, 0.20, 0.36)
+	denim.albedo_texture = _p9_fabric_texture(Color(0.135, 0.235, 0.425),
+		Color(0.10, 0.18, 0.34), Color(0.85, 0.55, 0.25))
 	denim.roughness = 0.92
-	# bone, radius, material, length fraction
-	var parts := [
-		["LeftArm", 0.092, jacket, 1.0], ["RightArm", 0.092, jacket, 1.0],
-		["LeftForeArm", 0.074, jacket, 0.90], ["RightForeArm", 0.074, jacket, 0.90],
-		["LeftUpLeg", 0.136, denim, 1.06], ["RightUpLeg", 0.136, denim, 1.06],
-		["LeftLeg", 0.116, denim, 0.98], ["RightLeg", 0.116, denim, 0.98],
+	var tee := StandardMaterial3D.new()
+	tee.albedo_color = Color(0.84, 0.85, 0.86)
+	tee.roughness = 0.9
+	tee.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var leather := StandardMaterial3D.new()
+	leather.albedo_color = Color(0.23, 0.14, 0.08)
+	leather.roughness = 0.6
+	# Slim tapered limb shells. Profile = [t along bone, radius] pairs
+	# measured against the skin geometry; ellipse narrows the shell
+	# across the limb so it reads as cloth, not a pipe.
+	# bone, length fraction, profile, ellipse (x,z), material
+	var limbs := [
+		["LeftArm", 1.04, [[-0.12, 0.086], [0.0, 0.089], [0.25, 0.075], [0.6, 0.062], [1.0, 0.055]], Vector2(0.94, 1.06), jacket],
+		["RightArm", 1.04, [[-0.12, 0.086], [0.0, 0.089], [0.25, 0.075], [0.6, 0.062], [1.0, 0.055]], Vector2(0.94, 1.06), jacket],
+		["LeftForeArm", 0.94, [[-0.16, 0.058], [0.0, 0.057], [0.35, 0.053], [0.75, 0.047], [1.0, 0.044]], Vector2(0.94, 1.04), jacket],
+		["RightForeArm", 0.94, [[-0.16, 0.058], [0.0, 0.057], [0.35, 0.053], [0.75, 0.047], [1.0, 0.044]], Vector2(0.94, 1.04), jacket],
+		["LeftUpLeg", 1.08, [[-0.08, 0.115], [0.0, 0.118], [0.3, 0.111], [0.65, 0.097], [1.0, 0.082]], Vector2(0.94, 1.24), denim],
+		["RightUpLeg", 1.08, [[-0.08, 0.115], [0.0, 0.118], [0.3, 0.111], [0.65, 0.097], [1.0, 0.082]], Vector2(0.94, 1.24), denim],
+		["LeftLeg", 0.97, [[-0.10, 0.080], [0.0, 0.079], [0.3, 0.078], [0.7, 0.066], [1.0, 0.056]], Vector2(0.92, 1.18), denim],
+		["RightLeg", 0.97, [[-0.10, 0.080], [0.0, 0.079], [0.3, 0.078], [0.7, 0.066], [1.0, 0.056]], Vector2(0.92, 1.18), denim],
 	]
-	for part in parts:
+	for part in limbs:
 		var bone_name: String = part[0]
 		var idx := skel.find_bone(bone_name)
 		if idx < 0:
@@ -276,19 +329,152 @@ func _p8_professional_outfit() -> void:
 		var length := 0.30
 		if not children.is_empty():
 			length = skel.get_bone_rest(children[0]).origin.length()
-		length *= float(part[3])
+		length *= float(part[1])
 		var attach := BoneAttachment3D.new()
-		attach.name = "P8Outfit_" + bone_name
+		attach.name = "P9Outfit_" + bone_name
 		attach.bone_name = bone_name
 		skel.add_child(attach)
 		var mi := MeshInstance3D.new()
-		var cyl := CylinderMesh.new()
-		cyl.top_radius = float(part[1]) * 0.92
-		cyl.bottom_radius = float(part[1])
-		cyl.height = length + 0.06 # overlap joints, no gaps at elbow/knee
-		cyl.radial_segments = 12
-		mi.mesh = cyl
-		mi.material_override = part[2]
-		mi.position = Vector3(0, length * 0.5, 0)
+		mi.mesh = _p9_tube_mesh(length, part[2], part[3])
+		mi.material_override = part[4]
+		# Calf mass sits behind the shin bone axis; thigh front sits
+		# ahead of its axis. Nudge shells onto the actual limb mass.
+		if bone_name in ["LeftLeg", "RightLeg"]:
+			mi.position.z = -0.020
+		elif bone_name in ["LeftUpLeg", "RightUpLeg"]:
+			mi.position.z = 0.010
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		attach.add_child(mi)
+	# Denim pelvis replacing the loose shorts, belt, jacket hem.
+	# Hips bone rest: origin ~(0,1.02,0), local +Y up the spine.
+	var hips := BoneAttachment3D.new()
+	hips.name = "P9Outfit_Hips"
+	hips.bone_name = "Hips"
+	skel.add_child(hips)
+	var pelvis := MeshInstance3D.new()
+	# Tapered elliptical tube (jeans seat/waist), not a sphere: a
+	# sphere's pole read as a blue ball at the front and back.
+	pelvis.mesh = _p9_tube_mesh(0.30,
+		[[0.0, 0.152], [0.18, 0.188], [0.55, 0.192], [1.0, 0.172]],
+		Vector2(1.08, 0.74))
+	pelvis.material_override = denim
+	pelvis.rotation.y = PI * 0.5 # denim seam to the side, not centre-front
+	pelvis.position = Vector3(0.0, -0.195, 0.010)
+	pelvis.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	hips.add_child(pelvis)
+	var belt := MeshInstance3D.new()
+	var belt_mesh := TorusMesh.new()
+	belt_mesh.inner_radius = 0.148
+	belt_mesh.outer_radius = 0.172
+	belt_mesh.rings = 24
+	belt_mesh.ring_segments = 8
+	belt.mesh = belt_mesh
+	belt.material_override = leather
+	belt.scale = Vector3(1.10, 0.55, 0.78)
+	belt.position = Vector3(0.0, 0.095, 0.035)
+	belt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	hips.add_child(belt)
+	var buckle := MeshInstance3D.new()
+	var buckle_mesh := BoxMesh.new()
+	buckle_mesh.size = Vector3(0.055, 0.038, 0.012)
+	buckle.mesh = buckle_mesh
+	buckle.material_override = dark_metal
+	buckle.position = Vector3(0.0, 0.095, 0.162)
+	buckle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	hips.add_child(buckle)
+	# Light tee panel down the open jacket front, curved to the chest
+	# and attached to Spine2 so it follows torso lean/twist.
+	var chest := BoneAttachment3D.new()
+	chest.name = "P9Outfit_Tee"
+	chest.bone_name = "Spine2"
+	skel.add_child(chest)
+	var tee_mi := MeshInstance3D.new()
+	tee_mi.mesh = _p9_tee_panel_mesh()
+	tee_mi.material_override = tee
+	tee_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	chest.add_child(tee_mi)
+
+## Tapered elliptical tube along +Y from y=0 to y=length, capped at
+## the far end with a slight cuff flare. UV: u around, v along.
+func _p9_tube_mesh(length: float, profile: Array, ellipse: Vector2) -> ArrayMesh:
+	var radial := 16
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rings: Array = []
+	for p in profile:
+		rings.append([float(p[0]) * length, float(p[1])])
+	# cuff ring: tiny flare at the end so cloth edge reads
+	rings.append([length + 0.012, float(profile[profile.size() - 1][1]) * 1.04])
+	for r in range(rings.size() - 1):
+		var y0: float = rings[r][0]
+		var y1: float = rings[r + 1][0]
+		var r0: float = rings[r][1]
+		var r1: float = rings[r + 1][1]
+		for i in radial:
+			var a0 := TAU * float(i) / float(radial)
+			var a1 := TAU * float(i + 1) / float(radial)
+			var v00 := Vector3(cos(a0) * r0 * ellipse.x, y0, sin(a0) * r0 * ellipse.y)
+			var v10 := Vector3(cos(a1) * r0 * ellipse.x, y0, sin(a1) * r0 * ellipse.y)
+			var v01 := Vector3(cos(a0) * r1 * ellipse.x, y1, sin(a0) * r1 * ellipse.y)
+			var v11 := Vector3(cos(a1) * r1 * ellipse.x, y1, sin(a1) * r1 * ellipse.y)
+			var u0 := float(i) / float(radial)
+			var u1 := float(i + 1) / float(radial)
+			st.set_uv(Vector2(u0, y0 * 3.0)); st.add_vertex(v00)
+			st.set_uv(Vector2(u1, y0 * 3.0)); st.add_vertex(v10)
+			st.set_uv(Vector2(u0, y1 * 3.0)); st.add_vertex(v01)
+			st.set_uv(Vector2(u1, y0 * 3.0)); st.add_vertex(v10)
+			st.set_uv(Vector2(u1, y1 * 3.0)); st.add_vertex(v11)
+			st.set_uv(Vector2(u0, y1 * 3.0)); st.add_vertex(v01)
+	st.generate_normals()
+	return st.commit()
+
+## Curved tee front panel in Spine2 bone space. Spine2 rest origin is
+## ~(0,1.23,-0.03) with +Y up, +Z toward the chest front; the panel
+## wraps the chest ellipse (rx 0.205, rz 0.150) across +-0.62 rad,
+## from below the jacket hem to the collar, narrowing at the neck.
+func _p9_tee_panel_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rows := [ # [y in bone space, half-angle, rx, rz, z offset]
+		[-0.24, 0.58, 0.190, 0.138, 0.042],
+		[-0.10, 0.56, 0.195, 0.142, 0.062],
+		[0.05, 0.52, 0.200, 0.145, 0.082],
+		[0.18, 0.44, 0.192, 0.140, 0.086],
+		[0.28, 0.32, 0.168, 0.126, 0.078],
+		[0.34, 0.18, 0.135, 0.108, 0.062],
+	]
+	var cols := 10
+	for r in range(rows.size() - 1):
+		for c in cols:
+			var quad: Array = []
+			for rc in [[r, c], [r, c + 1], [r + 1, c], [r + 1, c + 1]]:
+				var row: Array = rows[rc[0]]
+				var ang := lerpf(-float(row[1]), float(row[1]), float(rc[1]) / float(cols))
+				quad.append(Vector3(sin(ang) * float(row[2]), float(row[0]),
+					cos(ang) * float(row[3]) + float(row[4])))
+			st.set_uv(Vector2(float(c) / cols, float(r) / rows.size())); st.add_vertex(quad[0])
+			st.set_uv(Vector2(float(c + 1) / cols, float(r) / rows.size())); st.add_vertex(quad[1])
+			st.set_uv(Vector2(float(c) / cols, float(r + 1) / rows.size())); st.add_vertex(quad[2])
+			st.set_uv(Vector2(float(c + 1) / cols, float(r) / rows.size())); st.add_vertex(quad[1])
+			st.set_uv(Vector2(float(c + 1) / cols, float(r + 1) / rows.size())); st.add_vertex(quad[3])
+			st.set_uv(Vector2(float(c) / cols, float(r + 1) / rows.size())); st.add_vertex(quad[2])
+	st.generate_normals()
+	return st.commit()
+
+## Small procedural fabric: weave noise + a stitched seam line.
+func _p9_fabric_texture(base: Color, dark: Color, stitch: Color) -> ImageTexture:
+	var size := 256
+	var img := Image.create(size, size, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 90210
+	for y in size:
+		for x in size:
+			var weave := 0.92 + 0.08 * float((x + y) % 2)
+			var n := rng.randf_range(0.94, 1.05)
+			var c := base * weave * n
+			if x < 5 or x > size - 6:
+				c = dark
+			elif (x == 9 or x == size - 10) and y % 14 < 8:
+				c = stitch
+			img.set_pixel(x, y, c)
+	return ImageTexture.create_from_image(img)

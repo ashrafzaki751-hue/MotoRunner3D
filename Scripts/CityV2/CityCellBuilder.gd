@@ -1098,7 +1098,24 @@ const _DETAIL_BATCHES := ["Batch_TreeFoliage", "Batch_PalmFronds", "Batch_TreeTr
 	"Batch_CoastalPalmsBark", "Batch_MarinaPalmsFrond", "Batch_BeachPalmsFrond",
 	"Batch_OutskirtTreesFrond", "Batch_OutskirtTreesBark", "Batch_TurnaroundBollards"]
 
+# P9-WS3 task 5 (tree pop-in): vegetation batches are exempt from
+# dressing range cuts on every tier. Their range is measured from the
+# CELL CENTRE (batch origin), so the old 240 m foliage / 260 m trunk
+# ranges (132 m on Low) hid whole cells of trees well inside the
+# 5x5 load window / 7x7 unload window -- trees popped in behind the
+# hero as cell centres crossed the range. 520 m covers the farthest
+# resident cell centre (~495 m diagonal at unload) with a fade margin.
+const _VEG_BATCHES := ["Batch_TreeFoliage", "Batch_PalmFronds",
+	"Batch_TreeTrunks", "Batch_CoastalPalmsFrond", "Batch_CoastalPalmsBark",
+	"Batch_MarinaPalmsFrond", "Batch_MarinaPalmsBark",
+	"Batch_BeachPalmsFrond", "Batch_BeachPalmsBark",
+	"Batch_OutskirtTreesFrond", "Batch_OutskirtTreesBark",
+	"Dressing_PalmFronds", "Dressing_PalmBark", "Row_PalmFronds", "Row_PalmBark"]
+const _VEG_VIS_END := 520.0
+
 static func dressing_vis_scale(node_name: String) -> float:
+	if node_name in _VEG_BATCHES:
+		return 1.0 # P9-WS3: vegetation range is never tier-cut
 	# Detail batches shed range fully on Low; structural batches less.
 	if node_name in _DETAIL_BATCHES or node_name.begins_with("Dressing_") or node_name.begins_with("Row_"):
 		return dressing_range_scale
@@ -1112,8 +1129,13 @@ func _commit_batch(root: Node3D, st: SurfaceTool, mat: Material, node_name: Stri
 		mi.mesh = mesh
 		mi.material_override = mat
 		if vis_end > 0.0:
-			mi.set_meta("p6_vis_base", vis_end)
-			mi.visibility_range_end = vis_end * dressing_vis_scale(node_name)
+			var eff_end := vis_end
+			if node_name in _VEG_BATCHES:
+				eff_end = maxf(vis_end, _VEG_VIS_END) # P9-WS3 task 5
+				mi.visibility_range_end_margin = 60.0
+				mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+			mi.set_meta("p6_vis_base", eff_end)
+			mi.visibility_range_end = eff_end * dressing_vis_scale(node_name)
 		root.add_child(mi)
 
 # ==============================================================================
@@ -1846,9 +1868,8 @@ func _populate_downtown_quadrants(root: Node3D, cell: CityGridData.CellData, qua
 			# P6-3 facade detail at the measured GLB footprint.
 			var eff_size: Vector3 = Vector3(b_size.z, b_size.y, b_size.x) if int(rot_y) % 180 == 90 else b_size
 			_p234_facade_detail(st_c, st_m, st_bglass, st_ac, Vector3(qpos.x, 0.24, qpos.z), eff_size, -1.0 if qpos.x < 0.0 else 1.0, -1.0 if qpos.z < 0.0 else 1.0, cell.gx * 7 + cell.gz * 3 + i)
-			var fp := maxf(b_size.x, b_size.z)
 			var b_col := BoxShape3D.new()
-			b_col.size = Vector3(fp, b_size.y, fp)
+			b_col.size = eff_size # P9-WS3: real extents, not max-axis square
 			_add_box_collider(root, Vector3(qpos.x, 0.24 + b_size.y * 0.5, qpos.z), b_col)
 		else:
 			var b_inst := MeshInstance3D.new()
@@ -2108,14 +2129,13 @@ func _fin_pilot_try_tower(root: Node3D, cell: CityGridData.CellData, i: int, qpo
 	b_root.set_meta("asset_key", lib_key)
 	b_root.set_meta("fin_pilot", true)
 	root.add_child(b_root)
-	var fp := maxf(b_size.x, b_size.z)
 	var b_col := BoxShape3D.new()
-	b_col.size = Vector3(fp, b_size.y, fp)
-	_add_box_collider(root, Vector3(qpos.x, 0.24 + b_size.y * 0.5, qpos.z), b_col)
 	# World-axis extents (rot_y is a multiple of 90°, so odd rotations swap
 	# the horizontal axes) — used by the V1.5 ground-floor/crown fitting.
 	var odd_rot := int(round(absf(rot_y) / 90.0)) % 2 == 1
 	var world_size := Vector3(b_size.z, b_size.y, b_size.x) if odd_rot else b_size
+	b_col.size = world_size # P9-WS3: real extents, not max-axis square
+	_add_box_collider(root, Vector3(qpos.x, 0.24 + b_size.y * 0.5, qpos.z), b_col)
 	return {"top_y": b_size.y, "size": world_size, "key": lib_key, "category": lib_cat}
 
 func _fin_pilot_atlanta(root: Node3D, qpos: Vector3) -> Dictionary:
@@ -2487,8 +2507,7 @@ func _populate_industrial_quadrants(root: Node3D, cell: CityGridData.CellData, q
 				ind_root.set_meta("asset_key", ind_key)
 				root.add_child(ind_root)
 				var ind_col := BoxShape3D.new()
-				ind_col.size = Vector3(maxf(ind_size.x, ind_size.z), ind_size.y,
-					maxf(ind_size.x, ind_size.z))
+				ind_col.size = Vector3(ind_size.z, ind_size.y, ind_size.x) if absi(int(rot_y)) % 180 == 90 else ind_size # P9-WS3 real extents
 				_add_box_collider(root, Vector3(qpos.x, 0.24 + ind_size.y * 0.5, qpos.z), ind_col)
 				# Landmark plant beside some warehouses: chimney / water
 				# tower / tank — district silhouette from any street.
@@ -2620,7 +2639,7 @@ func _populate_highway_corridor(root: Node3D, cell: CityGridData.CellData, st_c:
 			hw_k += 1
 
 # ==============================================================================
-# B3 (Plan B, Phase 3): NEIGHBOURHOOD RETAIL (محلات أحياء) for inland
+# B3 (Plan B, Phase 3): NEIGHBOURHOOD RETAIL ( ) for inland
 # Suburbs_Coastal. The B2 survey proved the inland suburbs have no
 # commercial building type at all (houses/villas/condos + gardens only;
 # hotels/apartments live on the coastal strip). B3 adds ONE new type —
@@ -3021,8 +3040,7 @@ func _populate_suburbs_coastal_quadrants(root: Node3D, cell: CityGridData.CellDa
 						house_root.set_meta("asset_key", house_key)
 						root.add_child(house_root)
 						var house_col := BoxShape3D.new()
-						house_col.size = Vector3(maxf(house_size.x, house_size.z),
-							house_size.y, maxf(house_size.x, house_size.z))
+						house_col.size = Vector3(house_size.z, house_size.y, house_size.x) if absi(int(house_rot)) % 180 == 90 else house_size # P9-WS3 real extents
 						_add_box_collider(root, Vector3(qpos.x, 0.22 + house_size.y * 0.5, qpos.z), house_col)
 						# Lot dressing shared with procedural houses below
 						# is skipped; trees/fences follow after this branch
@@ -3120,7 +3138,12 @@ func _populate_suburbs_coastal_quadrants(root: Node3D, cell: CityGridData.CellDa
 
 ## Planter + soil + soft contact shade (concrete batch, vertex tint).
 func _p234_planter(st_c: SurfaceTool, pos: Vector3, sc: float) -> void:
-	_p8_tree_colliders.append([pos, Vector3(2.6, 0.75, 2.6)]) # P8-7
+	# P9-WS3 task 6: NO planter-box collider. It was 2.6x0.75 over a
+	# 0.36 m visual (invisible wall blocking walking across plaza/
+	# sidewalk); even lowered to 0.34 the hero cannot step onto it.
+	# The low planter is visual-only like hedges/flower beds; the
+	# trunk cylinder (appended by the tree builders) still stops
+	# hero/bike at the tree itself, so no wedging into the trunk.
 	# Contact shade: two nested flat quads just above the pad/grass.
 	st_c.set_color(Color(0.74, 0.76, 0.74))
 	_add_flat_quad(st_c, pos + Vector3(0.0, 0.015, 0.0), 4.4 * sc, 4.4 * sc, 12.0)
@@ -3161,7 +3184,7 @@ func _append_broadleaf_tree(st_c: SurfaceTool, st_bark: SurfaceTool, st_leaf: Su
 		return
 	if with_planter:
 		_p234_planter(st_c, pos, sc)
-	_p8_tree_colliders.append([pos, 0.36 * sc]) # P8-7 trunk
+	_p8_tree_colliders.append([pos, 0.30 * sc]) # P9-WS3 slimmer trunk
 	_add_tapered_cylinder(st_bark, pos, 0.42 * sc, 0.20 * sc, 4.1 * sc, 7) # P7-6 sturdier trunk
 	var b_rot := fmod(absf(pos.x * 13.7 + pos.z * 7.3), 180.0)
 	for bi in range(3):
@@ -3211,7 +3234,7 @@ static func _p5_scale_jitter(gx: int, gz: int, i: int, salt: int, amt: float) ->
 func _append_tree_species(st_c: SurfaceTool, st_bark: SurfaceTool, st_leaf: SurfaceTool, pos: Vector3, sc: float, with_planter: bool, species: int) -> void:
 	if with_planter:
 		_p234_planter(st_c, pos, sc)
-	_p8_tree_colliders.append([pos, 0.34 * sc]) # P8-7 trunk
+	_p8_tree_colliders.append([pos, 0.29 * sc]) # P9-WS3 slimmer trunk
 	var rot := fmod(absf(pos.x * 13.7 + pos.z * 7.3), 180.0) + float(species) * 47.0
 	match species:
 		1: # Round canopy — dense ball, shorter trunk
@@ -3237,7 +3260,7 @@ func _append_tree_species(st_c: SurfaceTool, st_bark: SurfaceTool, st_leaf: Surf
 			_p234_card_ring(st_leaf, pos, sc, rot + 26.0, Color(0.94, 1.07, 0.90), 5, 5.2, 1.0, 5.9, 3.5, -14.0)
 
 func _append_palm_tree(st_bark: SurfaceTool, st_palm: SurfaceTool, pos: Vector3, sc: float) -> void:
-	_p8_tree_colliders.append([pos, 0.30 * sc]) # P8-7 palm trunk
+	_p8_tree_colliders.append([pos, 0.26 * sc]) # P9-WS3 slimmer palm trunk
 	var seed_hash := fmod(absf(pos.x * 0.37 + pos.z * 0.53), 1.0)
 	var varied_sc := sc * (0.85 + seed_hash * 0.35)
 	var lean_ang := seed_hash * TAU

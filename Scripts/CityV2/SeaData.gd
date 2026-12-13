@@ -110,9 +110,9 @@ static func in_umbra(pos: Vector3) -> bool:
 ## [english, arabic] zone name or [] for the city grid.
 static func zone_name(pos: Vector3) -> Array:
 	if in_umbra(pos):
-		return ["Port Umbra", "ميناء الظلال"]
+		return ["Port Umbra", ""]
 	if pos.x > 1000.0 and pos.z > -900.0 and pos.z < 500.0:
-		return ["The Sea — Port Umbra Channel", "البحر — قناة ميناء الظلال"]
+		return ["The Sea — Port Umbra Channel", ""]
 	if is_water(pos):
-		return ["The Sea", "البحر"]
+		return ["The Sea", "The Sea"]
 	return []

@@ -258,11 +258,11 @@ func select_weapon(id: int) -> void:
 	if id < 0 or id >= weapons.size():
 		return
 	if not bool(weapons[id]["unlocked"]):
-		InteriorMgrScript.show_feedback(_t("%s locked — buy it at the gun shop", "%s مقفل — اشتريه من محل الأسلحة") % weapon_display_name(id))
+		InteriorMgrScript.show_feedback(_t("%s locked — buy it at the gun shop", "%s") % weapon_display_name(id))
 		return
 	current_weapon = id
 	_reloading = false
-	InteriorMgrScript.show_feedback(_t("Equipped: %s", "السلاح: %s") % weapon_display_name(id))
+	InteriorMgrScript.show_feedback(_t("Equipped: %s", ": %s") % weapon_display_name(id))
 
 func cycle_weapon() -> void:
 	for step in range(1, weapons.size() + 1):
@@ -279,7 +279,7 @@ func try_reload() -> void:
 		return
 	_reloading = true
 	_reload_timer = float(w.get("reload_s", 1.05))
-	InteriorMgrScript.show_feedback(_t("Reloading %s...", "إعادة تعبئة %s...") % weapon_display_name(current_weapon))
+	InteriorMgrScript.show_feedback(_t("Reloading %s...", "%s...") % weapon_display_name(current_weapon))
 
 func try_dodge() -> void:
 	if _hero == null or _dodge_cd > 0.0 or is_jailed:
@@ -643,7 +643,7 @@ func buy_weapon_or_ammo(wid: int, cost: int) -> bool:
 	if wid < 0 or wid >= weapons.size() or _svc_mgr == null:
 		return false
 	if int(_svc_mgr._player_cash) < cost:
-		InteriorMgrScript.show_feedback(_t("Need %d CR", "تحتاج %d CR") % cost)
+		InteriorMgrScript.show_feedback(_t("Need %d CR", "%d CR") % cost)
 		return false
 	_svc_mgr._player_cash -= cost
 	var w := weapons[wid]
@@ -657,5 +657,5 @@ func get_weapon_hud_text() -> String:
 	if current_weapon == WeaponId.FIST:
 		return weapon_display_name(current_weapon)
 	if _reloading:
-		return "%s [%s]" % [weapon_display_name(current_weapon), _t("RELOADING", "تعبئة")]
+		return "%s [%s]" % [weapon_display_name(current_weapon), _t("RELOADING", "")]
 	return "%s %d/%d" % [weapon_display_name(current_weapon), int(w["mag"]), int(w["reserve"])]

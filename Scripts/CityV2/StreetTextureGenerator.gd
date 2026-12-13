@@ -15,7 +15,7 @@ static var _cached_hazard_mat: StandardMaterial3D = null
 const UV_SPEED_50 := Rect2(0.0, 0.0, 0.5, 0.5)        # Top-Left: Speed Limit 50
 const UV_STOP := Rect2(0.5, 0.0, 0.5, 0.5)            # Top-Right: Stop Sign
 const UV_CROSSWALK := Rect2(0.0, 0.5, 0.5, 0.5)        # Bottom-Left: Pedestrian Crossing
-const UV_STREET_NAME := Rect2(0.5, 0.5, 0.5, 0.5)      # Bottom-Right: Corniche Rd / طريق الكورنيش
+const UV_STREET_NAME := Rect2(0.5, 0.5, 0.5, 0.5)      # Bottom-Right: Corniche Rd /  
 
 static func get_sign_material() -> StandardMaterial3D:
 	if _cached_sign_mat:
@@ -266,7 +266,7 @@ static func _draw_walker_silhouette(img: Image, cx: int, cy: int, col: Color) ->
 			img.set_pixel(cx + 4 + i / 2 + t, cy + i, col)
 
 static func _draw_street_name_text(img: Image, ox: int, oy: int, col: Color) -> void:
-	# Arabic text block "طريق الكورنيش" (Stylized calligraphy bars)
+	# Arabic text block " " (Stylized calligraphy bars)
 	for y in range(oy, oy + 8):
 		for x in range(ox + 10, ox + 190):
 			img.set_pixel(x, y, col)

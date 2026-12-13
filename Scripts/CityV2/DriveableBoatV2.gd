@@ -113,7 +113,7 @@ func _build_visual_hull() -> void:
 	label.name = "BoatLabel"
 	_boat_label = label
 	label.text = Localization.t("⛵ [E] Boat — Port Umbra Ferry",
-		"⛵ [E] القارب — عبّارة ميناء الظلال")
+		"⛵ [E]")
 	label.font_size = 64
 	label.pixel_size = 0.006
 	label.modulate = Color(0.75, 0.95, 1.0)
