@@ -1024,9 +1024,9 @@ func _door_labels() -> void:
 			Vector3(1650, gy + 5.2, -151)],
 		[_t("⌂ St. Fog Chapel — walk in", ""),
 			SeaDataScript.UMBRA_CHAPEL + Vector3(0, 6.4, 19.5)],
-		[_t("★ Notice Board — missions [E]", "★ [E]"),
+		[_t("★ Notice Board — tap INTERACT for missions", "★ INTERACT"),
 			SeaDataScript.UMBRA_NOTICE + Vector3(0, 4.6, 0)],
-		[_t("🔔 Dock Bell [G] — call the boat", "🔔 [G]"),
+		[_t("🔔 Dock Bell — tap INTERACT to call the boat", "🔔 INTERACT"),
 			Vector3(1448, 5.2, -253.2)],
 	]
 	for item in labels:
@@ -1059,7 +1059,7 @@ func _make_cargo() -> Node3D:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.add_child(mi)
 	var label := Label3D.new()
-	label.text = _t("📦 Drowned Cargo [E]", "📦 [E]")
+	label.text = _t("📦 Drowned Cargo — tap INTERACT", "📦 INTERACT")
 	label.font_size = 64
 	label.pixel_size = 0.007
 	label.modulate = Color(0.65, 1.0, 0.92)
@@ -1171,8 +1171,8 @@ func _start_mission() -> void:
 		_mission_t = 300.0
 		_feedback(_t("★ Escape the Fog — ring the chapel bell… if you dare.",
 			""))
-		_set_objective(_t("★ Escape the Fog: ring the St. Fog chapel bell [E]",
-			"★ : [E]"),
+		_set_objective(_t("★ Escape the Fog: ring the St. Fog chapel bell — tap INTERACT",
+			"★ INTERACT"),
 			SeaDataScript.UMBRA_CHAPEL + Vector3(0, 0, 19.5),
 			_t("Chapel Bell", ""))
 	else:
@@ -1213,8 +1213,8 @@ func _mission_tick(delta: float) -> void:
 		"m1_go":
 			if _obj_label:
 				_obj_label.text = _t(
-					"★ Cargo of the Drowned: take the crate in Warehouse 13 [E]",
-					"★ : 13 [E]") + clock
+					"★ Cargo of the Drowned: take the crate in Warehouse 13 — tap INTERACT",
+					"★ 13 INTERACT") + clock
 		"m1_cargo", "m1_return":
 			if _cargo_node:
 				_cargo_node.global_position = hp + Vector3(0, 2.25, 0)
@@ -1236,8 +1236,8 @@ func _mission_tick(delta: float) -> void:
 		"m2_chapel":
 			if _obj_label:
 				_obj_label.text = _t(
-					"★ Escape the Fog: ring the chapel bell [E]",
-					"★ : [E]") + clock
+					"★ Escape the Fog: ring the chapel bell — tap INTERACT",
+					"★ INTERACT") + clock
 		"m2_escape":
 			if _obj_label:
 				_obj_label.text = _t(

@@ -286,13 +286,13 @@ func _build_legacy_overlay(interior: Node3D, d: Dictionary) -> void:
 	if _enterable_script == null:
 		_enterable_script = load(_ENTERABLE_SCRIPT_PATH)
 	var meta := {
-		"cafe": {"npc": "", "npc_en": "Youssef the barista", "role": "", "role_en": "Coastal Cafe", "accent": Color(0.72, 0.45, 0.20),
+		"cafe": {"npc": "", "npc_en": "Joseph the barista", "role": "", "role_en": "Coastal Cafe", "accent": Color(0.72, 0.45, 0.20),
 			"shirt": Color(0.25, 0.20, 0.16), "secret": Vector3(-6.2, 0.55, 10.6), "reward": 200},
-		"restaurant": {"npc": "", "npc_en": "Chef Mahmoud", "role": "", "role_en": "Seafood Restaurant", "accent": Color(0.16, 0.42, 0.62),
+		"restaurant": {"npc": "", "npc_en": "Chef Martin", "role": "", "role_en": "Seafood Restaurant", "accent": Color(0.16, 0.42, 0.62),
 			"shirt": Color(0.94, 0.94, 0.94), "secret": Vector3(6.2, 0.55, 10.6), "reward": 250},
-		"grocery": {"npc": "", "npc_en": "Haj Ali", "role": "", "role_en": "Fresh Market", "accent": Color(0.20, 0.62, 0.30),
+		"grocery": {"npc": "", "npc_en": "Mr. Grant", "role": "", "role_en": "Fresh Market", "accent": Color(0.20, 0.62, 0.30),
 			"shirt": Color(0.30, 0.55, 0.35), "secret": Vector3(-6.0, 0.55, 1.6), "reward": 180},
-		"boutique": {"npc": "", "npc_en": "Madame Sahar", "role": "", "role_en": "Fashion Boutique", "accent": Color(0.72, 0.30, 0.55),
+		"boutique": {"npc": "", "npc_en": "Madame Claire", "role": "", "role_en": "Fashion Boutique", "accent": Color(0.72, 0.30, 0.55),
 			"shirt": Color(0.55, 0.25, 0.45), "secret": Vector3(6.0, 0.55, 1.6), "reward": 220},
 	}
 	var m: Dictionary = meta.get(str(d["id"]), meta["cafe"])
@@ -381,23 +381,23 @@ static func enterable_defs() -> Array:
 			"floor": "wood", "floor_tint": Color(0.95, 0.90, 0.85),
 			"wall": Color(0.78, 0.72, 0.64), "accent": Color(0.72, 0.42, 0.14),
 			"sign": Color(0.16, 0.14, 0.18), "shell_wall": Color(0.80, 0.74, 0.66),
-			"npc_name": "Abu Fadi", "npc_name_en": "Abu Fadi", "npc_role": "", "npc_role_en": "Gun dealer",
+			"npc_name": "Jack Mercer", "npc_name_en": "Jack Mercer", "npc_role": "", "npc_role_en": "Gun dealer",
 			"npc_colors": [Color(0.28, 0.30, 0.22), Color(0.20, 0.20, 0.22),
 				Color(0.82, 0.58, 0.42), Color(0.10, 0.09, 0.08)],
 			"counter_prompt_en": "Buy weapons & ammo [E]", "counter_prompt": "[E]", "secret_reward": 300,
-			"lines_en": ["Abu Fadi: Welcome to the shop. Guns on the wall, ammo on the shelves.", "Abu Fadi: Press 6-9 and 0 for the rifle while standing here. Prices are up top.", "Abu Fadi: Watch out for the police outside — they do not joke around."], "lines": ["",
+			"lines_en": ["Jack Mercer: Welcome to the shop. Guns on the wall, ammo on the shelves.", "Jack Mercer: Tap WEAPON to swap guns while standing here. Prices are up top.", "Jack Mercer: Watch out for the police outside — they do not joke around."], "lines": ["",
 				"",
 				""]},
-		{"id": "garage", "kind": "garage", "name_en": "Karim's Auto Workshop", "name_ar": "",
+		{"id": "garage", "kind": "garage", "name_en": "Danny's Auto Workshop", "name_ar": "",
 			"pos": Vector3(-137.5, 0.24, -115.0), "rot_y": 90.0, "w": 15.0, "d": 11.0, "h": 4.2,
 			"floor": "concrete", "floor_tint": Color(0.82, 0.94, 1.18),
 			"wall": Color(0.72, 0.74, 0.76), "accent": Color(0.16, 0.42, 0.78),
 			"sign": Color(0.10, 0.30, 0.62), "shell_wall": Color(0.76, 0.78, 0.80),
-			"npc_name": "Master Hassan", "npc_name_en": "Hassan", "npc_role": "", "npc_role_en": "Workshop mechanic",
+			"npc_name": "Walter Brooks", "npc_name_en": "Walter Brooks", "npc_role": "", "npc_role_en": "Workshop mechanic",
 			"npc_colors": [Color(0.16, 0.36, 0.66), Color(0.22, 0.26, 0.34),
 				Color(0.80, 0.56, 0.40), Color(0.14, 0.12, 0.10)],
 			"counter_prompt_en": "Repair & refuel [E]", "counter_prompt": "[E]", "secret_reward": 250,
-			"lines_en": ["Hassan: That red car has been on the lift since yesterday. Owner vanished.", "Hassan: Flat tire? I will fix you up while you wait.", "Hassan: Old tires stacked out back — nobody ever looks there."], "lines": ["",
+			"lines_en": ["Walter: That red car has been on the lift since yesterday. Owner vanished.", "Walter: Flat tire? I will fix you up while you wait.", "Walter: Old tires stacked out back — nobody ever looks there."], "lines": ["",
 				"",
 				""]},
 		{"id": "police", "kind": "police", "name_en": "Downtown Police Station", "name_ar": "",
@@ -405,11 +405,11 @@ static func enterable_defs() -> Array:
 			"floor": "tiles", "floor_tint": Color(0.88, 0.94, 1.12),
 			"wall": Color(0.80, 0.84, 0.90), "accent": Color(0.14, 0.30, 0.72),
 			"sign": Color(0.08, 0.20, 0.55), "shell_wall": Color(0.78, 0.82, 0.88),
-			"npc_name": "Captain Samih", "npc_name_en": "Capt. Sameh", "npc_role": "", "npc_role_en": "Desk officer",
+			"npc_name": "Captain Marcus Reed", "npc_name_en": "Capt. Reed", "npc_role": "", "npc_role_en": "Desk officer",
 			"npc_colors": [Color(0.14, 0.26, 0.58), Color(0.12, 0.18, 0.38),
 				Color(0.84, 0.60, 0.44), Color(0.10, 0.09, 0.08)],
 			"counter_prompt_en": "Talk to the officer [E]", "counter_prompt": "[E]", "secret_reward": 350,
-			"lines_en": ["Capt. Sameh: Got stars on you? Pay the fine here and we are done.", "Capt. Sameh: The cells behind me are not for visiting. Stay put.", "Capt. Sameh: Reports on the board — this city never sleeps."], "lines": ["",
+			"lines_en": ["Capt. Reed: Got stars on you? Pay the fine here and we are done.", "Capt. Reed: The cells behind me are not for visiting. Stay put.", "Capt. Reed: Reports on the board — this city never sleeps."], "lines": ["",
 				"",
 				""]},
 		{"id": "hospital", "kind": "hospital", "name_en": "Downtown Hospital", "name_ar": "",
@@ -417,11 +417,11 @@ static func enterable_defs() -> Array:
 			"floor": "marble", "floor_tint": Color(1.02, 1.06, 1.08),
 			"wall": Color(0.90, 0.94, 0.94), "accent": Color(0.16, 0.62, 0.55),
 			"sign": Color(0.10, 0.55, 0.42), "shell_wall": Color(0.90, 0.92, 0.92),
-			"npc_name": "", "npc_name_en": "Nurse Nada", "npc_role": "", "npc_role_en": "Hospital reception",
+			"npc_name": "", "npc_name_en": "Nurse Emma", "npc_role": "", "npc_role_en": "Hospital reception",
 			"npc_colors": [Color(0.92, 0.95, 0.96), Color(0.30, 0.62, 0.68),
 				Color(0.88, 0.66, 0.50), Color(0.25, 0.16, 0.12)],
 			"counter_prompt_en": "Full treatment [E]", "counter_prompt": "[E]", "secret_reward": 250,
-			"lines_en": ["Nurse Nada: Get well soon! Treatment is 50, emergencies are free.", "Nurse Nada: Beds on the left, curtains for privacy.", "Nurse Nada: Try not to come here every day, deal?"], "lines": ["",
+			"lines_en": ["Nurse Emma: Get well soon! Treatment is 50, emergencies are free.", "Nurse Emma: Beds on the left, curtains for privacy.", "Nurse Emma: Try not to come here every day, deal?"], "lines": ["",
 				"",
 				""]},
 		{"id": "house", "kind": "house", "name_en": "Suburb Apartment", "name_ar": "",
@@ -429,11 +429,11 @@ static func enterable_defs() -> Array:
 			"floor": "wood", "floor_tint": Color(1.02, 0.96, 0.90),
 			"wall": Color(0.88, 0.80, 0.70), "accent": Color(0.62, 0.34, 0.24),
 			"sign": Color(0.45, 0.26, 0.18), "shell_wall": Color(0.84, 0.74, 0.62),
-			"npc_name": "Um Sami", "npc_name_en": "Um Sami", "npc_role": "", "npc_role_en": "Landlady",
+			"npc_name": "Mrs. Russo", "npc_name_en": "Mrs. Russo", "npc_role": "", "npc_role_en": "Landlady",
 			"npc_colors": [Color(0.55, 0.30, 0.42), Color(0.35, 0.25, 0.30),
 				Color(0.86, 0.64, 0.48), Color(0.75, 0.73, 0.70)],
 			"counter_prompt_en": "Rest & home food [E]", "counter_prompt": "[E]", "secret_reward": 200,
-			"lines_en": ["Um Sami: Welcome, son. Sit and rest a while.", "Um Sami: The TV is on the news all day long.", "Um Sami: Sami left something behind the TV — look if you like."], "lines": ["",
+			"lines_en": ["Mrs. Russo: Welcome. Sit and rest a while.", "Mrs. Russo: The TV is on the news all day long.", "Mrs. Russo: Tony left something behind the TV — look if you like."], "lines": ["",
 				"",
 				""]},
 		{"id": "hotel", "kind": "hotel", "name_en": "Grand Corniche Hotel", "name_ar": "",
@@ -441,11 +441,11 @@ static func enterable_defs() -> Array:
 			"floor": "marble", "floor_tint": Color(1.10, 1.00, 0.86),
 			"wall": Color(0.88, 0.82, 0.72), "accent": Color(0.72, 0.55, 0.26),
 			"sign": Color(0.24, 0.18, 0.14), "shell_wall": Color(0.86, 0.80, 0.70),
-			"npc_name": "Mr. Rami", "npc_name_en": "Rami", "npc_role": "", "npc_role_en": "Receptionist",
+			"npc_name": "Mr. Parker", "npc_name_en": "Mr. Parker", "npc_role": "", "npc_role_en": "Receptionist",
 			"npc_colors": [Color(0.18, 0.18, 0.24), Color(0.14, 0.14, 0.18),
 				Color(0.84, 0.60, 0.44), Color(0.12, 0.10, 0.09)],
 			"counter_prompt_en": "Book a room & rest [E]", "counter_prompt": "[E]", "secret_reward": 400,
-			"lines_en": ["Rami: Welcome to the Corniche Hotel. Rooms are 100 a night.", "Rami: Elevators at both ends, the lobby is at your service.", "Rami: A guest forgot a bag by the plant near the door..."], "lines": ["",
+			"lines_en": ["Mr. Parker: Welcome to the Corniche Hotel. Rooms are 100 a night.", "Mr. Parker: Elevators at both ends, the lobby is at your service.", "Mr. Parker: A guest forgot a bag by the plant near the door..."], "lines": ["",
 				"",
 				""]},
 		# --- Program 8 B1: four more enterable homes on the suburb
@@ -455,11 +455,11 @@ static func enterable_defs() -> Array:
 			"floor": "wood", "floor_tint": Color(1.04, 0.98, 0.90),
 			"wall": Color(0.90, 0.84, 0.72), "accent": Color(0.20, 0.52, 0.42),
 			"sign": Color(0.12, 0.38, 0.32), "shell_wall": Color(0.88, 0.82, 0.70),
-			"npc_name": "", "npc_name_en": "Haj Salem", "npc_role": "", "npc_role_en": "Villa owner",
+			"npc_name": "", "npc_name_en": "Mr. Sterling", "npc_role": "", "npc_role_en": "Villa owner",
 			"npc_colors": [Color(0.92, 0.90, 0.84), Color(0.40, 0.36, 0.30),
 				Color(0.82, 0.58, 0.42), Color(0.72, 0.70, 0.68)],
 			"counter_prompt_en": "Tea & rest [E]", "counter_prompt": "[E]", "secret_reward": 220,
-			"lines_en": ["Haj Salem: Welcome to Palm Villa. The garden is my pride.", "Haj Salem: My grandson hid something behind the sofa again...", "Haj Salem: Suburb life is quiet — until the gangs drive through."], "lines": ["",
+			"lines_en": ["Mr. Sterling: Welcome to Palm Villa. The garden is my pride.", "Mr. Sterling: My grandson hid something behind the sofa again...", "Mr. Sterling: Suburb life is quiet — until the gangs drive through."], "lines": ["",
 				"",
 				""]},
 		{"id": "villa_sea", "kind": "house", "name_en": "Sea Breeze House", "name_ar": "",
@@ -467,11 +467,11 @@ static func enterable_defs() -> Array:
 			"floor": "tiles", "floor_tint": Color(0.92, 1.0, 1.04),
 			"wall": Color(0.86, 0.90, 0.90), "accent": Color(0.18, 0.48, 0.68),
 			"sign": Color(0.10, 0.34, 0.55), "shell_wall": Color(0.84, 0.88, 0.88),
-			"npc_name": "", "npc_name_en": "Mona", "npc_role": "", "npc_role_en": "Painter",
+			"npc_name": "", "npc_name_en": "Laura", "npc_role": "", "npc_role_en": "Painter",
 			"npc_colors": [Color(0.30, 0.55, 0.70), Color(0.25, 0.28, 0.40),
 				Color(0.88, 0.66, 0.50), Color(0.20, 0.14, 0.10)],
 			"counter_prompt_en": "Rest & juice [E]", "counter_prompt": "[E]", "secret_reward": 240,
-			"lines_en": ["Mona: I paint the corniche from that window every morning.", "Mona: Careful with the canvases — one hides a little surprise.", "Mona: The sea breeze here beats any air conditioner."], "lines": ["",
+			"lines_en": ["Laura: I paint the corniche from that window every morning.", "Laura: Careful with the canvases — one hides a little surprise.", "Laura: The sea breeze here beats any air conditioner."], "lines": ["",
 				"",
 				""]},
 		{"id": "house_garden", "kind": "house", "name_en": "Garden House", "name_ar": "",
@@ -479,11 +479,11 @@ static func enterable_defs() -> Array:
 			"floor": "wood", "floor_tint": Color(0.98, 0.94, 0.86),
 			"wall": Color(0.88, 0.82, 0.68), "accent": Color(0.55, 0.38, 0.20),
 			"sign": Color(0.40, 0.26, 0.14), "shell_wall": Color(0.86, 0.78, 0.64),
-			"npc_name": "", "npc_name_en": "Uncle Hassan", "npc_role": "", "npc_role_en": "Retired gardener",
+			"npc_name": "", "npc_name_en": "Uncle George", "npc_role": "", "npc_role_en": "Retired gardener",
 			"npc_colors": [Color(0.42, 0.52, 0.34), Color(0.36, 0.32, 0.26),
 				Color(0.80, 0.56, 0.40), Color(0.68, 0.66, 0.64)],
 			"counter_prompt_en": "Rest & dates [E]", "counter_prompt": "[E]", "secret_reward": 200,
-			"lines_en": ["Uncle Hassan: Forty years I kept the city gardens green.", "Uncle Hassan: Something glints under the plant pots, if you look.", "Uncle Hassan: Sit, son. The shade here is free."], "lines": ["",
+			"lines_en": ["Uncle George: Forty years I kept the city gardens green.", "Uncle George: Something glints under the plant pots, if you look.", "Uncle George: Sit a while. The shade here is free."], "lines": ["",
 				"",
 				""]},
 		{"id": "apartment_sun", "kind": "house", "name_en": "Sunrise Apartments", "name_ar": "",
@@ -491,11 +491,11 @@ static func enterable_defs() -> Array:
 			"floor": "marble", "floor_tint": Color(1.04, 1.0, 0.94),
 			"wall": Color(0.90, 0.86, 0.78), "accent": Color(0.78, 0.48, 0.20),
 			"sign": Color(0.52, 0.30, 0.12), "shell_wall": Color(0.88, 0.82, 0.72),
-			"npc_name": "", "npc_name_en": "Karim", "npc_role": "", "npc_role_en": "Building porter",
+			"npc_name": "", "npc_name_en": "Peter", "npc_role": "", "npc_role_en": "Building porter",
 			"npc_colors": [Color(0.30, 0.34, 0.48), Color(0.22, 0.24, 0.32),
 				Color(0.84, 0.60, 0.44), Color(0.14, 0.12, 0.10)],
 			"counter_prompt_en": "Rest in the lobby [E]", "counter_prompt": "[E]", "secret_reward": 260,
-			"lines_en": ["Karim: Sunrise Apartments — best balconies in the suburbs.", "Karim: A tenant left a package behind the lobby plant...", "Karim: Mind the stairs, the elevator is moody."], "lines": ["",
+			"lines_en": ["Peter: Sunrise Apartments — best balconies in the suburbs.", "Peter: A tenant left a package behind the lobby plant...", "Peter: Mind the stairs, the elevator is moody."], "lines": ["",
 				"",
 				""]},
 	]
@@ -657,7 +657,7 @@ func use_counter(e: Node3D) -> void:
 		and bool(story.call("counter_service_free", id))
 	match id:
 		"gunshop":
-			_display_feedback(Localization.t("Gun Shop: [6] Bat • [7] Pistol • [8] SMG • [9] Shotgun • [0] Rifle — or talk to Abu Fadi [E]", "Gun Shop: [6] Bat • [7] Pistol • [8] SMG • [9] Shotgun • [0] Rifle — or talk to Abu Fadi [E]"))
+			_display_feedback(Localization.t("Gun Shop: [6] Bat • [7] Pistol • [8] SMG • [9] Shotgun • [0] Rifle — or tap INTERACT to talk to Jack Mercer", "Gun Shop: [6] Bat • [7] Pistol • [8] SMG • [9] Shotgun • [0] Rifle — or tap INTERACT to talk to Jack Mercer"))
 			_line_idx[id] = int(_line_idx.get(id, 0)) # keep cursor; line on next press cycle
 			if int(_line_idx.get(id + "_hint", 0)) > 0:
 				_display_feedback(_next_line(e))
@@ -665,7 +665,7 @@ func use_counter(e: Node3D) -> void:
 		"garage":
 			var svc := get_node_or_null("../CityServicesAndMissions")
 			if svc and svc.has_method("perform_service"):
-				svc.call("perform_service", true, Localization.t("Karim's Workshop", "Karim's Workshop"))
+				svc.call("perform_service", true, Localization.t("Danny's Workshop", "Danny's Workshop"))
 			else:
 				_display_feedback(_next_line(e))
 		"police":

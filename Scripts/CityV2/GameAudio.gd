@@ -209,11 +209,13 @@ func finish_startup_now() -> void:
 	_ready_done = true
 	if AMBIENCE_ENABLED and not _muted:
 		_ambience_player.play()
-	if not _muted:
-		# Default ON: talking station replaces the wind-like bed.
-		radio.set_station(0, false)
-	print("[GameAudio] ready recorded boot_ms=%.1f muted=%s cached=%d" % [
-		synth_ms, str(_muted), _cache.size()])
+	# P12 WS4: NO auto-start. Music stations are removed and the
+	# optional City Sounds station stays OFF unless the player
+	# explicitly enabled it (persisted choice restored by
+	# RadioSystem itself). Boot/spawn/driving = SFX only.
+	print("[GameAudio] ready recorded boot_ms=%.1f muted=%s cached=%d music=OFF sounds_station=%d" % [
+		synth_ms, str(_muted), _cache.size(),
+		int(radio.get_debug_state().get("station", -1))])
 
 func _build_players() -> void:
 	_ambience_player = AudioStreamPlayer.new()
@@ -766,7 +768,7 @@ func play_passby(pos = null) -> void:
 	_count("passby")
 	_play_one("car_passby", PASSBY_DB, pos, _rng.randf_range(0.95, 1.05))
 
-## Cycle radio station (off -> talk -> music -> calm -> off).
+## Cycle City Sounds (off -> city ambience SFX -> off). No music.
 func cycle_radio() -> void:
 	if radio:
 		radio.cycle_station()
@@ -791,6 +793,7 @@ func get_debug_state() -> Dictionary:
 		"missing_streams": _missing.keys(),
 		"ambience_playing": _ambience_player.playing if _ambience_player else false,
 		"ambience_enabled": AMBIENCE_ENABLED,
+		"music_enabled": false,
 		"radio": radio.get_debug_state() if radio else {},
 		"ambience_db": _ambience_player.volume_db if _ambience_player else 0.0,
 		"footsteps_played": footsteps_played,
