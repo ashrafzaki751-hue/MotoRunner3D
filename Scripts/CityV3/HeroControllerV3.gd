@@ -150,6 +150,40 @@ var camera_sensitivity: float = 1.0
 var action_pose: String = ""
 var action_pose_timer: float = 0.0
 
+# Program 8 B3 swimming: surface swim driven from here (input/camera/
+# pose stay coherent); SeaLifeModule decides enter/exit by water zone,
+# stamina, ladders and the buoy boundary. No drowning: exhausted only
+# removes the sprint stroke.
+var swim_mode: bool = false
+var swim_exhausted: bool = false
+var swim_stroke_phase: float = 0.0 # 0..1, splash sync for SeaLife
+var _swim_t: float = 0.0
+const SWIM_SURFACE_Y := -0.58 # hero origin (feet) while swimming
+const SWIM_SPEED := 3.3
+const SWIM_SPRINT_SPEED := 5.4
+
+func set_swim_mode(on: bool) -> void:
+	if swim_mode == on:
+		return
+	swim_mode = on
+	jump_phase = JumpPhase.NONE
+	_was_in_air = false
+	_peak_fall_speed = 0.0
+	if on:
+		floor_snap_length = 0.0
+		velocity.y = minf(velocity.y, 0.0)
+		_swim_t = 0.0
+	else:
+		floor_snap_length = 0.32
+		velocity.y = 0.0
+		if model_root:
+			model_root.rotation.x = 0.0
+			model_root.rotation.z = 0.0
+			model_root.position = Vector3.ZERO
+		if _skeleton:
+			_skeleton.reset_bone_poses()
+		_play_anim("Idle", true)
+
 # Telemetry
 var walk_distance: float = 0.0
 var jump_count: int = 0
@@ -384,8 +418,87 @@ func _sync_camera_angles() -> void:
 	if spring_arm:
 		spring_arm.rotation.x = _cam_pitch
 
+## P8-B3 surface swimming: camera-relative stroke movement, buoyant
+## spring to the surface, body pitched horizontal with a freestyle
+## roll; the Jog clip at low rate reads as arm strokes + leg kick
+## once horizontal (arm windmill overlay in _process).
+func _swim_physics(delta: float) -> void:
+	_swim_t += delta
+	var input_vec := Vector2.ZERO
+	var sprinting := false
+	if control_enabled:
+		if use_auto_input:
+			input_vec = auto_move_input
+			sprinting = auto_sprint
+		else:
+			if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
+				input_vec.y -= 1.0
+			if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
+				input_vec.y += 1.0
+			if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
+				input_vec.x -= 1.0
+			if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+				input_vec.x += 1.0
+			sprinting = Input.is_key_pressed(KEY_SHIFT) or touch_sprint
+			if input_vec.length_squared() < 0.01 and touch_move_input.length_squared() > 0.01:
+				input_vec = touch_move_input
+			var joy_x := Input.get_joy_axis(0, JOY_AXIS_LEFT_X)
+			var joy_y := Input.get_joy_axis(0, JOY_AXIS_LEFT_Y)
+			if absf(joy_x) > 0.18 or absf(joy_y) > 0.18:
+				input_vec = Vector2(joy_x, joy_y)
+	if camera_pivot:
+		camera_pivot.rotation.y = _cam_yaw
+	var move_dir := Vector3.ZERO
+	if input_vec.length_squared() > 0.01:
+		var cam_basis := Basis(Vector3.UP, _cam_yaw)
+		move_dir = (cam_basis * Vector3(input_vec.x, 0.0, input_vec.y)).normalized()
+	var target_spd := 0.0
+	if move_dir.length_squared() > 0.01:
+		target_spd = SWIM_SPRINT_SPEED if (sprinting and not swim_exhausted) else SWIM_SPEED
+	var hv := Vector2(velocity.x, velocity.z)
+	hv = hv.move_toward(Vector2(move_dir.x, move_dir.z) * target_spd, 8.5 * delta)
+	velocity.x = hv.x
+	velocity.z = hv.y
+	# Buoyancy: spring the feet-origin to just under the surface.
+	var bob := sin(_swim_t * 2.1) * 0.045
+	var target_y := SWIM_SURFACE_Y + bob
+	velocity.y = clampf((target_y - global_position.y) * 5.5, -3.2, 3.2)
+	var prev_pos := global_position
+	move_and_slide()
+	walk_distance += Vector2(global_position.x - prev_pos.x,
+		global_position.z - prev_pos.z).length()
+	var hspd := hv.length()
+	swim_stroke_phase = fmod(swim_stroke_phase + delta * (0.55 + hspd * 0.16), 1.0)
+	if model_root:
+		if move_dir.length_squared() > 0.01:
+			var target_yaw := atan2(-move_dir.x, -move_dir.z)
+			model_root.rotation.y = lerp_angle(model_root.rotation.y,
+				target_yaw, clampf(5.5 * delta, 0.0, 1.0))
+			_last_move_dir = move_dir
+		_last_set_yaw = model_root.rotation.y
+		var stroke := sin(swim_stroke_phase * TAU)
+		var k := clampf(6.0 * delta, 0.0, 1.0)
+		model_root.rotation.x = lerpf(model_root.rotation.x,
+			-1.32 + stroke * 0.05 * clampf(hspd / 3.0, 0.0, 1.0), k)
+		model_root.rotation.z = lerpf(model_root.rotation.z,
+			stroke * 0.16 * clampf(hspd / 3.5, 0.0, 1.0), k)
+		model_root.position = model_root.position.lerp(
+			Vector3(0.0, 0.10, 0.62), k)
+	if _anim_player:
+		if hspd > 0.35:
+			_anim_player.speed_scale = clampf(0.45 + hspd * 0.14, 0.5, 1.25)
+			_play_anim("Jog", true)
+		else:
+			_anim_player.speed_scale = 0.55
+			_play_anim("WalkFast", true) # gentle tread-water kick
+	if camera:
+		camera.fov = lerpf(camera.fov, _base_fov + 2.0, clampf(5.0 * delta, 0.0, 1.0))
+
 func _physics_process(delta: float) -> void:
 	if is_seated:
+		return
+	if swim_mode:
+		_swim_physics(delta)
 		return
 
 	var on_floor := is_on_floor()
@@ -765,7 +878,7 @@ func _update_hero_camera(delta: float) -> void:
 		visible = true
 	_cam_pitch = clampf(_cam_pitch, CAM_PITCH_MIN, CAM_PITCH_MAX)
 	_cam_yaw = wrapf(_cam_yaw, -PI, PI)
-	var aiming := control_enabled and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+	var aiming := control_enabled and not swim_mode and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
 	_cam_aim_blend = move_toward(_cam_aim_blend, 1.0 if aiming else 0.0, delta * 7.0)
 	var hspd := Vector2(velocity.x, velocity.z).length()
 	var want_dist := lerpf(CAM_DIST, CAM_DIST_SPRINT, smoothstep(jog_speed, run_speed, hspd))
@@ -773,7 +886,9 @@ func _update_hero_camera(delta: float) -> void:
 	var want_shoulder := lerpf(CAM_SHOULDER, CAM_SHOULDER_AIM, _cam_aim_blend)
 	_cam_shoulder_smooth = lerpf(_cam_shoulder_smooth, want_shoulder, clampf(8.0 * delta, 0.0, 1.0))
 	var basis_cam := Basis(Vector3.UP, _cam_yaw) * Basis(Vector3.RIGHT, _cam_pitch)
-	var pivot_world := global_position + Vector3(0.0, CAM_PIVOT_H, 0.0)
+	# P8-B3: swim camera rides low over the water, pivot at the head.
+	var pivot_world := global_position + Vector3(0.0,
+		0.42 if swim_mode else CAM_PIVOT_H, 0.0)
 	var desired := pivot_world + basis_cam * Vector3(_cam_shoulder_smooth, 0.0, want_dist)
 	# Collision pull-in (static layer only; vehicles never collapse it).
 	var allowed := want_dist
@@ -799,7 +914,7 @@ func _update_hero_camera(delta: float) -> void:
 	_cam_dist_smooth = lerpf(_cam_dist_smooth, allowed, clampf(rate * delta, 0.0, 1.0))
 	_cam_dist_smooth = clampf(_cam_dist_smooth, CAM_MIN_DIST, CAM_DIST_SPRINT)
 	var cam_pos := pivot_world + basis_cam * Vector3(_cam_shoulder_smooth, 0.0, _cam_dist_smooth)
-	cam_pos.y = maxf(cam_pos.y, global_position.y + CAM_MIN_H)
+	cam_pos.y = maxf(cam_pos.y, global_position.y + (0.34 if swim_mode else CAM_MIN_H))
 	# Preserve melee camera shake: MeleeSystem writes a small random
 	# cam.position offset while shaking (and ZERO otherwise — the
 	# original bug). A near-origin position here is that shake offset.
@@ -814,6 +929,23 @@ func _update_hero_camera(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	if is_seated or jump_phase != JumpPhase.NONE or _skeleton == null:
+		return
+	if swim_mode:
+		# P8-B3 freestyle overlay: alternating arm windmill + head up,
+		# added to the slowed Jog clip once per physics frame.
+		var pf2 := Engine.get_physics_frames()
+		if pf2 == _overlay_phys_frame:
+			return
+		_overlay_phys_frame = pf2
+		var hspd2 := Vector2(velocity.x, velocity.z).length()
+		var amp := clampf(hspd2 / 3.2, 0.25, 1.15)
+		var ph := swim_stroke_phase * TAU
+		_add_bone_offset("LeftArm", Vector3(sin(ph) * 1.55 * amp, 0.0, 0.35))
+		_add_bone_offset("RightArm", Vector3(sin(ph + PI) * 1.55 * amp, 0.0, -0.35))
+		_add_bone_offset("LeftForeArm", Vector3(0.55 + cos(ph) * 0.4, 0.0, 0.0))
+		_add_bone_offset("RightForeArm", Vector3(0.55 + cos(ph + PI) * 0.4, 0.0, 0.0))
+		_add_bone_offset("Head", Vector3(-0.62, sin(ph) * 0.30 * amp, 0.0))
+		_add_bone_offset("Spine", Vector3(0.10, sin(ph) * 0.14 * amp, 0.0))
 		return
 	if not is_on_floor():
 		return
@@ -868,6 +1000,8 @@ func _add_bone_offset(bone_name: String, euler_rad: Vector3) -> void:
 	_skeleton.set_bone_pose_rotation(idx, q)
 
 func reset_on_foot_after_exit(facing_yaw: float) -> void:
+	if swim_mode:
+		set_swim_mode(false)
 	rotation = Vector3.ZERO
 	velocity = Vector3.ZERO
 	touch_move_input = Vector2.ZERO
@@ -900,6 +1034,8 @@ func reset_on_foot_after_exit(facing_yaw: float) -> void:
 	_play_anim("Idle")
 
 func set_seated_mode(seated: bool, seat_anchor: Node3D = null) -> void:
+	if seated and swim_mode:
+		set_swim_mode(false)
 	is_seated = seated
 	jump_phase = JumpPhase.NONE
 	_was_in_air = false

@@ -454,7 +454,7 @@ func is_hero_near_scooter() -> bool:
 	return hero != null and scooter != null and is_instance_valid(scooter) and hero.global_position.distance_to(scooter.global_position) <= 2.8
 
 func is_hero_near_boat() -> bool:
-	return hero != null and boat != null and is_instance_valid(boat) and hero.global_position.distance_to(boat.global_position) <= 6.5
+	return hero != null and boat != null and is_instance_valid(boat) and hero.global_position.distance_to(boat.global_position) <= 9.5
 
 func try_mount_scooter() -> bool:
 	if state != HeroState.ON_FOOT or not is_hero_near_scooter():
@@ -811,7 +811,8 @@ func get_nearest_interact_prompt() -> String:
 	if is_hero_near_scooter():
 		return "[E] Mount Scooter"
 	if is_hero_near_boat():
-		return "[E] Board Boat"
+		return Localization.t("[E] Board Boat — sail to Port Umbra",
+			"[E] اركب القارب — أبحر إلى ميناء الظلال")
 	if traffic_mgr == null:
 		traffic_mgr = get_node_or_null(traffic_path)
 	if traffic_mgr and traffic_mgr.has_method("get_nearest_interactable_vehicle"):
