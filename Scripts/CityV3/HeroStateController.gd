@@ -41,6 +41,15 @@ var _hijack_car: TrafficVehicleV4 = null
 var _hijack_timer: float = 0.0
 var _hijack_ejected: bool = false
 var _car_cam_yaw: float = 0.0
+# P10-2A car camera feel: touch-drag look-around while driving (was
+# rigidly locked behind the car -- no way to check mirrors/traffic on
+# a phone) with auto-centre: the offset eases back behind the car
+# once released, faster at speed. Buttons still win their touches
+# (drag only starts on the right 55% and unhandled input).
+var _car_cam_orbit: float = 0.0 # yaw offset from behind-car
+var _car_cam_lift: float = 0.0 # extra height offset
+var _car_cam_touch_idx: int = -1
+var _car_cam_hold_t: float = 0.0
 var car_interior_cam: bool = false
 var _exit_car_ref: TrafficVehicleV4 = null
 var _exit_timer: float = 0.0
@@ -173,6 +182,31 @@ func _ensure_scooter_anchor() -> Marker3D:
 		scooter_seat.position = SCOOTER_SEAT_LOCAL
 		parent.add_child(scooter_seat)
 	return scooter_seat
+
+func _unhandled_input(event: InputEvent) -> void:
+	if state != HeroState.ON_CAR or car_interior_cam:
+		_car_cam_touch_idx = -1
+		return
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			var vp_w := get_viewport().get_visible_rect().size.x
+			if _car_cam_touch_idx == -1 and event.position.x >= vp_w * 0.45:
+				_car_cam_touch_idx = event.index
+		elif event.index == _car_cam_touch_idx:
+			_car_cam_touch_idx = -1
+	elif event is InputEventScreenDrag and event.index == _car_cam_touch_idx:
+		_car_cam_orbit = clampf(_car_cam_orbit - event.relative.x * 0.005,
+			-2.6, 2.6)
+		_car_cam_lift = clampf(_car_cam_lift + event.relative.y * 0.012,
+			-0.7, 2.2)
+		_car_cam_hold_t = 1.6 # auto-centre waits after release
+	elif event is InputEventMouseMotion and \
+			Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+		_car_cam_orbit = clampf(_car_cam_orbit - event.relative.x * 0.004,
+			-2.6, 2.6)
+		_car_cam_lift = clampf(_car_cam_lift + event.relative.y * 0.010,
+			-0.7, 2.2)
+		_car_cam_hold_t = 1.6
 
 func _physics_process(delta: float) -> void:
 	if state == HeroState.MOUNTING:
@@ -346,8 +380,19 @@ func _update_car_camera(delta: float) -> void:
 		var back_dir := active_car.global_transform.basis.z
 		back_dir.y = 0.0
 		back_dir = back_dir.normalized() if back_dir.length_squared() > 0.001 else Vector3.BACK
+		# P10-2A auto-centre: orbit/lift ease home after the drag ends,
+		# quicker the faster the car travels (eyes forward at speed).
+		_car_cam_hold_t = maxf(_car_cam_hold_t - delta, 0.0)
+		if _car_cam_hold_t <= 0.0 and _car_cam_touch_idx == -1:
+			var spd := absf(float(active_car.get("current_speed"))) \
+				if "current_speed" in active_car else 0.0
+			var home := clampf((0.55 + spd * 0.045) * delta, 0.0, 1.0)
+			_car_cam_orbit = lerpf(_car_cam_orbit, 0.0, home)
+			_car_cam_lift = lerpf(_car_cam_lift, 0.0, home)
+		if absf(_car_cam_orbit) > 0.001:
+			back_dir = Basis(Vector3.UP, _car_cam_orbit) * back_dir
 		var pivot_world := active_car.global_position + Vector3(0.0, 1.35, 0.0)
-		var desired := active_car.global_position + back_dir * active_car.cam_distance + Vector3(0.0, 2.35, 0.0)
+		var desired := active_car.global_position + back_dir * active_car.cam_distance + Vector3(0.0, 2.35 + _car_cam_lift, 0.0)
 		var space := active_car.get_world_3d().direct_space_state if active_car.get_world_3d() else null
 		if space != null:
 			var q := PhysicsRayQueryParameters3D.create(pivot_world, desired, 1)

@@ -137,6 +137,22 @@ const CAM_MIN_H := 0.55 # camera floor above hero feet
 var _cam_dist_smooth: float = CAM_DIST
 var _cam_shoulder_smooth: float = CAM_SHOULDER
 var _cam_aim_blend: float = 0.0
+# P10 Phase 2A camera feel: rendered yaw/pitch/pivot are spring-
+# smoothed toward their targets (touch drag no longer snaps 1:1,
+# sprinting gets a touch of lag), the camera auto-centres behind
+# travel at jog/sprint when the player is not actively looking
+# around, and landings dip the pivot. Movement/aim keep using the
+# target _cam_yaw, so control directions never lag.
+var _cam_yaw_smooth: float = 0.0
+var _cam_pitch_smooth: float = -0.20
+var _cam_pivot_smooth: Vector3 = Vector3.ZERO
+var _cam_pivot_init: bool = false
+var _cam_manual_t: float = 0.0 # seconds since last drag look
+var _land_dip: float = 0.0
+var step_assists: int = 0
+var soft_slides: int = 0
+var _step_cd: float = 0.0
+var _soft_slide_vel: Vector2 = Vector2.ZERO
 
 # Optional scripted/touch/combat inputs
 var use_auto_input: bool = false
@@ -403,10 +419,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.index == _hero_cam_touch_idx:
 			_hero_cam_touch_idx = -1
 	elif event is InputEventScreenDrag and event.index == _hero_cam_touch_idx:
+		_cam_manual_t = 2.5
 		_cam_yaw -= event.relative.x * 0.005 * camera_sensitivity
 		_cam_pitch = clampf(_cam_pitch - event.relative.y * 0.004 * camera_sensitivity, CAM_PITCH_MIN, CAM_PITCH_MAX)
 		_sync_camera_angles()
 	elif event is InputEventMouseMotion and (Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)):
+		_cam_manual_t = 2.5
 		_cam_yaw -= event.relative.x * 0.004 * camera_sensitivity
 		_cam_pitch = clampf(_cam_pitch - event.relative.y * 0.0035 * camera_sensitivity, CAM_PITCH_MIN, CAM_PITCH_MAX)
 		_sync_camera_angles()
@@ -522,6 +540,7 @@ func _physics_process(delta: float) -> void:
 			_was_in_air = false
 			jump_phase = JumpPhase.LANDING
 			_land_strength = clampf(_peak_fall_speed / 6.5, 0.35, 1.0)
+			_land_dip = 0.11 * _land_strength # P10-2A camera landing dip
 			_jump_timer = LANDING_TIME * (0.65 + 0.55 * _land_strength)
 			landing_count += 1
 
@@ -618,7 +637,18 @@ func _physics_process(delta: float) -> void:
 		target_hv = target_hv.normalized() * minf(hv.length(), run_speed + 1.6)
 	var accel := AIR_ACCEL
 	if on_floor and jump_phase != JumpPhase.AIRBORNE:
-		accel = GROUND_DECEL if target_hv.length() < hv.length() else GROUND_ACCEL
+		# P10-2A accel/decel curves (was one flat rate = robotic):
+		# launch eager then ease into top speed; stopping bites hard
+		# at speed then settles, instead of a linear slide to zero.
+		var spd_ratio := clampf(hv.length() / maxf(run_speed, 0.01), 0.0, 1.0)
+		if target_hv.length() < hv.length():
+			accel = GROUND_DECEL * lerpf(0.72, 1.30, spd_ratio)
+		else:
+			accel = GROUND_ACCEL * lerpf(1.18, 0.52, spd_ratio)
+	# P10-2A soft-body slide velocity (around NPCs/vehicles, below).
+	if _soft_slide_vel.length_squared() > 0.001:
+		hv += _soft_slide_vel
+		_soft_slide_vel = _soft_slide_vel.move_toward(Vector2.ZERO, 14.0 * delta)
 	hv = hv.move_toward(target_hv, accel * delta)
 	velocity.x = hv.x
 	velocity.z = hv.y
@@ -638,9 +668,51 @@ func _physics_process(delta: float) -> void:
 		_last_move_dir = move_dir
 
 	var prev_pos := global_position
+	var intended := hv.length() * delta
 	move_and_slide()
 	var moved := Vector2(global_position.x - prev_pos.x, global_position.z - prev_pos.z).length()
 	walk_distance += moved
+	# P10-2A step assist + soft-body slide: a <=0.34 m lip (kerb
+	# notch, threshold, planter edge) no longer wedges the hero --
+	# if he is grounded, pushing, and barely moved, try lift-step-
+	# settle with collision tests at each stage (cars/walls still
+	# block: the forward test fails against them). If the blocker
+	# is a character body (NPC/vehicle), slide around it instead of
+	# sticking face-first (WS3 giver-NPC wedge).
+	_step_cd = maxf(_step_cd - delta, 0.0)
+	if on_floor and jump_phase == JumpPhase.NONE and _step_cd <= 0.0 \
+			and intended > 0.02 and moved < intended * 0.45 \
+			and hv.length() > 1.2 and move_dir.length_squared() > 0.01:
+		var stepped := false
+		var lift := Vector3(0.0, 0.34, 0.0)
+		var fwd_step := move_dir * 0.42
+		if not test_move(global_transform, lift) \
+				and not test_move(global_transform.translated(lift), fwd_step) \
+				and test_move(global_transform.translated(lift + fwd_step),
+					Vector3(0.0, -0.42, 0.0)):
+			global_position += lift + fwd_step
+			velocity.y = -1.2 # settle onto the step, snap does the rest
+			step_assists += 1
+			stepped = true
+			_step_cd = 0.25
+		if not stepped:
+			for i in get_slide_collision_count():
+				var col := get_slide_collision(i)
+				var body := col.get_collider()
+				if body is CharacterBody3D or (body is Node \
+						and (body as Node).has_meta("faction_npc")):
+					var to_body: Vector3 = (body as Node3D).global_position \
+						- global_position
+					to_body.y = 0.0
+					var side := signf(move_dir.cross(to_body).y)
+					if side == 0.0:
+						side = 1.0
+					var perp := Vector3(-move_dir.z, 0.0, move_dir.x) * side
+					_soft_slide_vel = Vector2(perp.x, perp.z) * \
+						clampf(hv.length() * 0.55, 0.8, 2.4)
+					soft_slides += 1
+					_step_cd = 0.18
+					break
 
 	# Speed feel: FOV widens (+~3 deg jog, +7 sprint) and the camera
 	# eases back slightly at sprint — in this huge-scale city a fixed
@@ -881,14 +953,56 @@ func _update_hero_camera(delta: float) -> void:
 	var aiming := control_enabled and not swim_mode and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
 	_cam_aim_blend = move_toward(_cam_aim_blend, 1.0 if aiming else 0.0, delta * 7.0)
 	var hspd := Vector2(velocity.x, velocity.z).length()
+	# P10-2A auto-centre: at jog/sprint with no recent drag look, the
+	# camera eases behind the direction of travel (GTA-style) so the
+	# player is not steering blind after a look-around. Slow enough
+	# to never fight input; aiming/manual look always wins.
+	_cam_manual_t = maxf(_cam_manual_t - delta, 0.0)
+	if control_enabled and not aiming and not swim_mode \
+			and _cam_manual_t <= 0.0 and hspd > 4.5:
+		var travel_yaw := atan2(-velocity.x, -velocity.z)
+		var diff := angle_difference(_cam_yaw, travel_yaw)
+		if absf(diff) > 0.04:
+			_cam_yaw = wrapf(_cam_yaw + clampf(diff,
+				-0.55 * delta, 0.55 * delta), -PI, PI)
+	# P10-2A spring smoothing of the RENDERED angles (target stays
+	# exact for movement/aim). Snap on teleports/big scripted turns.
+	if absf(angle_difference(_cam_yaw_smooth, _cam_yaw)) > 1.2:
+		_cam_yaw_smooth = _cam_yaw
+	else:
+		_cam_yaw_smooth = lerp_angle(_cam_yaw_smooth, _cam_yaw,
+			clampf(15.0 * delta, 0.0, 1.0))
+	_cam_pitch_smooth = lerpf(_cam_pitch_smooth, _cam_pitch,
+		clampf(15.0 * delta, 0.0, 1.0))
+	_land_dip = lerpf(_land_dip, 0.0, clampf(9.0 * delta, 0.0, 1.0))
 	var want_dist := lerpf(CAM_DIST, CAM_DIST_SPRINT, smoothstep(jog_speed, run_speed, hspd))
 	want_dist = lerpf(want_dist, CAM_DIST_AIM, _cam_aim_blend)
 	var want_shoulder := lerpf(CAM_SHOULDER, CAM_SHOULDER_AIM, _cam_aim_blend)
 	_cam_shoulder_smooth = lerpf(_cam_shoulder_smooth, want_shoulder, clampf(8.0 * delta, 0.0, 1.0))
-	var basis_cam := Basis(Vector3.UP, _cam_yaw) * Basis(Vector3.RIGHT, _cam_pitch)
+	var basis_cam := Basis(Vector3.UP, _cam_yaw_smooth) * Basis(Vector3.RIGHT, _cam_pitch_smooth)
 	# P8-B3: swim camera rides low over the water, pivot at the head.
-	var pivot_world := global_position + Vector3(0.0,
+	# P10-2A: pivot spring-lags a touch at speed + landing dip +
+	# stride-synced bob (phase from the locomotion clip, so the bob
+	# lands with the feet -- footstep-sync feel without new audio).
+	var pivot_target := global_position + Vector3(0.0,
 		0.42 if swim_mode else CAM_PIVOT_H, 0.0)
+	if not _cam_pivot_init or _cam_pivot_smooth.distance_to(pivot_target) > 5.0:
+		_cam_pivot_smooth = pivot_target
+		_cam_pivot_init = true
+	else:
+		var prate := clampf((13.0 + hspd * 1.1) * delta, 0.0, 1.0)
+		_cam_pivot_smooth.x = lerpf(_cam_pivot_smooth.x, pivot_target.x, prate)
+		_cam_pivot_smooth.z = lerpf(_cam_pivot_smooth.z, pivot_target.z, prate)
+		_cam_pivot_smooth.y = lerpf(_cam_pivot_smooth.y, pivot_target.y,
+			clampf(24.0 * delta, 0.0, 1.0))
+	var pivot_world := _cam_pivot_smooth
+	pivot_world.y -= _land_dip
+	if not swim_mode and is_on_floor() and hspd > 1.0 and _anim_player \
+			and _anim_player.current_animation_length > 0.0:
+		var phase := _anim_player.current_animation_position \
+			/ _anim_player.current_animation_length
+		pivot_world.y += sin(phase * TAU * 2.0) * 0.012 * \
+			clampf(hspd / jog_speed, 0.0, 1.0)
 	var desired := pivot_world + basis_cam * Vector3(_cam_shoulder_smooth, 0.0, want_dist)
 	# Collision pull-in (static layer only; vehicles never collapse it).
 	var allowed := want_dist
@@ -1025,6 +1139,10 @@ func reset_on_foot_after_exit(facing_yaw: float) -> void:
 	if _cam_pitch < CAM_PITCH_MIN or _cam_pitch > CAM_PITCH_MAX:
 		_cam_pitch = -0.20
 	_cam_aim_blend = 0.0
+	_cam_yaw_smooth = _cam_yaw
+	_cam_pitch_smooth = _cam_pitch
+	_cam_pivot_init = false
+	_land_dip = 0.0
 	_cam_dist_smooth = 3.2 # ease out to full framing, no snap
 	_sync_camera_angles()
 	if model_root:
