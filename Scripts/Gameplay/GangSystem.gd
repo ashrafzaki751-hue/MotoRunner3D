@@ -9,6 +9,17 @@ extends Node3D
 ## the player walks in visibly armed. Hostile gang members fight as a
 ## group (crime ATTACK state) and shoot at range with poor accuracy;
 ## leaving the territory + time cools them down.
+##
+## Program 11 WS2 — turf retake attacks: a gang periodically tries to
+## take back turf the player captured. Warning first (toast + phone
+## message + news ticker + flashing map/minimap turf + red beacon +
+## touch DEFEND/GPS pill), then attackers spawn on the turf and hunt
+## the player; drop them all before the timer ends or the turf (and
+## its income/respect) is lost and the gang colours return. One
+## attack at a time; state persists in the gangs cfg and is exposed
+## through territory_states() (under_attack / attack_time_left /
+## attack_phase + flashing colour, so map + minimap warn with no
+## edits on their side).
 
 const FACTION_EASTSIDE := 1
 const FACTION_HARBOR := 2
@@ -27,6 +38,15 @@ const MAX_SHOOTERS := 2
 const EconomyScript := preload("res://Scripts/Gameplay/EconomySystem.gd")
 const GANG_CFG := "user://motorunner_gangs.cfg"
 signal turf_captured(faction: int, turf_name: String)
+# P11-WS2 retake attacks.
+signal turf_attack_started(faction: int, turf_name: String)
+signal turf_defended(faction: int, turf_name: String)
+signal turf_lost(faction: int, turf_name: String)
+const ATTACK_FIRST_DELAY := 240.0 # grace after a capture / session start
+const ATTACK_WARN_SECONDS := 150.0 # travel time before attackers move in
+const ATTACK_FIGHT_SECONDS := 120.0 # drop them all or lose the turf
+const ATTACKER_COUNT := 4
+const DEFEND_REWARD := 400
 
 var _d: Node3D = null # director
 var _rng := RandomNumberGenerator.new()
@@ -45,6 +65,15 @@ var _ko_seen: Dictionary = {} # npc id -> true (KO counted for XP)
 var _kos: int = 0
 var _capture_baseline: Dictionary = {} # faction -> _kos when hostility began
 var _capture_needed: Dictionary = {} # faction -> KOs needed to take turf
+# P11-WS2 retake attack state (one at a time):
+# {faction, phase: "warned"|"fighting", time_left, attackers: Array}
+var _attack: Dictionary = {}
+var _attack_cd: float = ATTACK_FIRST_DELAY # seconds to next attack
+var _attack_save_t: float = 0.0
+var _resume_toast_t: float = -1.0
+var _attack_pill: PanelContainer = null
+var _attack_pill_lbl: Label = null
+var _attack_beacon: MeshInstance3D = null
 
 # P8-1 localization helper (English primary, Arabic toggle).
 var _loc_script: GDScript = null
@@ -66,11 +95,27 @@ func setup(director: Node3D) -> void:
 	cfg.load(GANG_CFG)
 	for f in cfg.get_value("gangs", "owned_turfs", []):
 		_owned[int(f)] = true
+	_attack_cd = float(cfg.get_value("gangs", "attack_cd",
+		ATTACK_FIRST_DELAY))
 	_spawn_financial_gang()
 	for t in TERRITORIES:
 		_build_territory_marker(t)
 		if is_turf_owned(int(t["faction"])):
 			_paint_owned_marker(int(t["faction"]))
+	# P11-WS2: attack warning pill + beacon; resume a saved attack
+	# (fair restart: warning phase, at least 60 s to respond).
+	_build_attack_ui()
+	_build_attack_beacon()
+	var saved_faction := int(cfg.get_value("gangs", "attack_faction", 0))
+	var saved_left := float(cfg.get_value("gangs", "attack_time_left", 0.0))
+	if saved_faction != 0 and saved_left > 0.0 \
+			and is_turf_owned(saved_faction):
+		_attack = {"faction": saved_faction, "phase": "warned",
+			"time_left": maxf(saved_left, 60.0), "attackers": []}
+		_resume_toast_t = 3.0
+		_paint_attack_marker(saved_faction, true)
+		_d.call("_log", "turf attack resumed faction=%d left=%.0f" % [
+			saved_faction, float(_attack["time_left"])])
 	# P10-2B: economy/jobs/levels module (no director/scene edit).
 	economy = EconomyScript.new()
 	economy.name = "EconomySystem"
@@ -89,17 +134,58 @@ func ko_count() -> int:
 	return _kos
 
 ## Map/HUD state for every turf (integration: colour owned gold/green).
+## P11-WS2: a turf under retake attack flashes red/orange here, so the
+## full map and minimap (which draw centre/colour/radius from this)
+## warn the player with no edits on their side; the extra keys carry
+## the exact state for any HUD that wants it.
 func territory_states() -> Array:
 	var out: Array = []
 	for t in TERRITORIES:
 		var f := int(t["faction"])
+		var under := not _attack.is_empty() \
+			and int(_attack.get("faction", 0)) == f
+		var col: Color = Color(0.45, 1.0, 0.55) if is_turf_owned(f) \
+			else t["color"]
+		if under:
+			var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.010)
+			col = Color(1.0, 0.16, 0.12).lerp(Color(1.0, 0.62, 0.10),
+				pulse)
 		out.append({"faction": f, "name": str(t["name_en"]),
 			"centre": t["centre"], "radius": float(t["radius"]),
 			"owner": "player" if is_turf_owned(f) else "gang",
-			"color": Color(0.45, 1.0, 0.55) if is_turf_owned(f)
-				else t["color"],
-			"alive": alive_members(f), "hostile": is_hostile(f)})
+			"color": col,
+			"alive": alive_members(f), "hostile": is_hostile(f),
+			"under_attack": under,
+			"attack_phase": str(_attack.get("phase", "")) if under else "",
+			"attack_time_left": float(_attack.get("time_left", 0.0))
+				if under else 0.0})
 	return out
+
+## P11-WS2: one writer for the gangs cfg (owned turfs + attack state
+## + next-attack countdown), so every path persists consistently.
+func _save_cfg() -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(GANG_CFG)
+	cfg.set_value("gangs", "owned_turfs", _owned.keys())
+	cfg.set_value("gangs", "attack_cd", _attack_cd)
+	if _attack.is_empty():
+		cfg.set_value("gangs", "attack_faction", 0)
+		cfg.set_value("gangs", "attack_time_left", 0.0)
+	else:
+		cfg.set_value("gangs", "attack_faction",
+			int(_attack.get("faction", 0)))
+		cfg.set_value("gangs", "attack_time_left",
+			float(_attack.get("time_left", 0.0)))
+	cfg.save(GANG_CFG)
+
+func _territory(faction: int) -> Dictionary:
+	for t in TERRITORIES:
+		if int(t["faction"]) == faction:
+			return t
+	return {}
+
+func turf_name(faction: int) -> String:
+	return str(_territory(faction).get("name_en", "Turf"))
 
 func _paint_owned_marker(faction: int) -> void:
 	var mk = _markers.get(faction)
@@ -132,10 +218,10 @@ func capture_turf(faction: int) -> bool:
 			tname = str(t["name_en"])
 	_owned[faction] = true
 	_hostile_until[faction] = 0
-	var cfg := ConfigFile.new()
-	cfg.load(GANG_CFG)
-	cfg.set_value("gangs", "owned_turfs", _owned.keys())
-	cfg.save(GANG_CFG)
+	# P11-WS2: fresh turf gets a grace period before any retake.
+	if _attack.is_empty():
+		_attack_cd = maxf(_attack_cd, ATTACK_FIRST_DELAY)
+	_save_cfg()
 	_paint_owned_marker(faction)
 	turf_captured.emit(faction, tname)
 	_d.call("feedback",
@@ -170,6 +256,380 @@ func _check_takeover(player_pos: Vector3) -> void:
 	if is_hostile(faction) and (alive_members(faction) == 0
 			or (needed > 0 and kos_now >= needed)):
 		capture_turf(faction)
+
+# ------------------------------------------------- P11-WS2 retake attacks
+## Public state for HUD/harness: {} when quiet, else the live attack.
+func attack_state() -> Dictionary:
+	if _attack.is_empty():
+		return {"active": false, "next_in": _attack_cd}
+	var f := int(_attack.get("faction", 0))
+	return {"active": true, "faction": f, "name": turf_name(f),
+		"phase": str(_attack.get("phase", "")),
+		"time_left": float(_attack.get("time_left", 0.0)),
+		"attackers_left": _attackers_left(),
+		"attackers_total": (_attack.get("attackers", []) as Array).size(),
+		"centre": _territory(f).get("centre", Vector3.ZERO)}
+
+## Programmatic trigger (same precedent as LivingWorld.force_event;
+## no UI binds to it). faction -1 = a random owned turf.
+func force_turf_attack(faction: int = -1) -> bool:
+	if not _attack.is_empty() or _owned.is_empty():
+		return false
+	var f := faction
+	if f == -1 or not is_turf_owned(f):
+		var keys := _owned.keys()
+		f = int(keys[_rng.randi_range(0, keys.size() - 1)])
+	return _start_attack(f)
+
+func _fmt_time(seconds: float) -> String:
+	var s := maxi(int(ceil(seconds)), 0)
+	return "%d:%02d" % [s / 60, s % 60]
+
+func _phone_message(from_name: String, text: String) -> void:
+	var living := get_tree().get_first_node_in_group("living_world")
+	if living != null and living.has_method("_message"):
+		living.call("_message", from_name, text)
+
+func _publish_news(headline: String) -> void:
+	var living := get_tree().get_first_node_in_group("living_world")
+	if living != null and living.has_method("publish_news"):
+		living.call("publish_news", headline)
+
+func _start_attack(faction: int) -> bool:
+	if not _attack.is_empty() or not is_turf_owned(faction):
+		return false
+	_attack = {"faction": faction, "phase": "warned",
+		"time_left": ATTACK_WARN_SECONDS, "attackers": [],
+		"warned60": false, "warned30": false}
+	var tname := turf_name(faction)
+	_paint_attack_marker(faction, true)
+	turf_attack_started.emit(faction, tname)
+	_d.call("feedback",
+		"⚠ TURF UNDER ATTACK! The gang is coming for %s — defend it!" % tname)
+	_phone_message("Turf Watch",
+		"⚠ %s under attack — defend it!" % tname)
+	_publish_news("Gang war: %s under attack — will its new owner defend it?" % tname)
+	_d.call("snd_stinger", "mission_fail")
+	_d.call("_log", "turf attack started faction=%d" % faction)
+	_save_cfg()
+	# Already standing on the turf: the fight starts right away.
+	var centre: Vector3 = _territory(faction)["centre"]
+	var pp: Vector3 = _d.call("player_pos")
+	if Vector2(pp.x - centre.x, pp.z - centre.z).length() \
+			<= float(_territory(faction)["radius"]) + 6.0:
+		_begin_attack_fight()
+	return true
+
+func _begin_attack_fight() -> void:
+	if _attack.is_empty() or str(_attack.get("phase", "")) == "fighting":
+		return
+	var faction := int(_attack["faction"])
+	_attack["phase"] = "fighting"
+	_attack["time_left"] = ATTACK_FIGHT_SECONDS
+	_spawn_attackers(faction)
+	_d.call("feedback",
+		"⚔ They are here! Drop all %d attackers to keep %s!" % [
+			ATTACKER_COUNT, turf_name(faction)])
+	_d.call("_log", "turf attack fight faction=%d attackers=%d" % [
+		faction, (_attack["attackers"] as Array).size()])
+	_save_cfg()
+
+func _spawn_attackers(faction: int) -> void:
+	var crime: Node = _d.get("crime")
+	var centre: Vector3 = _territory(faction)["centre"]
+	var radius := float(_territory(faction)["radius"])
+	var list: Array = []
+	for i in range(ATTACKER_COUNT):
+		var ang := TAU * float(i) / float(ATTACKER_COUNT) \
+			+ _rng.randf_range(-0.3, 0.3)
+		var pos := centre + Vector3(cos(ang) * (radius - 5.0), 0.25,
+			sin(ang) * (radius - 5.0))
+		var npc = crime.call("_spawn_faction_npc", faction, 2, pos)
+		npc.set("home_pos", centre)
+		npc.set("patrol_target", centre)
+		npc.set("speed", 4.0)
+		var label := Label3D.new()
+		label.text = "⚠ ATTACKER"
+		label.position = Vector3(0, 2.32, 0)
+		label.font_size = 52
+		label.pixel_size = 0.0058
+		label.modulate = Color(1.0, 0.35, 0.30)
+		label.outline_size = 10
+		label.outline_modulate = Color(0, 0, 0, 0.85)
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.visibility_range_end = 90.0
+		(npc as Node3D).add_child(label)
+		list.append(npc)
+	_attack["attackers"] = list
+
+func _attackers_left() -> int:
+	if _attack.is_empty():
+		return 0
+	var n := 0
+	for npc in _attack.get("attackers", []):
+		if is_instance_valid(npc) and int(npc.get("ai_state")) != 3:
+			n += 1
+	return n
+
+func _free_attackers() -> void:
+	if _attack.is_empty():
+		return
+	var crime: Node = _d.get("crime")
+	for npc in _attack.get("attackers", []):
+		if is_instance_valid(npc):
+			if crime != null:
+				(crime.get("_npcs") as Array).erase(npc)
+			(npc as Node3D).queue_free()
+	_attack["attackers"] = []
+
+func _end_attack(next_cd: float) -> void:
+	_free_attackers()
+	_attack = {}
+	_attack_cd = next_cd
+	if _attack_pill != null:
+		_attack_pill.visible = false
+	if _attack_beacon != null:
+		_attack_beacon.visible = false
+	_save_cfg()
+
+func _defend_turf() -> void:
+	var faction := int(_attack.get("faction", 0))
+	var tname := turf_name(faction)
+	_paint_owned_marker(faction) # label back to ★ YOUR TURF
+	_d.call("add_cash", DEFEND_REWARD, "Turf defended: " + tname)
+	if economy:
+		economy.call("add_xp", 100, "turf_defense")
+	_d.call("feedback",
+		"★ TURF DEFENDED! %s stays yours (+%d CR)" % [tname, DEFEND_REWARD])
+	_d.call("snd_stinger", "mission_complete")
+	_phone_message("Turf Watch",
+		"★ You held %s. Well defended!" % tname)
+	_publish_news("Turf held: the owner of %s drove the gang off" % tname)
+	turf_defended.emit(faction, tname)
+	_d.call("_log", "turf defended faction=%d" % faction)
+	_end_attack(_rng.randf_range(360.0, 540.0))
+
+## The gang takes the turf back: ownership/income/respect end, gang
+## colours and hostility return, and it can be captured again.
+func lose_turf(faction: int) -> bool:
+	if not is_turf_owned(faction):
+		return false
+	var tname := turf_name(faction)
+	_owned.erase(faction)
+	_hostile_until.erase(faction)
+	_rebuild_marker(faction)
+	_d.call("feedback",
+		"✖ TURF LOST! The gang retook %s — no more income from it." % tname)
+	_d.call("snd_stinger", "mission_fail")
+	_phone_message("Turf Watch",
+		"✖ %s has fallen to the gang." % tname)
+	_publish_news("Gang retakes %s — its former owner was nowhere to be seen" % tname)
+	turf_lost.emit(faction, tname)
+	_d.call("_log", "turf lost faction=%d owned=%s" % [
+		faction, str(_owned.keys())])
+	_end_attack(_rng.randf_range(300.0, 480.0))
+	return true
+
+func _paint_attack_marker(faction: int, on: bool) -> void:
+	var mk = _markers.get(faction)
+	if mk == null:
+		return
+	var lbl = mk.get_node_or_null("TerritoryLabel")
+	if lbl == null:
+		return
+	if on:
+		lbl.text = "⚠ UNDER ATTACK!"
+		lbl.modulate = Color(1.0, 0.30, 0.25)
+	elif is_turf_owned(faction):
+		lbl.text = "★ YOUR TURF"
+		lbl.modulate = Color(0.45, 1.0, 0.55)
+
+## Restore gang colours after a loss (the owned paint duplicated
+## materials per mesh, so rebuilding the marker is the clean undo).
+func _rebuild_marker(faction: int) -> void:
+	var mk = _markers.get(faction)
+	if mk != null and is_instance_valid(mk):
+		(mk as Node3D).queue_free()
+	_markers.erase(faction)
+	_build_territory_marker(_territory(faction))
+
+func _attack_fighting_faction() -> int:
+	if not _attack.is_empty() \
+			and str(_attack.get("phase", "")) == "fighting":
+		return int(_attack.get("faction", 0))
+	return 0
+
+## 4 Hz attack tick (called from _process): scheduling, timers,
+## defend/lose resolution, pill + beacon refresh, periodic save.
+func _update_attack(tick: float, player_pos: Vector3) -> void:
+	# Frozen behind the menu (backdrop world): no ambush, no timer burn.
+	var flow := get_tree().get_first_node_in_group("game_flow_ui")
+	if flow != null and not bool(flow.get("game_started")):
+		if _attack_pill != null:
+			_attack_pill.visible = false
+		return
+	if _resume_toast_t > 0.0:
+		_resume_toast_t -= tick
+		if _resume_toast_t <= 0.0 and not _attack.is_empty():
+			_d.call("feedback", "⚠ Your turf is still under attack: %s (%s left)!" % [
+				turf_name(int(_attack["faction"])),
+				_fmt_time(float(_attack["time_left"]))])
+	_attack_save_t += tick
+	if _attack_save_t >= 10.0:
+		_attack_save_t = 0.0
+		if not _owned.is_empty() or not _attack.is_empty():
+			_save_cfg()
+	if _attack.is_empty():
+		if _owned.is_empty():
+			return
+		_attack_cd -= tick
+		if _attack_cd <= 0.0:
+			# Never ambush a cutscene or a jailed player.
+			var story := get_tree().get_first_node_in_group("story_system")
+			var crime: Node = _d.get("crime")
+			if (story != null and story.has_method("story_debug")
+					and bool(story.call("story_debug").get("cutscene", false))) \
+					or (crime != null and bool(crime.get("is_jailed"))):
+				_attack_cd = 40.0
+				return
+			var keys := _owned.keys()
+			_start_attack(int(keys[_rng.randi_range(0, keys.size() - 1)]))
+		return
+	var faction := int(_attack["faction"])
+	if not is_turf_owned(faction):
+		_end_attack(_rng.randf_range(300.0, 480.0)) # safety net
+		return
+	_attack["time_left"] = float(_attack["time_left"]) - tick
+	var centre: Vector3 = _territory(faction)["centre"]
+	var dist := Vector2(player_pos.x - centre.x,
+		player_pos.z - centre.z).length()
+	var phase := str(_attack["phase"])
+	if phase == "warned":
+		if float(_attack["time_left"]) <= 60.0 \
+				and not bool(_attack.get("warned60", false)):
+			_attack["warned60"] = true
+			_d.call("feedback", "⚠ 1 minute left to defend %s!" \
+				% turf_name(faction))
+		if float(_attack["time_left"]) <= 30.0 \
+				and not bool(_attack.get("warned30", false)):
+			_attack["warned30"] = true
+			_d.call("feedback", "⚠ 30 seconds! %s is about to fall!" \
+				% turf_name(faction))
+		if dist <= float(_territory(faction)["radius"]) + 6.0 \
+				or float(_attack["time_left"]) <= 0.0:
+			_begin_attack_fight()
+	elif phase == "fighting":
+		# Dropped attackers stay down for the fight (no 10 s revive).
+		for npc in _attack.get("attackers", []):
+			if is_instance_valid(npc) and int(npc.get("ai_state")) == 3 \
+					and float(npc.get("state_timer")) < 900.0:
+				npc.set("state_timer", 999.0)
+		if _attackers_left() == 0 \
+				and not (_attack.get("attackers", []) as Array).is_empty():
+			_defend_turf()
+			return
+		if float(_attack["time_left"]) <= 0.0:
+			lose_turf(faction)
+			return
+	_refresh_attack_pill(player_pos)
+
+func _build_attack_beacon() -> void:
+	_attack_beacon = MeshInstance3D.new()
+	_attack_beacon.name = "TurfAttackBeacon"
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.8
+	cyl.bottom_radius = 2.2
+	cyl.height = 46.0
+	cyl.radial_segments = 18
+	var mat := StandardMaterial3D.new()
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(1.0, 0.22, 0.16, 0.25)
+	mat.emission_enabled = true
+	mat.emission = Color(1.0, 0.22, 0.16)
+	mat.emission_energy_multiplier = 2.2
+	cyl.material = mat
+	_attack_beacon.mesh = cyl
+	_attack_beacon.cast_shadow = \
+		GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_attack_beacon.visible = false
+	add_child(_attack_beacon)
+
+## Touch warning pill: what, where, how long, how far + one big
+## DEFEND button that drops a GPS route on the existing map system.
+func _build_attack_ui() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "TurfAttackLayer"
+	layer.layer = 35
+	add_child(layer)
+	_attack_pill = PanelContainer.new()
+	_attack_pill.name = "TurfAttackPill"
+	_attack_pill.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_attack_pill.position = Vector2(-330, 150)
+	_attack_pill.custom_minimum_size = Vector2(660, 0)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.16, 0.03, 0.03, 0.94)
+	sb.border_color = Color(1.0, 0.30, 0.25)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(12)
+	sb.set_content_margin_all(12)
+	_attack_pill.add_theme_stylebox_override("panel", sb)
+	_attack_pill.visible = false
+	layer.add_child(_attack_pill)
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 8)
+	_attack_pill.add_child(vbox)
+	_attack_pill_lbl = Label.new()
+	_attack_pill_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_attack_pill_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_attack_pill_lbl.add_theme_font_size_override("font_size", 21)
+	_attack_pill_lbl.add_theme_color_override("font_color",
+		Color(1.0, 0.92, 0.88))
+	vbox.add_child(_attack_pill_lbl)
+	var btn := Button.new()
+	btn.name = "TurfDefendGpsBtn"
+	btn.text = "🧭 DEFEND — SET GPS"
+	btn.custom_minimum_size = Vector2(0, 56)
+	btn.add_theme_font_size_override("font_size", 22)
+	btn.pressed.connect(_on_defend_gps)
+	vbox.add_child(btn)
+
+func _on_defend_gps() -> void:
+	if _attack.is_empty():
+		return
+	var faction := int(_attack["faction"])
+	var map_sys := get_tree().get_first_node_in_group("map_system")
+	if map_sys != null and map_sys.has_method("set_gps"):
+		map_sys.call("set_gps", _territory(faction)["centre"],
+			"DEFEND: " + turf_name(faction))
+	else:
+		_d.call("feedback", "Head to %s — follow the red beacon!" \
+			% turf_name(faction))
+
+func _refresh_attack_pill(player_pos: Vector3) -> void:
+	if _attack_pill == null:
+		return
+	if _attack.is_empty():
+		_attack_pill.visible = false
+		if _attack_beacon != null:
+			_attack_beacon.visible = false
+		return
+	var faction := int(_attack["faction"])
+	var centre: Vector3 = _territory(faction)["centre"]
+	var dist := int(Vector2(player_pos.x - centre.x,
+		player_pos.z - centre.z).length())
+	var left := _fmt_time(float(_attack["time_left"]))
+	if str(_attack["phase"]) == "warned":
+		_attack_pill_lbl.text = "⚠ TURF UNDER ATTACK — %s\nGet there and drop the attackers!  %s left · %d m" % [
+			turf_name(faction), left, dist]
+	else:
+		_attack_pill_lbl.text = "⚔ DEFEND YOUR TURF — %s\nAttackers left: %d  ·  %s left · %d m" % [
+			turf_name(faction), _attackers_left(), left, dist]
+	_attack_pill.visible = true
+	if _attack_beacon != null:
+		_attack_beacon.visible = true
+		_attack_beacon.global_position = centre + Vector3(0, 23, 0)
+		_attack_beacon.rotate_y(0.06)
 
 func _spawn_financial_gang() -> void:
 	var crime: Node = _d.get("crime")
@@ -317,12 +777,20 @@ func _build_territory_dressing(node: Node3D, t: Dictionary, color: Color) -> voi
 ## P8-B1: language toggled — relabel territory signs.
 func refresh() -> void:
 	for terr in TERRITORIES:
-		var mk = _markers.get(int(terr["faction"]))
+		var faction := int(terr["faction"])
+		var mk = _markers.get(faction)
 		if mk != null:
 			var lbl = mk.get_node_or_null("TerritoryLabel")
 			if lbl:
-				lbl.text = _t("⚠ " + str(terr.get("name_en", terr["name_ar"])),
-					"⚠ " + str(terr["name_ar"]))
+				# P11-WS2: never paint over YOUR TURF / UNDER ATTACK.
+				if not _attack.is_empty() \
+						and int(_attack.get("faction", 0)) == faction:
+					lbl.text = "⚠ UNDER ATTACK!"
+				elif is_turf_owned(faction):
+					lbl.text = "★ YOUR TURF"
+				else:
+					lbl.text = _t("⚠ " + str(terr.get("name_en", terr["name_ar"])),
+						"⚠ " + str(terr["name_ar"]))
 
 func territory_at(pos: Vector3) -> Dictionary:
 	for t in TERRITORIES:
@@ -451,6 +919,7 @@ func _process(delta: float) -> void:
 			if mk != null:
 				mk.visible = player_pos.distance_to(terr0["centre"]) < 280.0 # P8-B1 seen from afar
 		_check_takeover(player_pos) # P10-2B
+		_update_attack(0.25, player_pos) # P11-WS2 retake attacks
 		var t := territory_at(player_pos)
 		for terr in TERRITORIES:
 			var faction := int(terr["faction"])
@@ -493,7 +962,9 @@ func _update_shooters(delta: float, player_pos: Vector3) -> void:
 	var shooters := 0
 	for terr in TERRITORIES:
 		var faction := int(terr["faction"])
-		if not is_hostile(faction):
+		# P11-WS2: retake attackers shoot too (owned turf is never
+		# "hostile", so the fight phase needs its own gate).
+		if not is_hostile(faction) and faction != _attack_fighting_faction():
 			continue
 		for npc in members(faction):
 			if shooters >= MAX_SHOOTERS:

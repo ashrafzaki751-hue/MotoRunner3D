@@ -100,6 +100,14 @@ func setup(hero: Node3D, hero_state: Node, director: Node,
 	_build_markers()
 	_build_hud()
 	add_to_group("pro_ideas")
+	# P11 WS3: slow-mo director replay + photo share (new module,
+	# self-contained; spawned here so no scene/root edit is needed).
+	if is_inside_tree() \
+			and get_tree().get_first_node_in_group("director_replay") == null:
+		var replay = load("res://Scripts/Gameplay/DirectorReplay.gd").new()
+		replay.name = "DirectorReplay"
+		add_child(replay)
+		replay.setup(hero, hero_state, director, hud)
 
 func _save() -> void:
 	_cfg.save(SAVE_PATH)

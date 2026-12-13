@@ -31,6 +31,20 @@ extends Node3D
 ## (chapter/objective/lore/unlocks/secrets snapshot), merged into the
 ## unified SaveSystem file via collect_save()/apply_save().
 ## Group "story_system" for InteriorManager/SaveSystem hooks.
+##
+## Program 11 WS2 — multiple endings: gang vs police vs independent
+## choices are tracked through the story (three touch choice cards:
+## the chip copy, the ledger photos, hotel backup — plus +1 Gang per
+## turf captured mid-story). At the finale Barai makes his offer and
+## the final pick weighs +3, but the ending is decided by the whole
+## path (argmax alignment; the finale pick wins ties; if history
+## overrules the pick, the scene says why). Three endings:
+## kingpin (gang) / shield (police hero) / legend (independent),
+## each with its own epilogue, rewards and ending screen (touch
+## CONTINUE); seen endings persist across story resets (x/3).
+## Testing: debug_jump_to_finale(choices) is a programmatic API only
+## (same precedent as debug_grant_weapon / force_event) — no UI or
+## key binds to it, so normal play never sees a cheat.
 
 const InteriorMgrScript := preload("res://Scripts/CityV2/InteriorManager.gd")
 const SAVE_PATH := "user://motorunner_story.json"
@@ -253,8 +267,63 @@ func chapter_title(ch: int) -> String:
 func objective_title(id: String) -> String:
 	return _t(str(OBJ_TITLES_EN.get(id, id)), str(OBJ_TITLES.get(id, id)))
 
+# P11-WS2 endings. Track -> ending id; finale pick adds +3.
+const ENDING_BY_TRACK := {"gang": "kingpin", "police": "shield",
+	"independent": "legend"}
+const ENDINGS := {
+	"kingpin": {"title": "THE NEW KINGPIN", "track": "Gang",
+		"tagline": "Barai kept his word. So did you.",
+		"body": "The harbor answers to you now, and the Violet crew guards your doors. Um Sami's street pays no protection money — that was your first order. The city calls you Al-Moallem Ziad... and somewhere, Captain Samih is building a new file with your name on it.",
+		"reward": "+8,000 CR · free hotel · Violet turf is yours · wanted cleared"},
+	"shield": {"title": "SHIELD OF THE CITY", "track": "Police",
+		"tagline": "The ledger closed the case. You closed the story.",
+		"body": "Barai is behind bars, his man inside the precinct is exposed, and Captain Samih calls you the bravest man in town. The hotel, the workshop and the precinct are your home now. The neighborhood sleeps safe — because Ziad stood between it and the dark.",
+		"reward": "+5,000 CR · free hotel · half-price fines · full armor"},
+	"legend": {"title": "THE INDEPENDENT LEGEND", "track": "Independent",
+		"tagline": "No boss. No badge. Just Ziad.",
+		"body": "You refused Barai's money and Samih's badge alike. The ledger photos stay in your pocket — insurance against every power in the city. Gangs nod when you pass, police look the other way, and the Corniche tells your story to anyone who listens.",
+		"reward": "+6,500 CR · free hotel · full armor · +300 XP"},
+}
+# Touch choice cards. options: [track, label, desc, points, cash,
+# phone_from, phone_text]. Order is always gang / police / independent.
+const CHOICE_POINTS := {
+	"chip": {"title": "THE CHIP — WHO GETS A COPY?",
+		"subtitle": "Master Hassan cracked Barai's ledger chip. A copy is worth a fortune to the right people.",
+		"options": [
+			["gang", "Sell a copy to the Violet gang", "Barai's rivals pay well for his secrets.", 2, 800, "Unknown Number", "Pleasure doing business. The Violet crew remembers its friends."],
+			["police", "Send a copy to Captain Samih", "Proof, in the right hands, early.", 2, 0, "Captain Samih", "You just made my case, Ziad. I owe you one."],
+			["independent", "Keep it for yourself", "Insurance nobody knows about.", 2, 0, "Karim", "Whatever you're holding, don't tell me. Just stay safe."],
+		]},
+	"ledger": {"title": "THE LEDGER PHOTOS",
+		"subtitle": "You photographed every page of the harbor ledger before handing it in. What happens to the photos?",
+		"options": [
+			["gang", "Sell the photos to the Harbor gang", "They want Barai gone — for a price.", 2, 1200, "Unknown Number", "Barai's days are numbered. Your name is safe with us."],
+			["police", "Give Samih the photos too", "Everything on the table. Clean hands.", 2, 0, "Captain Samih", "Clean hands, Ziad. That's why this city can trust you."],
+			["independent", "Keep them as insurance", "If anyone comes for you, these come out.", 2, 0, "Karim", "Insurance, huh? Smart. Just don't get caught holding it."],
+		]},
+	"backup": {"title": "THE HOTEL — HOW DO YOU GO IN?",
+		"subtitle": "Barai is waiting at the Corniche Hotel. Um Sami is safe. How do you walk in?",
+		"options": [
+			["gang", "Call in a gang favor", "The Violet crew watches the hotel doors.", 2, 0, "Unknown Number", "Our boys are on the doors. Nobody touches you tonight."],
+			["police", "Call Captain Samih for backup", "Uniforms outside, just in case.", 2, 0, "Captain Samih", "My men will be outside the hotel. Walk tall, Ziad."],
+			["independent", "Go in alone", "No debts. No witnesses. Just you.", 2, 0, "Karim", "Alone?! You're crazy. ...Come back alive, hero."],
+		]},
+	"finale": {"title": "BARAI'S OFFER",
+		"subtitle": "Barai is offering you half the city. This choice weighs heaviest — but your whole path decides the ending.",
+		"options": [
+			["gang", "Take Barai's deal", "\"Run the harbor with me, Ziad. Half of everything.\"", 3, 0, "", ""],
+			["police", "Refuse — Samih gets him", "\"It's over, Barai. The ledger, the chip, all of it.\"", 3, 0, "", ""],
+			["independent", "Walk your own path", "\"I don't work for you. I don't work for anyone.\"", 3, 0, "", ""],
+		]},
+}
+
 var chapter: int = 1
 var objective: String = "ch1_jobs"
+# P11-WS2 alignment + endings (persisted; seen survives story reset).
+var choices: Dictionary = {"gang": 0, "police": 0, "independent": 0}
+var choice_log: Array = []
+var seen_endings: Array = []
+var ending_id: String = "" # this run's ending once decided
 var stage: int = 0
 var failed: bool = false
 var fail_reason: String = ""
@@ -300,6 +369,17 @@ var _cs_speaker: Label = null
 var _cs_text: Label = null
 var _cs_skip_btn: Button = null
 var _cs_last_advance_msec: int = 0
+# P11-WS2 choice card + ending screen UI.
+var _choice_open: String = ""
+var _choice_layer: CanvasLayer = null
+var _choice_title: Label = null
+var _choice_sub: Label = null
+var _choice_btns: Array = []
+var _ending_layer: CanvasLayer = null
+var _ending_title: Label = null
+var _ending_tag: Label = null
+var _ending_body: Label = null
+var _ending_stats: Label = null
 
 func setup(director: Node3D, missions: Node3D) -> void:
 	_d = director
@@ -309,6 +389,12 @@ func setup(director: Node3D, missions: Node3D) -> void:
 	_build_beacon()
 	_build_marker()
 	_build_cutscene_ui()
+	_build_choice_ui() # P11-WS2
+	_build_ending_ui()
+	# P11-WS2: capturing turf mid-story leans the path gang-ward.
+	var gangs: Node = _d.get("gangs")
+	if gangs != null and gangs.has_signal("turf_captured"):
+		gangs.turf_captured.connect(_on_turf_captured)
 	var crime: Node = _d.get("crime")
 	if crime != null:
 		if crime.has_signal("player_knocked_out"):
@@ -326,6 +412,11 @@ func collect_save() -> Dictionary:
 		"story_done": story_done, "lore_found": lore_found.duplicate(),
 		"unlocks": unlocks.duplicate(), "flags": flags.duplicate(),
 		"secrets_found": InteriorMgrScript.secrets_found_ids(),
+		# P11-WS2 alignment + endings (extra fields, old saves load).
+		"choices": choices.duplicate(),
+		"choice_log": choice_log.duplicate(),
+		"seen_endings": seen_endings.duplicate(),
+		"ending_id": ending_id,
 	}
 
 func apply_save(data: Dictionary) -> void:
@@ -341,6 +432,16 @@ func apply_save(data: Dictionary) -> void:
 	lore_found = (data.get("lore_found", []) as Array).duplicate()
 	unlocks = (data.get("unlocks", {}) as Dictionary).duplicate()
 	flags = (data.get("flags", {}) as Dictionary).duplicate()
+	# P11-WS2 (defaults keep pre-P11 saves valid).
+	var saved_choices: Dictionary = data.get("choices", {})
+	choices = {"gang": int(saved_choices.get("gang", 0)),
+		"police": int(saved_choices.get("police", 0)),
+		"independent": int(saved_choices.get("independent", 0))}
+	choice_log = (data.get("choice_log", []) as Array).duplicate()
+	seen_endings = (data.get("seen_endings", []) as Array).duplicate()
+	ending_id = str(data.get("ending_id", ""))
+	_hide_choice_card()
+	_hide_ending_screen()
 	stage = 0
 	failed = false
 	timer = _objective_timer(objective)
@@ -380,6 +481,17 @@ func reset_story() -> void:
 	unlocks.clear()
 	flags.erase("ch2_reward")
 	flags.erase("ch3_reward")
+	# P11-WS2: a new run chooses again; seen endings + lore survive.
+	choices = {"gang": 0, "police": 0, "independent": 0}
+	choice_log.clear()
+	ending_id = ""
+	flags.erase("pending_choice")
+	flags.erase("ending_pending")
+	for k in flags.keys():
+		if str(k).begins_with("turf_choice_"):
+			flags.erase(k)
+	_hide_choice_card()
+	_hide_ending_screen()
 	timer = -1.0
 	_refresh_marker()
 	save_to_disk()
@@ -390,9 +502,367 @@ func on_quit_to_menu() -> void:
 	_cleanup_actors()
 	stage = 0
 	failed = false
+	# P11-WS2: an unanswered choice stays pending and re-shows on
+	# continue; the ending screen simply closes.
+	_hide_choice_card()
+	_hide_ending_screen()
 
 func has_unlock(id: String) -> bool:
 	return bool(unlocks.get(id, false))
+
+# ------------------------------------------------- P11-WS2 choices/endings
+func alignment() -> Dictionary:
+	return choices.duplicate()
+
+func endings_seen() -> Array:
+	return seen_endings.duplicate()
+
+func _lean_text() -> String:
+	return "Gang %d · Police %d · Independent %d" % [
+		int(choices.get("gang", 0)), int(choices.get("police", 0)),
+		int(choices.get("independent", 0))]
+
+## Ending decided by the whole path: argmax alignment, finale pick
+## wins ties (its +3 is already inside `scores` when called live).
+func ending_for_scores(scores: Dictionary, pick: String) -> String:
+	var best := pick
+	var best_v := int(scores.get(pick, 0))
+	for track in ["gang", "police", "independent"]:
+		if int(scores.get(track, 0)) > best_v:
+			best = track
+			best_v = int(scores.get(track, 0))
+	return str(ENDING_BY_TRACK.get(best, "shield"))
+
+func _lock_hero(locked: bool) -> void:
+	var hero: Node3D = _d.get("hero") if _d else null
+	if is_instance_valid(hero) and "control_enabled" in hero:
+		hero.set("control_enabled", not locked)
+		if locked and "velocity" in hero:
+			hero.set("velocity", Vector3.ZERO)
+
+func _phone_message(from_name: String, text: String) -> void:
+	var living := get_tree().get_first_node_in_group("living_world")
+	if living != null and living.has_method("_message"):
+		living.call("_message", from_name, text)
+
+func _publish_news(headline: String) -> void:
+	var living := get_tree().get_first_node_in_group("living_world")
+	if living != null and living.has_method("publish_news"):
+		living.call("publish_news", headline)
+
+## Capturing turf while the story runs leans the path gang-ward
+## (once per turf per run). After the finale it is just business.
+func _on_turf_captured(faction: int, _turf_name: String) -> void:
+	if story_done or objective == "free_roam":
+		return
+	var key := "turf_choice_%d" % faction
+	if bool(flags.get(key, false)):
+		return
+	flags[key] = true
+	choices["gang"] = int(choices.get("gang", 0)) + 1
+	choice_log.append("turf:%d:gang" % faction)
+	_toast("The gangs respect you now — Gang +1 (%s)" % _lean_text())
+	save_to_disk()
+	_d.call("_log", "story choice turf gang+1 -> %s" % _lean_text())
+
+func _queue_choice(id: String) -> void:
+	if not CHOICE_POINTS.has(id):
+		return
+	flags["pending_choice"] = id
+	save_to_disk()
+	_d.call("_log", "story choice queued %s" % id)
+
+func _maybe_show_pending_choice() -> void:
+	var pending := str(flags.get("pending_choice", ""))
+	if pending == "" or _choice_open != "" or not _cs.is_empty() \
+			or failed or not CHOICE_POINTS.has(pending):
+		return
+	var flow := get_tree().get_first_node_in_group("game_flow_ui")
+	if flow != null and not bool(flow.get("game_started")):
+		return # never behind the menu
+	_show_choice(pending)
+
+func _show_choice(id: String) -> void:
+	var def: Dictionary = CHOICE_POINTS[id]
+	_choice_open = id
+	_choice_title.text = str(def["title"])
+	_choice_sub.text = "%s\nYour path so far: %s — the city remembers." % [
+		str(def["subtitle"]), _lean_text()]
+	var track_names := {"gang": "Gang", "police": "Police",
+		"independent": "Independent"}
+	var options: Array = def["options"]
+	for i in range(_choice_btns.size()):
+		var btn := _choice_btns[i] as Button
+		if i >= options.size():
+			btn.visible = false
+			continue
+		var opt: Array = options[i]
+		var cash := int(opt[4])
+		btn.text = "%s\n%s  (+%d %s%s)" % [str(opt[1]), str(opt[2]),
+			int(opt[3]), str(track_names.get(str(opt[0]), "")),
+			" · +%d CR" % cash if cash > 0 else ""]
+		btn.visible = true
+	_choice_layer.visible = true
+	_lock_hero(true)
+	_d.call("_log", "story choice shown %s (%s)" % [id, _lean_text()])
+
+func _hide_choice_card() -> void:
+	if _choice_layer != null:
+		_choice_layer.visible = false
+	if _choice_open != "":
+		_choice_open = ""
+		_lock_hero(false)
+
+func _pick_choice(idx: int) -> void:
+	if _choice_open == "":
+		return
+	var id := _choice_open
+	var options: Array = CHOICE_POINTS[id]["options"]
+	if idx < 0 or idx >= options.size():
+		return
+	var opt: Array = options[idx]
+	var track := str(opt[0])
+	choices[track] = int(choices.get(track, 0)) + int(opt[3])
+	choice_log.append("%s:%s" % [id, track])
+	flags.erase("pending_choice")
+	_choice_open = ""
+	_choice_layer.visible = false
+	_lock_hero(false)
+	if int(opt[4]) > 0:
+		_d.call("add_cash", int(opt[4]), "Story choice")
+	_toast("Choice recorded — %s" % _lean_text())
+	if str(opt[5]) != "":
+		_phone_message(str(opt[5]), str(opt[6]))
+	_d.call("snd_pickup")
+	save_to_disk()
+	_d.call("_log", "story choice %s -> %s (%s)" % [id, track, _lean_text()])
+	if id == "finale":
+		_resolve_finale(track)
+
+## The finale pick weighs +3 (already added); history can overrule
+## it, and when it does the scene says why before the chase/deal.
+func _resolve_finale(pick: String) -> void:
+	ending_id = ending_for_scores(choices, pick)
+	flags["ending_pending"] = ending_id
+	save_to_disk()
+	_d.call("_log", "story finale pick=%s ending=%s (%s)" % [
+		pick, ending_id, _lean_text()])
+	var end_track := str(ENDINGS[ending_id]["track"]).to_lower()
+	if end_track != pick:
+		var line := ""
+		if pick == "gang":
+			line = "Barai laughs: \"After everything you did for Samih? No deal, boy.\" He runs!"
+		elif pick == "police":
+			line = "Samih, on the phone: \"After the deals you cut, Ziad? You're on your own.\" Barai smiles..."
+		else:
+			line = "Barai shakes his head: \"Alone? After the side you chose all along? No.\""
+		_toast(line)
+	if ending_id == "kingpin":
+		_cutscene_gang_epilogue()
+	else:
+		_set_objective("ch3_chase")
+		_toast("Barai fled the hotel! Get out after him, fast")
+
+func _cutscene_gang_epilogue() -> void:
+	var barai = _actors.get("barai")
+	var focus: Vector3 = (barai as Node3D).global_position \
+		if is_instance_valid(barai) else POS_HOTEL
+	var lines := [
+		["Al-Moallem Barai", "Half the harbor, Ziad. The hotel, the shipments, the crews — ours. I keep my word to partners."],
+		["Ziad", "Then hear my terms: Um Sami's street pays no protection money. Ever. And nobody touches my people."],
+		["Al-Moallem Barai", "Ha! A kingpin with a conscience. Fine — your street is sacred. The rest of the city pays."],
+		["Ziad", "Then we have a deal, Al-Moallem. This city just changed owners."],
+	]
+	play_cutscene(lines, _two_shots(focus), "epilogue")
+
+var _ending_open: bool = false
+
+func _show_ending_screen(ending: String) -> void:
+	var def: Dictionary = ENDINGS.get(ending, ENDINGS["shield"])
+	_ending_title.text = str(def["title"])
+	_ending_tag.text = str(def["tagline"])
+	_ending_body.text = str(def["body"])
+	var seen_lines: Array = []
+	for eid in ["kingpin", "shield", "legend"]:
+		seen_lines.append(("✓ " + str(ENDINGS[eid]["title"]))
+			if seen_endings.has(eid) else "???")
+	_ending_stats.text = "Your path: %s\nBarai files %d/5 · Secrets %d/10\nRewards: %s\nEndings seen: %d/3 — %s\nStart a new game and choose differently to see them all." % [
+		_lean_text(), lore_found.size(),
+		InteriorMgrScript.secrets_found_ids().size(),
+		str(def["reward"]), seen_endings.size(),
+		" · ".join(PackedStringArray(seen_lines))]
+	_ending_open = true
+	_ending_layer.visible = true
+	_lock_hero(true)
+	_d.call("_log", "story ending screen %s seen=%d/3" % [
+		ending, seen_endings.size()])
+
+func _hide_ending_screen() -> void:
+	if _ending_layer != null:
+		_ending_layer.visible = false
+	if _ending_open:
+		_ending_open = false
+		_lock_hero(false)
+
+func _on_ending_continue() -> void:
+	_hide_ending_screen()
+	_d.call("snd_pickup")
+	_toast("The city is yours to roam — secrets, turf and jobs await.")
+
+## Testing only (programmatic, no UI/key): jump straight to the
+## finale with a given alignment so each ending can be verified
+## without replaying three chapters. Call from the street (not
+## inside a building), then enter the hotel and use the counter.
+func debug_jump_to_finale(pick_choices: Dictionary = {}) -> void:
+	choices = {"gang": int(pick_choices.get("gang", 0)),
+		"police": int(pick_choices.get("police", 0)),
+		"independent": int(pick_choices.get("independent", 0))}
+	choice_log.append("debug_jump")
+	ending_id = ""
+	story_done = false
+	failed = false
+	flags.erase("pending_choice")
+	flags.erase("ending_pending")
+	_hide_choice_card()
+	_hide_ending_screen()
+	_set_objective("ch3_finale")
+	stage = 0
+	var hero: Node3D = _d.get("hero")
+	if is_instance_valid(hero):
+		hero.global_position = POS_HOTEL + Vector3(0, 0.6, 8)
+		if "velocity" in hero:
+			hero.set("velocity", Vector3.ZERO)
+	_d.call("_log", "story debug jump to finale (%s)" % _lean_text())
+
+func _card_style(bg: Color, border: Color) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = border
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(12)
+	sb.set_content_margin_all(16)
+	return sb
+
+func _build_choice_ui() -> void:
+	_choice_layer = CanvasLayer.new()
+	_choice_layer.name = "StoryChoiceLayer"
+	_choice_layer.layer = 45
+	_choice_layer.visible = false
+	add_child(_choice_layer)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.72)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_choice_layer.add_child(dim)
+	var panel := PanelContainer.new()
+	panel.name = "StoryChoicePanel"
+	panel.set_anchors_preset(Control.PRESET_CENTER)
+	panel.position = Vector2(-410, -270)
+	panel.custom_minimum_size = Vector2(820, 0)
+	panel.add_theme_stylebox_override("panel",
+		_card_style(Color(0.03, 0.05, 0.09, 0.97), Color(1.0, 0.82, 0.25)))
+	_choice_layer.add_child(panel)
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 12)
+	panel.add_child(vbox)
+	_choice_title = Label.new()
+	_choice_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_choice_title.add_theme_font_size_override("font_size", 30)
+	_choice_title.add_theme_color_override("font_color",
+		Color(1.0, 0.82, 0.25))
+	vbox.add_child(_choice_title)
+	_choice_sub = Label.new()
+	_choice_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_choice_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_choice_sub.add_theme_font_size_override("font_size", 19)
+	_choice_sub.add_theme_color_override("font_color",
+		Color(0.88, 0.92, 1.0))
+	vbox.add_child(_choice_sub)
+	var borders := [Color(0.90, 0.30, 0.35), Color(0.30, 0.60, 1.0),
+		Color(1.0, 0.82, 0.25)] # gang / police / independent
+	for i in range(3):
+		var btn := Button.new()
+		btn.name = "ChoiceBtn%d" % i
+		btn.custom_minimum_size = Vector2(0, 84)
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		btn.add_theme_font_size_override("font_size", 22)
+		btn.add_theme_color_override("font_color", Color(0.96, 0.97, 1.0))
+		btn.add_theme_stylebox_override("normal",
+			_card_style(Color(0.07, 0.09, 0.14, 0.98), borders[i]))
+		btn.add_theme_stylebox_override("hover",
+			_card_style(Color(0.13, 0.16, 0.24, 0.98), borders[i]))
+		btn.add_theme_stylebox_override("pressed",
+			_card_style(Color(0.20, 0.24, 0.34, 0.98), borders[i].lightened(0.3)))
+		btn.pressed.connect(_pick_choice.bind(i))
+		vbox.add_child(btn)
+		_choice_btns.append(btn)
+
+func _build_ending_ui() -> void:
+	_ending_layer = CanvasLayer.new()
+	_ending_layer.name = "StoryEndingLayer"
+	_ending_layer.layer = 46
+	_ending_layer.visible = false
+	add_child(_ending_layer)
+	var dim := ColorRect.new()
+	dim.color = Color(0.01, 0.02, 0.05, 0.94)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_ending_layer.add_child(dim)
+	var panel := PanelContainer.new()
+	panel.name = "StoryEndingPanel"
+	panel.set_anchors_preset(Control.PRESET_CENTER)
+	panel.position = Vector2(-430, -310)
+	panel.custom_minimum_size = Vector2(860, 0)
+	panel.add_theme_stylebox_override("panel",
+		_card_style(Color(0.03, 0.05, 0.09, 0.98), Color(1.0, 0.82, 0.25)))
+	_ending_layer.add_child(panel)
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 12)
+	panel.add_child(vbox)
+	var the_end := Label.new()
+	the_end.text = "★ THE END ★"
+	the_end.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	the_end.add_theme_font_size_override("font_size", 22)
+	the_end.add_theme_color_override("font_color", Color(0.75, 0.82, 0.92))
+	vbox.add_child(the_end)
+	_ending_title = Label.new()
+	_ending_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_ending_title.add_theme_font_size_override("font_size", 46)
+	_ending_title.add_theme_color_override("font_color",
+		Color(1.0, 0.82, 0.25))
+	vbox.add_child(_ending_title)
+	_ending_tag = Label.new()
+	_ending_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_ending_tag.add_theme_font_size_override("font_size", 22)
+	_ending_tag.add_theme_color_override("font_color",
+		Color(0.92, 0.95, 1.0))
+	vbox.add_child(_ending_tag)
+	_ending_body = Label.new()
+	_ending_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_ending_body.add_theme_font_size_override("font_size", 21)
+	_ending_body.add_theme_color_override("font_color",
+		Color(0.88, 0.92, 1.0))
+	vbox.add_child(_ending_body)
+	_ending_stats = Label.new()
+	_ending_stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_ending_stats.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_ending_stats.add_theme_font_size_override("font_size", 19)
+	_ending_stats.add_theme_color_override("font_color",
+		Color(0.70, 0.90, 0.75))
+	vbox.add_child(_ending_stats)
+	var btn := Button.new()
+	btn.name = "EndingContinueBtn"
+	btn.text = "CONTINUE ▶"
+	btn.custom_minimum_size = Vector2(0, 72)
+	btn.add_theme_font_size_override("font_size", 28)
+	btn.add_theme_color_override("font_color", Color(0.05, 0.07, 0.10))
+	btn.add_theme_stylebox_override("normal",
+		_card_style(Color(1.0, 0.82, 0.25), Color(1.0, 0.92, 0.55)))
+	btn.add_theme_stylebox_override("hover",
+		_card_style(Color(1.0, 0.88, 0.40), Color(1.0, 0.95, 0.65)))
+	btn.add_theme_stylebox_override("pressed",
+		_card_style(Color(0.92, 0.74, 0.20), Color(1.0, 0.92, 0.55)))
+	btn.pressed.connect(_on_ending_continue)
+	vbox.add_child(btn)
 
 ## InteriorManager hook: story visits / earned unlocks make the counter
 ## service free (no hotel bill before the reveal, no fine when handing
@@ -468,7 +938,12 @@ func objective_text() -> String:
 		"ch3_defend":
 			txt = ("Get outside... Barai's men have arrived" if inside == "house" else ("Protect Um Sami's house and drop the attackers (%d/%d)" % [_attackers_ko(), _attackers.size()])) if en else ("" if inside == "house" else ("(%d/%d)" % [_attackers_ko(), _attackers.size()]))
 		"ch3_finale":
-			txt = (("Return to the Corniche Hotel and face whoever is waiting for you (%d m)" % dist) if inside != "hotel" else "Talk to Mr. Rami at reception [E]") if en else (("(%d)" % dist) if inside != "hotel" else "[E]")
+			if str(flags.get("ending_pending", "")) == "kingpin":
+				txt = "Seal the deal with Barai at the Corniche Hotel (%d m)" % dist if en else "(%d)" % dist
+			elif str(flags.get("pending_choice", "")) == "finale" or _choice_open == "finale":
+				txt = "Decide Barai's fate — the city remembers your choices" if en else ""
+			else:
+				txt = (("Return to the Corniche Hotel and face whoever is waiting for you (%d m)" % dist) if inside != "hotel" else "Talk to Mr. Rami at reception [E]") if en else (("(%d)" % dist) if inside != "hotel" else "[E]")
 		"ch3_chase":
 			txt = ("Get out after Barai, fast!" if inside == "hotel" else ("Chase Al-Moallem Barai and take him down before he escapes (%d m) — %d s" % [dist, secs])) if en else ("" if inside == "hotel" else ("(%d) — %d" % [dist, secs]))
 		_:
@@ -482,7 +957,7 @@ func objective_text() -> String:
 ## (the next-mission banner owns guidance there) and after the finale.
 func story_banner() -> Dictionary:
 	if objective == "ch1_jobs" or objective == "free_roam" \
-			or not _cs.is_empty():
+			or not _cs.is_empty() or _choice_open != "" or _ending_open:
 		return {"show": false}
 	return {
 		"show": true,
@@ -496,19 +971,37 @@ func story_banner() -> Dictionary:
 	}
 
 func story_map_markers() -> Array:
+	var out: Array = []
 	var b := story_banner()
-	if not bool(b.get("show", false)):
-		return []
-	return [{"pos": objective_target(),
-		"label": _t("★ Story: ", "") + objective_title(objective),
-		"label_ar": "" + str(OBJ_TITLES[objective]),
-		"color": Color(1.0, 0.82, 0.25)}]
+	if bool(b.get("show", false)):
+		out.append({"pos": objective_target(),
+			"label": _t("★ Story: ", "") + objective_title(objective),
+			"label_ar": "" + str(OBJ_TITLES[objective]),
+			"color": Color(1.0, 0.82, 0.25)})
+	# P11-WS2: a turf retake attack gets a red DEFEND diamond on the
+	# full map (drawn by MapSystem's existing story-marker pass),
+	# even in free roam when the story marker is gone.
+	var gangs: Node = _d.get("gangs") if _d else null
+	if gangs != null and gangs.has_method("attack_state"):
+		var atk: Dictionary = gangs.call("attack_state")
+		if bool(atk.get("active", false)):
+			var left := maxi(int(ceil(float(atk.get("time_left", 0.0)))), 0)
+			var label := "⚠ DEFEND: %s (%d:%02d)" % [
+				str(atk.get("name", "Turf")), left / 60, left % 60]
+			out.append({"pos": atk.get("centre", Vector3.ZERO),
+				"label": label, "label_ar": label,
+				"color": Color(1.0, 0.25, 0.20)})
+	return out
 
 func story_debug() -> Dictionary:
 	return {"chapter": chapter, "objective": objective, "stage": stage,
 		"failed": failed, "timer": timer, "lore": lore_found.size(),
 		"secrets": InteriorMgrScript.secrets_found_ids().size(),
 		"unlocks": unlocks.keys(), "done": story_done,
+		"choices": choices.duplicate(), "ending": ending_id,
+		"seen_endings": seen_endings.duplicate(),
+		"pending_choice": str(flags.get("pending_choice", "")),
+		"choice_open": _choice_open, "ending_open": _ending_open,
 		"cutscene": not _cs.is_empty(),
 		"attackers": _attackers.size(), "attackers_ko": _attackers_ko(),
 		"text": objective_text()}
@@ -520,7 +1013,7 @@ func _near(pos: Vector3, radius: float) -> bool:
 		and absf(pp.y - pos.y) < 3.0
 
 func prompt_text() -> String:
-	if not _cs.is_empty():
+	if not _cs.is_empty() or _choice_open != "" or _ending_open:
 		return ""
 	if failed:
 		return _t("[G] Retry: %s", "[G] : %s") % objective_title(objective)
@@ -544,6 +1037,8 @@ func prompt_text() -> String:
 	return ""
 
 func try_interact() -> bool:
+	if _choice_open != "" or _ending_open:
+		return true # a card owns the screen; touch a choice
 	if not _cs.is_empty():
 		advance_cutscene()
 		return true
@@ -576,6 +1071,8 @@ func try_interact() -> bool:
 
 ## [B] abandon: reset a started fight/escape to its checkpoint.
 func abandon() -> bool:
+	if _choice_open != "" or _ending_open:
+		return true
 	if failed:
 		retry_objective()
 		return true
@@ -665,12 +1162,16 @@ func _next_objective() -> String:
 		else "free_roam"
 
 func _complete_objective(reward: int, toast_ar: String = "") -> void:
+	var was := objective
 	if reward > 0:
 		_d.call("add_cash", reward)
 	if toast_ar != "":
 		_toast(toast_ar)
 	_d.call("snd_stinger", "mission_complete")
 	_set_objective(_next_objective())
+	# P11-WS2: how you walk into the hotel is a choice.
+	if was == "ch3_defend":
+		_queue_choice("backup")
 
 func _enter_objective() -> void:
 	# Objective props/actors that exist from the start (streamed by
@@ -764,7 +1265,14 @@ func on_counter_used(id: String) -> void:
 				], "ch3_defend", 0)
 		"ch3_finale":
 			if id == "hotel":
-				_cutscene_finale()
+				# P11-WS2: resume a kingpin deal interrupted by a
+				# quit; never replay the confrontation over a
+				# pending finale choice.
+				if str(flags.get("ending_pending", "")) == "kingpin":
+					_cutscene_gang_epilogue()
+				elif stage == 0 \
+						and str(flags.get("pending_choice", "")) == "":
+					_cutscene_finale()
 
 ## Called by InteriorManager.collect_secret.
 func on_secret_collected(id: String) -> void:
@@ -1219,6 +1727,19 @@ func _update_cutscene(delta: float) -> void:
 		advance_cutscene()
 
 func _unhandled_input(event: InputEvent) -> void:
+	# P11-WS2 desktop convenience; touch buttons are the real UI.
+	if _choice_open != "":
+		if event is InputEventKey and event.pressed and not event.echo \
+				and event.keycode in [KEY_1, KEY_2, KEY_3]:
+			_pick_choice(int(event.keycode) - KEY_1)
+			get_viewport().set_input_as_handled()
+		return
+	if _ending_open:
+		if event is InputEventKey and event.pressed and not event.echo \
+				and event.keycode in [KEY_SPACE, KEY_ENTER, KEY_E]:
+			_on_ending_continue()
+			get_viewport().set_input_as_handled()
+		return
 	if _cs.is_empty():
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -1295,6 +1816,11 @@ func _cutscene_done(done_id: String) -> void:
 				_d.call("add_cash", reward)
 			_d.call("snd_stinger", "mission_complete")
 			_set_objective(nxt)
+			# P11-WS2 choice cards at the two evidence beats.
+			if nxt == "ch2_ambush":
+				_queue_choice("chip")
+			elif nxt == "ch3_house":
+				_queue_choice("ledger")
 		"ch2_intro":
 			_set_objective("ch2_gunshop")
 		"cafe":
@@ -1302,8 +1828,10 @@ func _cutscene_done(done_id: String) -> void:
 		"ch3_intro":
 			_set_objective("ch3_harbor")
 		"finale":
-			_set_objective("ch3_chase")
-			_toast("Barai fled the hotel! Get out after him, fast")
+			# P11-WS2: Barai's offer — the choice card decides
+			# deal vs chase (see _resolve_finale).
+			stage = 1
+			_queue_choice("finale")
 		"epilogue":
 			_finish_chapter3()
 
@@ -1475,28 +2003,71 @@ func _cutscene_epilogue() -> void:
 	_actors["karim"] = karim
 	var scenic := [pp0 + Vector3(24, 12, 18), pp0 + Vector3(-30, 2, -6)]
 	var shots := _two_shots(samih_pos) + [scenic]
+	# P11-WS2: the epilogue speaks the ending the path earned.
 	var lines := [
 		["Captain Samih", "Al-Moallem Barai is under arrest, and the ledger and chip closed the case. This city owes you, Ziad."],
 		["Karim the Mechanic", "I came to the Corniche for fish and ended up in an action movie. Next time, the sea — no gangs."],
 		["Captain Samih", "The hotel, the workshop and the precinct are your home now: free stays at the hotel, and your fines with me at half price."],
 		["Ziad", "This city is home to all of us. And it still holds secrets and stories worth living."],
 	]
+	if str(flags.get("ending_pending", "")) == "legend":
+		lines = [
+			["Captain Samih", "Barai is under arrest, Ziad. The badge is yours if you want it — my precinct could use a man like you."],
+			["Ziad", "Thank you, Captain. But I don't wear badges, and I don't take orders. From anyone."],
+			["Karim the Mechanic", "He turned down Barai's money AND the police badge. The Corniche will tell this story for years!"],
+			["Ziad", "This city is home to all of us. And it still holds secrets and stories worth living."],
+		]
 	play_cutscene(lines, shots, "epilogue")
 
 func _finish_chapter3() -> void:
+	# P11-WS2: the ending the path earned (old saves mid-chase with
+	# no pending ending get the original police-hero ending).
+	var ending := str(flags.get("ending_pending", ""))
+	if not ENDINGS.has(ending):
+		ending = "shield"
+	ending_id = ending
+	flags.erase("ending_pending")
 	story_done = true
+	if not seen_endings.has(ending):
+		seen_endings.append(ending)
 	if not bool(flags.get("ch3_reward", false)):
 		flags["ch3_reward"] = true
-		_d.call("add_cash", 5000)
 		unlocks["hotel_free"] = true
-		unlocks["fine_half"] = true
 		var pickups := get_tree().get_first_node_in_group("pickups")
-		if pickups != null and pickups.has_method("set_armor"):
-			pickups.call("set_armor", 100.0)
-		_show_banner("Key to the City", "Free hotel + half-price fines + full armor",
-			"weapon", 5.0)
-	_chapter_complete(3, "Barai is arrested — the city breathes easier. Keep exploring secrets and objectives")
-	_set_objective("free_roam")
+		match ending:
+			"kingpin":
+				_d.call("add_cash", 8000, "Barai's partner")
+				unlocks["gang_kingpin"] = true
+				var crime: Node = _d.get("crime")
+				if crime != null:
+					crime.set("wanted_level", 0)
+					crime.set("wanted_cooldown", 0.0)
+				# The Violet crew answers to you now.
+				var gangs: Node = _d.get("gangs")
+				if gangs != null and gangs.has_method("capture_turf") \
+						and not bool(gangs.call("is_turf_owned", 4)):
+					gangs.call("capture_turf", 4)
+			"legend":
+				_d.call("add_cash", 6500, "The legend's reward")
+				unlocks["legend"] = true
+				if pickups != null and pickups.has_method("set_armor"):
+					pickups.call("set_armor", 100.0)
+				var gangs2: Node = _d.get("gangs")
+				var eco: Node = gangs2.get("economy") if gangs2 else null
+				if eco != null and eco.has_method("add_xp"):
+					eco.call("add_xp", 300, "legend_ending")
+			_: # shield — the original ending's rewards
+				_d.call("add_cash", 5000, "Key to the City")
+				unlocks["fine_half"] = true
+				if pickups != null and pickups.has_method("set_armor"):
+					pickups.call("set_armor", 100.0)
+	_d.call("snd_stinger", "mission_complete")
+	_d.call("_log", "story chapter 3 complete ending=%s seen=%s" % [
+		ending, str(seen_endings)])
+	_publish_news("The Barai story ends: %s" % str(ENDINGS[ending]["title"]))
+	_phone_message("Karim", "It's over, hero. %s — that's what they're calling you now." % str(ENDINGS[ending]["title"]))
+	_set_objective("free_roam") # saves ending + seen_endings too
+	_show_ending_screen(ending)
 
 # ------------------------------------------------------------ per-frame
 func _process(delta: float) -> void:
@@ -1518,6 +2089,13 @@ func _process(delta: float) -> void:
 		return
 	_tick_t = 0.15
 	_update_lore_prop()
+	_maybe_show_pending_choice() # P11-WS2
+	# Resume an interrupted kingpin deal once back inside the hotel.
+	if objective == "ch3_finale" and _cs.is_empty() \
+			and _choice_open == "" and not failed \
+			and str(flags.get("ending_pending", "")) == "kingpin" \
+			and InteriorMgrScript.inside_id == "hotel":
+		_cutscene_gang_epilogue()
 	if failed or not _cs.is_empty():
 		return
 	if bool(_missions.call("is_active")):

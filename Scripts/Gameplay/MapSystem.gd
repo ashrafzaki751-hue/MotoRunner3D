@@ -87,6 +87,21 @@ var _redraw_t := 0.0
 var _gps_pos := Vector3.ZERO
 var _gps_label := ""
 var _gps_active := false
+# P11-WS4 road-graph GPS: coarse A* over the real road network --
+# city cells with a road_mask (centreline nodes, highway edges
+# cheaper so routes prefer arterials), the ExpansionData bridge /
+# island-loop / desert / turnaround polylines, Port Umbra streets
+# and the marina->Umbra boat channel. ~350 nodes, recalculated when
+# the player moves 40 m or strays 70 m off-route (max ~2 Hz), so
+# the route bends along roads on the full map AND the minimap
+# instead of the old straight dashed line.
+var _gps_nodes := PackedVector2Array() # world XZ
+var _gps_adj: Array = [] # per node: Array of [idx, cost]
+var _gps_node_keys: Dictionary = {}
+var _gps_route := PackedVector2Array() # world XZ, player..dest
+var _gps_route_len := 0.0
+var _gps_route_from := Vector2.INF
+var _gps_recalc_t := 0.0
 var _map_markers: Array = [] # {pos:Vector3, label:String, screen:Vector2}
 var _map_rect := Rect2()
 var _map_btns: Array[Button] = []
@@ -121,6 +136,7 @@ func setup(director: Node3D, missions: Node3D, found_ids: Array) -> void:
 	_missions = missions
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_grid = CityGridData.new()
+	_build_gps_graph()
 	for id in found_ids:
 		_found[int(id)] = true
 	_build_collectibles()
@@ -387,10 +403,19 @@ func _make_map_btn(layer: CanvasLayer, btn_name: String, text: String,
 func gps_target() -> Dictionary:
 	return {"active": _gps_active, "pos": _gps_pos, "label": _gps_label}
 
+## P11-WS4: road-following route for the minimap / harness.
+## points = world XZ polyline (route start .. destination);
+## length_m = by-road distance from the last recalculation point.
+func gps_route() -> Dictionary:
+	return {"active": _gps_active, "pos": _gps_pos, "label": _gps_label,
+		"points": _gps_route, "length_m": _gps_route_len,
+		"nodes": _gps_nodes.size()}
+
 func set_gps(pos: Vector3, label: String) -> void:
 	_gps_pos = pos
 	_gps_label = label
 	_gps_active = true
+	_recalc_gps_route()
 	if _canvas:
 		_canvas.queue_redraw()
 	if _d:
@@ -399,9 +424,246 @@ func set_gps(pos: Vector3, label: String) -> void:
 func clear_gps() -> void:
 	_gps_active = false
 	_gps_label = ""
+	_gps_route = PackedVector2Array()
+	_gps_route_len = 0.0
+	_gps_route_from = Vector2.INF
 	if _canvas:
 		_canvas.queue_redraw()
 	_sync_map_btns()
+
+# ------------------------------------------------------- P11-WS4 graph
+func _gps_add_node(p: Vector2) -> int:
+	var key := Vector2i(roundi(p.x), roundi(p.y))
+	if _gps_node_keys.has(key):
+		return int(_gps_node_keys[key])
+	var idx := _gps_nodes.size()
+	_gps_nodes.append(p)
+	_gps_adj.append([])
+	_gps_node_keys[key] = idx
+	return idx
+
+func _gps_add_edge(a: int, b: int, cost_mult: float = 1.0) -> void:
+	if a == b or a < 0 or b < 0:
+		return
+	for e in _gps_adj[a]:
+		if int(e[0]) == b:
+			return
+	var cost := _gps_nodes[a].distance_to(_gps_nodes[b]) * cost_mult
+	_gps_adj[a].append([b, cost])
+	_gps_adj[b].append([a, cost])
+
+func _gps_nearest_node(p: Vector2, exclude: Dictionary = {}) -> int:
+	var best := -1
+	var best_d := INF
+	for i in range(_gps_nodes.size()):
+		if exclude.has(i):
+			continue
+		var d := p.distance_squared_to(_gps_nodes[i])
+		if d < best_d:
+			best_d = d
+			best = i
+	return best
+
+## Chain a polyline into the graph; optionally stitch its two ends
+## to the nearest pre-existing node (bridge foot -> city avenue,
+## desert merge -> ring road, boat dock -> corniche, ...).
+func _gps_add_polyline(pts: Array, cost_mult: float,
+		stitch_ends: bool = true, close_loop: bool = false) -> void:
+	var own: Dictionary = {}
+	var idxs: Array[int] = []
+	for p in pts:
+		var idx := _gps_add_node(p)
+		own[idx] = true
+		if idxs.is_empty() or idxs[-1] != idx:
+			idxs.append(idx)
+	for i in range(idxs.size() - 1):
+		_gps_add_edge(idxs[i], idxs[i + 1], cost_mult)
+	if idxs.size() < 2:
+		return
+	if close_loop and _gps_nodes[idxs[0]].distance_to(
+			_gps_nodes[idxs[-1]]) < 160.0:
+		_gps_add_edge(idxs[0], idxs[-1], cost_mult)
+	if stitch_ends:
+		for end_idx in [idxs[0], idxs[-1]]:
+			var near := _gps_nearest_node(_gps_nodes[end_idx], own)
+			if near >= 0 and _gps_nodes[end_idx].distance_to(
+					_gps_nodes[near]) < 280.0:
+				_gps_add_edge(end_idx, near, 1.0)
+
+func _build_gps_graph() -> void:
+	if not _gps_nodes.is_empty():
+		return
+	if _grid == null:
+		_grid = CityGridData.new()
+	# City: one node per road cell centre, edges along road_mask.
+	var cell_idx: Dictionary = {}
+	for gx in range(CityGridData.GRID_SIZE):
+		for gz in range(CityGridData.GRID_SIZE):
+			var cell = _grid.get_cell(gx, gz)
+			if cell == null or cell.road_mask == 0:
+				continue
+			var c: Vector3 = _grid.cell_to_world_center(gx, gz)
+			cell_idx[Vector2i(gx, gz)] = _gps_add_node(Vector2(c.x, c.z))
+	for gx in range(CityGridData.GRID_SIZE):
+		for gz in range(CityGridData.GRID_SIZE):
+			var cell = _grid.get_cell(gx, gz)
+			if cell == null or cell.road_mask == 0:
+				continue
+			var a := int(cell_idx[Vector2i(gx, gz)])
+			# East + South only: every road edge is added once.
+			for dir in [[CityGridData.DIR_E, Vector2i(gx + 1, gz)],
+					[CityGridData.DIR_S, Vector2i(gx, gz + 1)]]:
+				if cell.road_mask & int(dir[0]) == 0:
+					continue
+				var nk: Vector2i = dir[1]
+				if not cell_idx.has(nk):
+					continue
+				var ncell = _grid.get_cell(nk.x, nk.y)
+				var mult := 0.80 if (cell.is_highway
+					or (ncell != null and ncell.is_highway)) else 1.0
+				_gps_add_edge(a, int(cell_idx[nk]), mult)
+	# Expansion: bridge, island loop, desert highway, turnaround.
+	for line in ExpansionData.map_lines():
+		var mult := 0.80 if str(line["kind"]) != "road" else 0.92
+		_gps_add_polyline(line["pts"], mult, true, true)
+	# Port Umbra streets (same centrelines the map draws).
+	var umbra_lines: Array = []
+	var main_line: Array = []
+	for x in [1490.0, 1620.0, 1780.0, 1940.0, 2075.0]:
+		main_line.append(Vector2(x, -260.0))
+	umbra_lines.append(main_line)
+	for x in [1620.0, 1780.0, 1940.0]:
+		var v: Array = []
+		for z in [-475.0, -400.0, -260.0, -120.0, -45.0]:
+			v.append(Vector2(x, z))
+		umbra_lines.append(v)
+	for z in [-400.0, -120.0]:
+		var h: Array = []
+		for x in [1560.0, 1620.0, 1780.0, 1940.0, 2010.0]:
+			h.append(Vector2(x, z))
+		umbra_lines.append(h)
+	for line2 in umbra_lines:
+		_gps_add_polyline(line2, 1.0, false)
+	# Boat channel marina -> Umbra dock (stitches to corniche/dock).
+	_gps_add_polyline([Vector2(926, -255), Vector2(1060, -257),
+		Vector2(1200, -258), Vector2(1330, -259), Vector2(1452, -260)],
+		1.0, true)
+	if _d:
+		_d.call("_log", "gps graph: %d road nodes" % _gps_nodes.size())
+
+## A* from the road node nearest the player to the one nearest the
+## destination; short straight approach legs at both ends (you may
+## be standing off-road / the marker may sit off-road).
+func _recalc_gps_route() -> void:
+	if not _gps_active or _d == null:
+		return
+	_build_gps_graph()
+	var pp: Vector3 = _d.call("player_pos")
+	var from := Vector2(pp.x, pp.z)
+	var dest := Vector2(_gps_pos.x, _gps_pos.z)
+	_gps_route_from = from
+	_gps_recalc_t = 0.0
+	if _gps_nodes.is_empty() or from.distance_to(dest) < 25.0:
+		_gps_route = PackedVector2Array([from, dest])
+		_gps_route_len = from.distance_to(dest)
+		return
+	var start := _gps_nearest_node(from)
+	var goal := _gps_nearest_node(dest)
+	var path: Array[int] = []
+	if start == goal:
+		path = [start]
+	else:
+		var n := _gps_nodes.size()
+		var g := PackedFloat32Array()
+		g.resize(n)
+		var came := PackedInt32Array()
+		came.resize(n)
+		var closed := PackedByteArray()
+		closed.resize(n)
+		for i in range(n):
+			g[i] = INF
+			came[i] = -1
+		g[start] = 0.0
+		var open: Array[int] = [start]
+		var goal_pos := _gps_nodes[goal]
+		while not open.is_empty():
+			var bi := 0
+			var bf := INF
+			for oi in range(open.size()):
+				var f := g[open[oi]] + _gps_nodes[open[oi]].distance_to(goal_pos)
+				if f < bf:
+					bf = f
+					bi = oi
+			var cur := open[bi]
+			open.remove_at(bi)
+			if cur == goal:
+				break
+			if closed[cur] == 1:
+				continue
+			closed[cur] = 1
+			for e in _gps_adj[cur]:
+				var nb := int(e[0])
+				var ng := g[cur] + float(e[1])
+				if ng < g[nb]:
+					g[nb] = ng
+					came[nb] = cur
+					if closed[nb] == 0:
+						open.append(nb)
+		if came[goal] == -1 and goal != start:
+			# Disconnected (should not happen): honest straight line.
+			_gps_route = PackedVector2Array([from, dest])
+			_gps_route_len = from.distance_to(dest)
+			return
+		var cur2 := goal
+		while cur2 != -1:
+			path.push_front(cur2)
+			if cur2 == start:
+				break
+			cur2 = came[cur2]
+	var pts := PackedVector2Array()
+	pts.append(from)
+	for idx in path:
+		var p := _gps_nodes[idx]
+		if pts[-1].distance_to(p) > 10.0:
+			pts.append(p)
+	if pts[-1].distance_to(dest) > 4.0:
+		pts.append(dest)
+	else:
+		pts[-1] = dest
+	# Simplify collinear runs (long avenues = one segment).
+	var simple := PackedVector2Array()
+	for i in range(pts.size()):
+		if i == 0 or i == pts.size() - 1:
+			simple.append(pts[i])
+			continue
+		var d1 := (pts[i] - pts[i - 1]).normalized()
+		var d2 := (pts[i + 1] - pts[i]).normalized()
+		if d1.dot(d2) < 0.998:
+			simple.append(pts[i])
+	_gps_route = simple
+	_gps_route_len = 0.0
+	for i in range(simple.size() - 1):
+		_gps_route_len += simple[i].distance_to(simple[i + 1])
+
+## Remaining by-road distance from a live player position.
+func gps_remaining_m(from: Vector2) -> float:
+	if _gps_route.size() < 2:
+		return from.distance_to(Vector2(_gps_pos.x, _gps_pos.z))
+	var total := from.distance_to(_gps_route[1])
+	for i in range(1, _gps_route.size() - 1):
+		total += _gps_route[i].distance_to(_gps_route[i + 1])
+	return total
+
+func _gps_deviation(from: Vector2) -> float:
+	var best := INF
+	for i in range(_gps_route.size() - 1):
+		var a := _gps_route[i]
+		var b := _gps_route[i + 1]
+		var ab := b - a
+		var t := 0.0 if ab.length_squared() < 0.01 else clampf(
+			(from - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
+		best = minf(best, from.distance_to(a + ab * t))
+	return best
 
 func _sync_map_btns() -> void:
 	for b in _map_btns:
@@ -502,6 +764,16 @@ func _process(delta: float) -> void:
 			var arrived := _gps_label
 			clear_gps()
 			_d.call("feedback", "Arrived: " + arrived)
+		else:
+			# P11-WS4: route follows the player -- recalc after
+			# 40 m of travel or a 70 m detour off-route, ~2 Hz max.
+			_gps_recalc_t += delta
+			if _gps_recalc_t >= 0.5:
+				_gps_recalc_t = 0.0
+				var from2 := Vector2(pp_gps.x, pp_gps.z)
+				if from2.distance_to(_gps_route_from) > 40.0 \
+						or _gps_deviation(from2) > 70.0:
+					_recalc_gps_route()
 	if _map_open:
 		_redraw_t -= delta
 		if _redraw_t <= 0.0:
@@ -974,26 +1246,48 @@ func _draw_map(c: Control) -> void:
 				p + Vector2(-9, 0), p + Vector2(0, -11)]), Color.WHITE, 1.8)
 			c.draw_string(font, p + Vector2(14, 5), Localization.pick(m, "label"),
 				HORIZONTAL_ALIGNMENT_LEFT, 300, 16, Color(1.0, 0.92, 0.55))
-	# P10-2C GPS route: dashed line player -> tapped marker with
-	# chevrons + pulsing target ring + distance label. Straight-line
-	# guidance (the city grid has no road graph); the minimap carries
-	# the same line while driving.
+	# P11-WS4 GPS route: A* polyline along real roads (dark casing +
+	# cyan core + direction chevrons), pulsing target ring, by-road
+	# distance pill. The minimap carries the same route while driving.
 	var pp: Vector3 = _d.call("player_pos")
 	if _gps_active:
-		var ga := _w2m(pp, rect)
+		if _gps_route.size() < 2:
+			_recalc_gps_route()
 		var gb := _w2m(_gps_pos, rect)
-		var gdist := int(Vector2(pp.x - _gps_pos.x, pp.z - _gps_pos.z).length())
-		var segs := maxi(int(ga.distance_to(gb) / 26.0), 1)
-		for i in range(segs):
-			var t0 := float(i) / float(segs)
-			var t1 := t0 + 0.55 / float(segs)
-			c.draw_line(ga.lerp(gb, t0), ga.lerp(gb, t1),
-				Color(0.25, 0.85, 1.0), 4.0)
+		var route_px := PackedVector2Array()
+		route_px.append(_w2m(pp, rect))
+		for i in range(1, _gps_route.size()):
+			route_px.append(_w2m2(_gps_route[i], rect))
+		if route_px.size() >= 2:
+			c.draw_polyline(route_px, Color(0.02, 0.10, 0.18, 0.92), 8.0, true)
+			c.draw_polyline(route_px, Color(0.25, 0.85, 1.0), 4.2, true)
+			# Chevrons every ~52 px pointing along the route.
+			var carry := 26.0
+			for i in range(route_px.size() - 1):
+				var a := route_px[i]
+				var b := route_px[i + 1]
+				var seg := a.distance_to(b)
+				if seg < 1.0:
+					continue
+				var dir := (b - a) / seg
+				var side := Vector2(-dir.y, dir.x)
+				var at := carry
+				while at < seg:
+					var p := a + dir * at
+					c.draw_polyline(PackedVector2Array([
+						p - dir * 6.0 + side * 5.0, p + dir * 4.0,
+						p - dir * 6.0 - side * 5.0]),
+						Color.WHITE, 2.4, true)
+					at += 52.0
+				carry = at - seg
 		var pulse_g := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.008)
 		c.draw_arc(gb, 16.0 + pulse_g * 6.0, 0, TAU, 32,
 			Color(0.25, 0.85, 1.0, 0.95 - pulse_g * 0.4), 3.0)
 		c.draw_circle(gb, 5.0, Color(0.25, 0.85, 1.0))
-		var glabel := "GPS: %s — %d m" % [_gps_label, gdist]
+		var gdist := gps_remaining_m(Vector2(pp.x, pp.z))
+		var gdist_txt := "%.2f km by road" % (gdist / 1000.0) \
+			if gdist >= 1000.0 else "%d m by road" % int(gdist)
+		var glabel := "GPS: %s — %s" % [_gps_label, gdist_txt]
 		var pill_w := minf(460.0, vp.x - 16.0)
 		var pill := Rect2(Vector2(clampf(rect.get_center().x - pill_w * 0.5,
 			8.0, vp.x - pill_w - 8.0), 10), Vector2(pill_w, 34))
@@ -1058,6 +1352,7 @@ func _draw_map(c: Control) -> void:
 		[Color(0.45, 0.85, 1.0), Localization.t("⛵ Boat route → Port Umbra (east, swim too!)", "⛵ Boat route → Port Umbra (east, swim too!)")],
 		[Color(0.30, 0.75, 1.0), Localization.t("🏁 Harbor Sprint race start [R]", "🏁 Harbor Sprint race start [R]")],
 		[Color(0.95, 0.45, 0.90), Localization.t("📸 Photo spots + ✨ hidden secrets", "📸 Photo spots + ✨ hidden secrets")],
+		[Color(0.25, 0.85, 1.0), Localization.t("GPS route — follows the roads", "GPS route — follows the roads")],
 	]
 	# Legend in columns sized to the space actually available, so
 	# nothing runs off a phone screen (22 rows overflowed 720p).
@@ -1090,8 +1385,8 @@ func _draw_map(c: Control) -> void:
 		Localization.t("40: 1500 • All: 5000 CR", "40: 1500 • All: 5000 CR"),
 		HORIZONTAL_ALIGNMENT_LEFT, 320, 16, Color(1.0, 0.85, 0.45))
 	c.draw_string(font, Vector2(24, vp.y - 16),
-		Localization.t("Tap a marker = GPS route  •  tap empty ground = clear",
-			"Tap a marker = GPS route  •  tap empty ground = clear"),
+		Localization.t("Tap a marker = GPS road route  •  tap empty ground = clear",
+			"Tap a marker = GPS road route  •  tap empty ground = clear"),
 		HORIZONTAL_ALIGNMENT_LEFT, 560, 16,
 		Color(0.65, 0.88, 1.0))
 
