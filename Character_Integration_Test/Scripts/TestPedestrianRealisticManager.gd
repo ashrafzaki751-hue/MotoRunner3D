@@ -65,28 +65,28 @@ var _ambient_event_timer: float = 9.0
 var living_stats: Dictionary = {"aware": 0, "reactions": 0, "bubbles": 0,
 	"greets": 0, "anchors": 0, "films": 0, "hands_up": 0, "startles": 0}
 const _CHATTER: Array[String] = [
-	"الجو حلو النهاردة!", "سمعت آخر خبر؟", "الأسعار ولعت يا عم",
-	"رايح السوق تجيب إيه؟", "الكورنيش بالليل تحفة", "استنى عليا هنا",
-	"ضحكتني والله!", "إحنا اتأخرنا كده", "شوف العربية دي!",
-	"قهوة على البحر؟", "المدينة صاحية النهاردة", "خلي بالك من الطريق",
+	"Lovely weather today!", "Heard the latest news?", "Prices are crazy, man",
+	"What are you getting at the market?", "The Corniche at night is stunning", "Wait for me here",
+	"You crack me up!", "We are running late", "Look at that car!",
+	"Coffee by the sea?", "The city is alive today", "Mind the road",
 ]
-const _GREETS: Array[String] = ["صباح الخير!", "أهلاً وسهلاً!", "نهارك سعيد!", "إزيك يا بطل!"]
-const _REACT_LINES: Array[String] = ["يا ساتر!", "إيه ده؟!", "ابعد يا عم!", "صوّر صوّر!"]
+const _GREETS: Array[String] = ["Good morning!", "Welcome!", "Have a nice day!", "How are you, champ?"]
+const _REACT_LINES: Array[String] = ["Oh no!", "What was that?!", "Stay back!", "Film it, film it!"]
 # P8-1: English twins for every ped bubble line (say() translates).
 const _LINE_EN := {
-	"الجو حلو النهاردة!": "Lovely weather today!", "سمعت آخر خبر؟": "Heard the latest news?",
-	"الأسعار ولعت يا عم": "Prices are crazy, man", "رايح السوق تجيب إيه؟": "What are you getting at the market?",
-	"الكورنيش بالليل تحفة": "The Corniche at night is stunning", "استنى عليا هنا": "Wait for me here",
-	"ضحكتني والله!": "You crack me up!", "إحنا اتأخرنا كده": "We are running late",
-	"شوف العربية دي!": "Look at that car!", "قهوة على البحر؟": "Coffee by the sea?",
-	"المدينة صاحية النهاردة": "The city is alive today", "خلي بالك من الطريق": "Mind the road",
-	"صباح الخير!": "Good morning!", "أهلاً وسهلاً!": "Welcome!", "نهارك سعيد!": "Have a nice day!",
-	"إزيك يا بطل!": "How are you, champ?", "يا ساتر!": "Oh no!", "إيه ده؟!": "What was that?!",
-	"ابعد يا عم!": "Stay back!", "صوّر صوّر!": "Film it, film it!",
-	"تعالى يا باشا، طازة!": "Come here, fresh goods!", "أحلى خضار في المدينة!": "Best vegetables in town!",
-	"قرب قرب، الأسعار حلوة!": "Step closer, great prices!", "أنا قلت لك لأ!": "I told you no!",
-	"اسمعني بس الأول!": "Just hear me out first!", "ده كلام ما يمشيش!": "That won't fly!",
-	"ههههه!": "Hahaha!", "يا نهار أبيض!": "Oh my!", "مش قادر، ضحكتني!": "I can't, you killed me!",
+	 
+	 
+	 
+	 
+	 
+	 
+	  
+	  
+	 
+	 
+	 
+	 
+	  
 }
 const _Localization := preload("res://Scripts/Gameplay/Localization.gd")
 
@@ -1168,16 +1168,25 @@ class RealisticPedAgent extends Node3D:
 			vfwd.y = 0.0
 			var to_ped := global_position - vnode.global_position
 			to_ped.y = 0.0
-			var approaching := v_speed > 5.5 and to_ped.length_squared() > 0.01 \
-					and vfwd.normalized().dot(to_ped.normalized()) > 0.45
-			# Reaction distance scales with vehicle speed (~1.35 s of
-			# travel, clamped) so fast cars trigger panic in time.
-			var panic_r := clampf(v_speed * 1.35, 9.0, 18.0)
-			if approaching and d2 < panic_r * panic_r:
+			# Program 9 WS1 (people flee on sight): panic used to fire
+			# for ANY car over 5.5 m/s heading generally toward a ped
+			# within 9-18 m, so normal traffic passing on the road
+			# scattered everyone on the sidewalk (measured 4-5 of 12
+			# peds panicking at spawn with the hero standing still).
+			# Real danger only: the ped is actually IN the vehicle's
+			# path (lateral offset < 2.1 m), it is closing fast, and
+			# impact is under ~1.3 s away.
+			var fwd_n := vfwd.normalized() if vfwd.length_squared() > 0.01 else Vector3.ZERO
+			var along := fwd_n.dot(to_ped)
+			var lateral := (to_ped - fwd_n * along).length()
+			var in_path := along > 0.5 and lateral < 2.1
+			var approaching := v_speed > 8.0 and in_path \
+					and along < clampf(v_speed * 1.3, 8.0, 20.0)
+			if approaching:
 				if state != 6:
 					trigger_panic(vnode.global_position, vfwd)
 				return
-			if d2 < 23.04: # within 4.8 m: classic avoidance sidestep
+			if d2 < 23.04 and (in_path or d2 < 6.25): # in-path or point-blank: sidestep
 				if state != 3 and state != 6:
 					state = 3
 					_state_timer = 1.1
@@ -1572,8 +1581,8 @@ func _awareness_tick(player_pos: Vector3) -> void:
 		ped.look_target = player_pos + Vector3(0, 1.5, 0)
 		ped.look_want = notice
 		# Reactions, strongest first.
-		if gunshot_fresh and ped.global_position.distance_to(threat_pos) < 30.0:
-			if ped.bravery > 0.78 and dist > 9.0:
+		if gunshot_fresh and ped.global_position.distance_to(threat_pos) < 24.0:
+			if ped.bravery > 0.65 and dist > 8.0:
 				_set_react(ped, 16, 3.2, threat_pos) # brave ones film
 				living_stats["films"] = int(living_stats["films"]) + 1
 			else:
@@ -1586,7 +1595,7 @@ func _awareness_tick(player_pos: Vector3) -> void:
 			var fwd: Vector3 = d.call("camera_forward")
 			fwd.y = 0.0
 			if to_ped.length() > 0.1 and fwd.normalized().dot(to_ped.normalized()) > 0.55:
-				if ped.bravery < 0.35 and dist < 9.0:
+				if ped.bravery < 0.22 and dist < 7.0:
 					ped.trigger_panic(player_pos, fwd)
 				else:
 					_set_react(ped, 17, 1.6, player_pos)
@@ -1611,15 +1620,18 @@ func _awareness_tick(player_pos: Vector3) -> void:
 			if _rng.randf() < 0.25:
 				say(ped, _REACT_LINES[3], 2.0)
 			continue
-		if (wanted >= 2 or police_near or gang_near) and dist < 15.0 and ped.bravery < 0.45:
-			# Wary step-away from trouble (not full panic).
+		if wanted >= 3 and dist < 10.0 and ped.bravery < 0.35:
+			# Program 9 WS1: wanted>=2 / police-or-gang-nearby used to
+			# make half the street run from the hero on sight. Only a
+			# heavily wanted hero close by makes timid people walk
+			# (not run) away; everyone else stays and watches.
 			var away: Vector3 = ped.global_position - player_pos
 			away.y = 0.0
 			if away.length() > 0.1 and ped.state in [0, 1, 2, 4, 8]:
 				ped.behavior = 0
-				ped.target_pos = ped.global_position + away.normalized() * 7.0
+				ped.target_pos = ped.global_position + away.normalized() * 6.0
 				ped.target_pos.y = ped.global_position.y
-				ped.state = 3
+				ped.state = 1
 				ped._state_timer = 2.2
 			continue
 		# Greeting: a sociable near ped waves once in a while.
@@ -1656,11 +1668,11 @@ func _ambient_tick(player_pos: Vector3) -> void:
 		return
 	var ped = cands[_rng.randi() % cands.size()]
 	if ped.behavior == 6:
-		say(ped, ["تعالى يا باشا، طازة!", "أحلى خضار في المدينة!", "قرب قرب، الأسعار حلوة!"][_rng.randi() % 3], 2.8)
+		say(ped, ["Come here, fresh goods!", "Best vegetables in town!", "Step closer, great prices!"][_rng.randi() % 3], 2.8)
 	elif ped.behavior == 14:
-		say(ped, ["أنا قلت لك لأ!", "اسمعني بس الأول!", "ده كلام ما يمشيش!"][_rng.randi() % 3], 2.4)
+		say(ped, ["I told you no!", "Just hear me out first!", "That won't fly!"][_rng.randi() % 3], 2.4)
 	elif ped.behavior == 13:
-		say(ped, ["ههههه!", "يا نهار أبيض!", "مش قادر، ضحكتني!"][_rng.randi() % 3], 2.2)
+		say(ped, ["Hahaha!", "Oh my!", "I can't, you killed me!"][_rng.randi() % 3], 2.2)
 	else:
 		say(ped, _CHATTER[_rng.randi() % _CHATTER.size()], 2.8)
 
@@ -1696,12 +1708,20 @@ func _process(delta: float) -> void:
 			ped.deactivate()
 			total_recycles += 1
 			continue
-		# Fast player vehicle bearing down -> panic scatter.
-		if player_spd > 7.0 and ped.state != 6:
+		# Reckless player VEHICLE bearing down -> panic scatter.
+		# Program 9 WS1: threshold was 7.0 m/s, which is the hero's
+		# on-foot jog (sprint 10.6), so running toward people on foot
+		# scattered them. 12.5 m/s is only reachable in a vehicle,
+		# and the ped must actually be in its path.
+		if player_spd > 12.5 and ped.state != 6:
 			var to_ped: Vector3 = ped.global_position - ppos
 			to_ped.y = 0.0
 			var d: float = to_ped.length()
-			if d > 0.5 and d < 10.5 and (_player_vel.normalized()).dot(to_ped / d) > 0.45:
+			var vel_n := _player_vel.normalized()
+			var along := vel_n.dot(to_ped)
+			var lateral := (to_ped - vel_n * along).length()
+			if d > 0.5 and along > 0.5 and lateral < 2.0 \
+					and along < clampf(player_spd * 1.1, 9.0, 22.0):
 				ped.trigger_panic(ppos, _player_vel)
 		ped.step_movement(delta)
 		ped.apply_overlay(delta)
