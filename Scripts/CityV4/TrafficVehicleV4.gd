@@ -61,7 +61,11 @@ var player_turn_rate: float = 2.0
 var player_coast_decel: float = 6.5    # bike: coast_decel
 var player_reverse_speed: float = 8.5  # bike: max_reverse_speed (the car's long-standing reverse cap value)
 var player_gravity: float = 24.0       # bike: gravity (was a hard-coded 20.0 in the player branch)
-var last_wall_impact_speed: float = 0.0 # bike parity: recorded on wall impact (the bike exposes it for impact consumers)
+var last_wall_impact_speed: float = 0.0
+var _impact_damp_cd: float = 0.0
+var _grip: float = 1.0 # P10 integration: Atmosphere grip_factor (player car)
+var _grip_tick: int = 0
+var _atm: Node = null # P10 WS2: scrape-proof impact damping # bike parity: recorded on wall impact (the bike exposes it for impact consumers)
 var cam_distance: float = 5.4
 var driver_door_offset: Vector3 = Vector3(-1.35, 0.0, 0.15)
 var _seat_local_offset: Vector3 = Vector3(-0.34, 0.52, 0.05)
@@ -133,6 +137,19 @@ func set_category_from_path(glb_path: String) -> void:
 	else:
 		vehicle_category = "sedan"; vehicle_display_name = "Sedan"
 		player_max_speed = 29.0; player_accel = 14.5; player_brake = 28.0; player_turn_rate = 2.0; cam_distance = 5.4
+	player_max_speed = _p10_top_speed(vehicle_category, player_max_speed)
+	player_accel *= 1.15
+
+## P10 WS2 (Ashraf: "car speed doesn't increase"): the fleet spec
+## top speeds capped ordinary cars at 90-104 km/h (sedan 29 m/s =
+## 104), so the speedometer flattened almost immediately. Player
+## top speed is now 120+ km/h class for normal cars (sedan ~123,
+## economy ~121, sports ~161); heavy vehicles keep a proportional
+## lift. AI cruise speed is derived separately and stays capped.
+func _p10_top_speed(cat: String, spec_spd: float) -> float:
+	if cat in ["bus", "truck", "ambulance", "delivery"]:
+		return spec_spd * 1.15
+	return maxf(spec_spd * 1.18, 33.5)
 
 func is_occupied_by_npc() -> bool:
 	return has_npc_driver and not is_player_controlled
@@ -194,6 +211,8 @@ func apply_fleet_category(cat: String, rng: RandomNumberGenerator, adopt_visual:
 	if CAB_ANCHOR_OVERRIDE.has(cat):
 		driver_door_offset = CAB_ANCHOR_OVERRIDE[cat]["door"]
 		_seat_local_offset = CAB_ANCHOR_OVERRIDE[cat]["seat"]
+	player_max_speed = _p10_top_speed(cat, player_max_speed) # P10 WS2
+	player_accel *= 1.15
 	cruise_speed = clampf(player_max_speed * 0.45, 9.5, 16.0)
 	accel_rate = clampf(player_accel * 0.65, 6.5, 12.5)
 
@@ -1095,16 +1114,25 @@ func _physics_process_player(delta: float) -> void:
 		if absf(touch_steer) > 0.01:
 			steer = clampf(steer + touch_steer, -1.0, 1.0)
 
+	# P10 integration: rain grip for the PLAYER car, mirroring the
+	# bike (Phase 2A): braking -38% / steering -22% in full rain,
+	# top speed untouched. AI cars are capped by TrafficManagerV4.
+	_grip_tick += 1
+	if _grip_tick % 30 == 1:
+		if _atm == null or not is_instance_valid(_atm):
+			_atm = get_tree().get_first_node_in_group("atmosphere")
+		_grip = clampf(float(_atm.get("grip_factor")), 0.55, 1.0) \
+			if _atm != null and "grip_factor" in _atm else 1.0
 	# Car extra (input gate, pre-core): engine off = no throttle.
 	if not engine_on:
 		throttle = 0.0
 
 	# Longitudinal acceleration / braking / reverse (bike formulas)
 	if braking:
-		current_speed = move_toward(current_speed, 0.0, player_brake * delta)
+		current_speed = move_toward(current_speed, 0.0, player_brake * lerpf(0.62, 1.0, _grip) * delta)
 	elif throttle > 0.0:
 		if current_speed < 0.0:
-			current_speed = move_toward(current_speed, 0.0, player_brake * delta)
+			current_speed = move_toward(current_speed, 0.0, player_brake * lerpf(0.62, 1.0, _grip) * delta)
 		else:
 			current_speed = move_toward(current_speed, player_max_speed, player_accel * delta)
 	elif throttle < 0.0:
@@ -1120,7 +1148,10 @@ func _physics_process_player(delta: float) -> void:
 	var steer_factor := clampf(speed_abs / 4.0, 0.0, 1.0)
 	var dir_sign := 1.0 if current_speed >= 0.0 else -1.0
 	if speed_abs > 0.2:
-		rotation.y += steer * player_turn_rate * steer_factor * dir_sign * delta
+		# P10 WS2: steering authority eases with speed so holding GAS
+		# through a street does not twitch the car into the kerb.
+		var speed_turn := clampf(1.12 - speed_abs / maxf(player_max_speed, 1.0) * 0.55, 0.45, 1.0)
+		rotation.y += steer * player_turn_rate * steer_factor * speed_turn * lerpf(0.78, 1.0, _grip) * dir_sign * delta
 
 	# Horizontal velocity along the car's forward (-Z), composed
 	# AFTER the steering rotation — same order as the bike.
@@ -1157,11 +1188,27 @@ func _physics_process_player(delta: float) -> void:
 		velocity.y = 0.0
 		reset_physics_interpolation() # teleport guard, as above
 
-	# Damp speed on wall/building collision & record impact (bike:
-	# threshold 4.0, factor 0.35)
-	if is_on_wall() and absf(current_speed) > 4.0:
-		last_wall_impact_speed = absf(current_speed)
-		current_speed *= 0.35
+	# P10 WS2 impact damping. The old rule multiplied speed by 0.35
+	# on EVERY physics tick spent touching a wall, so scraping a
+	# kerb/planter/parked car at speed collapsed the speedometer to
+	# walking pace and it never climbed again while contact lasted
+	# (Ashraf: "car speed doesn't increase"). Now only a genuine
+	# into-the-wall impact damps speed, once, proportional to the
+	# into-wall component; a scrape (normal across the direction of
+	# travel) slides along and keeps its speed.
+	_impact_damp_cd = maxf(0.0, _impact_damp_cd - delta)
+	if is_on_wall() and absf(current_speed) > 4.0 and _impact_damp_cd <= 0.0:
+		var move_dir := forward_dir * (1.0 if current_speed >= 0.0 else -1.0)
+		var into := 0.0
+		for i in get_slide_collision_count():
+			var n := get_slide_collision(i).get_normal()
+			n.y = 0.0
+			if n.length() > 0.1:
+				into = maxf(into, -move_dir.dot(n.normalized()))
+		if into > 0.45:
+			last_wall_impact_speed = absf(current_speed)
+			current_speed *= clampf(1.0 - 0.65 * into, 0.30, 0.72)
+			_impact_damp_cd = 0.5
 
 	# ---- non-movement extras, layered after the core (as the bike
 	# layers its taillight / lean / FOV extras after move_and_slide).

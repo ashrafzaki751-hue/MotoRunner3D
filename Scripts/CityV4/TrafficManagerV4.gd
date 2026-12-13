@@ -78,6 +78,16 @@ var _boot_done: bool = false
 var _place_queue: Array = [] # [{v, ref, activate}]
 var route_advances: int = 0
 var density_scale_events: int = 0
+# P10 Phase 2A traffic feel (manager-level, vehicle AI untouched):
+# horn use when genuinely blocked, wet-road AI speed caps from the
+# atmosphere grip, and signal/horn telemetry for verification. Signal
+# cycling + stop/go + ped/player avoidance braking already live in
+# TrafficLightControllerV4 + TrafficVehicleV4.evaluate_ai_slice.
+var horn_count: int = 0
+var _horn_cd: float = 0.0 # global: one horn at a time, city-wide
+var _blocked_t: Dictionary = {} # vehicle id -> seconds held up
+var _atm: Node = null
+var _grip: float = 1.0
 
 ## Round 6: vehicles reserved by an in-progress hijack, player-driven,
 ## or parked after being driven are OUT of the pool economy. EVERY
@@ -249,6 +259,11 @@ func _physics_process(delta: float) -> void:
 	var bpos := _bike.global_position if is_instance_valid(_bike) else Vector3(-150.0, 0.0, -150.0)
 	var peds := _get_active_peds()
 
+	_horn_cd = maxf(_horn_cd - delta, 0.0)
+	if _atm == null or not is_instance_valid(_atm):
+		_atm = get_tree().get_first_node_in_group("atmosphere")
+	_grip = clampf(float(_atm.get("grip_factor")), 0.55, 1.0) \
+		if _atm != null and "grip_factor" in _atm else 1.0
 	_slice_index = (_slice_index + 1) % AI_SLICE_GROUPS
 	for v in _pool:
 		if not is_instance_valid(v) or not v.is_active:
@@ -263,6 +278,36 @@ func _physics_process(delta: float) -> void:
 			continue
 		if v._ai_slice_group == _slice_index:
 			v.evaluate_ai_slice(_grid, _signals, peds, _pool, bpos)
+		# P10-2A wet roads: AI cruises slower and leaves more room in
+		# rain (cap only -- signal/ped/headway logic above still wins
+		# whenever it wants less). Dry grip leaves limits untouched.
+		if _grip < 0.99 and "_desired_speed_limit" in v:
+			var wet_cap: float = float(v.get("cruise_speed")) * \
+				(0.55 + 0.45 * _grip)
+			var lim := float(v.get("_desired_speed_limit"))
+			if lim < 0.0 or lim > wet_cap:
+				v.set("_desired_speed_limit", wet_cap)
+		# P10-2A horn: a driver held up (yielding, near-stopped, not at
+		# a red light queue head) for >2.5 s gives one short honk --
+		# the classic "move!" when the player/ped blocks the lane.
+		# Global cooldown keeps it city ambience, not a chorus.
+		var vid: int = v.get_instance_id()
+		var held: bool = bool(v.get("_cached_must_yield")) \
+			and absf(float(v.get("current_speed"))) < 0.6 \
+			and not ("_was_stopped_red" in v and bool(v.get("_was_stopped_red")))
+		var focus_d := d
+		if is_instance_valid(_hero):
+			focus_d = minf(focus_d, v.global_position.distance_to(_hero.global_position))
+		if held and focus_d < 48.0:
+			_blocked_t[vid] = float(_blocked_t.get(vid, 0.0)) + delta
+			if float(_blocked_t[vid]) > 2.5 and _horn_cd <= 0.0 \
+					and v.has_method("sound_horn"):
+				v.call("sound_horn")
+				horn_count += 1
+				_horn_cd = 4.0
+				_blocked_t[vid] = -6.0 # this driver waits before again
+		else:
+			_blocked_t[vid] = 0.0
 
 func _update_gradual_density(delta: float) -> void:
 	if not _boot_done:

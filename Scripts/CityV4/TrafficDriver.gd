@@ -337,68 +337,115 @@ static func _build_car_driver(variant: int) -> ArrayMesh:
 			Basis(Vector3.RIGHT, 0.18))
 	return g.build()
 
-# P8-10: dedicated saturated rider kit. The old build reused the car
-# palette, so grey shirt + grey pants + white helmet variants read as
-# a grey mannequin (Ashraf photo). Jackets/helmets are now always
-# saturated and mutually distinct; pants are denim/black/khaki only.
+# P10 WS2 rider kit (Ashraf photo image-c41ccda1: salmon-pink torso
+# + candy-blue helmet read as a flat mannequin). Natural, desaturated
+# real-rider clothing: two-tone jackets (darker sleeves/shoulder
+# panels, collar, cuffs, muted reflective band), matte helmets with
+# rim band + stripe, denim/khaki pants, varied skin tones. Palette
+# strides are chosen so adjacent variants differ in jacket, helmet,
+# pants AND skin (no two neighbouring riders dressed alike).
 const RIDER_JACKETS: Array[Color] = [
-	Color(0.72, 0.14, 0.12), Color(0.10, 0.30, 0.62), Color(0.08, 0.48, 0.42),
-	Color(0.88, 0.52, 0.10), Color(0.14, 0.14, 0.17), Color(0.42, 0.18, 0.52),
-	Color(0.16, 0.46, 0.20), Color(0.80, 0.72, 0.16),
+	Color(0.13, 0.13, 0.15), # black leather
+	Color(0.16, 0.22, 0.38), # navy textile
+	Color(0.32, 0.34, 0.22), # olive
+	Color(0.38, 0.16, 0.18), # burgundy
+	Color(0.30, 0.20, 0.14), # brown leather
+	Color(0.34, 0.36, 0.40), # slate grey
+	Color(0.48, 0.20, 0.16), # muted brick red
+	Color(0.22, 0.32, 0.44), # denim blue
+	Color(0.52, 0.46, 0.34), # sand / khaki
+	Color(0.18, 0.30, 0.24), # forest green
+	Color(0.24, 0.24, 0.28), # charcoal
+	Color(0.44, 0.30, 0.20), # tan
 ]
 const RIDER_PANTS: Array[Color] = [
-	Color(0.15, 0.20, 0.36), Color(0.11, 0.11, 0.13), Color(0.36, 0.30, 0.22),
+	Color(0.18, 0.24, 0.40), # denim
+	Color(0.13, 0.13, 0.15), # black jeans
+	Color(0.40, 0.35, 0.26), # khaki
+	Color(0.32, 0.33, 0.36), # grey
+	Color(0.26, 0.19, 0.14), # brown
 ]
 const RIDER_HELMETS: Array[Color] = [
-	Color(0.85, 0.16, 0.14), Color(0.12, 0.32, 0.78), Color(0.95, 0.75, 0.12),
-	Color(0.10, 0.10, 0.12), Color(0.92, 0.92, 0.94), Color(0.10, 0.55, 0.50),
+	Color(0.14, 0.14, 0.16), # matte black
+	Color(0.88, 0.88, 0.90), # white
+	Color(0.55, 0.57, 0.60), # silver grey
+	Color(0.16, 0.24, 0.42), # navy
+	Color(0.42, 0.18, 0.20), # burgundy
+	Color(0.34, 0.38, 0.26), # olive
+	Color(0.55, 0.22, 0.18), # muted red
+	Color(0.30, 0.32, 0.36), # charcoal
 ]
 static func _build_bike_rider(variant: int, police: bool) -> ArrayMesh:
-	var p := _palette(variant)
-	var jacket: Color = Color(0.13, 0.30, 0.62) if police else RIDER_JACKETS[variant % RIDER_JACKETS.size()]
-	var pants: Color = Color(0.12, 0.14, 0.22) if police else RIDER_PANTS[(variant / 3) % RIDER_PANTS.size()]
-	var helmet: Color = Color(0.92, 0.92, 0.94) if police else RIDER_HELMETS[(variant * 5 + 1) % RIDER_HELMETS.size()]
-	var skin: Color = p["skin"]
+	var jacket: Color = Color(0.14, 0.26, 0.48) if police \
+		else RIDER_JACKETS[variant % RIDER_JACKETS.size()]
+	# Deterministic per-rider tint jitter: same jacket colour never
+	# reads as the same uniform twice.
+	if not police:
+		var jitter := 0.92 + float((variant * 37) % 5) * 0.035
+		jacket = Color(minf(jacket.r * jitter, 1.0),
+			minf(jacket.g * jitter, 1.0), minf(jacket.b * jitter, 1.0))
+	var sleeve: Color = jacket.darkened(0.38)
+	var pants: Color = Color(0.13, 0.16, 0.26) if police \
+		else RIDER_PANTS[(variant * 3 + 1) % RIDER_PANTS.size()]
+	var helmet: Color = Color(0.90, 0.90, 0.92) if police \
+		else RIDER_HELMETS[(variant * 5 + 2) % RIDER_HELMETS.size()]
+	var skin: Color = SKINS[(variant * 2 + 1) % SKINS.size()]
+	var glove: Color = Color(0.16, 0.12, 0.09) if variant % 2 == 0 \
+		else Color(0.10, 0.10, 0.11)
 	var g := Geo.new()
 	# pelvis + torso leaning to the bars
 	g.box(Vector3(0.0, 0.07, 0.03), Vector3(0.33, 0.19, 0.26), pants)
 	g.tapered(Vector3(0.0, 0.12, 0.03), Vector2(0.34, 0.24),
 		Vector3(0.0, 0.50, -0.15), Vector2(0.44, 0.26), jacket)
+	# darker back panel + shoulder yoke (seen from behind in traffic)
+	g.box(Vector3(0.0, 0.36, 0.055), Vector3(0.36, 0.30, 0.025),
+		jacket.darkened(0.22), Basis(Vector3.RIGHT, -0.42))
+	g.box(Vector3(0.0, 0.50, -0.115), Vector3(0.45, 0.07, 0.20),
+		sleeve, Basis(Vector3.RIGHT, -0.42))
+	# collar + muted reflective band + zipper line
+	g.limb(Vector3(0.0, 0.47, -0.14), Vector3(0.0, 0.56, -0.175),
+		0.085, 0.075, sleeve, 8)
+	g.box(Vector3(0.0, 0.30, 0.075), Vector3(0.38, 0.045, 0.028),
+		Color(0.62, 0.65, 0.68), Basis(Vector3.RIGHT, -0.42))
+	g.box(Vector3(0.0, 0.32, 0.082), Vector3(0.030, 0.32, 0.022),
+		Color(0.08, 0.08, 0.09), Basis(Vector3.RIGHT, -0.42))
 	# helmeted head
-	g.limb(Vector3(0.0, 0.48, -0.15), Vector3(0.0, 0.60, -0.19), 0.056, 0.050, skin, 7)
+	g.limb(Vector3(0.0, 0.52, -0.17), Vector3(0.0, 0.61, -0.20),
+		0.052, 0.048, skin, 7)
 	var head_c := Vector3(0.0, 0.68, -0.21)
-	g.sphere(head_c, Vector3(0.105, 0.125, 0.112), skin, 9, 6)
-	g.sphere(head_c + Vector3(0.0, 0.022, 0.016), Vector3(0.132, 0.140, 0.140), helmet, 10, 6, PI * 0.72,
+	g.sphere(head_c, Vector3(0.102, 0.122, 0.110), skin, 10, 7)
+	g.sphere(head_c + Vector3(0.0, 0.022, 0.016),
+		Vector3(0.132, 0.140, 0.140), helmet, 12, 7, PI * 0.74,
 		Basis(Vector3.RIGHT, 0.22))
-	# visor band
-	g.box(head_c + Vector3(0.0, 0.03, -0.105), Vector3(0.20, 0.055, 0.045), Color(0.06, 0.07, 0.10),
-		Basis(Vector3.RIGHT, 0.15))
-	# P8-10 helmet centre stripe + jacket back reflective band/zipper
-	# (the rider is mostly seen from behind in traffic).
-	var stripe_col := Color(0.95, 0.95, 0.97) if helmet != Color(0.92, 0.92, 0.94) else Color(0.80, 0.14, 0.12)
-	g.box(head_c + Vector3(0.0, 0.145, 0.01), Vector3(0.055, 0.035, 0.24), stripe_col,
-		Basis(Vector3.RIGHT, 0.22))
-	g.box(Vector3(0.0, 0.34, 0.045), Vector3(0.40, 0.055, 0.03), Color(0.88, 0.90, 0.92),
-		Basis(Vector3.RIGHT, -0.42))
-	g.box(Vector3(0.0, 0.30, 0.075), Vector3(0.035, 0.34, 0.025), jacket.darkened(0.45),
-		Basis(Vector3.RIGHT, -0.42))
-	# arms to the grips
+	# helmet lower rim band + centre stripe in a muted contrast tone
+	g.sphere(head_c + Vector3(0.0, 0.010, 0.016),
+		Vector3(0.134, 0.138, 0.142), helmet.darkened(0.35), 12, 3,
+		PI * 0.80, Basis(Vector3.RIGHT, 0.22))
+	var stripe_col := Color(0.78, 0.79, 0.82) \
+		if helmet.get_luminance() < 0.45 else Color(0.30, 0.16, 0.16)
+	g.box(head_c + Vector3(0.0, 0.145, 0.01), Vector3(0.052, 0.032, 0.24),
+		stripe_col, Basis(Vector3.RIGHT, 0.22))
+	# smoked visor band
+	g.box(head_c + Vector3(0.0, 0.03, -0.108), Vector3(0.20, 0.058, 0.045),
+		Color(0.07, 0.09, 0.12), Basis(Vector3.RIGHT, 0.15))
+	# arms to the grips: two-tone sleeves, dark cuffs, gloves
 	for sx in [-1.0, 1.0]:
 		var shoulder := Vector3(sx * 0.23, 0.48, -0.14)
 		var elbow := Vector3(sx * 0.31, 0.27, -0.28)
 		var hand := Vector3(sx * 0.275, 0.20, -0.50)
-		g.sphere(shoulder, Vector3(0.075, 0.075, 0.075), jacket, 7, 5)
-		g.limb(shoulder, elbow, 0.066, 0.054, jacket)
-		g.limb(elbow, hand, 0.050, 0.042, jacket)
-		g.sphere(hand, Vector3(0.046, 0.048, 0.046), Color(0.10, 0.10, 0.11), 7, 5) # glove
+		g.sphere(shoulder, Vector3(0.078, 0.078, 0.078), sleeve, 8, 6)
+		g.limb(shoulder, elbow, 0.066, 0.054, sleeve, 8)
+		g.limb(elbow, hand, 0.050, 0.042, jacket, 8)
+		g.sphere(hand, Vector3(0.047, 0.049, 0.047), glove, 8, 6)
 	# legs: knee out/down, boot back on the peg
 	for sx in [-1.0, 1.0]:
 		var hip := Vector3(sx * 0.11, 0.05, -0.02)
 		var knee := Vector3(sx * 0.21, -0.26, -0.24)
 		var ankle := Vector3(sx * 0.20, -0.50, -0.03)
 		g.limb(hip, knee, 0.086, 0.068, pants, 8)
-		g.limb(knee, ankle, 0.058, 0.044, pants, 7)
-		g.box(Vector3(sx * 0.20, -0.53, -0.09), Vector3(0.09, 0.07, 0.25), SHOE)
+		g.limb(knee, ankle, 0.058, 0.044, pants.darkened(0.12), 8)
+		g.box(Vector3(sx * 0.20, -0.53, -0.09), Vector3(0.09, 0.07, 0.25),
+			Color(0.12, 0.10, 0.09))
 	return g.build()
 
 static func _build_cabin(width: float) -> ArrayMesh:
