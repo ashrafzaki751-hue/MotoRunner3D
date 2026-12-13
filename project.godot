@@ -23,6 +23,7 @@ config/version="1.0.0"
 [autoload]
 
 Global="*res://Scripts/Global.gd"
+LivingWorld="*res://Scripts/Gameplay/LivingWorldModule.gd"
 
 [display]
 

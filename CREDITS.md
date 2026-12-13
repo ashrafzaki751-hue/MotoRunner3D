@@ -154,3 +154,16 @@ ambientCG + Poly Haven textures (Poly Haven used; ambientCG also CC0).
    in-project engine loop at boat pitch), crows, mist and the whole
    Port Umbra town are procedural/in-house. Rival race car reuses the
    existing fleet sports coupe. No other downloads in Part B3.
+
+## Program 10 WS2 — Crash-response fire truck (`Assets/Cars/firetruck.glb`)
+
+1. **Kenney Car Kit — "firetruck"** — Kenney — **CC0 1.0** (verified
+   2026-12-13 on https://kenney.nl/assets/car-kit, which lists the
+   pack under the CC0 license; the pack includes the `firetruck`
+   model). The model was already present in the project (unused by
+   the main scene) and was put into service as the crash-response
+   fire truck in `Scripts/Gameplay/PoliceUnitFactory.gd`
+   (`build_fire_truck()`), dressed with in-house strobes, ground
+   glows, FIRE labels and a roof water cannon. No new download was
+   needed. Explosion/fire/smoke/water effects are in-house pooled
+   particles (`Scripts/Gameplay/CrashSystem.gd`).
