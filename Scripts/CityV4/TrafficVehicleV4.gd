@@ -90,7 +90,7 @@ var _cockpit_cat: String = ""
 var engine_on: bool = true
 var headlight_mode: int = 0 # 0=OFF, 1=LOW, 2=HIGH
 var blinker_mode: int = 0   # 0=OFF, -1=LEFT, 1=RIGHT
-var radio_mode: int = 0     # 0=OFF, 1=Synth Cruise, 2=Coastal FM
+var radio_mode: int = 0     # P12 WS4: always 0=OFF, synth music removed
 var horn_active_timer: float = 0.0
 var _blinker_timer: float = 0.0
 var _blinker_lit: bool = false
@@ -494,21 +494,19 @@ func sound_horn() -> void:
 	_horn_player.play()
 
 func cycle_radio() -> int:
-	radio_mode = (radio_mode + 1) % 3
+	# P12 WS4: in-car synth music stations removed (Ashraf: SFX, not
+	# music). R is handled by RadioSystem (optional City Sounds);
+	# this vehicle player must never start a music loop.
+	radio_mode = 0
 	_update_radio_audio()
 	return radio_mode
 
 func _update_radio_audio() -> void:
-	if radio_mode == 0 or not engine_on:
-		if _radio_player:
-			_radio_player.stop()
-		return
-	if _radio_player == null:
-		_radio_player = AudioStreamPlayer.new()
-		_radio_player.volume_db = -12.0
-		add_child(_radio_player)
-	_radio_player.stream = InteriorFX.get_radio_stream(radio_mode - 1)
-	_radio_player.play()
+	# P12 WS4: no in-car music, ever. Keep the player stopped even
+	# if legacy state set radio_mode > 0.
+	radio_mode = 0
+	if _radio_player:
+		_radio_player.stop()
 
 func get_interactive_hud_text() -> String:
 	var eng := "ON" if engine_on else "OFF"
