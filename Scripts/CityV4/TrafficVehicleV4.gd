@@ -174,7 +174,7 @@ const CAB_ANCHOR_OVERRIDE := {
 ## which re-rolled the fleet model (variant anti-repeat in
 ## VehicleFleetRegistry._pick_model_path actively excludes the model
 ## the parked car was wearing) and the tintable paint — Ashraf's
-## "لما ركبت العربيه اتحولت لعربيه خرده" (white BMW M4 became a blue
+## "     " (white BMW M4 became a blue
 ## vinish coupe on entry). Adopting the node keeps the exact same
 ## model, paint and plate; only spec/collider/driver/wheel-rig are
 ## applied around it, exactly as for a traffic build.
