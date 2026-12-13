@@ -98,3 +98,59 @@ after verifying **Public Domain (CC0)** on each model page
      (`Assets/Weapons/shotgun_quaternius.glb`)
    - Assault Rifle — https://poly.pizza/m/Bgvuu4CUMV
      (`Assets/Weapons/rifle_quaternius.glb`)
+
+## Program 8 Part B1 — Building diversity (CC0 downloads)
+
+1. **Kenney City Kit (Suburban) 2.0** — Kenney — **CC0 1.0** (verified on
+   https://kenney.nl/assets/city-kit-suburban and in the pack's
+   `License.txt`: "License: (Creative Commons Zero, CC0)").
+   21 house models `building-type-a..u.glb` + `colormap.png` in
+   `Assets/CityKitSuburban/`, recoloured per-lot by the building shader.
+2. **Kenney City Kit (Industrial)** — Kenney — **CC0 1.0** (verified on
+   https://kenney.nl/assets/city-kit-industrial and in the pack's
+   `License.txt`). 20 warehouse models `building-a..t.glb` plus
+   `chimney-large.glb`, `water-tower.glb`, `detail-tank-large.glb` +
+   `colormap.png` in `Assets/CityKitIndustrial/`.
+3. **Poly Haven wall textures** — **CC0 1.0** (https://polyhaven.com/license:
+   all assets CC0). 1K diffuse maps composited into the new facade atlas
+   (`Assets/City/Realistic/facade_atlas_*.png`, windows/signage drawn
+   in-house): Red Brick, Brown Brick 02, White Plaster 02, Concrete Tile
+   Facade, Corrugated Iron 02, Sandstone Blocks 05, Painted Brick,
+   Grey Plaster, Concrete Slab Wall
+   (https://polyhaven.com/a/red_brick etc.).
+
+Search log: Kenney (Commercial already in project; Suburban + Industrial
+downloaded), Quaternius Buildings Pack (CC0, 9 low-poly buildings — not
+used: Kenney kits match the existing city style and give 41 models),
+Poly Pizza (per-model CC0/CC-BY — not needed), itch.io (CC0 Kenney
+repacks seen in search; original Kenney source preferred),
+ambientCG + Poly Haven textures (Poly Haven used; ambientCG also CC0).
+
+## Program 8 Part B3 — Sea + Second City (CC0 downloads)
+
+1. **Kenney Watercraft Kit 2.1** — Kenney — **CC0 1.0** (verified on
+   https://kenney.nl/assets/watercraft-kit: "Download this package
+   (45 assets) for free, CC0 licensed!" and in the pack's
+   `License.txt`: "License: (Creative Commons Zero, CC0)").
+   Selected models in `Assets/WatercraftKit/`: `boat-speed-d.glb`
+   (the rideable speedboat), `boat-speed-f.glb`, `buoy.glb`,
+   `buoy-flag.glb` (swim/channel buoys), `cargo-container-a/b.glb`,
+   `cargo-pile-a.glb`, `ship-small-ghost.glb` (the Drowned Bride
+   ghost ship), `gate-finish.glb` (Harbor Sprint race gate),
+   `boat-row-large.glb` + `Textures/colormap.png` (512x512).
+2. **Kenney Graveyard Kit 5.0** — Kenney — **CC0 1.0** (verified on
+   https://kenney.nl/assets/graveyard-kit: "Download this package
+   (90 assets) for free, CC0 licensed!" and in the pack's
+   `License.txt`). Selected models in `Assets/GraveyardKit/`:
+   crooked pines, gravestones, iron fences, crypts, broken
+   lightposts, benches, debris, coffin, `character-ghost.glb`
+   (Port Umbra apparitions), trunk, rocks, wooden crosses, graves,
+   damaged stone walls + `Textures/colormap.png`.
+3. **Port Umbra sign atlas** — drawn in-house (PIL)
+   `Assets/CityV2/Textures/port_umbra_signs_atlas.png` (1024x1024):
+   town/hotel/warehouse/chapel signs, warnings, graffiti, ferry,
+   race and photo-spot boards. No third-party content.
+4. Swimming stroke, wake/splash particles, boat engine (existing
+   in-project engine loop at boat pitch), crows, mist and the whole
+   Port Umbra town are procedural/in-house. Rival race car reuses the
+   existing fleet sports coupe. No other downloads in Part B3.
