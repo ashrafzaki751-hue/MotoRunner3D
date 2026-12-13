@@ -91,26 +91,54 @@ const _LINE_EN := {
 const _Localization := preload("res://Scripts/Gameplay/Localization.gd")
 
 class RealisticPedAgent extends Node3D:
-	# Phase 6 (Life): per-agent outfit tints. Clothing surfaces are matched
-	# by material-name keywords from the CHR models; skin/face/hair and the
-	# single-material Nathan model (no keyword match) stay untouched.
-	# P6-5: wider clothing palette (10x10x6 combos) so a crowd reads as
-	# individuals; tints multiply the stock outfit textures, no new assets.
-	const TOP_TINTS: Array[Color] = [
-		Color(1.0, 1.0, 1.0), Color(0.62, 0.74, 0.98), Color(0.98, 0.82, 0.58),
-		Color(0.55, 0.85, 0.62), Color(0.98, 0.58, 0.52), Color(0.78, 0.66, 0.98),
-		Color(0.45, 0.85, 0.88), Color(0.98, 0.72, 0.45), Color(0.88, 0.88, 0.92),
-		Color(0.58, 0.62, 0.72),
+	# Program 10 WS1 people variety. Root cause of the unchanged look:
+	# tints only multiplied the stock textures - C04 trousers are near-
+	# black (mean RGB 23) so bottom tints were invisible, M02's green
+	# resort pattern muddied every top tint, skin/hair were never varied,
+	# and every 3rd ped is the identical single-material Nathan.
+	# Fix in-house (CC0 rigged humans remain low-poly/wrong-rig per the
+	# P9 download verdict, so no download): 16 curated outfits with
+	# procedural fabric patterns replacing the clothing albedo (true
+	# colour regardless of stock texture), skin-tone and hair-colour
+	# palettes, width variety, and bone-attached caps/bucket hats/
+	# beanies/backpacks/sunglasses from shared meshes+materials.
+	# Adjacent pool ids get strongly different outfits by construction.
+	# [top colour, top pattern, bottom colour, bottom pattern, shoe]
+	# patterns: 0 weave, 1 stripes, 2 check, 3 denim twill
+	const OUTFITS := [
+		[Color(0.93, 0.92, 0.89), 0, Color(0.13, 0.20, 0.38), 3, Color(0.36, 0.22, 0.13)],
+		[Color(0.72, 0.13, 0.14), 1, Color(0.16, 0.16, 0.18), 0, Color(0.92, 0.92, 0.94)],
+		[Color(0.07, 0.46, 0.44), 0, Color(0.72, 0.62, 0.44), 0, Color(0.30, 0.19, 0.11)],
+		[Color(0.88, 0.62, 0.10), 0, Color(0.18, 0.32, 0.55), 3, Color(0.90, 0.90, 0.92)],
+		[Color(0.12, 0.18, 0.36), 2, Color(0.78, 0.74, 0.66), 0, Color(0.42, 0.27, 0.16)],
+		[Color(0.38, 0.44, 0.20), 0, Color(0.13, 0.13, 0.15), 3, Color(0.14, 0.14, 0.16)],
+		[Color(0.46, 0.12, 0.20), 1, Color(0.42, 0.44, 0.48), 0, Color(0.16, 0.15, 0.17)],
+		[Color(0.42, 0.66, 0.88), 0, Color(0.88, 0.86, 0.80), 0, Color(0.92, 0.92, 0.94)],
+		[Color(0.84, 0.38, 0.20), 2, Color(0.20, 0.34, 0.52), 3, Color(0.38, 0.24, 0.14)],
+		[Color(0.20, 0.21, 0.24), 0, Color(0.66, 0.56, 0.40), 0, Color(0.90, 0.88, 0.86)],
+		[Color(0.52, 0.78, 0.62), 1, Color(0.14, 0.22, 0.40), 3, Color(0.92, 0.92, 0.94)],
+		[Color(0.40, 0.20, 0.48), 0, Color(0.24, 0.24, 0.27), 0, Color(0.15, 0.14, 0.16)],
+		[Color(0.90, 0.82, 0.64), 2, Color(0.40, 0.46, 0.26), 0, Color(0.34, 0.21, 0.12)],
+		[Color(0.14, 0.32, 0.72), 0, Color(0.12, 0.12, 0.14), 3, Color(0.92, 0.92, 0.94)],
+		[Color(0.70, 0.30, 0.16), 1, Color(0.80, 0.76, 0.68), 0, Color(0.40, 0.26, 0.15)],
+		[Color(0.12, 0.38, 0.24), 0, Color(0.22, 0.36, 0.56), 3, Color(0.30, 0.19, 0.11)],
 	]
-	const BOTTOM_TINTS: Array[Color] = [
-		Color(1.0, 1.0, 1.0), Color(0.82, 0.72, 0.55), Color(0.52, 0.62, 0.88),
-		Color(0.66, 0.66, 0.70), Color(0.88, 0.78, 0.66), Color(0.48, 0.58, 0.52),
-		Color(0.72, 0.52, 0.42), Color(0.42, 0.48, 0.62), Color(0.92, 0.88, 0.80),
-		Color(0.55, 0.50, 0.58),
+	const SKIN_TINTS: Array[Color] = [ # multiply skin texture (M02 light base)
+		Color(1.0, 1.0, 1.0), Color(0.94, 0.84, 0.72), Color(0.80, 0.62, 0.47),
+		Color(0.64, 0.47, 0.35), Color(0.50, 0.36, 0.27), Color(1.02, 0.94, 0.86),
 	]
-	const SHOE_TINTS: Array[Color] = [
-		Color(1.0, 1.0, 1.0), Color(0.55, 0.38, 0.28), Color(0.30, 0.30, 0.34),
-		Color(0.92, 0.92, 0.95), Color(0.85, 0.45, 0.40), Color(0.45, 0.60, 0.85),
+	const SKIN_TINTS_DARK: Array[Color] = [ # C04 deep base: shade/warm only
+		Color(1.15, 1.08, 1.0), Color(1.0, 1.0, 1.0), Color(0.88, 0.82, 0.78),
+		Color(1.22, 1.05, 0.92), Color(0.78, 0.72, 0.68), Color(1.05, 0.95, 0.88),
+	]
+	const HAIR_TINTS: Array[Color] = [ # >1 lifts the dark hair texture to grey/blond
+		Color(0.35, 0.30, 0.28), Color(0.70, 0.48, 0.34), Color(1.15, 0.82, 0.55),
+		Color(1.45, 1.45, 1.52), Color(1.55, 0.72, 0.42), Color(0.55, 0.42, 0.36),
+	]
+	const ACCENT_COLS: Array[Color] = [
+		Color(0.78, 0.16, 0.14), Color(0.12, 0.30, 0.62), Color(0.92, 0.72, 0.14),
+		Color(0.10, 0.48, 0.40), Color(0.16, 0.16, 0.18), Color(0.88, 0.86, 0.82),
+		Color(0.48, 0.20, 0.52), Color(0.84, 0.44, 0.14),
 	]
 	const TOP_KEYS: Array[String] = ["shirt", "uniform", "resort", "fitted", "sleeve", "collar", "pocket"]
 	const BOTTOM_KEYS: Array[String] = ["trousers", "shorts", "waistband", "stitching", "creases"]
@@ -143,6 +171,10 @@ class RealisticPedAgent extends Node3D:
 	var ground_y: float = DISTRICT_GROUND_Y # P8-B2 per-ped ground
 	var ped_id: int = 0
 	var height_scale: float = 1.0 # Phase 6: per-agent height variety (0.94–1.05)
+	var width_scale: float = 1.0 # P10 WS1 build variety (0.90-1.14), set from ped_id
+	static var _fabric_tex: Array = [] # P10 shared procedural fabrics
+	static var _acc_meshes: Dictionary = {} # P10 shared accessory meshes
+	static var _acc_mats: Dictionary = {} # P10 shared accessory materials
 	var is_active: bool = false
 	var on_district_ground: bool = false # Round-10 Fix 4
 	var state: int = 0 # 0=IDLE, 1=WALK, 2=WAIT, 3=AVOID, 4=SOCIAL, 5=RUN/CROSS, 6=PANIC_FLEE (item 7)
@@ -268,7 +300,9 @@ class RealisticPedAgent extends Node3D:
 				if anim_player.has_animation(a):
 					anim_player.get_animation(a).loop_mode = Animation.LOOP_LINEAR
 		_configure_meshes(inst, opt_tex)
+		width_scale = 0.90 + 0.24 * _hash01(ped_id * 37 + 11, 77)
 		_apply_outfit_tint(inst)
+		_build_accessories()
 
 	## P6-10 pooled props: one shared phone mesh/material + one shared bag
 	## mesh for the whole pool; per-ped instances stay hidden unless the
@@ -341,15 +375,16 @@ class RealisticPedAgent extends Node3D:
 		_bag_prop.visible = false
 		add_child(_bag_prop)
 
-	## Phase 6: duplicate clothing materials per agent and multiply in a
-	## deterministic top/bottom tint pair, so identical models read as
-	## different people. Skin, eyes, hair and accessories keep stock colours.
+	## P10 WS1: curated outfit + skin/hair variety. Clothing albedo is
+	## replaced by a shared procedural fabric tinted to the outfit
+	## colour (stock textures made tints invisible/muddy - see OUTFITS).
+	## Nathan's single atlas gets only a subtle warm/cool shift plus
+	## accessories/proportions, so his skin never turns a clothing colour.
 	func _apply_outfit_tint(root_node: Node) -> void:
-		var top: Color = TOP_TINTS[ped_id % TOP_TINTS.size()]
-		var bottom: Color = BOTTOM_TINTS[(ped_id / TOP_TINTS.size() + ped_id * 3) % BOTTOM_TINTS.size()]
-		var shoe: Color = SHOE_TINTS[(ped_id * 5 + 2) % SHOE_TINTS.size()]
-		if top == Color(1, 1, 1) and bottom == Color(1, 1, 1) and shoe == Color(1, 1, 1):
-			return
+		var outfit: Array = OUTFITS[ped_id % OUTFITS.size()]
+		var dark_base := "C04" in _model_path
+		var skin: Color = (SKIN_TINTS_DARK if dark_base else SKIN_TINTS)[(ped_id * 7 + 2) % 6]
+		var hair: Color = HAIR_TINTS[(ped_id * 5 + 1) % HAIR_TINTS.size()]
 		var stack: Array[Node] = [root_node]
 		while not stack.is_empty():
 			var n: Node = stack.pop_back()
@@ -358,57 +393,254 @@ class RealisticPedAgent extends Node3D:
 				if mi.mesh != null:
 					for s in range(mi.mesh.get_surface_count()):
 						var mat := mi.mesh.surface_get_material(s)
-						if mat is StandardMaterial3D:
-							var mname := mat.resource_name.to_lower()
-							var tint := Color(1, 1, 1)
-							var matched := false
-							for k in SHOE_KEYS:
-								if k in mname:
-									tint = shoe
-									matched = true
-							if not matched:
-								for k in TOP_KEYS:
-									if k in mname:
-										tint = top
-										matched = true
-							if not matched:
-								for k in BOTTOM_KEYS:
-									if k in mname:
-										tint = bottom
-										matched = true
-							if not matched:
-								# P6-6: skin/hair/eyes were rough=1.0/0.65 plastic-flat.
-								var kind := ""
-								if "skin" in mname: kind = "skin"
-								elif "hair" in mname or "beard" in mname: kind = "hair"
-								elif "eye" in mname: kind = "eyes"
-								if kind == "":
-									continue
-								var sdup := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
-								if kind == "skin":
-									sdup.roughness = 0.58
-									sdup.metallic_specular = 0.38
-									sdup.albedo_color = sdup.albedo_color * Color(1.0, 0.97, 0.94)
-								elif kind == "hair":
-									sdup.roughness = 0.42
-									sdup.metallic_specular = 0.65
-								else:
-									sdup.roughness = 0.10
-									sdup.metallic_specular = 0.80
-								mi.set_surface_override_material(s, sdup)
-								continue
-							if tint == Color(1, 1, 1):
-								continue
-							var dup := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
-							dup.albedo_color = dup.albedo_color * tint
-							# P6-6 material sanity: fabric matte, less plastic sheen.
-							dup.roughness = clampf(dup.roughness + 0.06, 0.0, 0.97)
-							dup.metallic_specular = 0.30
+						if not (mat is StandardMaterial3D):
+							continue
+						var mname := mat.resource_name.to_lower()
+						var dup := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+						if "nathan" in mname:
+							var shifts := [Color(1, 1, 1), Color(0.94, 0.97, 1.06),
+								Color(1.06, 0.98, 0.90), Color(0.90, 0.93, 0.97)]
+							dup.albedo_color = shifts[ped_id % shifts.size()]
+						elif _key_hit(mname, SHOE_KEYS):
+							dup.albedo_texture = _fabric(0)
+							dup.albedo_color = outfit[4]
+							dup.roughness = 0.55
+							dup.metallic_specular = 0.35
+						elif _key_hit(mname, TOP_KEYS):
+							dup.albedo_texture = _fabric(int(outfit[1]))
+							dup.albedo_color = outfit[0]
+							dup.roughness = 0.88
+							dup.metallic_specular = 0.28
 							if dup.normal_texture != null:
-								dup.normal_scale = 1.20
-							mi.set_surface_override_material(s, dup)
+								dup.normal_scale = 0.55
+						elif _key_hit(mname, BOTTOM_KEYS):
+							dup.albedo_texture = _fabric(int(outfit[3]))
+							dup.albedo_color = outfit[2]
+							dup.roughness = 0.90
+							dup.metallic_specular = 0.28
+							if dup.normal_texture != null:
+								dup.normal_scale = 0.55
+						elif "skin" in mname:
+							dup.albedo_color = dup.albedo_color * skin
+							dup.roughness = 0.58
+							dup.metallic_specular = 0.38
+						elif "hair" in mname or "beard" in mname or "eyebrow" in mname:
+							dup.albedo_color = hair if "hair" in mname else Color(
+								minf(hair.r, 1.0), minf(hair.g, 1.0), minf(hair.b, 1.0))
+							dup.roughness = 0.48
+							dup.metallic_specular = 0.55
+						elif "eye" in mname:
+							dup.roughness = 0.10
+							dup.metallic_specular = 0.80
+						else:
+							continue
+						mi.set_surface_override_material(s, dup)
 			for ch in n.get_children():
 				stack.append(ch)
+
+	static func _key_hit(mname: String, keys: Array[String]) -> bool:
+		for k in keys:
+			if k in mname:
+				return true
+		return false
+
+	## Shared near-white procedural fabrics; outfit colour multiplies.
+	static func _fabric(pattern: int) -> ImageTexture:
+		if _fabric_tex.is_empty():
+			var rng := RandomNumberGenerator.new()
+			rng.seed = 101010
+			for p in range(4):
+				var img := Image.create(128, 128, false, Image.FORMAT_RGB8)
+				for y in 128:
+					for x in 128:
+						var v := 0.94 + 0.06 * float((x + y) % 2)
+						if p == 1 and (y % 32) < 13:
+							v *= 0.68 # horizontal stripes
+						elif p == 2 and ((x % 32) < 4 or (y % 32) < 4):
+							v *= 0.62 # check grid
+						elif p == 3:
+							v *= 0.90 + 0.10 * float(((x + y * 2) % 6) < 3) # denim twill
+						v *= rng.randf_range(0.96, 1.0)
+						img.set_pixel(x, y, Color(v, v, v))
+				_fabric_tex.append(ImageTexture.create_from_image(img))
+		return _fabric_tex[clampi(pattern, 0, 3)]
+
+	static func _acc_mat(col: Color) -> StandardMaterial3D:
+		var key := col.to_html()
+		if not _acc_mats.has(key):
+			var m := StandardMaterial3D.new()
+			m.albedo_color = col
+			m.roughness = 0.82
+			m.metallic_specular = 0.30
+			_acc_mats[key] = m
+		return _acc_mats[key]
+
+	static func _acc_mesh(key: String) -> Mesh:
+		if not _acc_meshes.has(key):
+			var mesh: Mesh
+			match key:
+				"dome":
+					var sm := SphereMesh.new()
+					sm.radius = 0.118
+					sm.height = 0.236
+					sm.radial_segments = 16
+					sm.rings = 8
+					sm.is_hemisphere = true
+					mesh = sm
+				"brim":
+					var cm := CylinderMesh.new()
+					cm.top_radius = 0.095
+					cm.bottom_radius = 0.095
+					cm.height = 0.012
+					cm.radial_segments = 16
+					mesh = cm
+				"bucket_top":
+					var cm2 := CylinderMesh.new()
+					cm2.top_radius = 0.104
+					cm2.bottom_radius = 0.126
+					cm2.height = 0.115
+					cm2.radial_segments = 16
+					mesh = cm2
+				"bucket_brim":
+					var cm3 := CylinderMesh.new()
+					cm3.top_radius = 0.162
+					cm3.bottom_radius = 0.168
+					cm3.height = 0.011
+					cm3.radial_segments = 20
+					mesh = cm3
+				"band":
+					var cm4 := CylinderMesh.new()
+					cm4.top_radius = 0.121
+					cm4.bottom_radius = 0.123
+					cm4.height = 0.038
+					cm4.radial_segments = 16
+					mesh = cm4
+				"pack":
+					var bm := BoxMesh.new()
+					bm.size = Vector3(0.30, 0.42, 0.17)
+					mesh = bm
+				"pack_flap":
+					var bm2 := BoxMesh.new()
+					bm2.size = Vector3(0.27, 0.20, 0.035)
+					mesh = bm2
+				"pack_pocket":
+					var bm3 := BoxMesh.new()
+					bm3.size = Vector3(0.19, 0.17, 0.04)
+					mesh = bm3
+				"strap":
+					var bm4 := BoxMesh.new()
+					bm4.size = Vector3(0.055, 0.36, 0.018)
+					mesh = bm4
+				"glasses":
+					var bm5 := BoxMesh.new()
+					bm5.size = Vector3(0.165, 0.048, 0.022)
+					mesh = bm5
+				_:
+					var bm6 := BoxMesh.new()
+					bm6.size = Vector3(0.02, 0.02, 0.11)
+					mesh = bm6
+			_acc_meshes[key] = mesh
+		return _acc_meshes[key]
+
+	func _bone_like(candidates: Array[String]) -> String:
+		if skeleton == null:
+			return ""
+		for i in range(skeleton.get_bone_count()):
+			var bn := skeleton.get_bone_name(i)
+			var low := bn.to_lower()
+			for c in candidates:
+				if low == c or low.ends_with(":" + c) or low.ends_with("_" + c):
+					return bn
+		for i in range(skeleton.get_bone_count()):
+			var bn2 := skeleton.get_bone_name(i)
+			var low2 := bn2.to_lower()
+			for c in candidates:
+				if c in low2 and "top" not in low2 and "end" not in low2:
+					return bn2
+		return ""
+
+	## P10 WS1 accessories: cap / bucket hat / beanie, backpack with
+	## chest straps, sunglasses. Deterministic per pool slot, shared
+	## meshes/materials, shadow off, culled past 70 m - light on phone.
+	## Bone-space +Y up / +Z front (same rig family as the hero tee).
+	## Unit factor adapts metre vs centimetre rigs (Nathan).
+	func _build_accessories() -> void:
+		if skeleton == null:
+			return
+		var accent: Color = ACCENT_COLS[(ped_id * 3 + 1) % ACCENT_COLS.size()]
+		var dark := Color(0.13, 0.13, 0.15)
+		var head_bone := _bone_like(["head"])
+		var chest_bone := _bone_like(["spine2", "spine_02", "chest", "spine1"])
+		var hat_kind: int = [0, 1, 0, 2, 0, 3, 1, 0][ped_id % 8] # 0 none 1 cap 2 bucket 3 beanie
+		if head_bone != "" and hat_kind != 0:
+			var f := _bone_unit(head_bone)
+			var attach := _attach(head_bone, "P10Hat")
+			if hat_kind == 1:
+				_acc_part(attach, "dome", accent, Vector3(0, 0.112, -0.008) * f,
+					Vector3(0.94, 0.78, 1.0) * f, Vector3(-0.10, 0, 0))
+				_acc_part(attach, "brim", accent.darkened(0.18), Vector3(0, 0.100, 0.128) * f,
+					Vector3(1.0, 1.0, 1.45) * f, Vector3(0.16, 0, 0))
+			elif hat_kind == 2:
+				_acc_part(attach, "bucket_top", accent, Vector3(0, 0.152, -0.005) * f,
+					Vector3.ONE * f, Vector3.ZERO)
+				_acc_part(attach, "bucket_brim", accent.darkened(0.12), Vector3(0, 0.100, 0) * f,
+					Vector3(1.0, 1.0, 1.05) * f, Vector3(0.05, 0, 0))
+			else:
+				_acc_part(attach, "dome", accent, Vector3(0, 0.122, -0.008) * f,
+					Vector3(0.97, 0.85, 1.02) * f, Vector3.ZERO)
+				_acc_part(attach, "band", accent.darkened(0.25), Vector3(0, 0.112, -0.005) * f,
+					Vector3(1.0, 1.0, 1.05) * f, Vector3.ZERO)
+		if head_bone != "" and ped_id % 5 == 2:
+			var f2 := _bone_unit(head_bone)
+			var gattach := _attach(head_bone, "P10Glasses")
+			_acc_part(gattach, "glasses", dark, Vector3(0, 0.082, 0.108) * f2,
+				Vector3.ONE * f2, Vector3(0.06, 0, 0))
+			_acc_part(gattach, "temple", dark, Vector3(-0.088, 0.088, 0.045) * f2,
+				Vector3.ONE * f2, Vector3.ZERO)
+			_acc_part(gattach, "temple", dark, Vector3(0.088, 0.088, 0.045) * f2,
+				Vector3.ONE * f2, Vector3.ZERO)
+		if chest_bone != "" and ped_id % 3 == 1:
+			var f3 := _bone_unit(chest_bone)
+			var pattach := _attach(chest_bone, "P10Backpack")
+			var pack_col: Color = ACCENT_COLS[(ped_id * 5 + 3) % ACCENT_COLS.size()]
+			_acc_part(pattach, "pack", pack_col, Vector3(0, -0.06, -0.232) * f3,
+				Vector3.ONE * f3, Vector3(0.06, 0, 0))
+			_acc_part(pattach, "pack_flap", pack_col.darkened(0.30), Vector3(0, 0.06, -0.335) * f3,
+				Vector3.ONE * f3, Vector3(0.06, 0, 0))
+			_acc_part(pattach, "pack_pocket", pack_col.darkened(0.15), Vector3(0, -0.16, -0.340) * f3,
+				Vector3.ONE * f3, Vector3(0.06, 0, 0))
+			_acc_part(pattach, "strap", dark, Vector3(-0.125, -0.03, 0.152) * f3,
+				Vector3.ONE * f3, Vector3(-0.10, 0, 0))
+			_acc_part(pattach, "strap", dark, Vector3(0.125, -0.03, 0.152) * f3,
+				Vector3.ONE * f3, Vector3(-0.10, 0, 0))
+
+	func _bone_unit(bone_name: String) -> float:
+		var idx := skeleton.find_bone(bone_name)
+		if idx < 0:
+			return 1.0
+		var y := absf(skeleton.get_bone_global_rest(idx).origin.y)
+		if y > 20.0:
+			return y / 1.55 # centimetre rig
+		return 1.0
+
+	func _attach(bone_name: String, node_name: String) -> BoneAttachment3D:
+		var attach := BoneAttachment3D.new()
+		attach.name = node_name
+		attach.bone_name = bone_name
+		skeleton.add_child(attach)
+		return attach
+
+	func _acc_part(parent: Node3D, key: String, col: Color, pos: Vector3,
+			scl: Vector3, rot: Vector3) -> void:
+		var mi := MeshInstance3D.new()
+		mi.mesh = _acc_mesh(key)
+		mi.material_override = _acc_mat(col)
+		mi.position = pos
+		mi.scale = scl
+		mi.rotation = rot
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visibility_range_end = 70.0
+		parent.add_child(mi)
 
 	func _cached_aabb(inst: Node3D) -> AABB:
 		if _model_path != "" and _aabb_cache.has(_model_path):
@@ -511,7 +743,7 @@ class RealisticPedAgent extends Node3D:
 		walk_speed = p_speed
 		_is_crossing = false
 		_fade_in_timer = 0.40
-		scale = Vector3.ONE * 0.05 * height_scale
+		scale = Vector3(width_scale, 1.0, width_scale) * 0.05 * height_scale
 		if start_social:
 			state = 4
 			_state_timer = social_dur
@@ -610,7 +842,7 @@ class RealisticPedAgent extends Node3D:
 		if _fade_in_timer > 0.0:
 			_fade_in_timer = maxf(0.0, _fade_in_timer - delta)
 			var sc := lerpf(1.0, 0.05, _fade_in_timer / 0.40)
-			scale = Vector3.ONE * sc * height_scale
+			scale = Vector3(width_scale, 1.0, width_scale) * sc * height_scale
 		_panic_age += delta
 		greet_cd = maxf(0.0, greet_cd - delta)
 		bubble_cd = maxf(0.0, bubble_cd - delta)
