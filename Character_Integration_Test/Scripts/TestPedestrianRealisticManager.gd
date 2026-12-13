@@ -135,10 +135,12 @@ class RealisticPedAgent extends Node3D:
 		Color(0.35, 0.30, 0.28), Color(0.70, 0.48, 0.34), Color(1.15, 0.82, 0.55),
 		Color(1.45, 1.45, 1.52), Color(1.55, 0.72, 0.42), Color(0.55, 0.42, 0.36),
 	]
+	# P12 hotfix WS1: muted cloth tones (candy-bright accents made
+	# hats/backpacks read as toy blocks in Ashraf's screenshots).
 	const ACCENT_COLS: Array[Color] = [
-		Color(0.78, 0.16, 0.14), Color(0.12, 0.30, 0.62), Color(0.92, 0.72, 0.14),
-		Color(0.10, 0.48, 0.40), Color(0.16, 0.16, 0.18), Color(0.88, 0.86, 0.82),
-		Color(0.48, 0.20, 0.52), Color(0.84, 0.44, 0.14),
+		Color(0.58, 0.22, 0.20), Color(0.24, 0.34, 0.52), Color(0.72, 0.58, 0.24),
+		Color(0.22, 0.44, 0.40), Color(0.20, 0.20, 0.22), Color(0.80, 0.78, 0.74),
+		Color(0.42, 0.30, 0.48), Color(0.64, 0.40, 0.24),
 	]
 	const TOP_KEYS: Array[String] = ["shirt", "uniform", "resort", "fitted", "sleeve", "collar", "pocket"]
 	const BOTTOM_KEYS: Array[String] = ["trousers", "shorts", "waistband", "stitching", "creases"]
@@ -562,7 +564,13 @@ class RealisticPedAgent extends Node3D:
 	## P10 WS1 accessories: cap / bucket hat / beanie, backpack with
 	## chest straps, sunglasses. Deterministic per pool slot, shared
 	## meshes/materials, shadow off, culled past 70 m - light on phone.
-	## Bone-space +Y up / +Z front (same rig family as the hero tee).
+	## CHR bone-space +Y up / +Z front. P12 hotfix WS1: Nathan's rig
+	## is NOT that family -- head-bone axes are X=up/Y=back/Z=left
+	## (measured in GangSystem P12-WS2), so Nathan hat/glasses sat
+	## behind the head as a floating disc. Nathan parts now go under
+	## a holder basis that maps part-space to bone-space, exactly as
+	## the gang cap does. (Nathan peds never get backpacks: ped_id%3
+	## is always 2 for Nathan slots, backpack wants 1.)
 	## Unit factor adapts metre vs centimetre rigs (Nathan).
 	func _build_accessories() -> void:
 		if skeleton == null:
@@ -574,7 +582,9 @@ class RealisticPedAgent extends Node3D:
 		var hat_kind: int = [0, 1, 0, 2, 0, 3, 1, 0][ped_id % 8] # 0 none 1 cap 2 bucket 3 beanie
 		if head_bone != "" and hat_kind != 0:
 			var f := _bone_unit(head_bone)
-			var attach := _attach(head_bone, "P10Hat")
+			var attach := _head_parent(head_bone, "P10Hat")
+			if "nathan" in _model_path.to_lower():
+				f = 1.0 # holder carries the centimetre scale
 			if hat_kind == 1:
 				_acc_part(attach, "dome", accent, Vector3(0, 0.112, -0.008) * f,
 					Vector3(0.94, 0.78, 1.0) * f, Vector3(-0.10, 0, 0))
@@ -592,7 +602,9 @@ class RealisticPedAgent extends Node3D:
 					Vector3(1.0, 1.0, 1.05) * f, Vector3.ZERO)
 		if head_bone != "" and ped_id % 5 == 2:
 			var f2 := _bone_unit(head_bone)
-			var gattach := _attach(head_bone, "P10Glasses")
+			var gattach := _head_parent(head_bone, "P10Glasses")
+			if "nathan" in _model_path.to_lower():
+				f2 = 1.0 # holder carries the centimetre scale
 			_acc_part(gattach, "glasses", dark, Vector3(0, 0.082, 0.108) * f2,
 				Vector3.ONE * f2, Vector3(0.06, 0, 0))
 			_acc_part(gattach, "temple", dark, Vector3(-0.088, 0.088, 0.045) * f2,
@@ -629,6 +641,24 @@ class RealisticPedAgent extends Node3D:
 		attach.bone_name = bone_name
 		skeleton.add_child(attach)
 		return attach
+
+	## Parent node for head accessories: the BoneAttachment itself on
+	## CHR rigs; on Nathan a holder under it whose basis maps
+	## part-space (+Y up, +Z front) to Nathan bone-space
+	## (X=up, Y=back, Z=left), scaled by the centimetre factor.
+	func _head_parent(bone_name: String, node_name: String) -> Node3D:
+		var attach := _attach(bone_name, node_name)
+		if "nathan" not in _model_path.to_lower():
+			return attach
+		var f := _bone_unit(bone_name)
+		var holder := Node3D.new()
+		holder.name = node_name + "Holder"
+		holder.transform = Transform3D(
+			Basis(Vector3(0, 0, -1), Vector3(1, 0, 0),
+				Vector3(0, -1, 0)).scaled(Vector3.ONE * f),
+			Vector3.ZERO)
+		attach.add_child(holder)
+		return holder
 
 	func _acc_part(parent: Node3D, key: String, col: Color, pos: Vector3,
 			scl: Vector3, rot: Vector3) -> void:
