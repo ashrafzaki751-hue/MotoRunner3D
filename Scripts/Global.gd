@@ -1,6 +1,6 @@
 extends Node
 
-# 0: أزرار (Buttons), 1: سحب (Swipe), 2: إمالة الهاتف (Tilt)
+# 0:  (Buttons), 1:  (Swipe), 2:   (Tilt)
 var control_type: int = 0
 var score: int = 0 # Current run score
 
@@ -8,7 +8,7 @@ var total_coins: int = 0
 var high_score: float = 0.0
 const SAVE_FILE = "user://moto_save.dat"
 
-# مسار الشخصية المختارة حالياً (البطل الأساسي كافتراضي)
+#     (  )
 var selected_hero_path: String = "res://Running2.fbx"
 
 var master_run_anim: Animation = null
@@ -85,7 +85,7 @@ func load_game():
 			file.close()
 
 
-# ذاكرة تخزين مؤقتة (Cache) لملفات الشخصيات لمنع التهنيج عند إعادة تشغيل اللعبة
+#    (Cache)        
 var hero_cache: Dictionary = {}
 
 func get_hero_scene(path: String) -> PackedScene:
@@ -95,7 +95,7 @@ func get_hero_scene(path: String) -> PackedScene:
 func apply_master_run_animation(target_character: Node):
 	_fix_materials(target_character)
 	
-	# 1. استخراج الأنيميشن الأساسي مرة واحدة فقط
+	# 1.      
 	if not master_run_anim:
 		var base_scene = load("res://Running2.fbx")
 		if base_scene:
@@ -118,16 +118,16 @@ func apply_master_run_animation(target_character: Node):
 						master_run_anim.loop_mode = Animation.LOOP_LINEAR
 						if master_run_anim.length > 0.1:
 							master_run_anim.length -= 0.05
-				# العثور على مسار الهيكل العظمي في الشخصية الأصلية
+				#        
 				var base_skel = _find_node_by_class(base_inst, "Skeleton3D")
 				if base_skel and base_ap:
 					master_skeleton_path = str(base_ap.get_path_to(base_skel))
 			base_inst.queue_free()
 
 	if not master_run_anim:
-		return # فشل العثور على أنيميشن أساسي
+		return #     
 		
-	# 2. تجهيز البطل الجديد
+	# 2.   
 	var target_ap = _find_node_by_class(target_character, "AnimationPlayer")
 	if not target_ap:
 		target_ap = AnimationPlayer.new()
@@ -136,7 +136,7 @@ func apply_master_run_animation(target_character: Node):
 		
 	var target_skel = _find_node_by_class(target_character, "Skeleton3D")
 	if not target_skel:
-		return # هذا البطل لا يمتلك هيكل عظمي 3D!
+		return #       3D!
 		
 	var root_node = target_ap.get_node(target_ap.root_node)
 	if not root_node:
@@ -144,8 +144,8 @@ func apply_master_run_animation(target_character: Node):
 		
 	var target_skel_path = str(root_node.get_path_to(target_skel))
 	
-	# اكتشاف بادئة العظام (Prefix) للشخصية الأصلية والشخصية الجديدة
-	# لأن موقع Mixamo أحياناً يضع اسم الشخصية كبادئة للعظام مثل Aj_Hips أو mixamorig_Hips
+	#    (Prefix)    
+	#   Mixamo        Aj_Hips  mixamorig_Hips
 	var target_prefix = ""
 	for b in range(target_skel.get_bone_count()):
 		var b_name = target_skel.get_bone_name(b)
