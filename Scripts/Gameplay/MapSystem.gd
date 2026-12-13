@@ -12,7 +12,7 @@ extends Node3D
 ##    medium low-rooftop/alley height, hard bridge decks / gang
 ##    territory centres / marina / far corners). Golden spinning
 ##    packages, tier colours, cash per tier + milestone/completion
-##    bonuses, HUD counter «الأهداف: X/50».
+##    bonuses, HUD counter «: X/50».
 ##  - Compass strip overlay with north + objective diamond (the stock
 ##    minimap already has N + a pin, but CoastalTestRoot rewrites its
 ##    markers every 0.25 s from the old mission manager, so the GTA
@@ -34,7 +34,7 @@ const TIER_EASY := 0
 const TIER_MEDIUM := 1
 const TIER_HARD := 2
 const TIER_REWARD := [50, 120, 300]
-const TIER_NAME_AR := ["سهل", "متوسط", "صعب"]
+const TIER_NAME_AR := ["", "", ""]
 const TIER_NAME_EN := ["Easy", "Medium", "Hard"]
 const TIER_COLOR := [Color(1.0, 0.82, 0.20), Color(1.0, 0.55, 0.15), Color(0.95, 0.30, 0.75)]
 const MILESTONES := {10: 250, 25: 750, 40: 1500, 50: 5000}
@@ -135,24 +135,78 @@ func is_map_open() -> bool:
 	return _map_open
 
 # ------------------------------------------------------------------ build
+## P9-WS3 task 7: collectibles were a bare unshaded yellow box
+## (Ashraf photo: unexplained floating square). Now a spinning gold
+## coin with an embossed star on both faces, a ground ring under it
+## and a near-only label naming the reward -- purpose is obvious at
+## player distance, nothing unexplained floats.
+func _coin_star_mesh() -> ArrayMesh:
+	var pts: Array[Vector2] = []
+	for i in range(10):
+		var r := 0.27 if i % 2 == 0 else 0.115
+		var a := PI * 0.5 + float(i) * TAU / 10.0
+		pts.append(Vector2(cos(a) * r, sin(a) * r))
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var d := 0.02
+	for i in range(10):
+		var a2 := pts[i]
+		var b2 := pts[(i + 1) % 10]
+		st.set_normal(Vector3(0, 0, 1))
+		st.add_vertex(Vector3(0, 0, d)); st.add_vertex(Vector3(a2.x, a2.y, d)); st.add_vertex(Vector3(b2.x, b2.y, d))
+		st.set_normal(Vector3(0, 0, -1))
+		st.add_vertex(Vector3(0, 0, -d)); st.add_vertex(Vector3(b2.x, b2.y, -d)); st.add_vertex(Vector3(a2.x, a2.y, -d))
+		var n := Vector3(b2.y - a2.y, a2.x - b2.x, 0).normalized()
+		st.set_normal(n)
+		st.add_vertex(Vector3(a2.x, a2.y, -d)); st.add_vertex(Vector3(b2.x, b2.y, -d)); st.add_vertex(Vector3(b2.x, b2.y, d))
+		st.add_vertex(Vector3(a2.x, a2.y, -d)); st.add_vertex(Vector3(b2.x, b2.y, d)); st.add_vertex(Vector3(a2.x, a2.y, d))
+	return st.commit()
+
 func _build_collectibles() -> void:
-	var meshes: Array = []
-	var mats: Array = []
+	var coin_meshes: Array = []
+	var coin_mats: Array = []
+	var star_mats: Array = []
+	var ring_mats: Array = []
 	for tier in range(3):
-		var bm := BoxMesh.new()
-		bm.size = Vector3(0.55, 0.55, 0.55) if tier < 2 else Vector3(0.7, 0.7, 0.7)
-		meshes.append(bm)
+		var cm := CylinderMesh.new()
+		var cr := 0.42 if tier < 2 else 0.52
+		cm.top_radius = cr
+		cm.bottom_radius = cr
+		cm.height = 0.10
+		cm.radial_segments = 28
+		coin_meshes.append(cm)
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = TIER_COLOR[tier]
+		mat.metallic = 0.85
+		mat.roughness = 0.28
 		mat.emission_enabled = true
 		mat.emission = TIER_COLOR[tier]
-		mat.emission_energy_multiplier = 2.4
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mats.append(mat)
+		mat.emission_energy_multiplier = 0.35
+		coin_mats.append(mat)
+		var smat := StandardMaterial3D.new()
+		smat.albedo_color = Color(1.0, 0.96, 0.82)
+		smat.metallic = 0.6
+		smat.roughness = 0.35
+		smat.emission_enabled = true
+		smat.emission = TIER_COLOR[tier]
+		smat.emission_energy_multiplier = 0.55
+		star_mats.append(smat)
+		var rmat := StandardMaterial3D.new()
+		rmat.albedo_color = Color(TIER_COLOR[tier].r, TIER_COLOR[tier].g,
+			TIER_COLOR[tier].b, 0.85)
+		rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		ring_mats.append(rmat)
+	var star_mesh := _coin_star_mesh()
+	var ring_mesh := TorusMesh.new()
+	ring_mesh.inner_radius = 0.58
+	ring_mesh.outer_radius = 0.72
+	ring_mesh.rings = 28
+	ring_mesh.ring_segments = 8
 	var beam_mesh := CylinderMesh.new()
-	beam_mesh.top_radius = 0.16
-	beam_mesh.bottom_radius = 0.30
-	beam_mesh.height = 9.0
+	beam_mesh.top_radius = 0.10
+	beam_mesh.bottom_radius = 0.18
+	beam_mesh.height = 7.0
 	beam_mesh.radial_segments = 10
 	for i in range(COLLECTIBLES.size()):
 		var c: Array = COLLECTIBLES[i]
@@ -161,28 +215,68 @@ func _build_collectibles() -> void:
 		node.name = "Collectible_%02d" % i
 		node.position = Vector3(float(c[0]), float(c[1]), float(c[2]))
 		add_child(node)
-		var mi := MeshInstance3D.new()
-		mi.mesh = meshes[tier]
-		mi.material_override = mats[tier]
-		mi.rotation_degrees = Vector3(45, 0, 45)
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.visibility_range_end = 160.0
-		node.add_child(mi)
+		var spinner := Node3D.new()
+		spinner.name = "CoinSpinner"
+		node.add_child(spinner)
+		var coin := MeshInstance3D.new()
+		coin.name = "GoldCoin"
+		coin.mesh = coin_meshes[tier]
+		coin.material_override = coin_mats[tier]
+		coin.rotation_degrees = Vector3(90, 0, 0) # disc face to player
+		coin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		coin.visibility_range_end = 130.0
+		spinner.add_child(coin)
+		for side in [-1.0, 1.0]:
+			var star := MeshInstance3D.new()
+			star.name = "CoinStar"
+			star.mesh = star_mesh
+			star.material_override = star_mats[tier]
+			star.position.z = side * 0.055
+			if tier == TIER_HARD:
+				star.scale = Vector3.ONE * 1.24
+			star.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			star.visibility_range_end = 130.0
+			spinner.add_child(star)
+		# Ground ring under the coin (easy tier: on the ground itself).
+		var ring := MeshInstance3D.new()
+		ring.name = "GroundRing"
+		ring.mesh = ring_mesh
+		ring.material_override = ring_mats[tier]
+		ring.scale = Vector3(1.0, 0.18, 1.0)
+		ring.position.y = -float(c[1]) + 0.16 if tier == TIER_EASY else -0.85
+		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ring.visibility_range_end = 130.0
+		node.add_child(ring)
+		# Near-only purpose label.
+		var lbl := Label3D.new()
+		lbl.name = "ObjectiveLabel"
+		lbl.text = "OBJECTIVE  +%d CR" % int(TIER_REWARD[tier])
+		lbl.font_size = 64
+		lbl.pixel_size = 0.0075
+		lbl.modulate = Color(1.0, 0.88, 0.40)
+		lbl.outline_size = 12
+		lbl.outline_modulate = Color(0.05, 0.04, 0.02, 0.95)
+		lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		lbl.no_depth_test = false
+		lbl.position.y = 0.95
+		lbl.visibility_range_end = 28.0
+		node.add_child(lbl)
 		if tier == TIER_HARD:
 			var beam := MeshInstance3D.new()
+			beam.name = "HardBeam"
 			beam.mesh = beam_mesh
 			var bmat := StandardMaterial3D.new()
 			bmat.albedo_color = Color(TIER_COLOR[tier].r, TIER_COLOR[tier].g,
-				TIER_COLOR[tier].b, 0.22)
+				TIER_COLOR[tier].b, 0.16)
 			bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 			beam.material_override = bmat
-			beam.position.y = 4.5
+			beam.position.y = 3.5
 			beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			beam.visibility_range_end = 220.0
 			node.add_child(beam)
 		node.visible = not _found.has(i)
-		_nodes.append({"id": i, "tier": tier, "node": node, "mi": mi, "snapped": false})
+		_nodes.append({"id": i, "tier": tier, "node": node, "mi": spinner, "snapped": false})
 
 func _build_ui() -> void:
 	var layer := CanvasLayer.new()
@@ -204,7 +298,7 @@ func _build_ui() -> void:
 	var btn := Button.new()
 	btn.name = "TouchMapBtn"
 	_map_btn = btn
-	btn.text = Localization.t("Map", "الخريطة")
+	btn.text = Localization.t("Map", "Map")
 	btn.position = Vector2(14, 254)
 	btn.custom_minimum_size = Vector2(96, 42)
 	btn.add_theme_font_size_override("font_size", 16)
@@ -240,12 +334,12 @@ func _build_ui() -> void:
 func _update_counter() -> void:
 	if _counter_lbl:
 		_counter_lbl.text = Localization.t("Objectives: %d/%d",
-			"الأهداف: %d/%d") % [_found.size(), COLLECTIBLES.size()]
+			": %d/%d") % [_found.size(), COLLECTIBLES.size()]
 
 ## Program 7: language toggled — relabel button/counter, redraw map.
 func refresh() -> void:
 	if _map_btn:
-		_map_btn.text = Localization.t("Map", "الخريطة")
+		_map_btn.text = Localization.t("Map", "Map")
 	_update_counter()
 	if _canvas:
 		_canvas.queue_redraw()
@@ -314,7 +408,7 @@ func _process(delta: float) -> void:
 			node.global_position.z - pp.z).length()
 		if dist2 > 90.0:
 			continue
-		(e["mi"] as MeshInstance3D).rotate_y(delta * 2.6)
+		(e["mi"] as Node3D).rotate_y(delta * 1.8) # P9-WS3 coin spinner
 		node.position.y += sin(_spin_t * 2.2 + float(e["id"])) * delta * 0.18
 		if not bool(e["snapped"]) and dist2 < 70.0:
 			e["snapped"] = true
@@ -355,18 +449,18 @@ func _collect(e: Dictionary) -> void:
 	(e["node"] as Node3D).visible = false
 	var reward := int(TIER_REWARD[tier])
 	_d.call("feedback", Localization.t("%s objective! (%d/%d)",
-		"هدف %s! (%d/%d)") % [_tier_name(tier),
+		"%s! (%d/%d)") % [_tier_name(tier),
 		_found.size(), COLLECTIBLES.size()])
-	_d.call("add_cash", reward, Localization.t("Objective reward", "مكافأة هدف"))
+	_d.call("add_cash", reward, Localization.t("Objective reward", "Objective reward"))
 	_d.call("snd_pickup")
 	if MILESTONES.has(_found.size()):
 		var bonus := int(MILESTONES[_found.size()])
 		if _found.size() >= COLLECTIBLES.size():
 			_d.call("feedback", Localization.t(
 				"You collected every objective! City legend!",
-				"جمعت كل الأهداف! أنت أسطورة المدينة"))
+				""))
 		_d.call("add_cash", bonus, Localization.t(
-			"Milestone bonus: %d objectives", "مكافأة إنجاز %d هدف") % _found.size())
+			"Milestone bonus: %d objectives", "%d") % _found.size())
 		_d.call("snd_stinger", "mission_complete")
 	_update_counter()
 	if _missions and _missions.has_method("save_progress"):
@@ -432,15 +526,15 @@ func start_tutorial(force: bool = false) -> void:
 	var near_dist := int(near.get("dist", 0))
 	_tut_steps = [
 		Localization.t("⌂ ENTERABLE PLACES — Gold beams mark doors you can enter. Nearest: %s, %d m away (house icon on the minimap). Walk to the gold ring and press [E] ENTER.",
-			"⌂ أماكن قابلة للدخول — الشعاع الذهبي يعلّم الأبواب. الأقرب: %s على بعد %d م (أيقونة بيت في الخريطة المصغرة). روح للحلقة الذهبية ودوس [E].") % [near_name, near_dist],
+			"⌂ — . : %s %d ( ). [E].") % [near_name, near_dist],
 		Localization.t("★ MISSIONS — The gold star on your minimap is the next mission giver, with a tall gold beam in the world. Walk to him to start the job. Locked givers are grey stars.",
-			"★ المهام — النجمة الذهبية في الخريطة المصغرة هي صاحب المهمة التالية، وفوقه شعاع ذهبي طويل. روح له عشان تبدأ الشغل. المقفل نجمته رمادية."),
+			""),
 		Localization.t("🗺 MAP — Press [M] for the full city map: house icons = enterable places, ★ = mission givers, coloured zones = gang turf. The legend explains every marker.",
-			"🗺 الخريطة — دوس [M] لخريطة المدينة الكاملة: أيقونة البيت = مكان قابل للدخول، ★ = صاحب مهمة، والمناطق الملونة = أحياء عصابات. الدليل بيشرح كل علامة."),
+			"🗺 — [M] : = ★ = = . ."),
 		Localization.t("⚠ GANGS — Red, violet and teal zones (banners + flags in the street) are gang turf. They warn you first, then attack if you linger or walk in armed.",
-			"⚠ العصابات — المناطق الحمراء والبنفسجية والتركوازية (رايات وأعلام في الشارع) أحياء عصابات. بيحذروك الأول، وبعدين يهاجموا لو طولت أو دخلت مسلح."),
+			""),
 		Localization.t("🎮 CONTROLS — WASD move, [E] enter/talk, [G] start mission, [M] map, [R] radio. Earn cash, buy weapons, own the city. Good luck!",
-			"🎮 التحكم — WASD للحركة، [E] دخول/كلام، [G] بدء مهمة، [M] خريطة، [R] راديو. اجمع فلوس واشتري سلاح وسيطر على المدينة. بالتوفيق!"),
+			"🎮 — WASD [E] / [G] [M] [R] . . !"),
 	]
 	_tut_step = 0
 	_tut_t = 7.5
@@ -454,9 +548,9 @@ func _show_tutorial_step() -> void:
 	for i in range(_tut_steps.size()):
 		dots += "●" if i == _tut_step else "○"
 	_tut_lbl.text = "%s  %d/%d   %s\n%s\n%s" % [
-		Localization.t("HOW TO PLAY", "إزاي تلعب"), _tut_step + 1,
+		Localization.t("HOW TO PLAY", "HOW TO PLAY"), _tut_step + 1,
 		_tut_steps.size(), dots, _tut_steps[_tut_step],
-		Localization.t("[H] skip hints", "[H] تخطي التلميحات")]
+		Localization.t("[H] skip hints", "[H] skip hints")]
 
 func _end_tutorial() -> void:
 	_tut_step = 99
@@ -604,44 +698,44 @@ func _draw_map(c: Control) -> void:
 	# Service pins in the expansion: gas station + motel.
 	_pin(c, rect, Vector3(ExpansionData.GAS_CENTRE.x, 0,
 		ExpansionData.GAS_CENTRE.y), Color(0.95, 0.55, 0.15),
-		Localization.t("Sahara Fuel (Gas)", "محطة وقود"), font,
+		Localization.t("Sahara Fuel (Gas)", "Sahara Fuel (Gas)"), font,
 		Vector2(10, 5))
 	_pin(c, rect, Vector3(ExpansionData.MOTEL_CENTRE.x, 0,
 		ExpansionData.MOTEL_CENTRE.y), Color(0.85, 0.45, 0.85),
-		Localization.t("Desert Rose Motel", "فندق الصحراء"), font,
+		Localization.t("Desert Rose Motel", "Desert Rose Motel"), font,
 		Vector2(10, 5))
 	# P8-B3 pins: ferry boat, Port Umbra places, race, photo, courier.
 	_pin(c, rect, Vector3(926, 0, -250), Color(0.45, 0.85, 1.0),
-		Localization.t("⛵ Boat to Port Umbra", "⛵ قارب ميناء الظلال"),
+		Localization.t("⛵ Boat to Port Umbra", "⛵ Boat to Port Umbra"),
 		font, Vector2(10, -14))
 	_pin(c, rect, Vector3(1452, 0, -260), Color(0.45, 0.90, 0.85),
-		Localization.t("Umbra Dock", "رصيف الظلال"), font, Vector2(-86, -14))
+		Localization.t("Umbra Dock", "Umbra Dock"), font, Vector2(-86, -14))
 	_pin(c, rect, Vector3(1935, 0, -95), Color(0.95, 0.55, 0.30),
-		Localization.t("Warehouse 13", "مخزن 13"), font, Vector2(10, 5))
+		Localization.t("Warehouse 13", "Warehouse 13"), font, Vector2(10, 5))
 	_pin(c, rect, Vector3(1780, 0, -330), Color(0.80, 0.60, 0.95),
-		Localization.t("Hotel Nocturne", "فندق نوكتورن"), font, Vector2(10, 5))
+		Localization.t("Hotel Nocturne", "Hotel Nocturne"), font, Vector2(10, 5))
 	_pin(c, rect, Vector3(-750, 0, 790), Color(0.30, 0.75, 1.0),
-		Localization.t("🏁 Harbor Sprint Race", "🏁 سباق الميناء"),
+		Localization.t("🏁 Harbor Sprint Race", "🏁 Harbor Sprint Race"),
 		font, Vector2(10, 5))
 	_pin(c, rect, Vector3(909, 0, -322), Color(1.0, 0.62, 0.20),
-		Localization.t("📦 Courier Jobs", "📦 مهام توصيل"), font,
+		Localization.t("📦 Courier Jobs", "📦 Courier Jobs"), font,
 		Vector2(10, 14))
 	c.draw_rect(rect, Color(0.85, 0.90, 1.0, 0.9), false, 2.5)
 	# District + sea labels (Arabic).
 	var labels := [
-		["Financial District", "الحي المالي", Vector3(700, 0, -480)],
-		["Downtown", "وسط المدينة", Vector3(-50, 0, 0)],
-		["Industrial & Port", "الصناعية والميناء", Vector3(-580, 0, 520)],
-		["Corniche & Marina", "الكورنيش والمارينا", Vector3(-350, 0, -855)],
-		["Suburbs", "الضواحي", Vector3(620, 0, 620)],
-		["Highway", "الطريق السريع", Vector3(0, 0, -750)],
-		["The Sea", "البحر", Vector3(-100, 0, -950)],
-		["The Sea", "البحر", Vector3(950, 0, 300)],
-		["Harbor Island", "جزيرة الميناء", Vector3(-50, 0, -2180)],
-		["Harbor Bridge", "جسر الميناء", Vector3(150, 0, -1400)],
-		["Desert Highway", "الطريق الصحراوي", Vector3(-560, 0, 1450)],
-		["The Desert", "الصحراء", Vector3(-1050, 0, 2400)],
-		["🌫 Port Umbra", "🌫 ميناء الظلال", Vector3(1780, 0, -585)],
+		["Financial District", "Financial District", Vector3(700, 0, -480)],
+		["Downtown", "", Vector3(-50, 0, 0)],
+		["Industrial & Port", "", Vector3(-580, 0, 520)],
+		["Corniche & Marina", "Corniche & Marina", Vector3(-350, 0, -855)],
+		["Suburbs", "Suburbs", Vector3(620, 0, 620)],
+		["Highway", "Highway", Vector3(0, 0, -750)],
+		["The Sea", "The Sea", Vector3(-100, 0, -950)],
+		["The Sea", "The Sea", Vector3(950, 0, 300)],
+		["Harbor Island", "", Vector3(-50, 0, -2180)],
+		["Harbor Bridge", "", Vector3(150, 0, -1400)],
+		["Desert Highway", "", Vector3(-560, 0, 1450)],
+		["The Desert", "", Vector3(-1050, 0, 2400)],
+		["🌫 Port Umbra", "", Vector3(1780, 0, -585)],
 	]
 	for item in labels:
 		var p := _w2m(item[2], rect)
@@ -652,9 +746,9 @@ func _draw_map(c: Control) -> void:
 		c.draw_string(font, p + Vector2(-110, 0), txt, HORIZONTAL_ALIGNMENT_CENTER, 220, lsize,
 			Color(0.94, 0.97, 1.0, 0.95))
 	# Gang territories.
-	for t in [[Localization.t("⚠ Violet Gang Turf", "⚠ حي العصابة البنفسجية"), Vector3(461, 0, -76), Color(0.72, 0.38, 1.0)],
-			[Localization.t("⚠ Red Gang Turf", "⚠ حي العصابة الحمراء"), Vector3(369, 0, -32), Color(0.90, 0.22, 0.22)],
-			[Localization.t("⚠ Harbor Gang Turf", "⚠ حي عصابة الميناء"), Vector3(847, 0, -331), Color(0.20, 0.85, 0.78)]]:
+	for t in [[Localization.t("⚠ Violet Gang Turf", "⚠ Violet Gang Turf"), Vector3(461, 0, -76), Color(0.72, 0.38, 1.0)],
+			[Localization.t("⚠ Red Gang Turf", "⚠ Red Gang Turf"), Vector3(369, 0, -32), Color(0.90, 0.22, 0.22)],
+			[Localization.t("⚠ Harbor Gang Turf", "⚠ Harbor Gang Turf"), Vector3(847, 0, -331), Color(0.20, 0.85, 0.78)]]:
 		var p := _w2m(t[1], rect)
 		var gr := 30.0 * scale
 		c.draw_circle(p, gr, Color(t[2].r, t[2].g, t[2].b, 0.38))
@@ -675,12 +769,12 @@ func _draw_map(c: Control) -> void:
 			c.draw_arc(p, 4.4, 0, TAU, 12, Color(0, 0, 0, 0.6), 1.0)
 	# Services.
 	_pin(c, rect, Vector3(568.5, 0, -158), Color(1.0, 0.35, 0.30),
-		Localization.t("Gun Shop", "محل الأسلحة"), font, Vector2(-86, -12))
+		Localization.t("Gun Shop", "Gun Shop"), font, Vector2(-86, -12))
 	var svc = _d.get("svc")
 	if svc != null and svc.has_method("get_station_positions"):
 		for pos in svc.call("get_station_positions"):
 			_pin(c, rect, pos, Color(0.20, 0.80, 1.0),
-				Localization.t("Garage & Service", "ورشة وخدمة"), font)
+				Localization.t("Garage & Service", "Garage & Service"), font)
 	# Phase 8 enterable buildings (gun shop/garage/police/hospital pins
 	# above stay as the service markers; these are the actual doors).
 	for m in InteriorManager.enterable_map_markers():
@@ -709,10 +803,10 @@ func _draw_map(c: Control) -> void:
 			var mlabel := ""
 			if m["state"] == "available":
 				mlabel = Localization.t("★ MISSION: %s (%s) — %d m",
-					"★ مهمة: %s (%s) — %d م") % [Localization.pick(m, "name"),
+					"★ : %s (%s) — %d") % [Localization.pick(m, "name"),
 					Localization.pick(m, "giver"), mdist]
 			elif m["state"] == "locked":
-				mlabel = Localization.t("🔒 %s — %d m", "🔒 %s — %d م") % [
+				mlabel = Localization.t("🔒 %s — %d m", "🔒 %s — %d m") % [
 					Localization.pick(m, "giver"), mdist]
 			else:
 				mlabel = Localization.t("✓ %s", "✓ %s") % Localization.pick(m, "name")
@@ -752,41 +846,41 @@ func _draw_map(c: Control) -> void:
 	c.draw_colored_polygon(PackedVector2Array([np + Vector2(0, -12),
 		np + Vector2(5, 4), np + Vector2(-5, 4)]), Color(1.0, 0.85, 0.30))
 	c.draw_string(font, np + Vector2(-30, 15),
-		Localization.t("N", "شمال"), HORIZONTAL_ALIGNMENT_CENTER,
+		Localization.t("N", "N"), HORIZONTAL_ALIGNMENT_CENTER,
 		60, 13, Color(1.0, 0.92, 0.55))
 	# Title + legend panel (right).
 	var lx := rect.position.x + rect.size.x + 28.0
 	c.draw_string(font, Vector2(lx, rect.position.y + 30),
-		Localization.t("City Map", "خريطة المدينة"),
+		Localization.t("City Map", "City Map"),
 		HORIZONTAL_ALIGNMENT_LEFT, 340, 34, Color(1.0, 0.88, 0.40))
 	c.draw_string(font, Vector2(lx, rect.position.y + 62),
 		Localization.t("Objectives: %d/%d   •   Missions done: %d",
-			"الأهداف: %d/%d   •   مهام مكتملة: %d") % [_found.size(),
+			": %d/%d • : %d") % [_found.size(),
 		COLLECTIBLES.size(), int(_missions.get("completed")) if _missions else 0],
 		HORIZONTAL_ALIGNMENT_LEFT, 340, 18, Color(0.90, 0.94, 1.0))
 	var legend := [
-		[Color(1.0, 0.25, 0.20), Localization.t("You & your heading", "موقعك واتجاهك")],
-		[Color(1.0, 0.80, 0.22), Localization.t("★ Mission giver — go here to start", "★ صاحب مهمة — اذهب هنا للبدء")],
-		[Color(0.45, 0.45, 0.48), Localization.t("🔒 Mission locked (finish earlier jobs)", "🔒 مهمة مقفلة (أنهِ المهام السابقة)")],
-		[Color(0.35, 0.95, 0.45), Localization.t("✓ Mission complete", "✓ مهمة مكتملة")],
-		[Color(1.0, 0.78, 0.25), Localization.t("⌂ Enterable place — gold beam, press [E]", "⌂ مكان قابل للدخول — شعاع ذهبي، دوس [E]")],
-		[Color(1.0, 0.35, 0.30), Localization.t("Gun Shop", "محل الأسلحة")],
-		[Color(0.20, 0.80, 1.0), Localization.t("Garage & Service", "ورشة وخدمة")],
-		[Color(0.30, 0.55, 1.0), Localization.t("Police Station", "مركز الشرطة")],
-		[Color(0.35, 0.95, 0.55), Localization.t("Hospital", "المستشفى")],
-		[Color(0.90, 0.22, 0.22), Localization.t("⚠ Red Gang Turf — danger", "⚠ حي العصابة الحمراء — خطر")],
-		[Color(0.72, 0.38, 1.0), Localization.t("⚠ Violet Gang Turf — danger", "⚠ حي العصابة البنفسجية — خطر")],
-		[Color(0.20, 0.85, 0.78), Localization.t("⚠ Harbor Gang Turf — danger", "⚠ حي عصابة الميناء — خطر")],
-		[Color(1.0, 0.82, 0.25), Localization.t("Story objective ★", "هدف القصة ★")],
-		[TIER_COLOR[0], Localization.t("Easy objective: 50 CR", "هدف سهل: 50 CR")],
-		[TIER_COLOR[1], Localization.t("Medium objective: 120 CR", "هدف متوسط: 120 CR")],
-		[TIER_COLOR[2], Localization.t("Hard objective: 300 CR", "هدف صعب: 300 CR")],
-		[Color(0.5, 0.9, 0.5), Localization.t("Objective collected ✓", "هدف تم جمعه ✓")],
-		[Color(0.92, 0.80, 0.45), Localization.t("Harbor Bridge → Island (north)", "جسر الميناء ← الجزيرة (شمال)")],
-		[Color(0.95, 0.55, 0.15), Localization.t("Desert Highway → Gas • Motel (south-west)", "الطريق الصحراوي ← وقود • فندق")],
-		[Color(0.45, 0.85, 1.0), Localization.t("⛵ Boat route → Port Umbra (east, swim too!)", "⛵ طريق القارب ← ميناء الظلال")],
-		[Color(0.30, 0.75, 1.0), Localization.t("🏁 Harbor Sprint race start [R]", "🏁 بداية سباق الميناء [R]")],
-		[Color(0.95, 0.45, 0.90), Localization.t("📸 Photo spots + ✨ hidden secrets", "📸 نقاط تصوير + ✨ أسرار مخفية")],
+		[Color(1.0, 0.25, 0.20), Localization.t("You & your heading", "You & your heading")],
+		[Color(1.0, 0.80, 0.22), Localization.t("★ Mission giver — go here to start", "★ Mission giver — go here to start")],
+		[Color(0.45, 0.45, 0.48), Localization.t("🔒 Mission locked (finish earlier jobs)", "🔒 Mission locked (finish earlier jobs)")],
+		[Color(0.35, 0.95, 0.45), Localization.t("✓ Mission complete", "✓ Mission complete")],
+		[Color(1.0, 0.78, 0.25), Localization.t("⌂ Enterable place — gold beam, press [E]", "⌂ Enterable place — gold beam, press [E]")],
+		[Color(1.0, 0.35, 0.30), Localization.t("Gun Shop", "Gun Shop")],
+		[Color(0.20, 0.80, 1.0), Localization.t("Garage & Service", "Garage & Service")],
+		[Color(0.30, 0.55, 1.0), Localization.t("Police Station", "Police Station")],
+		[Color(0.35, 0.95, 0.55), Localization.t("Hospital", "Hospital")],
+		[Color(0.90, 0.22, 0.22), Localization.t("⚠ Red Gang Turf — danger", "⚠ Red Gang Turf — danger")],
+		[Color(0.72, 0.38, 1.0), Localization.t("⚠ Violet Gang Turf — danger", "⚠ Violet Gang Turf — danger")],
+		[Color(0.20, 0.85, 0.78), Localization.t("⚠ Harbor Gang Turf — danger", "⚠ Harbor Gang Turf — danger")],
+		[Color(1.0, 0.82, 0.25), Localization.t("Story objective ★", "Story objective ★")],
+		[TIER_COLOR[0], Localization.t("Easy objective: 50 CR", "Easy objective: 50 CR")],
+		[TIER_COLOR[1], Localization.t("Medium objective: 120 CR", "Medium objective: 120 CR")],
+		[TIER_COLOR[2], Localization.t("Hard objective: 300 CR", "Hard objective: 300 CR")],
+		[Color(0.5, 0.9, 0.5), Localization.t("Objective collected ✓", "Objective collected ✓")],
+		[Color(0.92, 0.80, 0.45), Localization.t("Harbor Bridge → Island (north)", "Harbor Bridge → Island (north)")],
+		[Color(0.95, 0.55, 0.15), Localization.t("Desert Highway → Gas • Motel (south-west)", "Desert Highway → Gas • Motel (south-west)")],
+		[Color(0.45, 0.85, 1.0), Localization.t("⛵ Boat route → Port Umbra (east, swim too!)", "⛵ Boat route → Port Umbra (east, swim too!)")],
+		[Color(0.30, 0.75, 1.0), Localization.t("🏁 Harbor Sprint race start [R]", "🏁 Harbor Sprint race start [R]")],
+		[Color(0.95, 0.45, 0.90), Localization.t("📸 Photo spots + ✨ hidden secrets", "📸 Photo spots + ✨ hidden secrets")],
 	]
 	var ly := rect.position.y + 100.0
 	for item in legend:
@@ -796,16 +890,16 @@ func _draw_map(c: Control) -> void:
 			HORIZONTAL_ALIGNMENT_LEFT, 360, 15, Color(0.92, 0.95, 1.0))
 		ly += 21.0
 	c.draw_string(font, Vector2(lx, ly + 16),
-		Localization.t("Milestone bonuses:", "مكافآت الإنجاز:"),
+		Localization.t("Milestone bonuses:", "Milestone bonuses:"),
 		HORIZONTAL_ALIGNMENT_LEFT, 320, 16, Color(1.0, 0.85, 0.45))
 	c.draw_string(font, Vector2(lx, ly + 40),
-		Localization.t("10 objectives: 250 • 25: 750", "10 أهداف: 250 • 25: 750"),
+		Localization.t("10 objectives: 250 • 25: 750", "10 objectives: 250 • 25: 750"),
 		HORIZONTAL_ALIGNMENT_LEFT, 320, 16, Color(1.0, 0.85, 0.45))
 	c.draw_string(font, Vector2(lx, ly + 64),
-		Localization.t("40: 1500 • All: 5000 CR", "40: 1500 • الكل: 5000 CR"),
+		Localization.t("40: 1500 • All: 5000 CR", "40: 1500 • All: 5000 CR"),
 		HORIZONTAL_ALIGNMENT_LEFT, 320, 16, Color(1.0, 0.85, 0.45))
 	c.draw_string(font, Vector2(rect.position.x, vp.y - 18),
-		Localization.t("[M]/[Esc] close  •  [Z] city/world zoom", "[M]/[Esc] إغلاق  •  [Z] تقريب"),
+		Localization.t("[M]/[Esc] close  •  [Z] city/world zoom", "[M]/[Esc] close  •  [Z] city/world zoom"),
 		HORIZONTAL_ALIGNMENT_LEFT, 400, 16,
 		Color(0.75, 0.82, 0.92))
 
@@ -845,10 +939,10 @@ func _draw_compass(c: Control) -> void:
 	var heading := atan2(cam_fwd.x, -cam_fwd.z) # 0 = north (-Z)
 	var pp: Vector3 = _d.call("player_pos")
 	# Cardinals: bearing 0 N, PI/2 E, PI S, -PI/2 W.
-	for item in [[0.0, Localization.t("N", "شمال"), Color(1.0, 0.85, 0.30)],
-			[PI * 0.5, Localization.t("E", "شرق"), Color.WHITE],
-			[PI, Localization.t("S", "جنوب"), Color.WHITE],
-			[-PI * 0.5, Localization.t("W", "غرب"), Color.WHITE]]:
+	for item in [[0.0, Localization.t("N", "N"), Color(1.0, 0.85, 0.30)],
+			[PI * 0.5, Localization.t("E", "E"), Color.WHITE],
+			[PI, Localization.t("S", "S"), Color.WHITE],
+			[-PI * 0.5, Localization.t("W", "W"), Color.WHITE]]:
 		var rel := wrapf(float(item[0]) - heading, -PI, PI)
 		if absf(rel) > 1.25:
 			continue
@@ -861,10 +955,10 @@ func _draw_compass(c: Control) -> void:
 	if _missions and _missions.has_method("objective_target"):
 		target = _missions.call("objective_target")
 		if target != Vector3.ZERO:
-			label = Localization.t("Mission", "المهمة")
+			label = Localization.t("Mission", "Mission")
 	if target == Vector3.ZERO and _found.size() < COLLECTIBLES.size():
 		target = nearest_remaining()
-		label = Localization.t("Nearest objective", "أقرب هدف")
+		label = Localization.t("Nearest objective", "Nearest objective")
 	if target != Vector3.ZERO:
 		var d := target - pp
 		var dist := int(Vector2(d.x, d.z).length())
@@ -876,7 +970,7 @@ func _draw_compass(c: Control) -> void:
 			ctr + Vector2(6, 0), ctr + Vector2(0, 8), ctr + Vector2(-6, 0)]),
 			Color(1.0, 0.82, 0.20))
 		c.draw_string(font, Vector2(x0 + w * 0.5 - 100, y + 48),
-			Localization.t("%s: %d m", "%s: %dم") % [label, dist],
+			Localization.t("%s: %d m", "%s: %d m") % [label, dist],
 			HORIZONTAL_ALIGNMENT_CENTER, 200, 15,
 			Color(1.0, 0.88, 0.45))
 	# Centre tick.

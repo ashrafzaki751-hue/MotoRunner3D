@@ -1,12 +1,12 @@
 extends RefCounted
 ## Program 7 Item 7 — DOWNLOADED professional police models (CC0):
 ## patrol car + SWAT officer by Quaternius via Poly Pizza (see
-## CREDITS.md), dressed with our strobes / POLICE + شرطة markings /
+## CREDITS.md), dressed with our strobes / POLICE +  markings /
 ## ground-glow pools. Procedural car kept as load-failure fallback.
 ## Program 4 / Phase C — procedural marked police units.
 ## Zero textures, zero real lights (glow stays OFF): livery is shared-
 ## material geometry (white body, black doors/hood, blue band, flat
-## Label3D POLICE / شرطة markings), the light bar is emissive segments
+## Label3D POLICE /  markings), the light bar is emissive segments
 ## plus transparent ground-glow quads (fake light pools). One shared
 ## unit box / cylinder / quad mesh and one shared material set for
 ## every unit, so spawning a unit loads nothing and residency is flat.
@@ -203,7 +203,7 @@ func build_car() -> Dictionary:
 			sx * PI * 0.5, Color(0.10, 0.25, 0.85))
 		_cyl(node, 0.07, 0.03, Vector3(sx * 0.95, 0.74, -0.80), "amber",
 			Vector3(0, 0, PI * 0.5))
-	_label(node, "شرطة", Vector3(0, 0.78, 2.26), 0.0,
+	_label(node, "", Vector3(0, 0.78, 2.26), 0.0,
 		Color(0.15, 0.35, 0.95), 0.005)
 	_label(node, "POLICE", Vector3(0, 0.74, -2.30), PI,
 		Color(0.10, 0.25, 0.85), 0.0028)
@@ -290,11 +290,11 @@ func build_officer() -> Dictionary:
 		if n is MeshInstance3D:
 			(n as MeshInstance3D).cast_shadow = \
 				GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# POLICE back patch + شرطة chest patch (node-space: the armature
+	# POLICE back patch +  chest patch (node-space: the armature
 	# carries a 100x scale, so bone-attached labels would inherit it).
 	_label(node, "POLICE", Vector3(0, 1.36, 0.19), 0.0,
 		Color(0.95, 0.96, 1.0), 0.0016)
-	_label(node, "شرطة", Vector3(0, 1.36, -0.19), PI,
+	_label(node, "", Vector3(0, 1.36, -0.19), PI,
 		Color(0.95, 0.96, 1.0), 0.0016)
 	if anim != null and anim.has_animation("CharacterArmature|Idle_Gun_Pointing"):
 		anim.play("CharacterArmature|Idle_Gun_Pointing")
@@ -354,7 +354,7 @@ func _build_car_procedural() -> Dictionary:
 			"tail")
 		_box(node, Vector3(0.16, 0.10, 0.07), Vector3(sx * 0.90, 0.64, -2.26),
 			"amber")
-	_label(node, "شرطة", Vector3(0, 0.68, 2.30), 0.0,
+	_label(node, "", Vector3(0, 0.68, 2.30), 0.0,
 		Color(0.35, 0.60, 1.0), 0.0042)
 	# Light bar: black base, red/blue emissive segments, clear centre.
 	_box(node, Vector3(1.45, 0.08, 0.42), Vector3(0, 1.49, 0.18), "black")

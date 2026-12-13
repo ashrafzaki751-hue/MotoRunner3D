@@ -18,15 +18,15 @@ extends Node
 signal quality_changed(level: int)
 
 const LEVELS := [
-	{"name": "منخفضة", "name_en": "Low", "scale": 0.65, "shadows": false,
+	{"name": "", "name_en": "Low", "scale": 0.65, "shadows": false,
 		"shadow_dist": 0.0, "shadow_atlas": 512, "view_dist": 700.0,
 		"traffic": 6, "peds": 12, "dressing_range": 0.55, "dressing_density": 0.45,
 		"living": 0},
-	{"name": "متوسطة", "name_en": "Medium", "scale": 0.85, "shadows": true,
+	{"name": "", "name_en": "Medium", "scale": 0.85, "shadows": true,
 		"shadow_dist": 80.0, "shadow_atlas": 1024, "view_dist": 1000.0,
 		"traffic": 12, "peds": 30, "dressing_range": 1.0, "dressing_density": 1.0,
 		"living": 1},
-	{"name": "عالية", "name_en": "High", "scale": 1.0, "shadows": true,
+	{"name": "", "name_en": "High", "scale": 1.0, "shadows": true,
 		"shadow_dist": 110.0, "shadow_atlas": 2048, "view_dist": 1400.0,
 		"traffic": 12, "peds": 30, "dressing_range": 1.15, "dressing_density": 1.0,
 		"living": 2},

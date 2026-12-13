@@ -44,37 +44,37 @@ var _out_of_vehicle_t := 0.0
 
 # Photo spots / secrets / courier
 const PHOTO_SPOTS := [
-	["Corniche Sunset", "غروب الكورنيش", Vector3(-350, 0.3, -966)],
-	["Grand Marina", "المارينا الكبرى", Vector3(909, 0.6, -250)],
-	["Harbor Bridge Span", "جسر الميناء", Vector3(-58.5, 16.4, -1400)],
-	["Harbor Island Viewpoint", "مطل جزيرة الميناء", Vector3(-248, 2.0, -2118)],
-	["Desert Rose Motel", "فندق وردة الصحراء", Vector3(-625, 0.3, 2152)],
-	["Port Umbra Dock", "رصيف ميناء الظلال", Vector3(1452, 1.2, -260)],
+	["Corniche Sunset", "", Vector3(-350, 0.3, -966)],
+	["Grand Marina", "", Vector3(909, 0.6, -250)],
+	["Harbor Bridge Span", "", Vector3(-58.5, 16.4, -1400)],
+	["Harbor Island Viewpoint", "", Vector3(-248, 2.0, -2118)],
+	["Desert Rose Motel", "", Vector3(-625, 0.3, 2152)],
+	["Port Umbra Dock", "", Vector3(1452, 1.2, -260)],
 ]
 const SECRETS := [
-	["Under the Harbor Bridge", "تحت جسر الميناء", Vector3(-38, -0.1, -1400),
+	["Under the Harbor Bridge", "", Vector3(-38, -0.1, -1400),
 		"The bridge hums a song only swimmers hear.",
-		"الجسر يهمس بأغنية لا يسمعها إلا السباحون."],
-	["Desert Turnaround Cache", "كنز نهاية الصحراء", Vector3(-796, 0.4, 2752),
+		""],
+	["Desert Turnaround Cache", "", Vector3(-796, 0.4, 2752),
 		"Someone drove to the end of the world and left this.",
-		"شخص قاد إلى نهاية العالم وترك هذا."],
-	["Sahara Fuel Roof", "سطح محطة الوقود", Vector3(-880, 7.6, 1520),
+		""],
+	["Sahara Fuel Roof", "", Vector3(-880, 7.6, 1520),
 		"The attendant watches every sunset from here.",
-		"عامل المحطة يشاهد كل غروب من هنا."],
-	["Umbra Crypt Offering", "قربان سرداب الظلال", Vector3(1959, 1.8, -348),
+		""],
+	["Umbra Crypt Offering", "", Vector3(1959, 1.8, -348),
 		"Fresh flowers. Nobody alive tends this grave.",
-		"زهور طازجة. لا أحد حي يعتني بهذا القبر."],
-	["Marina Deep Cache", "كنز المارينا العميق", Vector3(988, -0.3, -250),
+		""],
+	["Marina Deep Cache", "", Vector3(988, -0.3, -250),
 		"A smuggler's drop, still waiting for its boat.",
-		"شحنة مهرب ما زالت تنتظر قاربها."],
+		""],
 ]
 const COURIER_JOBS := [
-	["Marina Café", "مقهى المارينا", Vector3(909, 0.6, -322),
-		"Harbor Island Hotel", "فندق جزيرة الميناء", Vector3(-20, 1.8, -2180), 650],
-	["Sahara Fuel", "محطة وقود الصحراء", Vector3(-862, 0.3, 1520),
-		"Desert Rose Motel", "فندق وردة الصحراء", Vector3(-638, 0.3, 2180), 500],
-	["Corniche Promenade", "كورنيش المدينة", Vector3(-350, 0.3, -962),
-		"Port Umbra Dock", "رصيف ميناء الظلال", Vector3(1452, 1.2, -260), 1100],
+	["Marina Café", "", Vector3(909, 0.6, -322),
+		"Harbor Island Hotel", "", Vector3(-20, 1.8, -2180), 650],
+	["Sahara Fuel", "", Vector3(-862, 0.3, 1520),
+		"Desert Rose Motel", "", Vector3(-638, 0.3, 2180), 500],
+	["Corniche Promenade", "", Vector3(-350, 0.3, -962),
+		"Port Umbra Dock", "", Vector3(1452, 1.2, -260), 1100],
 ]
 var _photo_nodes: Array = []
 var _secret_nodes: Array = []
@@ -126,10 +126,10 @@ func _build_hud() -> void:
 	_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_label.offset_left = -470
 	_label.offset_right = 470
-	_label.offset_top = 188
-	_label.offset_bottom = 220
+	_label.offset_top = 46
+	_label.offset_bottom = 72
 	_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_label.add_theme_font_size_override("font_size", 21)
+	_label.add_theme_font_size_override("font_size", 16)
 	_label.add_theme_color_override("font_color", Color(1.0, 0.88, 0.45))
 	_label.add_theme_color_override("font_outline_color", Color(0, 0, 0))
 	_label.add_theme_constant_override("outline_size", 7)
@@ -169,15 +169,14 @@ func _ring(pos: Vector3, radius: float, col: Color,
 	if label_text != "":
 		var label := Label3D.new()
 		label.text = label_text
-		label.font_size = 64
-		label.pixel_size = 0.0075
+		label.font_size = 52
+		label.pixel_size = 0.0038
 		label.modulate = col.lightened(0.35)
-		label.outline_size = 14
+		label.outline_size = 10
 		label.outline_modulate = Color(0, 0, 0, 0.9)
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		label.no_depth_test = true
 		label.position.y = radius * 1.25 + 1.6
-		label.visibility_range_end = vis
+		label.visibility_range_end = minf(vis, 25.0) # WS2 short-range text
 		node.add_child(label)
 	add_child(node)
 	return node
@@ -186,14 +185,14 @@ func _build_markers() -> void:
 	# Race start ring (gate GLB streams in near the start).
 	_ring(RACE_START + Vector3(0, 0.2, 0), 6.5, Color(0.30, 0.75, 1.0),
 		_t("🏁 Harbor Sprint — in a vehicle press [R]",
-			"🏁 سباق الميناء — في مركبة دوس [R]"), 340.0)
+			"🏁 — [R]"), 340.0)
 	# Photo spots: magenta frame rings.
 	var photo_done := _done_list("photo_done")
 	for i in range(PHOTO_SPOTS.size()):
 		var spot: Array = PHOTO_SPOTS[i]
 		var node := _ring(spot[2], 2.1, Color(0.95, 0.45, 0.90),
 			_t("📸 Photo Spot: " + str(spot[0]) + " [E]",
-				"📸 نقطة تصوير: " + str(spot[1]) + " [E]"), 260.0)
+				"" + str(spot[1]) + " [E]"), 260.0)
 		node.visible = true
 		_photo_nodes.append(node)
 		if photo_done.has(i):
@@ -219,15 +218,15 @@ func _build_markers() -> void:
 		mi.visibility_range_end = 150.0
 		node.add_child(mi)
 		var label := Label3D.new()
-		label.text = _t("✨ Secret Cache", "✨ كنز مخفي")
-		label.font_size = 56
-		label.pixel_size = 0.006
+		label.text = _t("✨ Secret Cache", "")
+		label.font_size = 48
+		label.pixel_size = 0.0038
 		label.modulate = Color(1.0, 0.88, 0.45)
-		label.outline_size = 12
+		label.outline_size = 10
 		label.outline_modulate = Color(0, 0, 0, 0.9)
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		label.position.y = 1.5
-		label.visibility_range_end = 42.0
+		label.visibility_range_end = 25.0
 		node.add_child(label)
 		node.visible = not secret_done.has(i)
 		add_child(node)
@@ -240,9 +239,9 @@ func _update_courier_marker() -> void:
 	var job: Array = COURIER_JOBS[_courier_idx]
 	var pos: Vector3 = job[5] if _courier_state == "carrying" else job[2]
 	var text := _t("📦 Deliver: " + str(job[3]),
-		"📦 سلّم: " + str(job[4])) if _courier_state == "carrying" \
+		"" + str(job[4])) if _courier_state == "carrying" \
 		else _t("📦 Courier Job [E]: " + str(job[0]) + " → " + str(job[3]),
-			"📦 مهمة توصيل [E]: " + str(job[1]) + " ← " + str(job[4]))
+			"📦 [E]:" + str(job[1]) + " ← " + str(job[4]))
 	_courier_marker = _ring(pos, 3.0, Color(1.0, 0.62, 0.20), text, 420.0)
 
 func _focus_pos() -> Vector3:
@@ -287,16 +286,15 @@ func _spawn_rival() -> void:
 			(n as MeshInstance3D).visibility_range_end = 520.0
 		_rival.add_child(car)
 	var label := Label3D.new()
-	label.text = _t("🏎 RIVAL", "🏎 المنافس")
-	label.font_size = 64
-	label.pixel_size = 0.007
+	label.text = _t("🏎 RIVAL", "")
+	label.font_size = 52
+	label.pixel_size = 0.0045
 	label.modulate = Color(1.0, 0.45, 0.35)
-	label.outline_size = 14
+	label.outline_size = 10
 	label.outline_modulate = Color(0, 0, 0, 0.9)
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.no_depth_test = true
 	label.position.y = 2.6
-	label.visibility_range_end = 520.0
+	label.visibility_range_end = 120.0
 	_rival.add_child(label)
 	_rival.position = Vector3(-767.5, 0.05, 790)
 	_rival.rotation.y = PI # nose south (+Z travel)
@@ -336,10 +334,10 @@ func _start_race() -> void:
 		_rings.append(_ring(RACE_POINTS[i] + Vector3(0, 0.2, 0),
 			8.5 if is_finish else 7.0,
 			Color(1.0, 0.85, 0.25) if is_finish else Color(0.35, 0.95, 0.55),
-			_t("🏁 FINISH", "🏁 النهاية") if is_finish
-			else _t("Checkpoint %d" % i, "نقطة %d" % i), 900.0))
+			_t("🏁 FINISH", "") if is_finish
+			else _t("Checkpoint %d" % i, "%d" % i), 900.0))
 	_feedback(_t("🏁 Harbor Sprint vs the Rival — Desert Highway to the turnaround!",
-		"🏁 سباق الميناء ضد المنافس — الطريق الصحراوي حتى النهاية!"))
+		""))
 
 func _end_race(finished: bool) -> void:
 	var total := _route_length()
@@ -354,18 +352,18 @@ func _end_race(finished: bool) -> void:
 		if _director:
 			_director.call("add_cash", reward,
 				_t("Harbor Sprint " + ("WIN" if player_won else "2nd place"),
-					"سباق الميناء " + ("فوز" if player_won else "المركز الثاني")))
+					"" + ("" if player_won else "")))
 			_director.call("snd_stinger", "mission_complete")
 		_feedback(_t("🏁 %s Time %.1fs%s — +%d CR",
-			"🏁 %s الوقت %.1f ث%s — +%d CR") % [
-			_t("YOU WIN!", "فزت!") if player_won
-			else _t("Rival wins — 2nd place.", "المنافس فاز — المركز الثاني."),
+			"🏁 %s %.1f %s — +%d CR") % [
+			_t("YOU WIN!", "") if player_won
+			else _t("Rival wins — 2nd place.", ""),
 			_race_t,
-			_t(" (NEW BEST!)", " (رقم قياسي!)") if is_best else "",
+			_t(" (NEW BEST!)", "") if is_best else "",
 			reward])
 	else:
 		_feedback(_t("🏁 Race abandoned. The rival sends his regards.",
-			"🏁 تم إلغاء السباق. المنافس يرسل تحياته."))
+			""))
 	_race_state = ""
 	if _rival and is_instance_valid(_rival):
 		_rival.queue_free()
@@ -385,11 +383,11 @@ func _race_tick(delta: float) -> void:
 		_countdown -= delta
 		if _label:
 			_label.text = _t("🏁 Harbor Sprint — %d",
-				"🏁 سباق الميناء — %d") % maxi(1, int(ceil(_countdown)))
+				"🏁 — %d") % maxi(1, int(ceil(_countdown)))
 			_label.visible = true
 		if _countdown <= 0.0:
 			_race_state = "running"
-			_feedback(_t("🏁 GO!", "🏁 انطلق!"))
+			_feedback(_t("🏁 GO!", ""))
 		return
 	_race_t += delta
 	if not _in_vehicle():
@@ -427,13 +425,13 @@ func _race_tick(delta: float) -> void:
 			_end_race(true)
 			return
 		_feedback(_t("✔ Checkpoint %d/%d — %.1fs",
-			"✔ نقطة %d/%d — %.1f ث") % [_checkpoint - 1,
+			"✔ %d/%d — %.1f") % [_checkpoint - 1,
 			RACE_POINTS.size() - 1, _race_t])
 	if _label:
-		var pos_text := _t("1st 🥇", "الأول 🥇") if player_progress >= _rival_dist \
-			else _t("2nd — chase the rival!", "الثاني — طارد المنافس!")
+		var pos_text := _t("1st 🥇", "") if player_progress >= _rival_dist \
+			else _t("2nd — chase the rival!", "")
 		_label.text = _t("🏁 Harbor Sprint  %s  ⏱ %.1fs  Checkpoint %d/%d",
-			"🏁 سباق الميناء  %s  ⏱ %.1f ث  نقطة %d/%d") % [
+			"🏁 %s ⏱ %.1f %d/%d") % [
 			pos_text, _race_t, _checkpoint - 1, RACE_POINTS.size() - 1]
 		_label.visible = true
 	if rival_finished and _race_t > 20.0:
@@ -467,13 +465,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			if first and _director:
 				_director.call("add_cash", 150,
 					_t("Photo spot: " + str(spot[0]),
-						"نقطة تصوير: " + str(spot[1])))
+						"" + str(spot[1])))
 			_feedback(_t("📸 %s — photo spots %d/%d. Press [P] for a clean shot!",
-				"📸 %s — نقاط التصوير %d/%d. دوس [P] لصورة نظيفة!") % [
+				"📸 %s — %d/%d. [P] !") % [
 				_t(str(spot[0]), str(spot[1])), count, PHOTO_SPOTS.size()])
 			if count >= PHOTO_SPOTS.size() and first and _director:
 				_director.call("add_cash", 1000,
-					_t("All photo spots complete!", "اكتملت كل نقاط التصوير!"))
+					_t("All photo spots complete!", ""))
 			return
 	# Courier pickup.
 	if _courier_state == "":
@@ -483,7 +481,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_courier_t = 330.0
 			_update_courier_marker()
 			_feedback(_t("📦 Courier: deliver to %s — any vehicle, boat included!",
-				"📦 توصيل: سلّم إلى %s — أي مركبة أو قارب!") % _t(
+				"📦 : %s — !") % _t(
 				str(job[3]), str(job[4])))
 			return
 
@@ -524,14 +522,14 @@ func _process(delta: float) -> void:
 				if _director:
 					_director.call("add_cash", 250,
 						_t("Secret: " + str(SECRETS[i][0]),
-							"سر: " + str(SECRETS[i][1])))
+							"" + str(SECRETS[i][1])))
 					_director.call("snd_pickup")
 				_feedback(_t("✨ Secret %d/%d — %s",
-					"✨ سر %d/%d — %s") % [count, SECRETS.size(),
+					"✨ %d/%d — %s") % [count, SECRETS.size(),
 					_t(str(SECRETS[i][3]), str(SECRETS[i][4]))])
 				if count >= SECRETS.size() and _director:
 					_director.call("add_cash", 1500,
-						_t("All secrets found!", "وجدت كل الأسرار!"))
+						_t("All secrets found!", ""))
 	# Photo rings pulse.
 	for i in range(_photo_nodes.size()):
 		var node := _photo_nodes[i] as Node3D
@@ -545,7 +543,7 @@ func _process(delta: float) -> void:
 		var job: Array = COURIER_JOBS[_courier_idx]
 		if _label and _race_state == "":
 			_label.text = _t("📦 Deliver to %s — %d m  ⏱ %d:%02d",
-				"📦 سلّم إلى %s — %d م  ⏱ %d:%02d") % [
+				"📦 %s — %d ⏱ %d:%02d") % [
 				_t(str(job[3]), str(job[4])),
 				int(focus.distance_to(job[5])),
 				int(_courier_t) / 60, int(_courier_t) % 60]
@@ -555,9 +553,9 @@ func _process(delta: float) -> void:
 			if _director:
 				_director.call("add_cash", reward,
 					_t("Courier delivered: " + str(job[3]),
-						"تم التوصيل: " + str(job[4])))
+						"" + str(job[4])))
 				_director.call("snd_stinger", "mission_complete")
-			_feedback(_t("📦 Delivered! +%d CR", "📦 تم التسليم! +%d CR")
+			_feedback(_t("📦 Delivered! +%d CR", "📦 ! +%d CR")
 				% reward)
 			_courier_state = ""
 			_courier_idx = (_courier_idx + 1) % COURIER_JOBS.size()
@@ -570,7 +568,7 @@ func _process(delta: float) -> void:
 			_courier_state = ""
 			_update_courier_marker()
 			_feedback(_t("📦 Courier job expired. Pick it up again at the marker.",
-				"📦 انتهت مهمة التوصيل. خذها مجدداً من العلامة."))
+				""))
 			if _label:
 				_label.visible = false
 	elif _label and _race_state == "":
@@ -578,8 +576,8 @@ func _process(delta: float) -> void:
 		if _in_vehicle() and focus.distance_to(RACE_START) < 42.0:
 			var best := float(_cfg.get_value("pro", "race_best", 0.0))
 			_label.text = _t("🏁 Harbor Sprint vs Rival — press [R] to race%s",
-				"🏁 سباق الميناء ضد المنافس — دوس [R]%s") % (
-				_t("  (best %.1fs)", "  (الأفضل %.1f ث)") % best
+				"🏁 — [R]%s") % (
+				_t("  (best %.1fs)", "( %.1f )") % best
 				if best > 0.0 else "")
 			_label.visible = true
 		else:

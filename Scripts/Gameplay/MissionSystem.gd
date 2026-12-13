@@ -3,7 +3,7 @@ extends Node3D
 ## Program 4 / Phase D — unlock chain, Arabic briefings, MapSystem +
 ## 50 collectibles, shared progress save (format unchanged).
 ##
-## Program 5 / Item 4 — MISSIONS REALISM (Ashraf: «المهام غير واقعيه»).
+## Program 5 / Item 4 — MISSIONS REALISM (Ashraf: «  »).
 ## The five jobs are now GTA-style work for named people, not markers
 ## in a row: every mission has a giver standing in the world (streamed
 ## in near the player, named, dressed, faces you), an Egyptian-Arabic
@@ -28,36 +28,36 @@ const SAVE_PATH := "user://motorunner_progress.json"
 # Chain order = array order: each mission unlocks the next.
 # pos = where the giver stands (map pin + marker ring + actor).
 const MISSIONS := [
-	{"id": "delivery", "name_ar": "شحنة الحاج محمود", "giver_ar": "الحاج محمود",
+	{"id": "delivery", "name_ar": "", "giver_ar": "Haj Mahmoud",
 		"pos": Vector3(568, 0, -192), "reward": 450, "bonus_max": 150, "time": 180.0,
-		"color": Color(0.45, 0.85, 0.45), "difficulty_ar": "سهلة ★",
-		"brief_ar": "الحاج محمود: «يا ابني، ابن أخويا سامح مستنيك عند الناصية الشمالية الغربية بطرد قطع غيار، والست أم كريم مستنياه جنوباً قبل ما تقفل الورشة.»\nأنت: «والطرد ده فيه إيه يا حاج؟»\nالحاج محمود: «قطع حساسة، خبطه جامدة تبوّظه. سلّمه بنفسك وهات لي الإيصال، وأنا أظبطك.»",
-		"objective_ar": "استلم الطرد من سامح، سلّمه لأم كريم جنوباً، وارجع بالإيصال للحاج محمود.",
-		"fail_ar": "يفشل لو: انتهى الوقت، اتبوّظ الطرد من الخبطات، أو اتقبض عليك."},
-	{"id": "race", "name_ar": "سباق كريم الميكانيكي", "giver_ar": "كريم الميكانيكي",
+		"color": Color(0.45, 0.85, 0.45), "difficulty_ar": "",
+		"brief_ar": "",
+		"objective_ar": "",
+		"fail_ar": ""},
+	{"id": "race", "name_ar": "", "giver_ar": "Karim the Mechanic",
 		"pos": Vector3(550, 0, -252), "reward": 700, "bonus_max": 250, "time": 110.0,
-		"color": Color(0.35, 0.65, 1.0), "difficulty_ar": "متوسطة ★★",
-		"brief_ar": "كريم: «الشباب عاملين رهان على رقمّي حوالين المربع ده، وأنا عربيتي في الورشة. هات عربية واكسر الرقم.»\nأنت: «والشرطة؟»\nكريم: «لو شافوك واتقبض عليك، الرهان راح. ومتكسّرش العربية، دي مش بتاعتك!»",
-		"objective_ar": "هات عربية وعدّي البوابات الخمس حوالين المربع وارجع لخط النهاية عند كريم.",
-		"fail_ar": "يفشل لو: انتهى الوقت، اتكسّرت العربية، أو اتقبض عليك."},
-	{"id": "chase", "name_ar": "شنطة عم رضا", "giver_ar": "عم رضا صاحب الكشك",
+		"color": Color(0.35, 0.65, 1.0), "difficulty_ar": "",
+		"brief_ar": "",
+		"objective_ar": "",
+		"fail_ar": ""},
+	{"id": "chase", "name_ar": "", "giver_ar": "",
 		"pos": Vector3(568, 0, -164), "reward": 800, "bonus_max": 200, "time": 100.0,
-		"color": Color(1.0, 0.65, 0.25), "difficulty_ar": "متوسطة ★★",
-		"brief_ar": "عم رضا: «حرامي! خطف شنطة الفلوس من الكشك وجرى جنوباً! دي فلوس الإيجار يا ابني.»\nأنت: «شفته رايح فين؟»\nعم رضا: «هيحاول يوصل لمخبأه عند الناصية الجنوبية الغربية. اطرحه وخد الشنطة، بس ما تقتلوش!»",
-		"objective_ar": "الحق اللص واطرحه قبل ما يوصل لمخبأه، خد الشنطة وارجع بيها لعم رضا.",
-		"fail_ar": "يفشل لو: اللص وصل لمخبأه، قتلته، أو اتقبض عليك."},
-	{"id": "escort", "name_ar": "حماية الشاهد", "giver_ar": "عم صابر الشاهد",
+		"color": Color(1.0, 0.65, 0.25), "difficulty_ar": "",
+		"brief_ar": "",
+		"objective_ar": "",
+		"fail_ar": ""},
+	{"id": "escort", "name_ar": "", "giver_ar": "",
 		"pos": Vector3(568, 0, -228), "reward": 1200, "bonus_max": 300, "time": 300.0,
-		"color": Color(0.45, 0.95, 0.90), "difficulty_ar": "صعبة ★★★",
-		"brief_ar": "عم صابر: «أنا شاهد في قضية كبيرة، وناس العصابة عايزين يسكتوني قبل ما أوصل للمحامي جنوباً.»\nأنت: «نركب عربية ونخلص؟»\nعم صابر: «لأ، العربية هتلفت النظر. نمشي على رجلينا وانت جنبي، ما تسيبنيش لوحدي.»",
-		"objective_ar": "امشِ جنب عم صابر لحد مكتب المحامي جنوباً واحمه من المهاجمين.",
-		"fail_ar": "يفشل لو: سقط عم صابر، سيبته لوحده مدة طويلة، أو اتقبض عليك."},
-	{"id": "gang", "name_ar": "حساب قديم", "giver_ar": "أبو سامي صاحب الورشة",
+		"color": Color(0.45, 0.95, 0.90), "difficulty_ar": "",
+		"brief_ar": "",
+		"objective_ar": "",
+		"fail_ar": ""},
+	{"id": "gang", "name_ar": "", "giver_ar": "",
 		"pos": Vector3(550, 0, -152), "reward": 1700, "bonus_max": 400, "time": 300.0,
-		"color": Color(0.85, 0.40, 1.0), "difficulty_ar": "صعبة جداً ★★★★",
-		"brief_ar": "أبو سامي: «العصابة البنفسجية بياخدوا إتاوة من كل ورشة، وامبارح خدوا شنطة فلوسي وحاطينها في قلب حيّهم غرباً.»\nأنت: «وعايزني أدخل أجيبها؟»\nأبو سامي: «أسقط اللي بيحرسوها، خد الشنطة وارجع لي. بس خلي بالك، أول ما تاخدها الشرطة هتتحرك.»",
-		"objective_ar": "ادخل حي العصابة البنفسجية، أسقط 3 من حراسها، خد شنطة الفلوس وارجع لأبو سامي.",
-		"fail_ar": "يفشل لو: اتقبض عليك، سقطت، أو انتهى وقت الهرب بعد أخد الشنطة."},
+		"color": Color(0.85, 0.40, 1.0), "difficulty_ar": "",
+		"brief_ar": "",
+		"objective_ar": "",
+		"fail_ar": ""},
 ]
 
 
@@ -163,49 +163,49 @@ func _t(en: String, ar: String) -> String:
 # _say/_toast/_fail/_handover route through _tr(); formatted strings
 # are wrapped with _t() at their call sites. Arabic stays for the toggle.
 const _LINE_EN := {
-	"الحاج محمود": "Haj Mahmoud", "كريم الميكانيكي": "Karim the Mechanic",
-	"عم رضا": "Uncle Reda", "عم صابر": "Uncle Sabir", "أبو سامي": "Abu Sami",
-	"سامح": "Samih", "أم كريم": "Um Karim", "المحامي": "The Lawyer",
-	"اللص": "The Thief", "مهاجم": "Attacker", "صاحب الشغل": "The Boss", "الراجل": "The Man",
-	"إيه ده؟! أنا صاحب الشغل، ركّز!": "Hey! I'm the one paying you — focus!",
-	"تمام! الشنطة في قلب الحي، خدها واجري.": "Good! The bag is in the heart of the turf — grab it and run.",
-	"سامح مستنيك عند الناصية الشمالية الغربية، متتأخرش عليه.": "Samih is waiting at the north-west corner. Don't keep him waiting.",
-	"البوابات حوالين المربع، وخط النهاية عندي هنا. ورّينا سواقتك!": "Checkpoints around the block, finish line right here. Show us your driving!",
-	"أهو بيجري جنوباً! الحقوه قبل ما يوصل لمخبأه!": "There he goes, running south! Catch him before his hideout!",
-	"المحامي مستنينا جنوباً. خليك جنبي ومتسيبنيش.": "The lawyer is waiting south. Stay beside me, don't leave me.",
-	"حيّهم غرباً، والشنطة في قلب الحي. خد سلاحك قبل ما تروح.": "Their turf is west, bag in the middle. Take a weapon before you go.",
-	"خد الطرد، وأوعى تخبطه. أم كريم مستنياك جنوباً.": "Take the crate, and mind the bumps. Um Karim waits south.",
-	"وصل الطرد سليم، تسلم إيدك. خد الإيصال للحاج محمود.": "Crate arrived safe, bless you. Take the receipt to Haj Mahmoud.",
-	"الإيصال وصل والطرد سليم. انت راجل يعتمد عليه.": "Receipt delivered, crate intact. You're a man who can be relied on.",
-	"تمام، العربية جاهزة. انطلق!": "Good, the car is ready. Go!",
-	"انت نزلت من العربية؟ الوقت بيجري يا بطل!": "You got out of the car? The clock is running, champ!",
-	"كسرت الرقم! الشباب مش مصدقين، والرهان بتاعك.": "You broke the record! The boys can't believe it — the bet is yours.",
-	"ما تقتلوش يا ابني! اطرحه بس!": "Don't kill him, son! Just take him down!",
-	"فلوس الإيجار رجعت! ربنا يخليك يا ابني.": "The rent money is back! God bless you, son.",
-	"انت فين؟! أنا لوحدي هنا!": "Where are you?! I'm alone here!",
-	"استناني! مش هقدر أجري وراك.": "Wait for me! I can't run after you.",
-	"دول هما! جايين عليّا، احميني!": "That's them! They're coming for me — protect me!",
-	"وصل الشاهد سالم. القضية دي هتتقلب عليهم، شكراً ليك.": "The witness arrived safe. This case will turn on them now. Thank you.",
-	"الشرطة اتحركت! ارجع لي بسرعة وادخل الورشة.": "Police are moving! Get back here fast, into the workshop.",
-	"الشنطة رجعت والعصابة اتعلمت الدرس. حسابنا اتقفل.": "The bag is back and the gang learned its lesson. Our account is closed.",
-	"سيبت الشغل في نصه": "You abandoned the job",
-	"سقطت أثناء المهمة": "You went down during the job",
-	"قتلت اللص! عم رضا كان عايز الشنطة مش جريمة": "You killed the thief! Uncle Reda wanted the bag, not a body",
-	"اتقبض عليك أثناء المهمة": "Arrested during the job",
-	"انتهى الوقت": "Time ran out",
-	"اللص وصل لمخبأه واختفى بالشنطة": "The thief reached his hideout and vanished with the bag",
-	"سقط عم صابر!": "Uncle Sabir is down!",
-	"سيبت عم صابر لوحده فهرب وخاف يكمل": "You left Uncle Sabir alone; he fled in fear",
-	"اللص تعب وسرعته قلّت — دي فرصتك!": "The thief is tiring and slowing — this is your chance!",
-	"خدت الشنطة! ارجع بيها لعم رضا عند الكشك": "Bag recovered! Return it to Uncle Reda at the kiosk",
-	"طرحته أرضاً": "You took him down", "طرحت اللص أرضاً": "You took the thief down",
-	"انزل من العربية واستلم الطرد بنفسك": "Get out and collect the crate yourself",
-	"انزل وسلّم الطرد لأم كريم بنفسك": "Get out and hand the crate to Um Karim yourself",
-	"انزل وادّي الإيصال للحاج محمود": "Get out and give the receipt to Haj Mahmoud",
-	"انزل وخد الشنطة بنفسك": "Get out and grab the bag yourself",
-	"انزل وادّي الشنطة لعم رضا": "Get out and give the bag to Uncle Reda",
-	"انزل وادخل الورشة بالشنطة": "Get out and bring the bag into the workshop",
-	"الطرد": "The crate", "العربية": "The car",
+	 
+	  
+	  
+	   
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	 
+	
+	
+	
+	
+	
+	
+	 
 }
 func _tr(s: String) -> String:
 	return _t(str(_LINE_EN.get(s, s)), s)
@@ -416,15 +416,15 @@ func _build_start_marker(m: Dictionary) -> void:
 	node.add_child(ring)
 	var label := Label3D.new()
 	label.text = "★ %s" % _mfield(m, "giver")
-	label.position = Vector3(0, 3.6, 0)
-	label.font_size = 84
-	label.pixel_size = 0.010
+	# WS2 declutter: giver name/distance only within 25 m, small.
+	label.position = Vector3(0, 3.2, 0)
+	label.font_size = 56
+	label.pixel_size = 0.0042
 	label.modulate = color
-	label.outline_size = 14
+	label.outline_size = 10
 	label.outline_modulate = Color(0, 0, 0, 0.9)
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.no_depth_test = true
-	label.visibility_range_end = 260.0
+	label.visibility_range_end = 25.0
 	node.add_child(label)
 	ring.visibility_range_end = 160.0
 	# P8-B1: tall gold beam over the available mission START, visible
@@ -460,28 +460,28 @@ func _build_briefing_panel() -> void:
 	add_child(layer)
 	_brief_panel = PanelContainer.new()
 	_brief_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_brief_panel.position = Vector2(-330, -505)
-	_brief_panel.custom_minimum_size = Vector2(660, 0)
+	_brief_panel.position = Vector2(-270, -460)
+	_brief_panel.custom_minimum_size = Vector2(540, 0)
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.04, 0.07, 0.12, 0.94)
 	sb.border_color = Color(1.0, 0.82, 0.25)
 	sb.set_border_width_all(2)
 	sb.set_corner_radius_all(10)
-	sb.set_content_margin_all(18)
+	sb.set_content_margin_all(12)
 	_brief_panel.add_theme_stylebox_override("panel", sb)
 	_brief_panel.visible = false
 	layer.add_child(_brief_panel)
 	_brief_lbl = Label.new()
 	_brief_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_brief_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_brief_lbl.add_theme_font_size_override("font_size", 19)
+	_brief_lbl.add_theme_font_size_override("font_size", 16)
 	_brief_lbl.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0))
 	_brief_panel.add_child(_brief_lbl)
 
 func _show_briefing(m: Dictionary) -> void:
 	_briefing_id = str(m["id"])
 	_brief_lbl.text = _t("%s — %s\n%s\n\nOBJECTIVE: %s\n%s\nREWARD: %d CR + performance bonus up to %d CR   •   %s\n\n[G] Start job        [B] Not now",
-		"%s — %s\n%s\n\nالهدف: %s\n%s\nالمكافأة: %d CR + مكافأة أداء لحد %d CR   •   الصعوبة: %s\n\n[G] ابدأ الشغل        [B] مش دلوقتي") % [
+		"%s — %s\n%s : %s\n%s\n: %d CR + %d CR • : %s [G] [B]") % [
 		_mfield(m, "name"), _mfield(m, "giver"), _mfield(m, "brief"),
 		_mfield(m, "objective"), _mfield(m, "fail"), int(m["reward"]),
 		int(m["bonus_max"]), _mfield(m, "difficulty")]
@@ -526,13 +526,13 @@ func _build_beacon() -> void:
 	_beacon_ring.visible = false
 	add_child(_beacon_ring)
 	_beacon_label = Label3D.new()
-	_beacon_label.font_size = 96
-	_beacon_label.pixel_size = 0.010
+	_beacon_label.font_size = 56
+	_beacon_label.pixel_size = 0.0045
+	_beacon_label.visibility_range_end = 40.0
 	_beacon_label.modulate = Color(1.0, 0.88, 0.40)
 	_beacon_label.outline_size = 16
 	_beacon_label.outline_modulate = Color(0, 0, 0, 0.9)
 	_beacon_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_beacon_label.no_depth_test = true
 	_beacon_label.visible = false
 	add_child(_beacon_label)
 	# GPS route: pooled glowing dashes along a Manhattan route.
@@ -643,10 +643,10 @@ func _dress_actor(npc, vest: Color, name_ar: String, prop: String = "") -> void:
 		return
 	var label := Label3D.new()
 	label.text = _tr(name_ar) # P8-1
-	label.visibility_range_end = 90.0
+	label.visibility_range_end = 25.0
 	label.position = Vector3(0, 2.32, 0)
-	label.font_size = 52
-	label.pixel_size = 0.0058
+	label.font_size = 44
+	label.pixel_size = 0.0038
 	label.modulate = Color(1.0, 0.96, 0.85)
 	label.outline_size = 10
 	label.outline_modulate = Color(0, 0, 0, 0.85)
@@ -782,15 +782,15 @@ func prompt_text() -> String:
 	if not is_unlocked(str(m["id"])):
 		var idx := _mission_index(str(m["id"]))
 		return _t("🔒 %s won't work with you yet — finish \"%s\" first",
-			"🔒 %s مش هيشتغل معاك لسه — خلّص «%s» الأول") % [
+			"🔒 %s — «%s»") % [
 			_mfield(m, "giver"), _mfield(MISSIONS[idx - 1], "name")]
 	if str(m["id"]) == _last_failed_id:
-		return _t("[G] Retry: %s — %s", "[G] حاول تاني: %s — %s") % [
+		return _t("[G] Retry: %s — %s", "[G] : %s — %s") % [
 			_mfield(m, "name"), _mfield(m, "giver")]
 	if _completed_ids.has(str(m["id"])):
-		return _t("[G] Talk to %s — \"%s\" (replay)", "[G] كلّم %s — «%s» (تتعاد)") % [
+		return _t("[G] Talk to %s — \"%s\" (replay)", "[G] %s — «%s» ()") % [
 			_mfield(m, "giver"), _mfield(m, "name")]
-	return _t("[G] Talk to %s — %s (%s)", "[G] كلّم %s — %s (%s)") % [
+	return _t("[G] Talk to %s — %s (%s)", "[G] %s — %s (%s)") % [
 		_mfield(m, "giver"), _mfield(m, "name"), _mfield(m, "difficulty")]
 
 func try_interact() -> bool:
@@ -823,13 +823,13 @@ func _unhandled_input(event: InputEvent) -> void:
 func start_mission(id: String, force: bool = false) -> bool:
 	if is_active():
 		_d.call("feedback", _t("Finish the job in hand first, or press [B] to abandon it",
-			"خلّص الشغل اللي في إيدك الأول أو اضغط [B] للإلغاء"))
+			"[B]"))
 		return false
 	if not force and not is_unlocked(id):
 		var idx := _mission_index(id)
 		if idx > 0:
 			_d.call("feedback", _t("🔒 Too early for this job — finish \"%s\" first",
-				"🔒 لسه بدري على الشغل ده — خلّص «%s» الأول") %
+				"🔒 — «%s»") %
 				_mfield(MISSIONS[idx - 1], "name"))
 		return false
 	_hide_briefing()
@@ -859,13 +859,13 @@ func start_mission(id: String, force: bool = false) -> bool:
 
 func abandon() -> void:
 	if is_active():
-		_fail("سيبت الشغل في نصه")
+		_fail("You abandoned the job")
 	elif story != null:
 		story.call("abandon")
 
 func on_player_down() -> void:
 	if is_active():
-		_fail("سقطت أثناء المهمة")
+		_fail("You went down during the job")
 
 func _protected_role(npc) -> String:
 	for role in _actors.keys():
@@ -882,10 +882,10 @@ func on_npc_damaged(npc, ko: bool) -> void:
 	var role := _protected_role(npc)
 	if role != "" and role != "thief":
 		if ko:
-			_fail(_t("You attacked %s and he went down!", "اعتدت على %s وسقط!") % _tr(_role_name_ar(role)))
+			_fail(_t("You attacked %s and he went down!", "%s !") % _tr(_role_name_ar(role)))
 		elif not _warned.has("hit_" + role):
 			_warned["hit_" + role] = true
-			_say(_role_name_ar(role), "إيه ده؟! أنا صاحب الشغل، ركّز!")
+			_say(_role_name_ar(role), "Hey! I'm the one paying you — focus!")
 		return
 	match active_id():
 		"chase":
@@ -893,26 +893,26 @@ func on_npc_damaged(npc, ko: bool) -> void:
 				# A >45 hp single hit is a gunshot/headshot, not a tackle.
 				if _thief_prev_hp - float(npc.get("hp")) > 45.0:
 					_warned["thief_shot"] = true
-					_fail("قتلت اللص! عم رضا كان عايز الشنطة مش جريمة")
+					_fail("You killed the thief! Uncle Reda wanted the bag, not a body")
 				else:
-					_thief_down("طرحته أرضاً")
+					_thief_down("You took him down")
 		"gang":
 			if int(npc.get("faction")) == 4 and ko and _stage <= 1:
 				_step += 1
-				_toast(_t("Dropped %d of 3 gang guards", "أسقطت %d من 3 من حراس العصابة") % _step)
+				_toast(_t("Dropped %d of 3 gang guards", "%d 3") % _step)
 				if _step >= 3 and _stage == 1:
 					_stage = 2
-					_say("أبو سامي", "تمام! الشنطة في قلب الحي، خدها واجري.")
+					_say("Abu Sami", "Good! The bag is in the heart of the turf — grab it and run.")
 					_refresh_objective()
 
 func _role_name_ar(role: String) -> String:
 	match role:
-		"client": return "سامح"
-		"drop": return "أم كريم"
-		"vip": return "عم صابر"
-		"lawyer": return "المحامي"
-		"giver": return str(_active.get("giver_ar", "صاحب الشغل"))
-	return "الراجل"
+		"client": return "Samih"
+		"drop": return "Um Karim"
+		"vip": return "Uncle Sabir"
+		"lawyer": return "The Lawyer"
+		"giver": return str(_active.get("giver_ar", "The Boss"))
+	return "The Man"
 
 func _bonus() -> int:
 	var maxb := int(_active.get("bonus_max", 0))
@@ -949,19 +949,19 @@ func _complete(closing_speaker: String, closing_line: String) -> void:
 	_last_reward = {"id": done_id, "name": done_name, "base": base,
 		"bonus": bonus, "total": base + bonus, "show": true}
 	_toast(_t("MISSION PASSED — %s!  +%d CR (pay %d + bonus %d)",
-		"اكتملت مهمة %s! الأجر %d CR + مكافأة أداء %d CR") % [done_name, base + bonus, base, bonus]
+		"%s! %d CR + %d CR") % [done_name, base + bonus, base, bonus]
 		if _t("en", "ar") == "en" else
-		"اكتملت مهمة %s! الأجر %d CR + مكافأة أداء %d CR" % [name_ar, base, bonus])
+		"%s! %d CR + %d CR" % [name_ar, base, bonus])
 	_show_reward_banner()
 	var idx := _mission_index(done_id)
 	if idx >= 0 and idx + 1 < MISSIONS.size():
 		var nxt: Dictionary = MISSIONS[idx + 1]
 		_toast(_t("🔓 New job with %s: \"%s\" — marked on the map [M]",
-			"🔓 شغل جديد عند %s: «%s» — مكانه على الخريطة [M]") % [
+			"🔓 %s: «%s» — [M]") % [
 			_mfield(nxt, "giver"), _mfield(nxt, "name")])
 	elif idx == MISSIONS.size() - 1:
 		_toast(_t("🏆 All jobs done! The city's golden collectibles remain",
-			"🏆 خلّصت كل الشغل! تبقّى جمع الأهداف الذهبية في المدينة"))
+			""))
 	_d.call("add_cash", base + bonus) # no toast: the queue owns the slot
 	_d.call("snd_stinger", "mission_complete")
 	_d.call("_log", "mission complete %s base=%d bonus=%d" % [done_id, base, bonus])
@@ -976,9 +976,9 @@ func _fail(msg_ar: String) -> void:
 	_last_fail_reason = msg_ar
 	_cleanup()
 	_toast((_t("MISSION FAILED — %s: %s. Return to the giver and press [G] to retry.",
-		"فشلت مهمة %s: %s — ارجع لصاحب الشغل واضغط [G] للمحاولة تاني") % [fail_name, _tr(msg_ar)])
+		"%s: %s — [G]") % [fail_name, _tr(msg_ar)])
 		if _t("en", "ar") == "en" else
-		"فشلت مهمة %s: %s — ارجع لصاحب الشغل واضغط [G] للمحاولة تاني" % [name_ar, msg_ar])
+		"%s: %s — [G]" % [name_ar, msg_ar])
 	_d.call("snd_stinger", "mission_fail")
 	_d.call("_log", "mission fail %s: %s" % [name_ar, msg_ar])
 
@@ -1000,7 +1000,7 @@ func _show_reward_banner() -> void:
 	var banners := get_tree().get_first_node_in_group("promo_banners")
 	if banners != null and banners.has_method("show_banner"):
 		banners.call("show_banner",
-			_t("MISSION PASSED", "اكتملت المهمة"),
+			_t("MISSION PASSED", ""),
 			"%s  +%d CR" % [str(_last_reward.get("name", "")),
 				int(_last_reward.get("total", 0))],
 			"mission_complete", 4.0)
@@ -1066,38 +1066,38 @@ func _cleanup() -> void:
 # ------------------------------------------------------------ setups
 func _setup_delivery() -> void:
 	var samih = _spawn_actor(0, DELIVERY_PICKUP + Vector3(0, 0.25, 0),
-		Color(0.30, 0.55, 0.85), "سامح", "package")
+		Color(0.30, 0.55, 0.85), "Samih", "package")
 	var um = _spawn_actor(0, DELIVERY_DROP + Vector3(0, 0.25, 0),
-		Color(0.75, 0.35, 0.55), "أم كريم")
+		Color(0.75, 0.35, 0.55), "Um Karim")
 	_actors["client"] = samih
 	_actors["drop"] = um
-	_say("الحاج محمود", "سامح مستنيك عند الناصية الشمالية الغربية، متتأخرش عليه.")
+	_say("Haj Mahmoud", "Samih is waiting at the north-west corner. Don't keep him waiting.")
 
 func _setup_race() -> void:
 	_stage = 1 if bool(_d.call("in_vehicle")) else 0
-	_say("كريم الميكانيكي", "البوابات حوالين المربع، وخط النهاية عندي هنا. ورّينا سواقتك!")
+	_say("Karim the Mechanic", "Checkpoints around the block, finish line right here. Show us your driving!")
 
 func _setup_chase() -> void:
 	var thief = _spawn_actor(0, THIEF_SPAWN, Color(0.85, 0.30, 0.20),
-		"اللص", "bag", false)
+		"The Thief", "bag", false)
 	thief.set("speed", 10.2) # crime PATROL moves at speed*0.65 ~= 6.6 m/s
 	_actors["thief"] = thief
 	_thief_prev_hp = 100.0
 	_thief_t = 0.0
 	_thief_route_i = 0
-	_say("عم رضا", "أهو بيجري جنوباً! الحقوه قبل ما يوصل لمخبأه!")
+	_say("Uncle Reda", "There he goes, running south! Catch him before his hideout!")
 
 func _setup_escort() -> void:
 	var vip = _spawn_actor(0, Vector3(568, 0.25, -228),
-		Color(0.20, 0.22, 0.30), "عم صابر", "bag", false)
+		Color(0.20, 0.22, 0.30), "Uncle Sabir", "bag", false)
 	vip.set("speed", 0.0)
 	var lawyer = _spawn_actor(0, ESCORT_SAFEHOUSE + Vector3(0, 0.25, 0),
-		Color(0.35, 0.30, 0.55), "المحامي")
+		Color(0.35, 0.30, 0.55), "The Lawyer")
 	_actors["vip"] = vip
 	_actors["lawyer"] = lawyer
 	_waves_done = 0
 	_vip_abandon_t = 0.0
-	_say("عم صابر", "المحامي مستنينا جنوباً. خليك جنبي ومتسيبنيش.")
+	_say("Uncle Sabir", "The lawyer is waiting south. Stay beside me, don't leave me.")
 
 func _setup_gang() -> void:
 	# Defenders are at their posts in their own turf when work starts.
@@ -1123,7 +1123,7 @@ func _setup_gang() -> void:
 			hm.visible = true
 			hm.position = Vector3(0, 1.72, 0)
 	_make_prop(GANG_CENTRE + Vector3(0, 0, 2), "bag")
-	_say("أبو سامي", "حيّهم غرباً، والشنطة في قلب الحي. خد سلاحك قبل ما تروح.")
+	_say("Abu Sami", "Their turf is west, bag in the middle. Take a weapon before you go.")
 
 # ------------------------------------------------------------ objectives
 func _objective_target() -> Vector3:
@@ -1167,28 +1167,28 @@ func _objective_text() -> String:
 	match active_id():
 		"delivery":
 			match _stage:
-				0: return _t("%s Go to Samih at the north-west corner and collect the crate (%d m) — %d s", "روح لسامح عند الناصية الشمالية الغربية واستلم الطرد (%dم) — %dث") % [arrow, dist, secs] if _t("en", "ar") == "en" else "روح لسامح عند الناصية الشمالية الغربية واستلم الطرد (%dم) — %dث" % [dist, secs]
-				1: return _t("%s Deliver the crate to Um Karim in the south (%d m) — crate condition %d%% — %d s", "سلّم الطرد لأم كريم جنوباً (%dم) — حالة الطرد %d%% — %dث") % [arrow, dist, int(_condition), secs] if _t("en", "ar") == "en" else "سلّم الطرد لأم كريم جنوباً (%dم) — حالة الطرد %d%% — %dث" % [dist, int(_condition), secs]
-				_: return _t("%s Return the receipt to Haj Mahmoud (%d m) — %d s", "ارجع بالإيصال للحاج محمود (%dم) — %dث") % [arrow, dist, secs] if _t("en", "ar") == "en" else "ارجع بالإيصال للحاج محمود (%dم) — %dث" % [dist, secs]
+				0: return _t("%s Go to Samih at the north-west corner and collect the crate (%d m) — %d s", "(%d) — %d") % [arrow, dist, secs] if _t("en", "ar") == "en" else "(%d) — %d" % [dist, secs]
+				1: return _t("%s Deliver the crate to Um Karim in the south (%d m) — crate condition %d%% — %d s", "(%d) — %d%% — %d") % [arrow, dist, int(_condition), secs] if _t("en", "ar") == "en" else "(%d) — %d%% — %d" % [dist, int(_condition), secs]
+				_: return _t("%s Return the receipt to Haj Mahmoud (%d m) — %d s", "(%d) — %d") % [arrow, dist, secs] if _t("en", "ar") == "en" else "(%d) — %d" % [dist, secs]
 		"race":
 			if _stage == 0:
-				return _t("%s Get a car and return to the start line at Karim (%d m) — %d s", "هات عربية وارجع لخط البداية عند كريم (%dم) — %dث") % [arrow, dist, secs] if _t("en", "ar") == "en" else "هات عربية وارجع لخط البداية عند كريم (%dم) — %dث" % [dist, secs]
-			return _t("%s Checkpoint %d/5 (%d m) — car condition %d%% — %d s", "بوابة %d/5 (%dم) — حالة العربية %d%% — %dث") % [arrow, _step + 1, dist, int(_condition), secs] if _t("en", "ar") == "en" else "بوابة %d/5 (%dم) — حالة العربية %d%% — %dث" % [_step + 1, dist, int(_condition), secs]
+				return _t("%s Get a car and return to the start line at Karim (%d m) — %d s", "(%d) — %d") % [arrow, dist, secs] if _t("en", "ar") == "en" else "(%d) — %d" % [dist, secs]
+			return _t("%s Checkpoint %d/5 (%d m) — car condition %d%% — %d s", "%d/5 (%d) — %d%% — %d") % [arrow, _step + 1, dist, int(_condition), secs] if _t("en", "ar") == "en" else "%d/5 (%d) — %d%% — %d" % [_step + 1, dist, int(_condition), secs]
 		"chase":
 			match _stage:
-				0: return _t("%s Chase the thief and take him down before his hideout (%d m) — %d s", "الحق اللص واطرحه قبل مخبأه (%dم) — %dث") % [arrow, dist, secs] if _t("en", "ar") == "en" else "الحق اللص واطرحه قبل مخبأه (%dم) — %dث" % [dist, secs]
-				1: return _t("%s Pick up the money bag (%d m)", "خد شنطة الفلوس من الأرض (%dم)") % [arrow, dist] if _t("en", "ar") == "en" else "خد شنطة الفلوس من الأرض (%dم)" % dist
-				_: return _t("%s Return the bag to Uncle Reda at the kiosk (%d m)", "ارجع بالشنطة لعم رضا عند الكشك (%dم)") % [arrow, dist] if _t("en", "ar") == "en" else "ارجع بالشنطة لعم رضا عند الكشك (%dم)" % dist
+				0: return _t("%s Chase the thief and take him down before his hideout (%d m) — %d s", "(%d) — %d") % [arrow, dist, secs] if _t("en", "ar") == "en" else "(%d) — %d" % [dist, secs]
+				1: return _t("%s Pick up the money bag (%d m)", "(%d)") % [arrow, dist] if _t("en", "ar") == "en" else "(%d)" % dist
+				_: return _t("%s Return the bag to Uncle Reda at the kiosk (%d m)", "(%d)") % [arrow, dist] if _t("en", "ar") == "en" else "(%d)" % dist
 		"escort":
 			var vip = _actors.get("vip")
 			var hp := int(vip.get("hp")) if is_instance_valid(vip) else 0
-			return _t("%s Escort Uncle Sabir to the lawyer in the south (%d m) — his health %d — stay close", "وصّل عم صابر للمحامي جنوباً (%dم) — صحته %d — خليك جنبه") % [arrow, dist, hp] if _t("en", "ar") == "en" else "وصّل عم صابر للمحامي جنوباً (%dم) — صحته %d — خليك جنبه" % [dist, hp]
+			return _t("%s Escort Uncle Sabir to the lawyer in the south (%d m) — his health %d — stay close", "(%d) — %d") % [arrow, dist, hp] if _t("en", "ar") == "en" else "(%d) — %d" % [dist, hp]
 		"gang":
 			match _stage:
-				0: return _t("%s Go to the purple gang's turf in the west (%d m)", "روح لحي العصابة البنفسجية غرباً (%dم)") % [arrow, dist] if _t("en", "ar") == "en" else "روح لحي العصابة البنفسجية غرباً (%dم)" % dist
-				1: return _t("%s Drop the gang guards (%d/3) — the bag is in the heart of the turf (%d m)", "أسقط حراس العصابة (%d/3) — الشنطة في قلب الحي (%dم)") % [arrow, _step, dist] if _t("en", "ar") == "en" else "أسقط حراس العصابة (%d/3) — الشنطة في قلب الحي (%dم)" % [_step, dist]
-				2: return _t("%s Take the money bag from the heart of the turf (%d m)", "خد شنطة الفلوس من قلب الحي (%dم)") % [arrow, dist] if _t("en", "ar") == "en" else "خد شنطة الفلوس من قلب الحي (%dم)" % dist
-				_: return _t("%s Escape and return the bag to Abu Sami (%d m) — police on you, %d s", "اهرب وارجع بالشنطة لأبو سامي (%dم) — الشرطة وراك، %dث") % [arrow, dist, secs] if _t("en", "ar") == "en" else "اهرب وارجع بالشنطة لأبو سامي (%dم) — الشرطة وراك، %dث" % [dist, secs]
+				0: return _t("%s Go to the purple gang's turf in the west (%d m)", "(%d)") % [arrow, dist] if _t("en", "ar") == "en" else "(%d)" % dist
+				1: return _t("%s Drop the gang guards (%d/3) — the bag is in the heart of the turf (%d m)", "(%d/3) — (%d)") % [arrow, _step, dist] if _t("en", "ar") == "en" else "(%d/3) — (%d)" % [_step, dist]
+				2: return _t("%s Take the money bag from the heart of the turf (%d m)", "(%d)") % [arrow, dist] if _t("en", "ar") == "en" else "(%d)" % dist
+				_: return _t("%s Escape and return the bag to Abu Sami (%d m) — police on you, %d s", "(%d) — %d") % [arrow, dist, secs] if _t("en", "ar") == "en" else "(%d) — %d" % [dist, secs]
 	return ""
 
 func _refresh_objective() -> void:
@@ -1275,10 +1275,10 @@ func apply_impact(impact: float, what_ar: String) -> void:
 		return
 	_impact_cd = 1.0
 	_condition = maxf(0.0, _condition - (impact - 4.0) * 3.5)
-	_toast(_t("Hard hit! %s condition now %d%%", "خبطة جامدة! حالة %s بقت %d%%") % [_tr(what_ar), int(_condition)])
+	_toast(_t("Hard hit! %s condition now %d%%", "! %s %d%%") % [_tr(what_ar), int(_condition)])
 	_d.call("_log", "mission condition impact=%.1f -> %.0f" % [impact, _condition])
 	if _condition <= 0.0:
-		_fail(_t("%s was wrecked by impacts", "اتبوّظ %s من الخبطات") % _tr(what_ar))
+		_fail(_t("%s was wrecked by impacts", "%s") % _tr(what_ar))
 
 func _near(pos: Vector3, radius: float) -> bool:
 	var pp: Vector3 = _d.call("player_pos")
@@ -1314,7 +1314,7 @@ func _process(delta: float) -> void:
 	# Police bust ends any job (polled: no shared-file hook needed).
 	var crime: Node = _d.get("crime")
 	if crime != null and bool(crime.get("is_jailed")):
-		_fail("اتقبض عليك أثناء المهمة")
+		_fail("Arrested during the job")
 		return
 	# Timers only where the premise has one: chase stages after the
 	# tackle and the gang approach are not clock races.
@@ -1324,7 +1324,7 @@ func _process(delta: float) -> void:
 	if timed:
 		_timer -= delta
 		if _timer <= 0.0:
-			_fail("انتهى الوقت")
+			_fail("Time ran out")
 			return
 	_beacon.rotate_y(delta * 1.6)
 	_pulse_t += delta
@@ -1350,7 +1350,7 @@ func _process(delta: float) -> void:
 func _update_delivery(delta: float) -> void:
 	match _stage:
 		0:
-			if _handover(DELIVERY_PICKUP, 3.0, "انزل من العربية واستلم الطرد بنفسك"):
+			if _handover(DELIVERY_PICKUP, 3.0, "Get out and collect the crate yourself"):
 				_stage = 1
 				var samih = _actors.get("client")
 				if is_instance_valid(samih):
@@ -1358,40 +1358,40 @@ func _update_delivery(delta: float) -> void:
 					if prop:
 						prop.visible = false
 				_carried = _make_prop(_d.call("player_pos"), "package")
-				_say("سامح", "خد الطرد، وأوعى تخبطه. أم كريم مستنياك جنوباً.")
+				_say("Samih", "Take the crate, and mind the bumps. Um Karim waits south.")
 				_d.call("snd_pickup")
 				_refresh_objective()
 		1:
-			_update_condition(delta, "الطرد")
+			_update_condition(delta, "The crate")
 			if not is_active():
 				return
-			if _handover(DELIVERY_DROP, 3.0, "انزل وسلّم الطرد لأم كريم بنفسك"):
+			if _handover(DELIVERY_DROP, 3.0, "Get out and hand the crate to Um Karim yourself"):
 				_stage = 2
 				if _carried != null and is_instance_valid(_carried):
 					_props.erase(_carried)
 					_carried.queue_free()
 					_carried = null
-				_say("أم كريم", "وصل الطرد سليم، تسلم إيدك. خد الإيصال للحاج محمود.")
+				_say("Um Karim", "Crate arrived safe, bless you. Take the receipt to Haj Mahmoud.")
 				_d.call("snd_pickup")
 				_refresh_objective()
 		2:
-			if _handover(_active["pos"], 3.4, "انزل وادّي الإيصال للحاج محمود"):
-				_complete("الحاج محمود", "الإيصال وصل والطرد سليم. انت راجل يعتمد عليه.")
+			if _handover(_active["pos"], 3.4, "Get out and give the receipt to Haj Mahmoud"):
+				_complete("Haj Mahmoud", "Receipt delivered, crate intact. You're a man who can be relied on.")
 
 func _update_race(delta: float) -> void:
 	if _stage == 0:
 		if bool(_d.call("in_vehicle")) and _near(_active["pos"], 30.0):
 			_stage = 1
-			_say("كريم الميكانيكي", "تمام، العربية جاهزة. انطلق!")
+			_say("Karim the Mechanic", "Good, the car is ready. Go!")
 			_refresh_objective()
 		return
-	_update_condition(delta, "العربية")
+	_update_condition(delta, "The car")
 	if not is_active():
 		return
 	if not bool(_d.call("in_vehicle")):
 		if not _warned.has("race_foot"):
 			_warned["race_foot"] = true
-			_say("كريم الميكانيكي", "انت نزلت من العربية؟ الوقت بيجري يا بطل!")
+			_say("Karim the Mechanic", "You got out of the car? The clock is running, champ!")
 		return
 	_warned.erase("race_foot")
 	var gate: Vector3 = RACE_GATES[_step]
@@ -1399,9 +1399,9 @@ func _update_race(delta: float) -> void:
 		_step += 1
 		_d.call("snd_pickup")
 		if _step >= RACE_GATES.size():
-			_complete("كريم الميكانيكي", "كسرت الرقم! الشباب مش مصدقين، والرهان بتاعك.")
+			_complete("Karim the Mechanic", "You broke the record! The boys can't believe it — the bet is yours.")
 		else:
-			_toast(_t("Checkpoint %d/5 — keep going!", "بوابة %d/5 — كمّل!") % _step)
+			_toast(_t("Checkpoint %d/5 — keep going!", "%d/5 — !") % _step)
 			_refresh_objective()
 
 func _thief_down(how_ar: String) -> void:
@@ -1415,7 +1415,7 @@ func _thief_down(how_ar: String) -> void:
 			prop.visible = false
 		_make_prop((thief as Node3D).global_position + Vector3(0.8, 0, 0), "bag")
 	_stage = 1
-	_toast(_t("%s! The bag is on the ground", "%s! الشنطة وقعت على الأرض") % _tr(how_ar))
+	_toast(_t("%s! The bag is on the ground", "%s!") % _tr(how_ar))
 	_refresh_objective()
 
 func _update_chase(delta: float) -> void:
@@ -1428,9 +1428,9 @@ func _update_chase(delta: float) -> void:
 			if hp < _thief_prev_hp - 45.0: # a gunshot, not a tackle
 				_warned["thief_shot"] = true
 				if int(thief.get("ai_state")) == 3 or hp <= 0.0:
-					_fail("قتلت اللص! عم رضا كان عايز الشنطة مش جريمة")
+					_fail("You killed the thief! Uncle Reda wanted the bag, not a body")
 					return
-				_say("عم رضا", "ما تقتلوش يا ابني! اطرحه بس!")
+				_say("Uncle Reda", "Don't kill him, son! Just take him down!")
 			_thief_prev_hp = hp
 			if int(thief.get("ai_state")) == 2:
 				thief.set("ai_state", 0) # he keeps running, doesn't brawl
@@ -1439,13 +1439,13 @@ func _update_chase(delta: float) -> void:
 			var pace := 6.6 if _thief_t < 25.0 else 5.2
 			if _thief_t >= 25.0 and not _warned.has("thief_tired"):
 				_warned["thief_tired"] = true
-				_toast("اللص تعب وسرعته قلّت — دي فرصتك!")
+				_toast("The thief is tiring and slowing — this is your chance!")
 			thief.set("speed", pace / 0.65)
 			var node := thief as Node3D
 			var wp: Vector3 = THIEF_ROUTE[_thief_route_i]
 			if node.global_position.distance_to(wp) < 4.0:
 				if _thief_route_i >= THIEF_ROUTE.size() - 1:
-					_fail("اللص وصل لمخبأه واختفى بالشنطة")
+					_fail("The thief reached his hideout and vanished with the bag")
 					return
 				_thief_route_i += 1
 				wp = THIEF_ROUTE[_thief_route_i]
@@ -1461,26 +1461,26 @@ func _update_chase(delta: float) -> void:
 			thief.set("home_pos", target)
 			if pp.distance_to(node.global_position) < 2.3 \
 					and bool(_d.call("on_foot")):
-				_thief_down("طرحت اللص أرضاً")
+				_thief_down("You took the thief down")
 		1:
 			if not _props.is_empty() and is_instance_valid(_props[0]) \
 					and _handover((_props[0] as Node3D).global_position, 2.6,
-						"انزل وخد الشنطة بنفسك"):
+						"Get out and grab the bag yourself"):
 				_carried = _props[0]
 				_stage = 2
-				_toast("خدت الشنطة! ارجع بيها لعم رضا عند الكشك")
+				_toast("Bag recovered! Return it to Uncle Reda at the kiosk")
 				_d.call("snd_pickup")
 				_refresh_objective()
 		2:
-			if _handover(_active["pos"], 3.4, "انزل وادّي الشنطة لعم رضا"):
-				_complete("عم رضا", "فلوس الإيجار رجعت! ربنا يخليك يا ابني.")
+			if _handover(_active["pos"], 3.4, "Get out and give the bag to Uncle Reda"):
+				_complete("Uncle Reda", "The rent money is back! God bless you, son.")
 
 func _update_escort(delta: float) -> void:
 	var vip = _actors.get("vip")
 	if not is_instance_valid(vip):
 		return
 	if int(vip.get("ai_state")) == 3:
-		_fail("سقط عم صابر!")
+		_fail("Uncle Sabir is down!")
 		return
 	if int(vip.get("ai_state")) == 2:
 		vip.set("ai_state", 0) # he cowers/follows, never brawls
@@ -1493,9 +1493,9 @@ func _update_escort(delta: float) -> void:
 		_vip_abandon_t += delta
 		if _vip_abandon_t > 6.0 and not _warned.has("vip_alone"):
 			_warned["vip_alone"] = true
-			_say("عم صابر", "انت فين؟! أنا لوحدي هنا!")
+			_say("Uncle Sabir", "Where are you?! I'm alone here!")
 		if _vip_abandon_t > 20.0:
-			_fail("سيبت عم صابر لوحده فهرب وخاف يكمل")
+			_fail("You left Uncle Sabir alone; he fled in fear")
 			return
 	else:
 		_vip_abandon_t = 0.0
@@ -1505,7 +1505,7 @@ func _update_escort(delta: float) -> void:
 		vip.set("patrol_target", vip_node.global_position)
 		if not _warned.has("vip_wait"):
 			_warned["vip_wait"] = true
-			_say("عم صابر", "استناني! مش هقدر أجري وراك.")
+			_say("Uncle Sabir", "Wait for me! I can't run after you.")
 	elif dist_player > 3.2:
 		_warned.erase("vip_wait")
 		vip.set("speed", 3.6 / 0.65)
@@ -1527,10 +1527,10 @@ func _update_escort(delta: float) -> void:
 				-20.0 if i == 0 else 12.0, 0, -16.0 + float(i) * 8.0)
 			pos.y = 0.25
 			var attacker = _spawn_actor(4, pos, Color(0.55, 0.20, 0.75),
-				"مهاجم", "", false)
+				"Attacker", "", false)
 			attacker.set("speed", 5.4)
 			_attackers.append(attacker)
-		_say("عم صابر", "دول هما! جايين عليّا، احميني!")
+		_say("Uncle Sabir", "That's them! They're coming for me — protect me!")
 		_d.call("_log", "escort ambush %d at vip z=%.0f" % [
 			_waves_done, vip_node.global_position.z])
 	# Attackers hunt the VIP until the player engages them.
@@ -1550,15 +1550,15 @@ func _update_escort(delta: float) -> void:
 				a.set("attack_cd", 1.2)
 				var crime: Node = _d.get("crime")
 				crime.call("_damage_npc", vip, 7.0)
-				_toast(_t("Uncle Sabir is being attacked! Health %d", "عم صابر بيُضرب! صحته %d") % int(vip.get("hp")))
+				_toast(_t("Uncle Sabir is being attacked! Health %d", "! %d") % int(vip.get("hp")))
 				if int(vip.get("ai_state")) == 3:
-					_fail("سقط عم صابر!")
+					_fail("Uncle Sabir is down!")
 					return
 	if vip_node.global_position.distance_to(ESCORT_SAFEHOUSE + Vector3(0, 0.25, 0)) < 6.0 \
 			and dist_player < 10.0 and bool(_d.call("on_foot")):
 		# He stays with the lawyer; both remain in the world.
 		_standing[vip] = ESCORT_SAFEHOUSE + Vector3(-1.5, 0.25, 0)
-		_complete("المحامي", "وصل الشاهد سالم. القضية دي هتتقلب عليهم، شكراً ليك.")
+		_complete("The Lawyer", "The witness arrived safe. This case will turn on them now. Thank you.")
 
 func _update_gang(delta: float) -> void:
 	match _stage:
@@ -1567,24 +1567,24 @@ func _update_gang(delta: float) -> void:
 				_stage = 1
 				_arrived = true
 				var gangs: Node = _d.get("gangs")
-				gangs.call("make_hostile", 4, _t("Gang guards spotted you in their turf!", "حراس العصابة شافوك داخل حيّهم!"))
+				gangs.call("make_hostile", 4, _t("Gang guards spotted you in their turf!", ""))
 				_refresh_objective()
 		1:
 			pass # KOs counted in on_npc_damaged
 		2:
 			if _handover(GANG_CENTRE + Vector3(0, 0, 2), 3.0,
-					"انزل وخد الشنطة بنفسك"):
+					"Get out and grab the bag yourself"):
 				if not _props.is_empty() and is_instance_valid(_props[0]):
 					_carried = _props[0]
 				_stage = 3
 				_timer = 120.0 # police response window for the escape
-				_d.call("report_crime", 2, _t("Robbed the gang turf", "سرقة من حي العصابة"), "gang_bag", 1.0)
-				_say("أبو سامي", "الشرطة اتحركت! ارجع لي بسرعة وادخل الورشة.")
+				_d.call("report_crime", 2, _t("Robbed the gang turf", ""), "gang_bag", 1.0)
+				_say("Abu Sami", "Police are moving! Get back here fast, into the workshop.")
 				_refresh_objective()
 		3:
-			if _handover(_active["pos"], 4.0, "انزل وادخل الورشة بالشنطة"):
+			if _handover(_active["pos"], 4.0, "Get out and bring the bag into the workshop"):
 				var crime: Node = _d.get("crime")
 				if crime != null:
 					crime.set("wanted_level", 0) # hidden inside the workshop
 					crime.set("wanted_cooldown", 0.0)
-				_complete("أبو سامي", "الشنطة رجعت والعصابة اتعلمت الدرس. حسابنا اتقفل.")
+				_complete("Abu Sami", "The bag is back and the gang learned its lesson. Our account is closed.")

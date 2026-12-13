@@ -1,22 +1,22 @@
 extends Node3D
-## Program 6 / Phase 9 — STORY & ADVENTURE: «حساب المدينة» (The City Ledger).
+## Program 6 / Phase 9 — STORY & ADVENTURE: « » (The City Ledger).
 ##
 ## A three-chapter Egyptian-Arabic campaign that ties the existing
 ## systems together instead of replacing them:
-##   Chapter 1 «شغل الحارة»      = the five named-giver jobs in
+##   Chapter 1 « »      = the five named-giver jobs in
 ##     MissionSystem (unchanged, still standalone-completable/replayable).
 ##     The story layer only watches the chain finish, then opens Ch.2.
-##   Chapter 2 «الخيط بيشد»      = الحاج محمود reveals the delivery
-##     package hid an encrypted ledger chip; أبو فادي (gun shop
-##     interior) -> الأسطى حسن (downtown garage interior) -> ambush ->
-##     فندق الكورنيش (hotel interior) -> مقهى الشاطئ scenic beat.
-##   Chapter 3 «الحساب الأخير»   = عم صابر warns the witness case is
-##     المعلم برعي's network; harbor shipment ledger + wanted escape to
-##     the police station interior, defend الحاجة أم سامي's house,
-##     hotel-lobby reveal of برعي himself, promenade foot chase, arrest
+##   Chapter 2 « »      =   reveals the delivery
+##     package hid an encrypted ledger chip;   (gun shop
+##     interior) ->   (downtown garage interior) -> ambush ->
+##       (hotel interior) ->   scenic beat.
+##   Chapter 3 « »   =   warns the witness case is
+##      's network; harbor shipment ledger + wanted escape to
+##     the police station interior, defend   's house,
+##     hotel-lobby reveal of  himself, promenade foot chase, arrest
 ##     epilogue. Unlocks: SMG (Ch.2), free hotel + half police fines +
 ##     armour (Ch.3), cash rewards per objective.
-## Adventure layer: 5 hidden «ملف برعي» lore files inside enterable
+## Adventure layer: 5 hidden « » lore files inside enterable
 ## buildings (optional, +150 CR each, +1000 for the set) and the Phase 8
 ## interior secrets now persist + pay milestone bonuses (5/10).
 ##
@@ -50,9 +50,9 @@ const BARAI_ROUTE := [Vector3(-440, 0.25, -908), Vector3(-398, 0.25, -904),
 	Vector3(-356, 0.25, -908), Vector3(-318, 0.25, -914)]
 
 const CHAPTER_TITLES := {
-	1: "الفصل الأول: شغل الحارة",
-	2: "الفصل الثاني: الخيط بيشد",
-	3: "الفصل الثالث: الحساب الأخير",
+	1: "",
+	2: "",
+	3: "",
 }
 const CHAPTER_TITLES_EN := {
 	1: "Chapter One: Neighborhood Work",
@@ -77,21 +77,21 @@ const OBJ_TITLES_EN := {
 	"free_roam": "The City Breathes Easier",
 }
 const OBJ_TITLES := {
-	"ch1_jobs": "شغل الحارة",
-	"ch2_talk": "كلام الحاج محمود",
-	"ch2_gunshop": "زيارة أبو فادي",
-	"ch2_garage": "مشوار وسط المدينة",
-	"ch2_ambush": "كمين الورشة",
-	"ch2_hotel": "عين على الكورنيش",
-	"ch2_cafe": "قهوة على البحر",
-	"ch3_talk": "تحذير عم صابر",
-	"ch3_harbor": "شحنة الميناء",
-	"ch3_escape": "الهرب للدفتر",
-	"ch3_house": "بيت الحاجة أم سامي",
-	"ch3_defend": "دفاع عن البيت",
-	"ch3_finale": "المعلم برعي",
-	"ch3_chase": "مطاردة الكورنيش",
-	"free_roam": "المدينة بقت أهدى",
+	"ch1_jobs": "",
+	"ch2_talk": "",
+	"ch2_gunshop": "",
+	"ch2_garage": "",
+	"ch2_ambush": "",
+	"ch2_hotel": "",
+	"ch2_cafe": "",
+	"ch3_talk": "",
+	"ch3_harbor": "",
+	"ch3_escape": "",
+	"ch3_house": "",
+	"ch3_defend": "",
+	"ch3_finale": "Al-Moallem Barai",
+	"ch3_chase": "",
+	"free_roam": "",
 }
 # Objective order; chapter of each objective.
 const OBJ_ORDER := ["ch1_jobs", "ch2_talk", "ch2_gunshop", "ch2_garage",
@@ -106,23 +106,23 @@ const OBJ_CHAPTER := {
 }
 # Hidden lore files inside enterable buildings (optional adventure).
 const LORE := {
-	"gunshop": "ملف برعي 1/5: أبو فادي كان بيبيع لرجالة برعي ذخيرة «للصيد» كل خميس. الصيد ده كان بيصطاد ناس.",
-	"garage": "ملف برعي 2/5: عربيات برعي بتتصلح هنا من غير فواتير، ولوحاتها بتتغير كل أسبوع.",
-	"police": "ملف برعي 3/5: بلاغات ضد برعي بتختفي من اللوحة قبل ما توصل للمحضر. في حد بيقبض من جوه.",
-	"hotel": "ملف برعي 4/5: جناح ٧٠٧ محجوز باسم مستعار طول السنة، والفاتورة بتتدفع كاش من شنطة سودا.",
-	"house": "ملف برعي 5/5: أبو سامي كان بيخبي نسخة من الحسابات عند أمه. الحاجة أم سامي كانت عارفة كل حاجة وساكتة.",
+	"gunshop": "Barai File 1/5: Abu Fadi sold Barai's men 'hunting' ammo every Thursday. That hunt was hunting people.",
+	"garage": "Barai File 2/5: Barai's cars are repaired here with no invoices, plates changed every week.",
+	"police": "Barai File 3/5: Reports against Barai vanish from the board before they become cases. Someone inside is on the take.",
+	"hotel": "Barai File 4/5: Suite 707 is booked under an alias all year, paid in cash from a black bag.",
+	"house": "Barai File 5/5: Abu Sami hid a copy of the accounts at his mother's. Um Sami knew everything and stayed silent.",
 }
 const SECRET_LINES := {
-	"gunshop": "أبو فادي سايب فلوس ورا الصناديق «لليوم الأسود». اليوم الأسود جه بدري.",
-	"garage": "الأسطى حسن مخبي حصالة فوق الكاوتش القديم. الميكانيكية بيحوشوا بصمت.",
-	"police": "فلوس في خزنة القسم من غير محضر. النقيب سامح هيحب يسمع عن دي.",
-	"hospital": "تبرعات أهالي المرضى وصلت أخيراً للي يستحقها: إنت.",
-	"house": "الحاجة أم سامي سايبة ظرف جنب السرير «للي يزورني». زيارتك جابت نتيجة.",
-	"hotel": "شنطة الضيف اللي نسيها عند الزرع لسه مكانها. الكورنيش بيكافئ اللي يدور.",
-	"cafe": "يوسف مخبي البقشيش ورا الكاونتر. قهوة البحر ببلاش النهاردة.",
-	"restaurant": "الشيف محمود بيحوش من بقشيش السمك. البحر كريم.",
-	"grocery": "الحاج علي ناسي فلوس في درج قديم. التموينات أمانة.",
-	"boutique": "مدام سحر مخبية ظرف في فستان العرض. الموضة فيها أسرار.",
+	"gunshop": "Abu Fadi left money behind the crates 'for a rainy day'. The rainy day came early.",
+	"garage": "Master Hassan hides a savings tin above the old tyres. Mechanics save in silence.",
+	"police": "Money in the precinct safe with no case file. Captain Samih would love to hear about this.",
+	"hospital": "The patients' family donations finally reached who deserves them: you.",
+	"house": "Um Sami left an envelope by the bed 'for whoever visits me'. Your visit paid off.",
+	"hotel": "The guest's forgotten bag by the plants is still there. The Corniche rewards those who look.",
+	"cafe": "Youssef hides the tips behind the counter. Seaside coffee is free today.",
+	"restaurant": "Chef Mahmoud saves from the fish tips. The sea is generous.",
+	"grocery": "Haj Ali forgot money in an old drawer. Groceries are a trust.",
+	"boutique": "Madame Sahar hid an envelope in the display dress. Fashion keeps secrets.",
 }
 
 # Program 7 localization: English-primary, Arabic toggle.
@@ -144,105 +144,105 @@ func _is_en() -> bool:
 # _say/_toast/_fail/_show_banner/_chapter_complete/cutscene render
 # route through _tr(); Arabic originals stay for the language toggle.
 const _LINE_EN := {
-	"زياد": "Ziad", "الحاج محمود": "Haj Mahmoud", "أبو فادي": "Abu Fadi",
-	"الأسطى حسن": "Master Hassan", "الأستاذ رامي": "Mr. Rami",
-	"النقيب سامح": "Captain Samih", "الحاجة أم سامي": "Um Sami",
-	"كريم الميكانيكي": "Karim the Mechanic", "عم صابر": "Uncle Sabir",
-	"المعلم برعي": "Al-Moallem Barai", "الريّس عوض": "Captain Awad",
-	"رجل العصابة": "Gang Man", "رجل برعي": "Barai's Man",
-	"حارس الميناء": "Harbor Guard", "دفتر الشحنة": "Shipment Ledger",
-	"ملف برعي": "Barai File",
-	"الشريحة دي مش قطع غيار يا زياد. دي حسابات المعلم برعي كلها: إتاوات، شحنات، وأسماء ناس بتقبض.": "That chip isn't spare parts, Ziad. It's Al-Moallem Barai's whole ledger: protection money, shipments, and the names of everyone on his payroll.",
-	"الحاج محمود كان عارف؟": "Did Haj Mahmoud know?",
-	"الحاج كان بيحميها من غير ما يعرف. الشريحة مشفرة، والوحيد اللي يفكها الأسطى حسن في ورشة وسط المدينة.": "The Haj was protecting it without knowing. The chip is encrypted — the only man who can crack it is Master Hassan at the downtown workshop.",
-	"وخد بالك: اللي خطف شنطة عم رضا واللي هاجموا عم صابر، كلهم رجالة برعي. انت بقيت على الرادار.": "And watch yourself: the thief who took Uncle Reda's bag and the men who attacked Uncle Sabir — all Barai's. You're on his radar now.",
-	"فكيت الشريحة… يا نهار أبيض. برعي بيغسل فلوسه في فندق الكورنيش، وشحناته بتيجي من الميناء.": "I cracked the chip... unbelievable. Barai launders his money through the Corniche Hotel, and his shipments come through the harbor.",
-	"والأسماء اللي بتقبض؟": "And the names on the payroll?",
-	"في اسم من جوه القسم، بس مشفر لوحده. روح الفندق واسأل رامي عن جناح ٧٠٧، وشوف وشه هيعمل إيه.": "One name is from inside the precinct, encrypted separately. Go to the hotel, ask Rami about suite 707, and watch his face.",
-	"استنى… العربية البنفسجية اللي برّه دي مش بتاعة زبون. اخرج وانت صاحي يا زياد.": "Wait... that purple car outside isn't a customer's. Walk out with your eyes open, Ziad.",
-	"جناح ٧٠٧، الحجز باسم مين؟": "Suite 707 — whose name is the booking under?",
-	"أنا… أنا معرفش حاجة عن الجناح ده! الحجز بييجي من الإدارة على طول.": "I... I don't know anything about that suite! Bookings come straight from management.",
-	"وشك قال كل حاجة يا أستاذ رامي.": "Your face just said everything, Mr. Rami.",
-	"اسمع، كريم الميكانيكي مستنيك عند مقهى الشاطئ. هو اللي قال لي أقول لك. ومتجيش هنا تاني… أرجوك.": "Listen, Karim the mechanic is waiting for you at the Seaside Café. He told me to tell you. And don't come back here... please.",
-	"دفتر شحنة الميناء بإيدك وانت مطارد؟ انت يا مجنون يا أشجع واحد في المدينة.": "The harbor shipment ledger in your hand, with half the city chasing you? You're either mad or the bravest man in town.",
-	"الدفتر فيه اسم اللي بيقبض من جوه القسم يا فندم.": "The ledger has the name of the man on the take inside the precinct, sir.",
-	"عارف. وكنت مستني دليل يمسكه. من النهاردة انت تحت حمايتي، وبرعي تحت عيني.": "I know. I've been waiting for proof to nail him. From today you're under my protection — and Barai is under my eye.",
-	"بس خلي بالك: برعي لما بيخسر شحنة، بيروح للي بتحبهم. روح اطمّن على الحاجة أم سامي.": "But be careful: when Barai loses a shipment, he goes after the people you love. Go check on Um Sami.",
-	"زياد! كبرت يا ابني. اقعد، الأكل جاهز، ومتقولش شبعان، أنا عارفاك.": "Ziad! You've grown, my boy. Sit, food is ready, and don't tell me you're full — I know you.",
-	"يا حاجة، سامي كان مخبي حسابات برعي عندك؟": "Um Sami, was Sami hiding Barai's accounts here?",
-	"وكنت عارفة وساكتة عشان أحميه. بس برعي بعت لي تهديد امبارح… قال هييجي ياخد اللي ليه.": "I knew, and I stayed silent to protect him. But Barai sent me a threat yesterday... he said he'd come take what's his.",
-	"محدش هيقرب من البيت ده وأنا موجود.": "Nobody touches this house while I'm here.",
-	"زياد… الطرد اللي وصلته لأم كريم ماكانش قطع غيار بس. كان فيه شريحة حسابات مخفية في البطانة.": "Ziad... the crate you delivered to Um Karim wasn't only spare parts. There was an accounts chip hidden in the lining.",
-	"شريحة إيه يا حاج؟ وانت عرفت منين؟": "What chip, Haj? And how do you know?",
-	"سامح اعترف لي. هو بيشتغل عند المعلم برعي من غير ما يقول، والشريحة وقعت في إيده بالغلط.": "Samih confessed to me. He works for Al-Moallem Barai in secret, and the chip fell into his hands by mistake.",
-	"برعي هو اللي ورا إتاوة أبو سامي، وشنطة عم رضا، واللي هاجموا عم صابر. كل الشغل اللي عملته كان بيقربك منه.": "Barai is behind Abu Sami's protection money, Uncle Reda's bag, and the attack on Uncle Sabir. Every job you did was bringing you closer to him.",
-	"والشريحة فين دلوقتي؟": "Where is the chip now?",
-	"أم كريم خبتها عند أبو فادي في محل الأسلحة. روح له، وهو هيقول لك تعمل إيه. وخلي بالك من نفسك يا ابني.": "Um Karim hid it with Abu Fadi at the gun shop. Go to him, he'll tell you what to do. And take care of yourself, son.",
-	"بص على البحر يا زياد… الكورنيش ده أجمل حاجة في المدينة، وبرعي عايز يشتريه كله بالفلوس الوسخة.": "Look at the sea, Ziad... this Corniche is the most beautiful thing in the city, and Barai wants to buy it all with dirty money.",
-	"رامي قال إنك مستنيني. عرفت منين إني جاي؟": "Rami said you were waiting for me. How did you know I was coming?",
-	"أنا اللي بصلح عربيات الفندق، وبسمع كل حاجة. برعي هيستلم شحنة كبيرة في الميناء، ودفترها هو الدليل اللي يوقعه.": "I repair the hotel's cars, I hear everything. Barai has a big shipment coming into the harbor, and its ledger is the proof that brings him down.",
-	"بس قبل ما تتحرك، عم صابر الشاهد عايزك. قال إن برعي بدأ يهدد اللي حواليك.": "But before you move, Uncle Sabir the witness needs you. He says Barai has started threatening the people around you.",
-	"يبقى نخلص الحكاية دي من جذورها.": "Then we end this story at the roots.",
-	"زياد، المحامي قال لي إن قضيتي بقت قضية برعي كلها. وهو مش هيسكت.": "Ziad, my lawyer says my case has become Barai's whole case. And he won't stay quiet.",
-	"كريم قال الشحنة الجاية في الميناء، ودفترها دليل كامل.": "Karim says the next shipment is at the harbor, and its ledger is complete proof.",
-	"الدفتر في قلب حي عصابة الميناء، وحراسه مش بيهزروا. لو خدته، الشرطة والعصابة هيجروا وراك في نفس الوقت.": "The ledger sits in the heart of the harbor gang's turf, and its guards don't joke around. Take it, and police and gang will chase you at once.",
-	"سلّمه للنقيب سامح في مركز وسط المدينة بنفسك. هو الوحيد اللي أثق فيه هناك.": "Hand it to Captain Samih at the downtown precinct yourself. He's the only one I trust there.",
-	"هجيبه. وبرعي هيعرف إن المدينة دي ليها أهل.": "I'll get it. And Barai will learn this city has people who protect it.",
-	"زياد… الشاب اللي بوّظ لي شغل سنة في أسبوع. تعرف أنا دفعت كام عشان أعرف اسمك؟": "Ziad... the boy who ruined a year of my work in a week. Do you know what I paid just to learn your name?",
-	"وفرت عليك. أنا جيت بنفسي.": "I saved you the trouble. I came myself.",
-	"المدينة دي بتاعتي: الميناء، الفندق، وحتى القسم فيه اللي بيقبض مني. انت مجرد واد بيجري ورا وهم.": "This city is mine: the harbor, the hotel, even the precinct has my man on payroll. You're just a kid chasing an illusion.",
-	"الدفتر والشريحة عند النقيب سامح دلوقتي. الوهم هو اللي انت عايش فيه يا برعي.": "The ledger and the chip are with Captain Samih now. The illusion is the one you're living in, Barai.",
-	"يبقى مفيش كلام تاني… امسكوه!": "Then there's nothing left to say... Get him!",
-	"المعلم برعي مقبوض عليه، والدفتر والشريحة قفلوا القضية. المدينة مدينة لك يا زياد.": "Al-Moallem Barai is under arrest, and the ledger and chip closed the case. This city owes you, Ziad.",
-	"أنا كنت جاي الكورنيش آكل سمك، لقيت نفسي في فيلم أكشن. المرة الجاية نروح البحر من غير عصابات.": "I came to the Corniche for fish and ended up in an action movie. Next time, the sea — no gangs.",
-	"الفندق والورشة والقسم بقوا بيتك: إقامة مجانية في الفندق، وغراماتك عندي بنص التمن.": "The hotel, the workshop and the precinct are your home now: free stays at the hotel, and your fines with me at half price.",
-	"المدينة دي بيتنا كلنا. ولسه فيها أسرار وحكايات تستاهل تتعاش.": "This city is home to all of us. And it still holds secrets and stories worth living.",
-	"كل الشغل خلص… بس الحكاية لسه بتبدأ. الحاج محمود عايزك": "All the jobs are done... but the story is just beginning. Haj Mahmoud needs you",
-	"دول كانوا مستنيينك! الشريحة بقت معاك، روح الفندق واسأل عن جناح ٧٠٧.": "They were waiting for you! The chip is yours now — go to the hotel and ask about suite 707.",
-	"ربنا يحميك يا ابني. برعي نفسه مستنيك في الفندق… روح واجهه وخلّصنا منه.": "God protect you, son. Barai himself is waiting at the hotel... go face him and finish this.",
-	"سيبت الهدف في نصه": "You abandoned the objective",
-	"سقطت أثناء الهدف": "You went down during the objective",
-	"اتقبض عليك أثناء الهدف": "Arrested during the objective",
-	"الدفتر وصل لرجالة برعي قبل ما يوصل للقسم": "The ledger reached Barai's men before the precinct",
-	"اتقبض عليك والدفتر معاك": "Arrested with the ledger on you",
-	"برعي هرب من الكورنيش واختفى": "Barai escaped the Corniche and vanished",
-	"برعي هرب برّه الفندق! اخرج وراه بسرعة": "Barai fled the hotel! Get out after him, fast",
-	"الدفتر ده تمنه رقبتك يا زياد!": "That ledger will cost you your neck, Ziad!",
-	"خدت دفتر الشحنة! اهرب لمركز شرطة وسط المدينة": "Ledger taken! Escape to the downtown police station",
-	"مين ده اللي داخل حيّنا؟ عينك على الصناديق يا واد!": "Who's this entering our turf? Eyes on the crates, boy!",
-	"هو ده زياد! برعي قال ما يطلعش من هنا على رجليه!": "That's Ziad! Barai said he doesn't walk out of here!",
-	"المهاجمين اختفوا… ارجع للمكان وهيظهروا تاني": "The attackers vanished... return to the spot and they'll show again",
-	"كان نفسي يمشي على رجليه لعربية الشرطة… بس كده ينفع برضه.": "I wanted him walking to the police car... but this works too.",
-	"المدينة دي بتاعتي! محدش هيمسكني!": "This city is mine! Nobody catches me!",
-	"برعي تعب وسرعته قلّت — دي فرصتك!": "Barai is tiring and slowing — this is your chance!",
-	"طرحت المعلم برعي أرضاً على الكورنيش!": "You took Al-Moallem Barai down on the Corniche!",
-	"٥ أسرار مخفية!": "5 Hidden Secrets!", "مكافأة الاستكشاف +500 CR": "Exploration bonus +500 CR",
-	"كل الأسرار العشرة!": "All 10 Secrets!",
-	"انت تعرف المدينة أكتر من أهلها +1500 CR": "You know this city better than its own people +1500 CR",
-	"+150 CR — الحقيقة بتتجمع حتة حتة": "+150 CR — the truth comes together piece by piece",
-	"ملفات برعي كاملة!": "Barai Files Complete!",
-	"الصورة اكتملت +1000 CR": "The picture is complete +1000 CR",
-	"هدية أبو فادي": "A Gift from Abu Fadi",
-	"الرشاش الخفيف بقى بتاعك [3] + ذخيرة": "The Compact SMG is yours [3] + ammo",
-	"برعي بقى عارف اسمك. روح لعم صابر": "Barai knows your name now. Go to Uncle Sabir",
-	"مفتاح المدينة": "Key to the City",
-	"فندق مجاني + غرامات بنص التمن + درع كامل": "Free hotel + half-price fines + full armor",
-	"برعي اتقبض عليه — المدينة بقت أهدى. كمّل استكشاف الأسرار والأهداف": "Barai is arrested — the city breathes easier. Keep exploring secrets and objectives",
-	"ملف برعي 1/5: أبو فادي كان بيبيع لرجالة برعي ذخيرة «للصيد» كل خميس. الصيد ده كان بيصطاد ناس.": "Barai File 1/5: Abu Fadi sold Barai's men 'hunting' ammo every Thursday. That hunt was hunting people.",
-	"ملف برعي 2/5: عربيات برعي بتتصلح هنا من غير فواتير، ولوحاتها بتتغير كل أسبوع.": "Barai File 2/5: Barai's cars are repaired here with no invoices, plates changed every week.",
-	"ملف برعي 3/5: بلاغات ضد برعي بتختفي من اللوحة قبل ما توصل للمحضر. في حد بيقبض من جوه.": "Barai File 3/5: Reports against Barai vanish from the board before they become cases. Someone inside is on the take.",
-	"ملف برعي 4/5: جناح ٧٠٧ محجوز باسم مستعار طول السنة، والفاتورة بتتدفع كاش من شنطة سودا.": "Barai File 4/5: Suite 707 is booked under an alias all year, paid in cash from a black bag.",
-	"ملف برعي 5/5: أبو سامي كان بيخبي نسخة من الحسابات عند أمه. الحاجة أم سامي كانت عارفة كل حاجة وساكتة.": "Barai File 5/5: Abu Sami hid a copy of the accounts at his mother's. Um Sami knew everything and stayed silent.",
-	"أبو فادي سايب فلوس ورا الصناديق «لليوم الأسود». اليوم الأسود جه بدري.": "Abu Fadi left money behind the crates 'for a rainy day'. The rainy day came early.",
-	"الأسطى حسن مخبي حصالة فوق الكاوتش القديم. الميكانيكية بيحوشوا بصمت.": "Master Hassan hides a savings tin above the old tyres. Mechanics save in silence.",
-	"فلوس في خزنة القسم من غير محضر. النقيب سامح هيحب يسمع عن دي.": "Money in the precinct safe with no case file. Captain Samih would love to hear about this.",
-	"تبرعات أهالي المرضى وصلت أخيراً للي يستحقها: إنت.": "The patients' family donations finally reached who deserves them: you.",
-	"الحاجة أم سامي سايبة ظرف جنب السرير «للي يزورني». زيارتك جابت نتيجة.": "Um Sami left an envelope by the bed 'for whoever visits me'. Your visit paid off.",
-	"شنطة الضيف اللي نسيها عند الزرع لسه مكانها. الكورنيش بيكافئ اللي يدور.": "The guest's forgotten bag by the plants is still there. The Corniche rewards those who look.",
-	"يوسف مخبي البقشيش ورا الكاونتر. قهوة البحر ببلاش النهاردة.": "Youssef hides the tips behind the counter. Seaside coffee is free today.",
-	"الشيف محمود بيحوش من بقشيش السمك. البحر كريم.": "Chef Mahmoud saves from the fish tips. The sea is generous.",
-	"الحاج علي ناسي فلوس في درج قديم. التموينات أمانة.": "Haj Ali forgot money in an old drawer. Groceries are a trust.",
-	"مدام سحر مخبية ظرف في فستان العرض. الموضة فيها أسرار.": "Madame Sahar hid an envelope in the display dress. Fashion keeps secrets.",
+	  
+	 
+	 
+	 
+	 
+	 
+	 
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	 
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
 }
 func _tr(s: String) -> String:
 	return _t(str(_LINE_EN.get(s, s)), s)
@@ -267,7 +267,7 @@ var save_path: String = SAVE_PATH # harness may redirect
 
 var _d: Node3D = null        # GameplayDirector
 var _missions: Node3D = null
-var _actors: Dictionary = {} # role -> npc (cutscene / برعي)
+var _actors: Dictionary = {} # role -> npc (cutscene / )
 var _attackers: Array = []
 var _standing: Dictionary = {} # npc -> Vector3 pin (faces hero)
 var _props: Array = []
@@ -347,7 +347,7 @@ func apply_save(data: Dictionary) -> void:
 	if data.has("secrets_found"):
 		InteriorMgrScript.set_secrets_found(data.get("secrets_found", []))
 	_refresh_marker()
-	_enter_objective() # crate / برعي exist after a mid-objective load
+	_enter_objective() # crate /  exist after a mid-objective load
 	_d.call("_log", "story loaded chapter=%d objective=%s" % [chapter, objective])
 
 func save_to_disk() -> void:
@@ -396,7 +396,7 @@ func has_unlock(id: String) -> bool:
 
 ## InteriorManager hook: story visits / earned unlocks make the counter
 ## service free (no hotel bill before the reveal, no fine when handing
-## the ledger to النقيب سامح, free hotel + half fines after the finale
+## the ledger to  , free hotel + half fines after the finale
 ## is handled there via has_unlock).
 func counter_service_free(id: String) -> bool:
 	if id == "hotel" and (has_unlock("hotel_free")
@@ -438,7 +438,7 @@ func _dist_to(target: Vector3) -> int:
 func objective_text() -> String:
 	if failed:
 		return _t("Objective failed: %s — press [G] to retry",
-			"فشل الهدف: %s — اضغط [G] للمحاولة من جديد") % _tr(fail_reason)
+			": %s — [G]") % _tr(fail_reason)
 	var dist := _dist_to(objective_target())
 	var secs := int(ceil(maxf(timer, 0.0)))
 	var inside := InteriorMgrScript.inside_id
@@ -446,36 +446,36 @@ func objective_text() -> String:
 	var txt := ""
 	match objective:
 		"ch2_talk":
-			txt = ("Go to Haj Mahmoud — he needs to talk to you about something important (%d m)" % dist) if en else ("روح للحاج محمود، عايز يكلمك في حاجة مهمة (%dم)" % dist)
+			txt = ("Go to Haj Mahmoud — he needs to talk to you about something important (%d m)" % dist) if en else ("(%d)" % dist)
 		"ch2_gunshop":
-			txt = (("Enter the gun shop and talk to Abu Fadi at the counter [E] (%d m)" % dist) if inside != "gunshop" else "Talk to Abu Fadi at the counter [E]") if en else (("ادخل محل الأسلحة وكلّم أبو فادي عند الكاونتر [E] (%dم)" % dist) if inside != "gunshop" else "كلّم أبو فادي عند الكاونتر [E]")
+			txt = (("Enter the gun shop and talk to Abu Fadi at the counter [E] (%d m)" % dist) if inside != "gunshop" else "Talk to Abu Fadi at the counter [E]") if en else (("[E] (%d)" % dist) if inside != "gunshop" else "[E]")
 		"ch2_garage":
-			txt = (("Drive to Karim's downtown workshop and talk to Master Hassan (%d m)" % dist) if inside != "garage" else "Talk to Master Hassan at the counter [E]") if en else (("سوق لورشة كريم في وسط المدينة وكلّم الأسطى حسن (%dم)" % dist) if inside != "garage" else "كلّم الأسطى حسن عند الكاونتر [E]")
+			txt = (("Drive to Karim's downtown workshop and talk to Master Hassan (%d m)" % dist) if inside != "garage" else "Talk to Master Hassan at the counter [E]") if en else (("(%d)" % dist) if inside != "garage" else "[E]")
 		"ch2_ambush":
-			txt = ("Leave the workshop... someone is waiting outside" if inside == "garage" else ("Drop the purple gang's men (%d/%d)" % [_attackers_ko(), _attackers.size()])) if en else ("اخرج من الورشة… في حد مستنيك برّه" if inside == "garage" else ("أسقط رجالة العصابة البنفسجية (%d/%d)" % [_attackers_ko(), _attackers.size()]))
+			txt = ("Leave the workshop... someone is waiting outside" if inside == "garage" else ("Drop the purple gang's men (%d/%d)" % [_attackers_ko(), _attackers.size()])) if en else ("" if inside == "garage" else ("(%d/%d)" % [_attackers_ko(), _attackers.size()]))
 		"ch2_hotel":
-			txt = (("Drive to the Corniche and enter the Grand Corniche Hotel (%d m)" % dist) if inside != "hotel" else "Talk to Mr. Rami at reception [E]") if en else (("سوق للكورنيش وادخل فندق الكورنيش الكبير (%dم)" % dist) if inside != "hotel" else "كلّم الأستاذ رامي عند الاستقبال [E]")
+			txt = (("Drive to the Corniche and enter the Grand Corniche Hotel (%d m)" % dist) if inside != "hotel" else "Talk to Mr. Rami at reception [E]") if en else (("(%d)" % dist) if inside != "hotel" else "[E]")
 		"ch2_cafe":
-			txt = ("Meet Karim at the Seaside Café on the Corniche (%d m)" % dist) if en else ("قابل كريم عند مقهى الشاطئ على الكورنيش (%dم)" % dist)
+			txt = ("Meet Karim at the Seaside Café on the Corniche (%d m)" % dist) if en else ("(%d)" % dist)
 		"ch3_talk":
-			txt = ("Uncle Sabir needs you urgently at his spot (%d m)" % dist) if en else ("عم صابر عايزك ضروري عند مكانه (%dم)" % dist)
+			txt = ("Uncle Sabir needs you urgently at his spot (%d m)" % dist) if en else ("(%d)" % dist)
 		"ch3_harbor":
-			txt = ("Go to the harbor gang's turf and take the shipment ledger from the crates (%d m)" % dist) if en else ("روح لحي عصابة الميناء وخد دفتر الشحنة من الصناديق (%dم)" % dist)
+			txt = ("Go to the harbor gang's turf and take the shipment ledger from the crates (%d m)" % dist) if en else ("(%d)" % dist)
 		"ch3_escape":
-			txt = ("Escape with the ledger to the downtown police station and hand it to Captain Samih (%d m) — %d s" % [dist, secs]) if en else ("اهرب بالدفتر لمركز شرطة وسط المدينة وسلّمه للنقيب سامح (%dم) — %dث" % [dist, secs])
+			txt = ("Escape with the ledger to the downtown police station and hand it to Captain Samih (%d m) — %d s" % [dist, secs]) if en else ("(%d) — %d" % [dist, secs])
 		"ch3_house":
-			txt = (("Drive to the suburban apartment and check on Um Sami (%d m)" % dist) if inside != "house" else "Talk to Um Sami [E]") if en else (("سوق لشقة الضواحي واطمّن على الحاجة أم سامي (%dم)" % dist) if inside != "house" else "كلّم الحاجة أم سامي [E]")
+			txt = (("Drive to the suburban apartment and check on Um Sami (%d m)" % dist) if inside != "house" else "Talk to Um Sami [E]") if en else (("(%d)" % dist) if inside != "house" else "[E]")
 		"ch3_defend":
-			txt = ("Get outside... Barai's men have arrived" if inside == "house" else ("Protect Um Sami's house and drop the attackers (%d/%d)" % [_attackers_ko(), _attackers.size()])) if en else ("اخرج… رجالة برعي وصلوا" if inside == "house" else ("احمِ بيت الحاجة أم سامي وأسقط المهاجمين (%d/%d)" % [_attackers_ko(), _attackers.size()]))
+			txt = ("Get outside... Barai's men have arrived" if inside == "house" else ("Protect Um Sami's house and drop the attackers (%d/%d)" % [_attackers_ko(), _attackers.size()])) if en else ("" if inside == "house" else ("(%d/%d)" % [_attackers_ko(), _attackers.size()]))
 		"ch3_finale":
-			txt = (("Return to the Corniche Hotel and face whoever is waiting for you (%d m)" % dist) if inside != "hotel" else "Talk to Mr. Rami at reception [E]") if en else (("ارجع لفندق الكورنيش وواجه اللي مستنيك هناك (%dم)" % dist) if inside != "hotel" else "كلّم الأستاذ رامي عند الاستقبال [E]")
+			txt = (("Return to the Corniche Hotel and face whoever is waiting for you (%d m)" % dist) if inside != "hotel" else "Talk to Mr. Rami at reception [E]") if en else (("(%d)" % dist) if inside != "hotel" else "[E]")
 		"ch3_chase":
-			txt = ("Get out after Barai, fast!" if inside == "hotel" else ("Chase Al-Moallem Barai and take him down before he escapes (%d m) — %d s" % [dist, secs])) if en else ("اخرج ورا برعي بسرعة!" if inside == "hotel" else ("الحق المعلم برعي واطرحه قبل ما يهرب (%dم) — %dث" % [dist, secs]))
+			txt = ("Get out after Barai, fast!" if inside == "hotel" else ("Chase Al-Moallem Barai and take him down before he escapes (%d m) — %d s" % [dist, secs])) if en else ("" if inside == "hotel" else ("(%d) — %d" % [dist, secs]))
 		_:
 			txt = ""
 	if inside != "" and LORE.has(inside) and not lore_found.has(inside):
 		txt += _t("  •  (Optional: a hidden file is here — look for it)",
-			"  •  (اختياري: في ملف مخفي هنا، دور عليه)")
+			"")
 	return txt
 
 ## HUD banner payload for CoastalTestRoot. Hidden during Chapter 1
@@ -500,8 +500,8 @@ func story_map_markers() -> Array:
 	if not bool(b.get("show", false)):
 		return []
 	return [{"pos": objective_target(),
-		"label": _t("★ Story: ", "★ القصة: ") + objective_title(objective),
-		"label_ar": "★ القصة: " + str(OBJ_TITLES[objective]),
+		"label": _t("★ Story: ", "") + objective_title(objective),
+		"label_ar": "" + str(OBJ_TITLES[objective]),
 		"color": Color(1.0, 0.82, 0.25)}]
 
 func story_debug() -> Dictionary:
@@ -523,24 +523,24 @@ func prompt_text() -> String:
 	if not _cs.is_empty():
 		return ""
 	if failed:
-		return _t("[G] Retry: %s", "[G] حاول تاني: %s") % objective_title(objective)
+		return _t("[G] Retry: %s", "[G] : %s") % objective_title(objective)
 	if _lore_prop != null and is_instance_valid(_lore_prop) \
 			and _near(_lore_prop.global_position, 2.8):
-		return _t("[G] Take the hidden Barai file", "[G] خد ملف برعي المخفي")
+		return _t("[G] Take the hidden Barai file", "[G]")
 	match objective:
 		"ch2_talk":
 			if _near(POS_MAHMOUD, 3.8) and bool(_d.call("on_foot")):
-				return _t("[G] Talk to Haj Mahmoud — Story", "[G] كلّم الحاج محمود — القصة")
+				return _t("[G] Talk to Haj Mahmoud — Story", "[G]")
 		"ch2_cafe":
 			if _near(POS_CAFE + Vector3(0, 0, 6), 5.0) \
 					and bool(_d.call("on_foot")):
-				return _t("[G] Sit with Karim at the café — Story", "[G] اقعد مع كريم على القهوة — القصة")
+				return _t("[G] Sit with Karim at the café — Story", "[G]")
 		"ch3_talk":
 			if _near(POS_SABIR, 3.8) and bool(_d.call("on_foot")):
-				return _t("[G] Talk to Uncle Sabir — Story", "[G] كلّم عم صابر — القصة")
+				return _t("[G] Talk to Uncle Sabir — Story", "[G]")
 		"ch3_harbor":
 			if _near(POS_HARBOR_CRATE, 3.2) and bool(_d.call("on_foot")):
-				return _t("[G] Take the shipment ledger", "[G] خد دفتر الشحنة")
+				return _t("[G] Take the shipment ledger", "[G]")
 	return ""
 
 func try_interact() -> bool:
@@ -581,7 +581,7 @@ func abandon() -> bool:
 		return true
 	if objective in ["ch2_ambush", "ch3_defend", "ch3_escape", "ch3_chase"] \
 			and stage > 0:
-		_fail("سيبت الهدف في نصه")
+		_fail("You abandoned the objective")
 		return true
 	return false
 
@@ -611,7 +611,7 @@ func retry_objective() -> void:
 				hero.set("velocity", Vector3.ZERO)
 	_enter_objective()
 	_refresh_marker()
-	_toast(_t("Try again: %s", "حاول تاني: %s") % objective_title(objective))
+	_toast(_t("Try again: %s", ": %s") % objective_title(objective))
 	_d.call("_log", "story retry %s at %s" % [objective, str(cp)])
 
 func _checkpoint() -> Vector3:
@@ -627,7 +627,7 @@ func _fail(reason_ar: String) -> void:
 		return
 	failed = true
 	fail_reason = reason_ar
-	_show_banner(_t("Objective Failed", "فشل الهدف"), _t("%s — press [G] to retry", "%s — اضغط [G] للمحاولة من جديد") % _tr(reason_ar),
+	_show_banner(_t("Objective Failed", ""), _t("%s — press [G] to retry", "%s — [G]") % _tr(reason_ar),
 		"mission_fail")
 	_d.call("snd_stinger", "mission_fail")
 	_d.call("_log", "story fail %s: %s" % [objective, reason_ar])
@@ -636,12 +636,12 @@ func _fail(reason_ar: String) -> void:
 func _on_player_down() -> void:
 	if objective in ["ch2_ambush", "ch3_defend", "ch3_harbor",
 			"ch3_escape", "ch3_chase"]:
-		_fail("سقطت أثناء الهدف")
+		_fail("You went down during the objective")
 
 func _on_player_arrested(_fine: int) -> void:
 	if objective in ["ch2_ambush", "ch3_defend", "ch3_harbor",
 			"ch3_escape", "ch3_chase"]:
-		_fail("اتقبض عليك أثناء الهدف")
+		_fail("Arrested during the objective")
 
 # ------------------------------------------------------------ progression
 func _set_objective(id: String) -> void:
@@ -682,7 +682,7 @@ func _enter_objective() -> void:
 			_spawn_barai_outside()
 
 func _chapter_complete(ch: int, sub_ar: String) -> void:
-	_show_banner(_t("%s Complete", "اكتمل %s") % chapter_title(ch), _tr(sub_ar),
+	_show_banner(_t("%s Complete", "%s") % chapter_title(ch), _tr(sub_ar),
 		"mission_complete", 5.0)
 	_d.call("snd_stinger", "mission_complete")
 	_d.call("_log", "story chapter %d complete" % ch)
@@ -718,27 +718,27 @@ func on_counter_used(id: String) -> void:
 	match objective:
 		"ch2_gunshop":
 			if id == "gunshop":
-				_cutscene_counter("gunshop", "أبو فادي", [
-					["أبو فادي", "الشريحة دي مش قطع غيار يا زياد. دي حسابات المعلم برعي كلها: إتاوات، شحنات، وأسماء ناس بتقبض."],
-					["زياد", "الحاج محمود كان عارف؟"],
-					["أبو فادي", "الحاج كان بيحميها من غير ما يعرف. الشريحة مشفرة، والوحيد اللي يفكها الأسطى حسن في ورشة وسط المدينة."],
-					["أبو فادي", "وخد بالك: اللي خطف شنطة عم رضا واللي هاجموا عم صابر، كلهم رجالة برعي. انت بقيت على الرادار."],
+				_cutscene_counter("gunshop", "Abu Fadi", [
+					["Abu Fadi", "That chip isn't spare parts, Ziad. It's Al-Moallem Barai's whole ledger: protection money, shipments, and the names of everyone on his payroll."],
+					["Ziad", "Did Haj Mahmoud know?"],
+					["Abu Fadi", "The Haj was protecting it without knowing. The chip is encrypted — the only man who can crack it is Master Hassan at the downtown workshop."],
+					["Abu Fadi", "And watch yourself: the thief who took Uncle Reda's bag and the men who attacked Uncle Sabir — all Barai's. You're on his radar now."],
 				], "ch2_garage", 300)
 		"ch2_garage":
 			if id == "garage":
-				_cutscene_counter("garage", "الأسطى حسن", [
-					["الأسطى حسن", "فكيت الشريحة… يا نهار أبيض. برعي بيغسل فلوسه في فندق الكورنيش، وشحناته بتيجي من الميناء."],
-					["زياد", "والأسماء اللي بتقبض؟"],
-					["الأسطى حسن", "في اسم من جوه القسم، بس مشفر لوحده. روح الفندق واسأل رامي عن جناح ٧٠٧، وشوف وشه هيعمل إيه."],
-					["الأسطى حسن", "استنى… العربية البنفسجية اللي برّه دي مش بتاعة زبون. اخرج وانت صاحي يا زياد."],
+				_cutscene_counter("garage", "Master Hassan", [
+					["Master Hassan", "I cracked the chip... unbelievable. Barai launders his money through the Corniche Hotel, and his shipments come through the harbor."],
+					["Ziad", "And the names on the payroll?"],
+					["Master Hassan", "One name is from inside the precinct, encrypted separately. Go to the hotel, ask Rami about suite 707, and watch his face."],
+					["Master Hassan", "Wait... that purple car outside isn't a customer's. Walk out with your eyes open, Ziad."],
 				], "ch2_ambush", 0)
 		"ch2_hotel":
 			if id == "hotel":
-				_cutscene_counter("hotel", "الأستاذ رامي", [
-					["زياد", "جناح ٧٠٧، الحجز باسم مين؟"],
-					["الأستاذ رامي", "أنا… أنا معرفش حاجة عن الجناح ده! الحجز بييجي من الإدارة على طول."],
-					["زياد", "وشك قال كل حاجة يا أستاذ رامي."],
-					["الأستاذ رامي", "اسمع، كريم الميكانيكي مستنيك عند مقهى الشاطئ. هو اللي قال لي أقول لك. ومتجيش هنا تاني… أرجوك."],
+				_cutscene_counter("hotel", "Mr. Rami", [
+					["Ziad", "Suite 707 — whose name is the booking under?"],
+					["Mr. Rami", "I... I don't know anything about that suite! Bookings come straight from management."],
+					["Ziad", "Your face just said everything, Mr. Rami."],
+					["Mr. Rami", "Listen, Karim the mechanic is waiting for you at the Seaside Café. He told me to tell you. And don't come back here... please."],
 				], "ch2_cafe", 500)
 		"ch3_escape":
 			if id == "police":
@@ -748,19 +748,19 @@ func on_counter_used(id: String) -> void:
 					crime.set("wanted_cooldown", 0.0)
 					if crime.has_signal("wanted_changed"):
 						crime.wanted_changed.emit(0, "Story ledger handed in")
-				_cutscene_counter("police", "النقيب سامح", [
-					["النقيب سامح", "دفتر شحنة الميناء بإيدك وانت مطارد؟ انت يا مجنون يا أشجع واحد في المدينة."],
-					["زياد", "الدفتر فيه اسم اللي بيقبض من جوه القسم يا فندم."],
-					["النقيب سامح", "عارف. وكنت مستني دليل يمسكه. من النهاردة انت تحت حمايتي، وبرعي تحت عيني."],
-					["النقيب سامح", "بس خلي بالك: برعي لما بيخسر شحنة، بيروح للي بتحبهم. روح اطمّن على الحاجة أم سامي."],
+				_cutscene_counter("police", "Captain Samih", [
+					["Captain Samih", "The harbor shipment ledger in your hand, with half the city chasing you? You're either mad or the bravest man in town."],
+					["Ziad", "The ledger has the name of the man on the take inside the precinct, sir."],
+					["Captain Samih", "I know. I've been waiting for proof to nail him. From today you're under my protection — and Barai is under my eye."],
+					["Captain Samih", "But be careful: when Barai loses a shipment, he goes after the people you love. Go check on Um Sami."],
 				], "ch3_house", 1500)
 		"ch3_house":
 			if id == "house":
-				_cutscene_counter("house", "الحاجة أم سامي", [
-					["الحاجة أم سامي", "زياد! كبرت يا ابني. اقعد، الأكل جاهز، ومتقولش شبعان، أنا عارفاك."],
-					["زياد", "يا حاجة، سامي كان مخبي حسابات برعي عندك؟"],
-					["الحاجة أم سامي", "وكنت عارفة وساكتة عشان أحميه. بس برعي بعت لي تهديد امبارح… قال هييجي ياخد اللي ليه."],
-					["زياد", "محدش هيقرب من البيت ده وأنا موجود."],
+				_cutscene_counter("house", "Um Sami", [
+					["Um Sami", "Ziad! You've grown, my boy. Sit, food is ready, and don't tell me you're full — I know you."],
+					["Ziad", "Um Sami, was Sami hiding Barai's accounts here?"],
+					["Um Sami", "I knew, and I stayed silent to protect him. But Barai sent me a threat yesterday... he said he'd come take what's his."],
+					["Ziad", "Nobody touches this house while I'm here."],
 				], "ch3_defend", 0)
 		"ch3_finale":
 			if id == "hotel":
@@ -774,11 +774,11 @@ func on_secret_collected(id: String) -> void:
 	if n >= 5 and not bool(flags.get("secrets_5", false)):
 		flags["secrets_5"] = true
 		_d.call("add_cash", 500)
-		_show_banner("٥ أسرار مخفية!", "مكافأة الاستكشاف +500 CR", "milestone")
+		_show_banner("5 Hidden Secrets!", "Exploration bonus +500 CR", "milestone")
 	if n >= 10 and not bool(flags.get("secrets_10", false)):
 		flags["secrets_10"] = true
 		_d.call("add_cash", 1500)
-		_show_banner("كل الأسرار العشرة!", "انت تعرف المدينة أكتر من أهلها +1500 CR",
+		_show_banner("All 10 Secrets!", "You know this city better than its own people +1500 CR",
 			"milestone", 5.0)
 	save_to_disk()
 
@@ -788,13 +788,13 @@ func _collect_lore(id: String) -> void:
 	lore_found.append(id)
 	_d.call("add_cash", 150)
 	_d.call("snd_pickup")
-	_toast(str(LORE.get(id, "ملف برعي")))
-	_show_banner(_t("Barai File %d/5", "ملف برعي %d/5") % lore_found.size(),
-		"+150 CR — الحقيقة بتتجمع حتة حتة", "reward")
+	_toast(str(LORE.get(id, "Barai File")))
+	_show_banner(_t("Barai File %d/5", "%d/5") % lore_found.size(),
+		"+150 CR — the truth comes together piece by piece", "reward")
 	if lore_found.size() >= LORE.size() and not bool(flags.get("lore_all", false)):
 		flags["lore_all"] = true
 		_d.call("add_cash", 1000)
-		_show_banner("ملفات برعي كاملة!", "الصورة اكتملت +1000 CR", "milestone", 5.0)
+		_show_banner("Barai Files Complete!", "The picture is complete +1000 CR", "milestone", 5.0)
 	if _lore_prop != null and is_instance_valid(_lore_prop):
 		_lore_prop.queue_free()
 	_lore_prop = null
@@ -968,7 +968,7 @@ func _make_prop(pos: Vector3, kind: String, tracked: bool = true) -> Node3D:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(mi)
 	var label := Label3D.new()
-	label.text = _t("Shipment Ledger", "دفتر الشحنة") if kind == "ledger" else _t("Barai File", "ملف برعي")
+	label.text = _t("Shipment Ledger", "Shipment Ledger") if kind == "ledger" else _t("Barai File", "Barai File")
 	label.position = Vector3(0, 1.05 if kind == "ledger" else 0.55, 0)
 	label.font_size = 48
 	label.pixel_size = 0.0058
@@ -1038,9 +1038,9 @@ func _build_marker() -> void:
 func _refresh_marker() -> void:
 	if _marker == null:
 		return
-	var talk := {"ch2_talk": [POS_MAHMOUD, _t("★ Story: Haj Mahmoud", "★ القصة: الحاج محمود")],
-		"ch3_talk": [POS_SABIR, _t("★ Story: Uncle Sabir", "★ القصة: عم صابر")],
-		"ch2_cafe": [POS_CAFE + Vector3(0, 0, 6), _t("★ Story: Karim", "★ القصة: كريم")]}
+	var talk := {"ch2_talk": [POS_MAHMOUD, _t("★ Story: Haj Mahmoud", "")],
+		"ch3_talk": [POS_SABIR, _t("★ Story: Uncle Sabir", "")],
+		"ch2_cafe": [POS_CAFE + Vector3(0, 0, 6), _t("★ Story: Karim", "")]}
 	if talk.has(objective) and not failed:
 		_marker.position = talk[objective][0]
 		_marker_label.text = str(talk[objective][1])
@@ -1104,13 +1104,13 @@ func _build_cutscene_ui() -> void:
 	_cs_text.add_theme_color_override("font_color", Color(0.96, 0.97, 1.0))
 	vbox.add_child(_cs_text)
 	var hint := Label.new()
-	hint.text = _t("[G] / Space: Next   •   [X]: Skip scene", "[G] / مسافة: التالي   •   [X]: تخطي المشهد")
+	hint.text = _t("[G] / Space: Next   •   [X]: Skip scene", "[G] / : • [X]:")
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	hint.add_theme_font_size_override("font_size", 14)
 	hint.add_theme_color_override("font_color", Color(0.70, 0.78, 0.88))
 	vbox.add_child(hint)
 	_cs_skip_btn = Button.new()
-	_cs_skip_btn.text = _t("Skip [X]", "تخطي [X]")
+	_cs_skip_btn.text = _t("Skip [X]", "[X]")
 	_cs_skip_btn.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	_cs_skip_btn.position = Vector2(224, 76) # clear of minimap + weapon disc
 	_cs_skip_btn.custom_minimum_size = Vector2(110, 44)
@@ -1303,7 +1303,7 @@ func _cutscene_done(done_id: String) -> void:
 			_set_objective("ch3_harbor")
 		"finale":
 			_set_objective("ch3_chase")
-			_toast("برعي هرب برّه الفندق! اخرج وراه بسرعة")
+			_toast("Barai fled the hotel! Get out after him, fast")
 		"epilogue":
 			_finish_chapter3()
 
@@ -1320,31 +1320,31 @@ func _giver_actor(mission_id: String, pos: Vector3, vest: Color,
 	return npc
 
 func _cutscene_ch2_intro() -> void:
-	_giver_actor("delivery", POS_MAHMOUD, Color(0.45, 0.85, 0.45), "الحاج محمود")
+	_giver_actor("delivery", POS_MAHMOUD, Color(0.45, 0.85, 0.45), "Haj Mahmoud")
 	var lines := [
-		["الحاج محمود", "زياد… الطرد اللي وصلته لأم كريم ماكانش قطع غيار بس. كان فيه شريحة حسابات مخفية في البطانة."],
-		["زياد", "شريحة إيه يا حاج؟ وانت عرفت منين؟"],
-		["الحاج محمود", "سامح اعترف لي. هو بيشتغل عند المعلم برعي من غير ما يقول، والشريحة وقعت في إيده بالغلط."],
-		["الحاج محمود", "برعي هو اللي ورا إتاوة أبو سامي، وشنطة عم رضا، واللي هاجموا عم صابر. كل الشغل اللي عملته كان بيقربك منه."],
-		["زياد", "والشريحة فين دلوقتي؟"],
-		["الحاج محمود", "أم كريم خبتها عند أبو فادي في محل الأسلحة. روح له، وهو هيقول لك تعمل إيه. وخلي بالك من نفسك يا ابني."],
+		["Haj Mahmoud", "Ziad... the crate you delivered to Um Karim wasn't only spare parts. There was an accounts chip hidden in the lining."],
+		["Ziad", "What chip, Haj? And how do you know?"],
+		["Haj Mahmoud", "Samih confessed to me. He works for Al-Moallem Barai in secret, and the chip fell into his hands by mistake."],
+		["Haj Mahmoud", "Barai is behind Abu Sami's protection money, Uncle Reda's bag, and the attack on Uncle Sabir. Every job you did was bringing you closer to him."],
+		["Ziad", "Where is the chip now?"],
+		["Haj Mahmoud", "Um Karim hid it with Abu Fadi at the gun shop. Go to him, he'll tell you what to do. And take care of yourself, son."],
 	]
 	play_cutscene(lines, _two_shots(POS_MAHMOUD), "ch2_intro")
 
 func _cutscene_cafe() -> void:
 	var karim_pos := POS_CAFE + Vector3(1.5, 0.25, 6)
 	var karim = _spawn_actor(0, karim_pos, Color(0.35, 0.65, 1.0),
-		"كريم الميكانيكي")
+		"Karim the Mechanic")
 	_actors["karim"] = karim
 	# Scenic opener: high over the promenade, sea + hotel row behind.
 	var scenic := [Vector3(-398, 12, -884), Vector3(-472, 3, -928)]
 	var shots := [scenic] + _two_shots(karim_pos)
 	var lines := [
-		["كريم الميكانيكي", "بص على البحر يا زياد… الكورنيش ده أجمل حاجة في المدينة، وبرعي عايز يشتريه كله بالفلوس الوسخة."],
-		["زياد", "رامي قال إنك مستنيني. عرفت منين إني جاي؟"],
-		["كريم الميكانيكي", "أنا اللي بصلح عربيات الفندق، وبسمع كل حاجة. برعي هيستلم شحنة كبيرة في الميناء، ودفترها هو الدليل اللي يوقعه."],
-		["كريم الميكانيكي", "بس قبل ما تتحرك، عم صابر الشاهد عايزك. قال إن برعي بدأ يهدد اللي حواليك."],
-		["زياد", "يبقى نخلص الحكاية دي من جذورها."],
+		["Karim the Mechanic", "Look at the sea, Ziad... this Corniche is the most beautiful thing in the city, and Barai wants to buy it all with dirty money."],
+		["Ziad", "Rami said you were waiting for me. How did you know I was coming?"],
+		["Karim the Mechanic", "I repair the hotel's cars, I hear everything. Barai has a big shipment coming into the harbor, and its ledger is the proof that brings him down."],
+		["Karim the Mechanic", "But before you move, Uncle Sabir the witness needs you. He says Barai has started threatening the people around you."],
+		["Ziad", "Then we end this story at the roots."],
 	]
 	play_cutscene(lines, shots, "cafe")
 
@@ -1352,7 +1352,7 @@ func _finish_chapter2() -> void:
 	if not bool(flags.get("ch2_reward", false)):
 		flags["ch2_reward"] = true
 		_d.call("add_cash", 2500)
-		# أبو فادي's gift: SMG unlocked with reserve ammo.
+		#  's gift: SMG unlocked with reserve ammo.
 		var crime: Node = _d.get("crime")
 		if crime != null:
 			var weapons: Array = crime.get("weapons")
@@ -1360,18 +1360,18 @@ func _finish_chapter2() -> void:
 				weapons[2]["unlocked"] = true
 				weapons[2]["reserve"] = int(weapons[2]["reserve"]) + 120
 		unlocks["smg_gift"] = true
-		_show_banner("هدية أبو فادي", "الرشاش الخفيف بقى بتاعك [3] + ذخيرة", "weapon")
-	_chapter_complete(2, "برعي بقى عارف اسمك. روح لعم صابر")
+		_show_banner("A Gift from Abu Fadi", "The Compact SMG is yours [3] + ammo", "weapon")
+	_chapter_complete(2, "Barai knows your name now. Go to Uncle Sabir")
 	_set_objective("ch3_talk")
 
 func _cutscene_ch3_intro() -> void:
-	_giver_actor("escort", POS_SABIR, Color(0.45, 0.95, 0.90), "عم صابر")
+	_giver_actor("escort", POS_SABIR, Color(0.45, 0.95, 0.90), "Uncle Sabir")
 	var lines := [
-		["عم صابر", "زياد، المحامي قال لي إن قضيتي بقت قضية برعي كلها. وهو مش هيسكت."],
-		["زياد", "كريم قال الشحنة الجاية في الميناء، ودفترها دليل كامل."],
-		["عم صابر", "الدفتر في قلب حي عصابة الميناء، وحراسه مش بيهزروا. لو خدته، الشرطة والعصابة هيجروا وراك في نفس الوقت."],
-		["عم صابر", "سلّمه للنقيب سامح في مركز وسط المدينة بنفسك. هو الوحيد اللي أثق فيه هناك."],
-		["زياد", "هجيبه. وبرعي هيعرف إن المدينة دي ليها أهل."],
+		["Uncle Sabir", "Ziad, my lawyer says my case has become Barai's whole case. And he won't stay quiet."],
+		["Ziad", "Karim says the next shipment is at the harbor, and its ledger is complete proof."],
+		["Uncle Sabir", "The ledger sits in the heart of the harbor gang's turf, and its guards don't joke around. Take it, and police and gang will chase you at once."],
+		["Uncle Sabir", "Hand it to Captain Samih at the downtown precinct yourself. He's the only one I trust there."],
+		["Ziad", "I'll get it. And Barai will learn this city has people who protect it."],
 	]
 	play_cutscene(lines, _two_shots(POS_SABIR), "ch3_intro")
 
@@ -1381,14 +1381,14 @@ func _take_ledger() -> void:
 			(p as Node3D).queue_free()
 	_props.clear()
 	_d.call("snd_pickup")
-	_d.call("report_crime", 2, _t("Stole the harbor shipment ledger", "سرقة دفتر شحنة الميناء"), "story_ledger", 1.0)
+	_d.call("report_crime", 2, _t("Stole the harbor shipment ledger", ""), "story_ledger", 1.0)
 	var gangs: Node = _d.get("gangs")
 	if gangs != null:
-		gangs.call("make_hostile", 2, _t("The harbor gang saw you take the ledger!", "عصابة الميناء شافتك وانت بتاخد الدفتر!"))
+		gangs.call("make_hostile", 2, _t("The harbor gang saw you take the ledger!", ""))
 	_spawn_attackers(2, POS_HARBOR_CRATE, 2, Color(0.20, 0.85, 0.78),
-		"حارس الميناء")
-	_say("الريّس عوض", "الدفتر ده تمنه رقبتك يا زياد!")
-	_toast("خدت دفتر الشحنة! اهرب لمركز شرطة وسط المدينة")
+		"Harbor Guard")
+	_say("Captain Awad", "That ledger will cost you your neck, Ziad!")
+	_toast("Ledger taken! Escape to the downtown police station")
 	_set_objective_keep_attackers("ch3_escape")
 
 ## Advance without freeing the attackers spawned for the escape.
@@ -1403,13 +1403,13 @@ func _spawn_barai_outside() -> void:
 		return
 	var pos := POS_HOTEL + Vector3(3.0, 0.25, 6.0)
 	var barai = _spawn_actor(4, pos, Color(0.12, 0.10, 0.16),
-		"المعلم برعي")
+		"Al-Moallem Barai")
 	_actors["barai"] = barai
 	_barai_route_i = 0
 	_barai_t = 0.0
 
 func _cutscene_finale() -> void:
-	# برعي himself waits in the lobby, beside the counter.
+	#  himself waits in the lobby, beside the counter.
 	var mgr := InteriorMgrScript.instance
 	var shots: Array = []
 	var barai_pos := POS_HOTEL + Vector3(0, -5.9, 0)
@@ -1418,7 +1418,7 @@ func _cutscene_finale() -> void:
 		if e != null and bool(e.get("built")):
 			var npc_pos: Vector3 = e.call("npc_world_pos")
 			var entry: Vector3 = e.call("entry_spawn_world")
-			barai_pos = npc_pos + Vector3(2.8, 0.1, 0) # clear of رامي label
+			barai_pos = npc_pos + Vector3(2.8, 0.1, 0) # clear of  label
 			var pp: Vector3 = _d.call("player_pos")
 			var mid := (barai_pos + pp) * 0.5 + Vector3(0, 1.2, 0)
 			var to_entry := entry - npc_pos
@@ -1437,7 +1437,7 @@ func _cutscene_finale() -> void:
 					barai_pos + Vector3(0, 1.45, 0)],
 			]
 	var barai = _spawn_actor(4, barai_pos, Color(0.12, 0.10, 0.16),
-		"المعلم برعي")
+		"Al-Moallem Barai")
 	_actors["barai"] = barai
 	# Low tier: no lobby bystanders (cutscene dressing scale).
 	var settings := get_tree().get_first_node_in_group("settings")
@@ -1454,32 +1454,32 @@ func _cutscene_finale() -> void:
 	if shots.is_empty():
 		shots = _two_shots(barai_pos)
 	var lines := [
-		["المعلم برعي", "زياد… الشاب اللي بوّظ لي شغل سنة في أسبوع. تعرف أنا دفعت كام عشان أعرف اسمك؟"],
-		["زياد", "وفرت عليك. أنا جيت بنفسي."],
-		["المعلم برعي", "المدينة دي بتاعتي: الميناء، الفندق، وحتى القسم فيه اللي بيقبض مني. انت مجرد واد بيجري ورا وهم."],
-		["زياد", "الدفتر والشريحة عند النقيب سامح دلوقتي. الوهم هو اللي انت عايش فيه يا برعي."],
-		["المعلم برعي", "يبقى مفيش كلام تاني… امسكوه!"],
+		["Al-Moallem Barai", "Ziad... the boy who ruined a year of my work in a week. Do you know what I paid just to learn your name?"],
+		["Ziad", "I saved you the trouble. I came myself."],
+		["Al-Moallem Barai", "This city is mine: the harbor, the hotel, even the precinct has my man on payroll. You're just a kid chasing an illusion."],
+		["Ziad", "The ledger and the chip are with Captain Samih now. The illusion is the one you're living in, Barai."],
+		["Al-Moallem Barai", "Then there's nothing left to say... Get him!"],
 	]
 	play_cutscene(lines, shots, "finale")
 
 func _cutscene_epilogue() -> void:
-	# سامح/كريم arrive where برعي actually fell, not at the hotel door.
+	# / arrive where  actually fell, not at the hotel door.
 	var pp0: Vector3 = _d.call("player_pos")
 	var samih_pos := pp0 + Vector3(-2.2, 0.25, 2.2)
 	var samih = _spawn_actor(3, samih_pos, Color(0.14, 0.26, 0.58),
-		"النقيب سامح")
+		"Captain Samih")
 	_actors["samih"] = samih
 	var karim_pos := pp0 + Vector3(2.6, 0.25, 2.6)
 	var karim = _spawn_actor(0, karim_pos, Color(0.35, 0.65, 1.0),
-		"كريم الميكانيكي")
+		"Karim the Mechanic")
 	_actors["karim"] = karim
 	var scenic := [pp0 + Vector3(24, 12, 18), pp0 + Vector3(-30, 2, -6)]
 	var shots := _two_shots(samih_pos) + [scenic]
 	var lines := [
-		["النقيب سامح", "المعلم برعي مقبوض عليه، والدفتر والشريحة قفلوا القضية. المدينة مدينة لك يا زياد."],
-		["كريم الميكانيكي", "أنا كنت جاي الكورنيش آكل سمك، لقيت نفسي في فيلم أكشن. المرة الجاية نروح البحر من غير عصابات."],
-		["النقيب سامح", "الفندق والورشة والقسم بقوا بيتك: إقامة مجانية في الفندق، وغراماتك عندي بنص التمن."],
-		["زياد", "المدينة دي بيتنا كلنا. ولسه فيها أسرار وحكايات تستاهل تتعاش."],
+		["Captain Samih", "Al-Moallem Barai is under arrest, and the ledger and chip closed the case. This city owes you, Ziad."],
+		["Karim the Mechanic", "I came to the Corniche for fish and ended up in an action movie. Next time, the sea — no gangs."],
+		["Captain Samih", "The hotel, the workshop and the precinct are your home now: free stays at the hotel, and your fines with me at half price."],
+		["Ziad", "This city is home to all of us. And it still holds secrets and stories worth living."],
 	]
 	play_cutscene(lines, shots, "epilogue")
 
@@ -1493,9 +1493,9 @@ func _finish_chapter3() -> void:
 		var pickups := get_tree().get_first_node_in_group("pickups")
 		if pickups != null and pickups.has_method("set_armor"):
 			pickups.call("set_armor", 100.0)
-		_show_banner("مفتاح المدينة", "فندق مجاني + غرامات بنص التمن + درع كامل",
+		_show_banner("Key to the City", "Free hotel + half-price fines + full armor",
 			"weapon", 5.0)
-	_chapter_complete(3, "برعي اتقبض عليه — المدينة بقت أهدى. كمّل استكشاف الأسرار والأهداف")
+	_chapter_complete(3, "Barai is arrested — the city breathes easier. Keep exploring secrets and objectives")
 	_set_objective("free_roam")
 
 # ------------------------------------------------------------ per-frame
@@ -1526,28 +1526,28 @@ func _process(delta: float) -> void:
 		"ch1_jobs":
 			if int(_missions.get("completed")) >= 5:
 				_chapter_complete(1,
-					"كل الشغل خلص… بس الحكاية لسه بتبدأ. الحاج محمود عايزك")
+					"All the jobs are done... but the story is just beginning. Haj Mahmoud needs you")
 				_set_objective("ch2_talk")
 		"ch2_ambush":
 			_update_fight(POS_GARAGE, 4, 3, Color(0.55, 0.20, 0.75),
-				"رجل العصابة", "الأسطى حسن", "دول كانوا مستنيينك! الشريحة بقت معاك، روح الفندق واسأل عن جناح ٧٠٧.",
+				"Gang Man", "Master Hassan", "They were waiting for you! The chip is yours now — go to the hotel and ask about suite 707.",
 				800)
 		"ch3_defend":
 			_update_fight(POS_HOUSE, 1, 4, Color(0.85, 0.20, 0.20),
-				"رجل برعي", "الحاجة أم سامي", "ربنا يحميك يا ابني. برعي نفسه مستنيك في الفندق… روح واجهه وخلّصنا منه.",
+				"Barai's Man", "Um Sami", "God protect you, son. Barai himself is waiting at the hotel... go face him and finish this.",
 				1200)
 		"ch3_escape":
 			timer -= 0.15
 			if timer <= 0.0:
-				_fail("الدفتر وصل لرجالة برعي قبل ما يوصل للقسم")
+				_fail("The ledger reached Barai's men before the precinct")
 			elif bool((_d.get("crime") as Node).get("is_jailed")):
-				_fail("اتقبض عليك والدفتر معاك")
+				_fail("Arrested with the ledger on you")
 		"ch3_chase":
 			_update_chase(0.15)
 		"ch3_harbor":
 			if _near(POS_HARBOR_CRATE, 26.0) and not _warned.has("harbor"):
 				_warned["harbor"] = true
-				_say("الريّس عوض", "مين ده اللي داخل حيّنا؟ عينك على الصناديق يا واد!")
+				_say("Captain Awad", "Who's this entering our turf? Eyes on the crates, boy!")
 
 func _update_standing(delta: float) -> void:
 	var pp: Vector3 = _d.call("player_pos")
@@ -1588,8 +1588,8 @@ func _update_fight(door: Vector3, faction: int, count: int, vest: Color,
 			stage = 1
 			_spawn_attackers(faction, door + Vector3(0, 0, 4), count, vest,
 				name_ar)
-			_say(name_ar, "هو ده زياد! برعي قال ما يطلعش من هنا على رجليه!")
-			_toast(_t("Ambush! Drop the attackers (%d)", "كمين! أسقط المهاجمين (%d)") % count)
+			_say(name_ar, "That's Ziad! Barai said he doesn't walk out of here!")
+			_toast(_t("Ambush! Drop the attackers (%d)", "! (%d)") % count)
 		return
 	if _attackers_ko() >= _attackers.size() and not _attackers.is_empty():
 		_say(thanks_speaker, thanks_line)
@@ -1604,7 +1604,7 @@ func _update_fight(door: Vector3, faction: int, count: int, vest: Color,
 			_attackers.clear()
 			stage = 0
 			_leave_t = 0.0
-			_toast("المهاجمين اختفوا… ارجع للمكان وهيظهروا تاني")
+			_toast("The attackers vanished... return to the spot and they'll show again")
 	else:
 		_leave_t = 0.0
 
@@ -1616,25 +1616,25 @@ func _update_chase(delta: float) -> void:
 		if not is_instance_valid(barai):
 			return
 	if int(barai.get("ai_state")) == 3:
-		_say("النقيب سامح", "كان نفسي يمشي على رجليه لعربية الشرطة… بس كده ينفع برضه.")
+		_say("Captain Samih", "I wanted him walking to the police car... but this works too.")
 		_cutscene_epilogue()
 		return
 	if stage == 0:
 		if InteriorMgrScript.inside_id == "":
 			stage = 1
 			_standing.erase(barai)
-			_say("المعلم برعي", "المدينة دي بتاعتي! محدش هيمسكني!")
+			_say("Al-Moallem Barai", "This city is mine! Nobody catches me!")
 		else:
 			return
 	timer -= delta
 	if timer <= 0.0:
-		_fail("برعي هرب من الكورنيش واختفى")
+		_fail("Barai escaped the Corniche and vanished")
 		return
 	_barai_t += delta
 	var pace := 6.3 if _barai_t < 30.0 else 5.1
 	if _barai_t >= 30.0 and not _warned.has("barai_tired"):
 		_warned["barai_tired"] = true
-		_toast("برعي تعب وسرعته قلّت — دي فرصتك!")
+		_toast("Barai is tiring and slowing — this is your chance!")
 	barai.set("speed", pace / 0.65)
 	if int(barai.get("ai_state")) == 2:
 		barai.set("ai_state", 0) # he runs, he doesn't brawl
@@ -1658,6 +1658,6 @@ func _update_chase(delta: float) -> void:
 		barai.set("ai_state", 3) # tackled
 		barai.set("state_timer", 60.0)
 		barai.set("hp", maxf(float(barai.get("hp")), 25.0))
-		_toast("طرحت المعلم برعي أرضاً على الكورنيش!")
+		_toast("You took Al-Moallem Barai down on the Corniche!")
 		_d.call("snd_pickup")
 		_cutscene_epilogue()

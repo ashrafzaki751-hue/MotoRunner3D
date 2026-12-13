@@ -125,7 +125,7 @@ func save_game(quiet: bool = false) -> bool:
 		_armed = true
 		if not quiet:
 			InteriorMgrScript.show_feedback(
-				Localization.t("Game saved ✓", "تم حفظ اللعبة ✓"))
+				Localization.t("Game saved ✓", "Game saved ✓"))
 		print("[Save] saved cash=", data["cash"], " weapons=", data["weapons"].size(),
 			" collectibles=", (data["collectibles_found"] as Array).size(),
 			" missions=", (data["missions_completed"] as Array).size())
@@ -200,7 +200,7 @@ func load_game() -> bool:
 		Localization.set_lang(str(data["language"]), get_tree())
 	last_load_ok = true
 	InteriorMgrScript.show_feedback(
-		Localization.t("Game loaded ✓", "تم تحميل اللعبة ✓"))
+		Localization.t("Game loaded ✓", "Game loaded ✓"))
 	print("[Save] loaded cash=", data.get("cash"), " hp=", data.get("player_hp"),
 		" armor=", data.get("armor"), " version=", data.get("version", 1))
 	return true

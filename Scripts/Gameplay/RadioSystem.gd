@@ -5,13 +5,13 @@ extends Node
 ## talking radio. GameAudio therefore no longer plays the ambience bed
 ## and instantiates this system instead (no other file needs editing).
 ##
-## Stations (R key or the on-screen «راديو» touch button cycles
+## Stations (R key or the on-screen «» touch button cycles
 ## off -> talk -> music -> calm -> off; works on foot and in vehicles):
-##   1. «راديو المدينة — برنامج حواري» spoken Arabic segments
+##   1. «  —  » spoken Arabic segments
 ##      (LibriVox public-domain readings: Kalila wa Dimna +
 ##      Adab al-Dunya wal-Din) with a short jingle between segments.
-##   2. «محطة الموسيقى — إلكتروني» CC0 electronic loops (OpenGameArt).
-##   3. «محطة الموسيقى — هادئة» CC0 calm loops (OpenGameArt).
+##   2. «  — » CC0 electronic loops (OpenGameArt).
+##   3. «  — » CC0 calm loops (OpenGameArt).
 ## Full source/license table: ~/workspace/v1_pilot/program4/phaseE.md.
 ## Audio: res://Assets/Audio/Radio/*.ogg (~4.5 MB total, lazy-loaded
 ## one clip at a time, streamed by AudioStreamOggVorbis).
@@ -22,8 +22,8 @@ extends Node
 ## cycles the radio; Shift+R always cycles. The touch button always
 ## cycles.
 ##
-## MIX / BALANCE (Program 5 Item 1). Ashraf: «الراديو بيعمل دوشه مع
-## صوت العربيه لازم يكون في توازن بينهم» — the radio clashed with the
+## MIX / BALANCE (Program 5 Item 1). Ashraf: «   
+##       » — the radio clashed with the
 ## engine. Measured cause: talk file is -16.8 LUFS and played at
 ## -9 dB = -25.8 effective, while the car idle loop is -17.2 LUFS at
 ## -14 dB = -31.2 and cruise engine+drive layer combine to ~-27, so
@@ -86,22 +86,12 @@ const BANNER_SEC: float = 3.2
 
 const STATIONS: Array = [
 	{
-		"name": "City Radio — Talk Show", "name_ar": "راديو المدينة — برنامج حواري",
-		"db": TALK_DB,
-		"clips": [
-			"radio_jingle", "talk_kalila_1",
-			"radio_jingle", "talk_adab_1",
-			"radio_jingle", "talk_kalila_2",
-			"radio_jingle", "talk_adab_2",
-		],
-	},
-	{
-		"name": "Music Station — Electronic", "name_ar": "محطة الموسيقى — إلكتروني",
+		"name": "Music Station — Electronic", "name_ar": "",
 		"db": MUSIC_DB,
 		"clips": ["music_electronic_1", "music_electronic_2", "music_electronic_3"],
 	},
 	{
-		"name": "City Radio — Calm", "name_ar": "محطة الموسيقى — هادئة",
+		"name": "City Radio — Calm", "name_ar": "",
 		"db": MUSIC_DB,
 		"clips": ["music_calm_1", "music_calm_2"],
 	},
@@ -183,7 +173,7 @@ func _build_ui() -> void:
 	# (top-right is the minimap; bottom-right is the speed card).
 	_button = Button.new()
 	_button.name = "RadioButton"
-	_button.text = Localization.t("Radio [R]", "راديو [R]")
+	_button.text = Localization.t("Radio [R]", "Radio [R]")
 	add_to_group("localization_changed")
 	_button.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	_button.offset_left = 14.0
@@ -244,7 +234,7 @@ func cycle_station() -> void:
 
 func refresh() -> void:
 	if _button:
-		_button.text = Localization.t("Radio [R]", "راديو [R]")
+		_button.text = Localization.t("Radio [R]", "Radio [R]")
 
 func set_station(idx: int, show_banner: bool = true) -> void:
 	_station = clampi(idx, -1, STATIONS.size() - 1)
@@ -257,7 +247,7 @@ func _apply_station(show_banner: bool) -> void:
 	if _station < 0:
 		_player.stop()
 		if show_banner:
-			_show_banner(Localization.t("Radio — Off", "الراديو — إيقاف"))
+			_show_banner(Localization.t("Radio — Off", "Radio — Off"))
 		print("[Radio] off")
 		return
 	if show_banner:

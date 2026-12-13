@@ -1,5 +1,5 @@
 extends Node3D
-## Program 5 / Item 3 — fighting realism (Ashraf: "الضرب مش واقعي خالص").
+## Program 5 / Item 3 — fighting realism (Ashraf: "   ").
 ##
 ## What was wrong before: damage + sound + hitmarker resolved INSTANTLY
 ## at button press (before the fist travelled), the swing was one
@@ -73,7 +73,7 @@ const STRIKES := [
 ]
 
 const COMBO_WINDOW := 1.15 # s after a swing to keep the chain alive
-const BUFFER_AT := 0.45 # fraction of recovery where input buffers
+const BUFFER_AT := 0.15 # fraction of recovery where input buffers (P9: mashing chains)
 const GUARD_HOLD := 1.6 # s of guard stance after last swing/threat
 const BLOCK_DMG_MULT := 0.25
 const DODGE_TIME := 0.34
@@ -746,6 +746,11 @@ func foe_tick(npc: Node3D, delta: float, dmg: float, speed: float) -> void:
 		"windup":
 			# Telegraph: lean back, fist cocks — player can block/dodge/
 			# step out. 0.34 s is fair at human reaction speed.
+			# Program 9 WS1: step in during wind-up so the strike
+			# starts inside honest fist range, not whiffing from
+			# the 1.95 m circling distance.
+			if dist > 1.55:
+				npc.global_position += fwd * speed * 0.45 * delta
 			var k := clampf(float(f["t"]) / 0.34, 0.0, 1.0)
 			_foe_pose(npc, lerpf(0.10, -0.34, k), 0.22 * k, f)
 			if float(f["t"]) >= 0.34:
@@ -759,7 +764,7 @@ func foe_tick(npc: Node3D, delta: float, dmg: float, speed: float) -> void:
 			if not bool(f.get("struck", false)) and float(f["t"]) >= 0.10:
 				f["struck"] = true
 				# Contact frame: only lands if still in range + arc.
-				if dist < 2.15:
+				if dist < 2.35:
 					var dealt := hurt_player(dmg, npc.global_position, false)
 					if dealt > 0.0:
 						enemy_contacts += 1
@@ -774,7 +779,7 @@ func foe_tick(npc: Node3D, delta: float, dmg: float, speed: float) -> void:
 			if float(f["t"]) >= 0.55:
 				f["state"] = "circle"
 				f["t"] = 0.0
-				f["cd"] = _rng.randf_range(0.85, 1.7)
+				f["cd"] = _rng.randf_range(0.55, 1.15)
 		_:
 			f["state"] = "approach"
 

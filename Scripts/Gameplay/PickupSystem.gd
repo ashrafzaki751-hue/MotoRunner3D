@@ -73,9 +73,9 @@ const SPAWNS := [
 	["ammo", Vector3(566.0, 0.0, -146.0), 75.0, 0],    # rifle ammo by the gun shop
 	["cash", Vector3(850.0, 0.0, 150.0), 180.0, 0],     # far east-south
 ]
-const LABELS := {"health": "علاج +", "armor": "درع", "bribe": "رشوة ★",
-	"ammo": "ذخيرة", "cash": "نقود"}
-const WEAPON_AR := ["قبضة", "مسدس", "رشاش خفيف", "بندقية صيد", "مضرب", "بندقية هجومية"]
+const LABELS := {"health": "", "armor": "", "bribe": "",
+	"ammo": "", "cash": ""}
+const WEAPON_AR := ["Fists", "Pistol", "SMG", "Shotgun", "", ""]
 const WEAPON_EN := ["Fists", "Pistol", "Compact SMG", "Shotgun", "Bat", "Assault Rifle"]
 # Vice City colour coding: ring/glow colour per kind, per weapon.
 const COLORS := {
@@ -198,10 +198,10 @@ func setup(hero: Node3D, hero_state: Node, crime: Node, svc: Node, bike: Node3D,
 		_taxi_lbl.set_anchors_preset(Control.PRESET_CENTER_TOP)
 		_taxi_lbl.offset_left = -320.0
 		_taxi_lbl.offset_right = 320.0
-		_taxi_lbl.offset_top = 262.0
-		_taxi_lbl.offset_bottom = 292.0
+		_taxi_lbl.offset_top = 46.0
+		_taxi_lbl.offset_bottom = 70.0
 		_taxi_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_taxi_lbl.add_theme_font_size_override("font_size", 20)
+		_taxi_lbl.add_theme_font_size_override("font_size", 15)
 		_taxi_lbl.add_theme_color_override("font_color", Color(1.0, 0.9, 0.4))
 		_taxi_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0))
 		_taxi_lbl.add_theme_constant_override("outline_size", 6)
@@ -489,13 +489,13 @@ func _add_item(kind: String, pos: Vector3, respawn_s: float, wid: int) -> void:
 	var lbl := Label3D.new()
 	lbl.text = label_text
 	lbl.position = Vector3(0, 1.72, 0)
-	lbl.font_size = 56
-	lbl.pixel_size = 0.0032 # P8-8 was 0.0046 (huge "Bribe" text)
+	lbl.font_size = 48
+	lbl.pixel_size = 0.0030 # WS2: small, short-range only
 	lbl.modulate = color
 	lbl.outline_size = 12
 	lbl.outline_modulate = Color(0, 0, 0, 0.85)
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	lbl.visibility_range_end = 120.0
+	lbl.visibility_range_end = 25.0
 	node.add_child(lbl)
 	_items.append({"kind": kind, "wid": wid, "pos": pos, "node": node,
 		"spinner": spinner, "ring": ring, "active": true, "respawn": 0.0,
@@ -642,7 +642,7 @@ func _build_banner_ui(hud: Node) -> void:
 	_banner_panel.add_child(row)
 
 	_banner_accent = ColorRect.new()
-	_banner_accent.custom_minimum_size = Vector2(6, 54)
+	_banner_accent.custom_minimum_size = Vector2(5, 40)
 	_banner_accent.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_banner_accent.color = Color(1.0, 0.80, 0.25)
 	_banner_accent.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -652,8 +652,8 @@ func _build_banner_ui(hud: Node) -> void:
 	_banner_icon.text = "★"
 	_banner_icon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_banner_icon.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_banner_icon.custom_minimum_size = Vector2(54, 0)
-	_banner_icon.add_theme_font_size_override("font_size", 34)
+	_banner_icon.custom_minimum_size = Vector2(40, 0)
+	_banner_icon.add_theme_font_size_override("font_size", 26)
 	_banner_icon.add_theme_color_override("font_color", Color(1.0, 0.85, 0.30))
 	_banner_icon.add_theme_color_override("font_outline_color", Color(0, 0, 0))
 	_banner_icon.add_theme_constant_override("outline_size", 6)
@@ -668,7 +668,7 @@ func _build_banner_ui(hud: Node) -> void:
 
 	_banner_title = Label.new()
 	_banner_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_banner_title.add_theme_font_size_override("font_size", 30)
+	_banner_title.add_theme_font_size_override("font_size", 24)
 	_banner_title.add_theme_color_override("font_color", Color(1.0, 0.90, 0.45))
 	_banner_title.add_theme_color_override("font_outline_color", Color(0, 0, 0))
 	_banner_title.add_theme_constant_override("outline_size", 6)
@@ -682,7 +682,7 @@ func _build_banner_ui(hud: Node) -> void:
 	_banner_sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_banner_title.max_lines_visible = 1
 	_banner_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_banner_sub.add_theme_font_size_override("font_size", 19)
+	_banner_sub.add_theme_font_size_override("font_size", 15)
 	_banner_sub.add_theme_color_override("font_color", Color(0.92, 0.95, 1.0))
 	_banner_sub.add_theme_color_override("font_outline_color", Color(0, 0, 0))
 	_banner_sub.add_theme_constant_override("outline_size", 4)
@@ -698,14 +698,14 @@ func _build_banner_ui(hud: Node) -> void:
 
 func _banner_layout() -> void:
 	var vp := get_viewport().get_visible_rect().size
-	var w := minf(620.0, vp.x * 0.94)
-	var h := 96.0 if _banner_sub.text != "" else 72.0
-	h = minf(h, maxf(vp.y * 0.20, 64.0))
-	_banner_y = clampf(vp.y * 0.215, 132.0, 160.0)
+	var w := minf(520.0, vp.x * 0.94)
+	var h := 76.0 if _banner_sub.text != "" else 58.0
+	h = minf(h, maxf(vp.y * 0.20, 54.0))
+	_banner_y = 84.0 # WS2: below compact objective line, no overlap
 	# Pin minimum sizes first: an autowrap label measured at zero
 	# width otherwise inflates the panel to full-screen height.
-	_banner_sub.custom_minimum_size = Vector2(maxf(w - 170.0, 120.0), 24.0)
-	_banner_title.custom_minimum_size = Vector2(maxf(w - 170.0, 120.0), 36.0)
+	_banner_sub.custom_minimum_size = Vector2(maxf(w - 140.0, 120.0), 20.0)
+	_banner_title.custom_minimum_size = Vector2(maxf(w - 140.0, 120.0), 30.0)
 	_banner_panel.position = Vector2((vp.x - w) * 0.5, _banner_y)
 	_banner_panel.size = Vector2(w, h)
 	_banner_panel.pivot_offset = Vector2(w, h) * 0.5
@@ -819,7 +819,7 @@ func _watch_events(delta: float) -> void:
 		return
 	if active_id != "" and active_id != _prev_active_id:
 		var m := _mission_def(missions, active_id)
-		show_banner(_t("New Mission: %s", "مهمة جديدة: %s") % _mfield(missions, m, "name"),
+		show_banner(_t("New Mission: %s", ": %s") % _mfield(missions, m, "name"),
 			_mfield(missions, m, "objective"), "mission_start", 3.6)
 	if completed > _prev_completed:
 		var done := _done_ids(missions)
@@ -828,18 +828,18 @@ func _watch_events(delta: float) -> void:
 			if not _prev_done_ids.has(id):
 				done_name = _mfield(missions, _mission_def(missions, str(id)), "name")
 		var gained := cash_now - _prev_cash
-		var sub := _t("Pay +%d CR", "الأجر +%d CR") % gained if gained > 0 else _t("Well done!", "أحسنت يا بطل!")
-		show_banner(_t("Mission Complete%s", "اكتملت المهمة%s") % (": " + done_name if done_name != "" else ""),
+		var sub := _t("Pay +%d CR", "+%d CR") % gained if gained > 0 else _t("Well done!", "")
+		show_banner(_t("Mission Complete%s", "%s") % (": " + done_name if done_name != "" else ""),
 			sub, "mission_complete", 3.8)
 		_prev_done_ids = done
 	if failed > _prev_failed:
-		show_banner(_t("Mission Failed", "فشلت المهمة"), _t("Don't give up — try again at the job giver", "لا تستسلم — حاول مرة أخرى عند صاحب الشغل"),
+		show_banner(_t("Mission Failed", ""), _t("Don't give up — try again at the job giver", ""),
 			"mission_fail", 3.2)
 	if found > _prev_found:
 		for threshold in MILESTONE_BONUS.keys():
 			if _prev_found < int(threshold) and found >= int(threshold):
-				show_banner(_t("Objectives Milestone: %d!", "إنجاز الأهداف: %d هدف!") % int(threshold),
-					_t("Milestone bonus +%d CR — keep collecting the gold objectives", "مكافأة إنجاز +%d CR — أكمل جمع الأهداف الذهبية") \
+				show_banner(_t("Objectives Milestone: %d!", ": %d !") % int(threshold),
+					_t("Milestone bonus +%d CR — keep collecting the gold objectives", "+%d CR") \
 						% int(MILESTONE_BONUS[threshold]),
 					"milestone", 3.8)
 				_snd_stinger(true)
@@ -880,13 +880,13 @@ func _collect(it: Dictionary) -> bool:
 				return false
 			_crime.set("player_hp", minf(hp + 50.0, mx))
 			_last_hp = float(_crime.get("player_hp"))
-			_feedback(_t("Health +50", "علاج +50"))
+			_feedback(_t("Health +50", ""))
 			_snd_ui()
 		"armor":
 			if armor >= 99.5:
 				return false
 			armor = 100.0
-			_feedback(_t("Full armor!", "درع كامل!"))
+			_feedback(_t("Full armor!", ""))
 			_snd_ui()
 		"bribe":
 			var w := int(_crime.get("wanted_level"))
@@ -896,7 +896,7 @@ func _collect(it: Dictionary) -> bool:
 			if _crime.has_signal("wanted_changed"):
 				_crime.emit_signal("wanted_changed", w - 1, "Bribe")
 			_stat_inc("bribes")
-			_feedback(_t("Bribe! Wanted level down (%d)", "رشوة! نجمة مطاردة أقل (%d)") % (w - 1))
+			_feedback(_t("Bribe! Wanted level down (%d)", "! (%d)") % (w - 1))
 			_snd_ui()
 		"weapon":
 			var weapons: Array = _crime.get("weapons")
@@ -919,12 +919,12 @@ func _collect(it: Dictionary) -> bool:
 			_crime.set("_reloading", false)
 			_stat_inc("weapons")
 			if was_locked:
-				show_banner(_t("NEW WEAPON: %s!", "سلاح جديد: %s!") % weapon_name(wid),
-					(_t("Equipped — ammo +%d", "جهّزناه في إيدك — ذخيرة +%d") % gained) if gained > 0 \
-							else _t("Equipped in your hands", "جهّزناه في إيدك"), "weapon", 3.4)
+				show_banner(_t("NEW WEAPON: %s!", ": %s!") % weapon_name(wid),
+					(_t("Equipped — ammo +%d", "+%d") % gained) if gained > 0 \
+							else _t("Equipped in your hands", ""), "weapon", 3.4)
 				_snd_stinger(true)
 			else:
-				_feedback(_t("%s +%d ammo", "%s +%d ذخيرة") % [weapon_name(wid), gained])
+				_feedback(_t("%s +%d ammo", "%s +%d") % [weapon_name(wid), gained])
 				_snd_ui()
 		"ammo":
 			var weapons2: Array = _crime.get("weapons")
@@ -939,14 +939,14 @@ func _collect(it: Dictionary) -> bool:
 			if not any:
 				return false
 			_stat_inc("ammo")
-			_feedback(_t("Ammo for all weapons +", "ذخيرة لكل الأسلحة +"))
+			_feedback(_t("Ammo for all weapons +", ""))
 			_snd_ui()
 		"cash":
 			var amount := 80 + int(absf((it["pos"] as Vector3).x
 				+ (it["pos"] as Vector3).z)) % 71
 			_add_cash(amount)
 			_stat_inc("cash_pickups")
-			show_banner(_t("Cash bag +%d CR", "حقيبة نقود +%d CR") % amount, "", "reward", 2.6)
+			show_banner(_t("Cash bag +%d CR", "+%d CR") % amount, "", "reward", 2.6)
 			_snd_ui()
 		_:
 			return false
@@ -1077,8 +1077,8 @@ func _update_stunt(delta: float, fp: Vector3) -> void:
 			_stunt_cd = 5.0
 			Engine.time_scale = 0.35
 			_slowmo_t = 0.7
-			show_banner(_t("Stunt Jump! +%d CR", "قفزة بهلوانية! +%d CR") % reward,
-				_t("Air time %.1f seconds", "زمن الهواء %.1f ثانية") % _air_t, "reward", 3.0)
+			show_banner(_t("Stunt Jump! +%d CR", "! +%d CR") % reward,
+				_t("Air time %.1f seconds", "%.1f") % _air_t, "reward", 3.0)
 			_snd_stinger(true)
 			print("[Pickups] stunt air=", snappedf(_air_t, 0.01),
 				" peak_kmh=", int(_air_peak_speed), " reward=", reward)
@@ -1092,13 +1092,13 @@ func toggle_taxi() -> void:
 		_clear_beacon()
 		if _taxi_lbl:
 			_taxi_lbl.visible = false
-		_feedback(_t("Taxi shift ended", "انتهت وردية التاكسي"))
+		_feedback(_t("Taxi shift ended", ""))
 		return
 	_taxi_state = 1
 	_taxi_target = _pick_taxi_point(_focus_pos())
 	_taxi_t = 0.0
 	_place_beacon(_taxi_target, Color(1.0, 0.85, 0.2))
-	_feedback(_t("Taxi: pick up the passenger", "تاكسي: اذهب لالتقاط الراكب"))
+	_feedback(_t("Taxi: pick up the passenger", ""))
 	print("[Pickups] taxi pickup at ", _taxi_target)
 
 func _pick_taxi_point(from: Vector3) -> Vector3:
@@ -1135,14 +1135,14 @@ func _place_beacon(pos: Vector3, color: Color) -> void:
 	cyl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_taxi_beacon.add_child(cyl)
 	var lbl := Label3D.new()
-	lbl.text = _t("TAXI", "تاكسي")
+	lbl.text = _t("TAXI", "Taxi")
 	lbl.position.y = 4.2
-	lbl.font_size = 96
-	lbl.pixel_size = 0.008
+	lbl.font_size = 56
+	lbl.pixel_size = 0.0045
 	lbl.modulate = color
-	lbl.outline_size = 12
+	lbl.outline_size = 10
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	lbl.no_depth_test = true
+	lbl.visibility_range_end = 40.0
 	_taxi_beacon.add_child(lbl)
 
 func _clear_beacon() -> void:
@@ -1157,7 +1157,7 @@ func _update_taxi(delta: float, fp: Vector3) -> void:
 	var d := fp.distance_to(_taxi_target)
 	if _taxi_lbl:
 		_taxi_lbl.visible = true
-		_taxi_lbl.text = (_t("Pick up the passenger — %d m", "التقط الراكب — %dم") if _taxi_state == 1 else _t("Drop off the passenger — %d m", "وصّل الراكب — %dم")) % int(d)
+		_taxi_lbl.text = (_t("Pick up the passenger — %d m", "%d") if _taxi_state == 1 else _t("Drop off the passenger — %d m", "%d")) % int(d)
 	if d > 4.0:
 		return
 	if _taxi_state == 1:
@@ -1166,7 +1166,7 @@ func _update_taxi(delta: float, fp: Vector3) -> void:
 		_taxi_state = 2
 		_taxi_t = 0.0
 		_place_beacon(_taxi_target, Color(0.4, 1.0, 0.5))
-		_feedback(_t("Passenger aboard! Drive fast", "ركب الراكب! وصّله بسرعة"))
+		_feedback(_t("Passenger aboard! Drive fast", ""))
 		print("[Pickups] taxi dropoff at ", _taxi_target)
 	else:
 		var dist := _taxi_from.distance_to(_taxi_target)
@@ -1175,8 +1175,8 @@ func _update_taxi(delta: float, fp: Vector3) -> void:
 		_add_cash(fare + tip)
 		stats["taxi_fares"] = int(stats["taxi_fares"]) + 1
 		stats["taxi_earned"] = int(stats["taxi_earned"]) + fare + tip
-		show_banner(_t("Taxi Fare +%d CR", "أجرة التاكسي +%d CR") % (fare + tip),
-			_t("Speed tip! Next passenger is waiting", "بقشيش سرعة! الراكب التالي بانتظارك") if tip > 0 else _t("Next passenger is waiting", "الراكب التالي بانتظارك"),
+		show_banner(_t("Taxi Fare +%d CR", "+%d CR") % (fare + tip),
+			_t("Speed tip! Next passenger is waiting", "") if tip > 0 else _t("Next passenger is waiting", ""),
 			"reward", 3.0)
 		_snd_ui()
 		print("[Pickups] taxi fare=", fare, " tip=", tip, " dist=", int(dist))

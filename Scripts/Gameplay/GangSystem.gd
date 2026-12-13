@@ -14,12 +14,12 @@ const FACTION_EASTSIDE := 1
 const FACTION_HARBOR := 2
 const FACTION_FINANCIAL := 4
 const TERRITORIES := [
-	{"faction": FACTION_EASTSIDE, "name_ar": "حي العصابة الحمراء", "name_en": "Red Gang Turf", "centre": Vector3(369, 0, -32), "radius": 30.0, "color": Color(0.90, 0.22, 0.22)},
-	{"faction": FACTION_HARBOR, "name_ar": "حي عصابة الميناء", "name_en": "Harbor Gang Turf", "centre": Vector3(847, 0, -331), "radius": 30.0, "color": Color(0.20, 0.85, 0.78)},
-	{"faction": FACTION_FINANCIAL, "name_ar": "حي العصابة البنفسجية", "name_en": "Violet Gang Turf", "centre": Vector3(461, 0, -76), "radius": 30.0, "color": Color(0.72, 0.38, 1.0)},
+	{"faction": FACTION_EASTSIDE, "name_ar": "", "name_en": "Red Gang Turf", "centre": Vector3(369, 0, -32), "radius": 30.0, "color": Color(0.90, 0.22, 0.22)},
+	{"faction": FACTION_HARBOR, "name_ar": "", "name_en": "Harbor Gang Turf", "centre": Vector3(847, 0, -331), "radius": 30.0, "color": Color(0.20, 0.85, 0.78)},
+	{"faction": FACTION_FINANCIAL, "name_ar": "", "name_en": "Violet Gang Turf", "centre": Vector3(461, 0, -76), "radius": 30.0, "color": Color(0.72, 0.38, 1.0)},
 ]
-const LINGER_SECONDS := 6.0
-const MAX_SHOOTERS := 4
+const LINGER_SECONDS := 3.5
+const MAX_SHOOTERS := 2
 
 var _d: Node3D = null # director
 var _rng := RandomNumberGenerator.new()
@@ -232,12 +232,12 @@ func make_hostile(faction: int, reason_ar: String, seconds: float = 45.0) -> voi
 func on_member_attacked(npc) -> void:
 	var faction := int(npc.get("faction"))
 	if faction in [FACTION_EASTSIDE, FACTION_HARBOR, FACTION_FINANCIAL]:
-		make_hostile(faction, _t("The gang attacks to defend its own!", "العصابة تهاجمك دفاعاً عن صاحبها!"))
+		make_hostile(faction, _t("The gang attacks to defend its own!", ""))
 
 func on_gunshot(pos: Vector3) -> void:
 	var t := territory_at(pos)
 	if not t.is_empty():
-		make_hostile(int(t["faction"]), _t("You fired in gang turf!", "أطلقت النار في حي العصابة!"))
+		make_hostile(int(t["faction"]), _t("You fired in gang turf!", ""))
 
 ## Mission support: count living members of a faction near a centre.
 func alive_members(faction: int) -> int:
@@ -334,15 +334,15 @@ func _process(delta: float) -> void:
 				if not bool(_entered.get(faction, false)):
 					_entered[faction] = true
 					_d.call("feedback", _t("⚠ %s — gang turf. They are watching you.",
-						"⚠ %s — حي عصابة. هم يراقبونك.") % _t(str(terr.get("name_en", terr["name_ar"])), str(terr["name_ar"])))
+						"⚠ %s — . .") % _t(str(terr.get("name_en", terr["name_ar"])), str(terr["name_ar"])))
 				_linger[faction] = float(_linger.get(faction, 0.0)) + 0.25
-				if bool(_d.call("is_armed")) and float(_linger[faction]) > 1.5:
-					make_hostile(faction, _t("You entered gang turf armed!", "دخلت حي العصابة مسلحاً!"))
+				if bool(_d.call("is_armed")) and float(_linger[faction]) > 0.8:
+					make_hostile(faction, _t("You entered gang turf armed!", ""))
 				elif float(_linger[faction]) > LINGER_SECONDS:
-					make_hostile(faction, _t("The gang wants you out of its turf!", "العصابة لا تريدك في حيها!"))
-				elif float(_linger[faction]) > 2.5 and not bool(_warned.get(faction, false)):
+					make_hostile(faction, _t("The gang wants you out of its turf!", ""))
+				elif float(_linger[faction]) > 1.8 and not bool(_warned.get(faction, false)):
 					_warned[faction] = true
-					_d.call("feedback", _t("You are in %s — leave before they turn hostile", "أنت في %s — غادر قبل أن يغضبوا") % _t(str(terr.get("name_en", terr["name_ar"])), str(terr["name_ar"])))
+					_d.call("feedback", _t("You are in %s — leave before they turn hostile", "%s") % _t(str(terr.get("name_en", terr["name_ar"])), str(terr["name_ar"])))
 			else:
 				_linger[faction] = 0.0
 				_warned[faction] = false
@@ -377,7 +377,10 @@ func _update_shooters(delta: float, player_pos: Vector3) -> void:
 				continue
 			var node := npc as Node3D
 			var dist := node.global_position.distance_to(player_pos)
-			if dist < 4.0 or dist > 34.0:
+			# Program 9 WS1 (no fighting): shooters engaged from 4 m,
+			# so a hostile gang mostly shot and rarely brawled. Inside
+			# 9 m they close and fight hand-to-hand instead.
+			if dist < 9.0 or dist > 34.0:
 				continue
 			shooters += 1
 			var id: int = npc.get_instance_id()
