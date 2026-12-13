@@ -871,57 +871,35 @@ func _update_toasts(delta: float) -> void:
 		_toast_t = 3.6
 
 # ------------------------------------------------------------ actors
-# P8-5: the old dress was ONE solid box (0.46x0.58x0.30) buried in
-# the torso — only its sides poked out as two light-blue slabs
-# (Ashraf photo), plus a slab cap, and neither had a visibility
-# range, so they floated when the body LOD hid. Now: thin front/back
-# vest panels on the torso surface + shoulder straps + reflective
-# stripe, a domed cap with brim, all LOD-matched to the body.
-func _dress_part(node: Node3D, mesh: Mesh, mat: Material, pos: Vector3) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	mi.material_override = mat
-	mi.position = pos
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.visibility_range_end = 90.0
-	node.add_child(mi)
-	return mi
+# P12 hotfix WS1 (Ashraf "why are people like this" screenshot): the
+# P8-5 vest panels/straps/stripe + cap dome/brim were children of the
+# NPC root, not the animated body. Side-on the front/back panels +
+# straps read as a hollow pink goalpost frame, the cap disc floated
+# off the moving head, on far capsule LOD only panel edges poked out,
+# and on KO the frame stayed upright over the fallen body. Program 12
+# WS2 removed this pattern from GangSystem only; the duplicated
+# _dress_actor here (and in the sibling system) kept it. Now, like
+# the gang fix: no root-attached boxes/discs at all -- identity is a
+# muted outfit tint on the model's own clothes, a muted far-capsule
+# colour, and one small bone-attached cap in a muted identity colour
+# (Nathan head-bone axes X=up/Y=back/Z=left, holder basis as measured
+# in GangSystem). Skeletal LOD builds lazily, so dress is polled.
+var _dress_pending: Dictionary = {} # npc -> identity Color
+
+func _muted(c: Color) -> Color:
+	return c.lerp(Color(0.34, 0.35, 0.38), 0.42)
 
 func _dress_actor(npc, vest: Color, name_ar: String, prop: String = "") -> void:
 	var node := npc as Node3D
-	var vm := StandardMaterial3D.new()
-	vm.albedo_color = vest
-	vm.roughness = 0.8
-	var stripe := StandardMaterial3D.new()
-	stripe.albedo_color = Color(0.92, 0.94, 0.96)
-	stripe.roughness = 0.4
-	stripe.metallic = 0.3
-	for sz in [-1.0, 1.0]: # front / back panels hugging the torso
-		var panel := BoxMesh.new()
-		panel.size = Vector3(0.40, 0.54, 0.035)
-		_dress_part(node, panel, vm, Vector3(0, 1.10, sz * 0.185))
-		var band := BoxMesh.new()
-		band.size = Vector3(0.41, 0.07, 0.040)
-		_dress_part(node, band, stripe, Vector3(0, 1.02, sz * 0.187))
-	for sx in [-0.13, 0.13]: # shoulder straps joining the panels
-		var strap := BoxMesh.new()
-		strap.size = Vector3(0.09, 0.035, 0.40)
-		_dress_part(node, strap, vm, Vector3(sx, 1.39, 0))
-	# Domed cap + brim (was a floating slab box).
-	var dome := SphereMesh.new()
-	dome.radius = 0.150
-	dome.height = 0.20
-	dome.radial_segments = 14
-	dome.rings = 7
-	var cap_mi := _dress_part(node, dome, vm, Vector3(0, 1.71, 0))
-	cap_mi.scale = Vector3(1.0, 0.78, 1.05)
-	var brim := CylinderMesh.new()
-	brim.top_radius = 0.13
-	brim.bottom_radius = 0.13
-	brim.height = 0.018
-	brim.radial_segments = 14
-	var brim_mi := _dress_part(node, brim, vm, Vector3(0, 1.68, -0.15))
-	brim_mi.scale = Vector3(1.15, 1.0, 1.5)
+	# Far capsule LOD: muted clothing colour, never neon.
+	var vm = npc.get("visual_mesh") as MeshInstance3D
+	if vm != null:
+		var m := StandardMaterial3D.new()
+		m.albedo_color = vest.lerp(Color(0.34, 0.35, 0.38), 0.58).darkened(0.14)
+		m.roughness = 0.92
+		vm.material_override = m
+	_dress_pending[npc] = vest
+	_poll_dress()
 	if prop != "":
 		var p := MeshInstance3D.new()
 		var pm := BoxMesh.new()
@@ -948,6 +926,107 @@ func _dress_actor(npc, vest: Color, name_ar: String, prop: String = "") -> void:
 	label.outline_modulate = Color(0, 0, 0, 0.85)
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	node.add_child(label)
+
+func _poll_dress() -> void:
+	for npc in _dress_pending.keys():
+		if not is_instance_valid(npc):
+			_dress_pending.erase(npc)
+			continue
+		var skel_root = npc.get("skel_root")
+		if skel_root != null:
+			_dress_skeletal(skel_root, _dress_pending[npc])
+			_dress_pending.erase(npc)
+
+func _dress_skeletal(skel_root: Node, vest: Color) -> void:
+	# Outfit tint on the model's own clothes (muted identity colour).
+	var tint := vest.lerp(Color(0.42, 0.43, 0.46), 0.38).darkened(0.10)
+	for n in skel_root.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		for surf in range(mi.mesh.get_surface_count()):
+			var base := mi.get_surface_override_material(surf)
+			if base == null:
+				base = mi.mesh.surface_get_material(surf)
+			if base is StandardMaterial3D:
+				var dup := (base as StandardMaterial3D).duplicate() \
+					as StandardMaterial3D
+				dup.albedo_color = tint
+				dup.emission_enabled = false
+				mi.set_surface_override_material(surf, dup)
+	# GangSystem may already have dressed this NPC (faction-4 mission/
+	# story attackers are gang members too): never stack two caps.
+	for n in skel_root.find_children("*", "BoneAttachment3D", true, false):
+		if n.name in ["GangHeadwear", "ActorHeadwear"]:
+			return
+	var skeleton: Skeleton3D = null
+	for n in skel_root.find_children("*", "Skeleton3D", true, false):
+		skeleton = n as Skeleton3D
+		break
+	if skeleton == null:
+		return
+	var head_bone := ""
+	for i in range(skeleton.get_bone_count()):
+		var bn := skeleton.get_bone_name(i)
+		var low := bn.to_lower()
+		if "head" in low and "top" not in low and "end" not in low:
+			head_bone = bn
+			break
+	if head_bone == "":
+		return
+	var f := 1.0
+	var bi := skeleton.find_bone(head_bone)
+	if bi >= 0:
+		var by := absf(skeleton.get_bone_global_rest(bi).origin.y)
+		if by > 20.0:
+			f = by / 1.55 # centimetre rig
+	var attach := BoneAttachment3D.new()
+	attach.name = "ActorHeadwear"
+	attach.bone_name = head_bone
+	skeleton.add_child(attach)
+	var holder := Node3D.new()
+	holder.name = "ActorHeadwearHolder"
+	# Bone axes (measured, GangSystem): X=up, Y=back, Z=left.
+	holder.transform = Transform3D(
+		Basis(Vector3(0, 0, -1), Vector3(1, 0, 0),
+			Vector3(0, -1, 0)).scaled(Vector3.ONE * f), Vector3.ZERO)
+	attach.add_child(holder)
+	var cloth := StandardMaterial3D.new()
+	cloth.albedo_color = _muted(vest).darkened(0.34)
+	cloth.roughness = 0.92
+	cloth.metallic_specular = 0.20
+	# Baseball cap: hemisphere dome + small front brim, on the head.
+	var dome := SphereMesh.new()
+	dome.radius = 0.100
+	dome.height = 0.200
+	dome.radial_segments = 16
+	dome.rings = 8
+	dome.is_hemisphere = true
+	var cap := MeshInstance3D.new()
+	cap.name = "ActorCap"
+	cap.mesh = dome
+	cap.material_override = cloth
+	cap.position = Vector3(0, 0.104, -0.006)
+	cap.scale = Vector3(0.92, 0.55, 1.0)
+	cap.rotation.x = -0.10
+	cap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	cap.visibility_range_end = 70.0
+	holder.add_child(cap)
+	var brim_m := CylinderMesh.new()
+	brim_m.top_radius = 0.076
+	brim_m.bottom_radius = 0.076
+	brim_m.height = 0.012
+	brim_m.radial_segments = 16
+	var brim := MeshInstance3D.new()
+	brim.name = "ActorCapBrim"
+	brim.mesh = brim_m
+	brim.material_override = cloth
+	brim.position = Vector3(0, 0.096, 0.104)
+	brim.scale = Vector3(1.0, 1.0, 1.50)
+	brim.rotation.x = 0.16
+	brim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	brim.visibility_range_end = 70.0
+	holder.add_child(brim)
 
 func _spawn_actor(faction: int, pos: Vector3, vest: Color, name_ar: String,
 		prop: String = "", standing: bool = true):
@@ -1604,6 +1683,7 @@ func _process(delta: float) -> void:
 	if _tick_t <= 0.0:
 		_tick_t = 0.25
 		_update_givers()
+		_poll_dress()
 		_update_marker_distances()
 		_update_start_button()
 	_update_standing(delta)
