@@ -81,6 +81,16 @@ var _compass: Control = null
 var _counter_lbl: Label = null
 var _map_btn: Button = null
 var _redraw_t := 0.0
+# P10-2C GPS: tap a marker on the full map -> route line on the map
+# and the minimap until arrival (12 m) or cleared. Marker hit list
+# is rebuilt every map draw (positions are truthful, never stale).
+var _gps_pos := Vector3.ZERO
+var _gps_label := ""
+var _gps_active := false
+var _map_markers: Array = [] # {pos:Vector3, label:String, screen:Vector2}
+var _map_rect := Rect2()
+var _map_btns: Array[Button] = []
+var _gps_clear_btn: Button = null
 var _spin_t := 0.0
 # P8-B1 tutorial hints sequence
 var _tut_panel: PanelContainer = null
@@ -106,6 +116,7 @@ class CompassCanvas:
 
 func setup(director: Node3D, missions: Node3D, found_ids: Array) -> void:
 	add_to_group("localization_changed") # Program 7: live EN/AR relabel
+	add_to_group("map_system") # P10-2C minimap GPS line reads gps_target()
 	_d = director
 	_missions = missions
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -329,7 +340,102 @@ func _build_ui() -> void:
 	_canvas.mouse_filter = Control.MOUSE_FILTER_STOP
 	_canvas.visible = false
 	layer.add_child(_canvas)
+	_canvas.gui_input.connect(_on_map_gui_input)
+	# P10-2C touch map controls (was [M]/[Z]/[Esc] keyboard only):
+	# big Close / Zoom / Clear-GPS buttons, shown only while open.
+	_make_map_btn(layer, "MapCloseBtn", "✕ Close", -1,
+		func() -> void: close_map())
+	_make_map_btn(layer, "MapZoomBtn", "City / World", -2,
+		func() -> void:
+			_map_zoom_city = not _map_zoom_city
+			_canvas.queue_redraw())
+	_gps_clear_btn = _make_map_btn(layer, "MapClearGpsBtn", "Clear GPS", -3,
+		func() -> void: clear_gps())
 	_build_tutorial_ui(layer)
+
+func _make_map_btn(layer: CanvasLayer, btn_name: String, text: String,
+		slot: int, cb: Callable) -> Button:
+	var b := Button.new()
+	b.name = btn_name
+	b.text = text
+	b.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	# Slots stack down the top-right corner, clear of the legend.
+	b.position = Vector2(-176, 16 + (-slot - 1) * 62)
+	b.custom_minimum_size = Vector2(160, 52)
+	b.size = Vector2(160, 52)
+	b.add_theme_font_size_override("font_size", 17)
+	b.add_theme_color_override("font_color", Color.WHITE)
+	b.add_theme_color_override("font_hover_color", Color.WHITE)
+	b.add_theme_color_override("font_pressed_color", Color.WHITE)
+	for state_name in ["normal", "hover", "pressed"]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.08, 0.12, 0.20, 0.92) if state_name == "normal" \
+			else Color(0.14, 0.24, 0.40, 0.96)
+		sb.border_color = Color(1.0, 0.82, 0.30, 0.85)
+		sb.set_border_width_all(2)
+		sb.set_corner_radius_all(12)
+		b.add_theme_stylebox_override(state_name, sb)
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	b.focus_mode = Control.FOCUS_NONE
+	b.visible = false
+	b.pressed.connect(cb)
+	layer.add_child(b)
+	_map_btns.append(b)
+	return b
+
+## P10-2C GPS public API (minimap + harness).
+func gps_target() -> Dictionary:
+	return {"active": _gps_active, "pos": _gps_pos, "label": _gps_label}
+
+func set_gps(pos: Vector3, label: String) -> void:
+	_gps_pos = pos
+	_gps_label = label
+	_gps_active = true
+	if _canvas:
+		_canvas.queue_redraw()
+	if _d:
+		_d.call("feedback", "GPS: " + label)
+
+func clear_gps() -> void:
+	_gps_active = false
+	_gps_label = ""
+	if _canvas:
+		_canvas.queue_redraw()
+	_sync_map_btns()
+
+func _sync_map_btns() -> void:
+	for b in _map_btns:
+		b.visible = _map_open
+	if _gps_clear_btn:
+		_gps_clear_btn.visible = _map_open and _gps_active
+
+## Tap/click on the full map: nearest marker within a finger-sized
+## radius becomes the GPS target; tapping empty ground clears it.
+func _on_map_gui_input(event: InputEvent) -> void:
+	if not _map_open:
+		return
+	var tap := Vector2.INF
+	if event is InputEventScreenTouch and event.pressed:
+		tap = event.position
+	elif event is InputEventMouseButton and event.pressed \
+			and event.button_index == MOUSE_BUTTON_LEFT:
+		tap = event.position
+	if tap == Vector2.INF:
+		return
+	var best: Dictionary = {}
+	var best_d := 46.0 # finger radius in px
+	for m in _map_markers:
+		var d := tap.distance_to(m["screen"])
+		if d < best_d:
+			best_d = d
+			best = m
+	if best.is_empty():
+		if _gps_active:
+			clear_gps()
+	else:
+		set_gps(best["pos"], str(best["label"]))
+		_sync_map_btns()
+	get_viewport().set_input_as_handled()
 
 func _update_counter() -> void:
 	if _counter_lbl:
@@ -376,6 +482,7 @@ func toggle_map() -> void:
 func open_map() -> void:
 	_map_open = true
 	_canvas.visible = true
+	_sync_map_btns()
 	_canvas.queue_redraw()
 	get_tree().paused = true
 	_d.call("audio_call", ["play_ui"], {1: ["confirm"]})
@@ -383,11 +490,18 @@ func open_map() -> void:
 func close_map() -> void:
 	_map_open = false
 	_canvas.visible = false
+	_sync_map_btns()
 	get_tree().paused = false
 
 # ------------------------------------------------------------------ loop
 func _process(delta: float) -> void:
 	_tutorial_tick(delta)
+	if _gps_active and _d != null and not _map_open:
+		var pp_gps: Vector3 = _d.call("player_pos")
+		if Vector2(pp_gps.x - _gps_pos.x, pp_gps.z - _gps_pos.z).length() < 12.0:
+			var arrived := _gps_label
+			clear_gps()
+			_d.call("feedback", "Arrived: " + arrived)
 	if _map_open:
 		_redraw_t -= delta
 		if _redraw_t <= 0.0:
@@ -517,6 +631,13 @@ func _tutorial_seen() -> bool:
 func start_tutorial(force: bool = false) -> void:
 	if _tut_step >= 0 and _tut_step < 90:
 		return
+	# P10-WS3: the IntroGuide chain owns first-run guidance now;
+	# never stack the old tutorial box on top of it.
+	if not force and _missions != null:
+		var guide = _missions.get("intro_guide")
+		if guide != null and int(guide.get("step")) < 90:
+			_end_tutorial()
+			return
 	if not force and _tutorial_seen():
 		_tut_step = 99
 		return
@@ -533,7 +654,7 @@ func start_tutorial(force: bool = false) -> void:
 			"🗺 — [M] : = ★ = = . ."),
 		Localization.t("⚠ GANGS — Red, violet and teal zones (banners + flags in the street) are gang turf. They warn you first, then attack if you linger or walk in armed.",
 			""),
-		Localization.t("🎮 CONTROLS — WASD move, [E] enter/talk, [G] start mission, [M] map, [R] radio. Earn cash, buy weapons, own the city. Good luck!",
+		Localization.t("THE IDEA - Take jobs at the gold stars, earn cash, buy weapons at the red GUN SHOP, and own the city. Touch: left stick moves, INTERACT talks, WEAPON swaps your gun, ENTER opens doors.",
 			"🎮 — WASD [E] / [G] [M] [R] . . !"),
 	]
 	_tut_step = 0
@@ -607,7 +728,7 @@ func _district_color(d: int) -> Color:
 func _draw_map(c: Control) -> void:
 	var vp := c.size
 	var font := ThemeDB.fallback_font
-	c.draw_rect(Rect2(Vector2.ZERO, vp), Color(0.03, 0.05, 0.09, 0.94))
+	c.draw_rect(Rect2(Vector2.ZERO, vp), Color(0.03, 0.05, 0.09, 1.0))
 	# P8-B2: whole-world view (city + bridge/island + desert) by
 	# default; [Z] toggles the old city close-up. Aspect preserved.
 	if _map_zoom_city:
@@ -618,9 +739,17 @@ func _draw_map(c: Control) -> void:
 		_map_max = ExpansionData.MAP_MAX
 	var world_w := _map_max.x - _map_min.x
 	var world_h := _map_max.y - _map_min.y
-	var scale := minf(vp.x * 0.60 / world_w, vp.y * 0.94 / world_h)
-	var rect := Rect2(Vector2(vp.x * 0.03, (vp.y - world_h * scale) * 0.5),
+	# P10-2C portrait: map on top (62% height), legend below it;
+	# landscape keeps map left + legend right.
+	var portrait := vp.y > vp.x
+	var scale := minf(vp.x * 0.94 / world_w, vp.y * 0.60 / world_h) \
+		if portrait else minf(vp.x * 0.60 / world_w, vp.y * 0.94 / world_h)
+	var rect := Rect2(Vector2((vp.x - world_w * scale) * 0.5, vp.y * 0.02),
+		Vector2(world_w * scale, world_h * scale)) if portrait else \
+		Rect2(Vector2(vp.x * 0.03, (vp.y - world_h * scale) * 0.5),
 		Vector2(world_w * scale, world_h * scale))
+	_map_rect = rect
+	_map_markers.clear()
 	var map_size := rect.size.y
 	# Sea base, then land: desert south-west, island, district cells.
 	c.draw_rect(rect, Color(0.08, 0.32, 0.55))
@@ -745,12 +874,27 @@ func _draw_map(c: Control) -> void:
 			HORIZONTAL_ALIGNMENT_CENTER, 220, lsize, Color(0, 0, 0, 0.75))
 		c.draw_string(font, p + Vector2(-110, 0), txt, HORIZONTAL_ALIGNMENT_CENTER, 220, lsize,
 			Color(0.94, 0.97, 1.0, 0.95))
-	# Gang territories.
-	for t in [[Localization.t("⚠ Violet Gang Turf", "⚠ Violet Gang Turf"), Vector3(461, 0, -76), Color(0.72, 0.38, 1.0)],
+	# Gang territories. P10 integration: live territory_states() so
+	# captured turf draws green and reads YOUR TURF (fallback: static).
+	var turf_rows: Array = [[Localization.t("⚠ Violet Gang Turf", "⚠ Violet Gang Turf"), Vector3(461, 0, -76), Color(0.72, 0.38, 1.0)],
 			[Localization.t("⚠ Red Gang Turf", "⚠ Red Gang Turf"), Vector3(369, 0, -32), Color(0.90, 0.22, 0.22)],
-			[Localization.t("⚠ Harbor Gang Turf", "⚠ Harbor Gang Turf"), Vector3(847, 0, -331), Color(0.20, 0.85, 0.78)]]:
+			[Localization.t("⚠ Harbor Gang Turf", "⚠ Harbor Gang Turf"), Vector3(847, 0, -331), Color(0.20, 0.85, 0.78)]]
+	var gangs_node: Node = _d.get("gangs") if _d != null else null
+	if gangs_node != null and gangs_node.has_method("territory_states"):
+		var states: Array = gangs_node.call("territory_states")
+		if not states.is_empty():
+			turf_rows.clear()
+			for st in states:
+				var owned := str(st.get("owner", "gang")) == "player"
+				turf_rows.append([
+					"★ YOUR TURF — " + str(st.get("name", "Turf")) if owned
+						else "⚠ " + str(st.get("name", "Gang Turf")),
+					st["centre"], st["color"],
+					float(st.get("radius", 30.0))])
+	for t in turf_rows:
+		_register_marker(rect, t[1], str(t[0]))
 		var p := _w2m(t[1], rect)
-		var gr := 30.0 * scale
+		var gr := (float(t[3]) if t.size() > 3 else 30.0) * scale
 		c.draw_circle(p, gr, Color(t[2].r, t[2].g, t[2].b, 0.38))
 		c.draw_arc(p, gr, 0, TAU, 40, t[2], 2.6)
 		c.draw_arc(p, gr * 0.72, 0, TAU, 32, Color(t[2].r, t[2].g, t[2].b, 0.55), 1.4)
@@ -769,7 +913,7 @@ func _draw_map(c: Control) -> void:
 			c.draw_arc(p, 4.4, 0, TAU, 12, Color(0, 0, 0, 0.6), 1.0)
 	# Services.
 	_pin(c, rect, Vector3(568.5, 0, -158), Color(1.0, 0.35, 0.30),
-		Localization.t("Gun Shop", "Gun Shop"), font, Vector2(-86, -12))
+		Localization.t("GUN SHOP - buy weapons", "GUN SHOP - buy weapons"), font, Vector2(-86, -12))
 	var svc = _d.get("svc")
 	if svc != null and svc.has_method("get_station_positions"):
 		for pos in svc.call("get_station_positions"):
@@ -784,6 +928,8 @@ func _draw_map(c: Control) -> void:
 	if _missions and _missions.has_method("mission_states"):
 		var pp0: Vector3 = _d.call("player_pos")
 		for m in _missions.call("mission_states"):
+			_register_marker(rect, m["pos"], "Mission: " +
+				Localization.pick(m, "giver"))
 			var p := _w2m(m["pos"], rect)
 			var col: Color = Color(1.0, 0.80, 0.22)
 			if m["state"] == "locked":
@@ -817,6 +963,7 @@ func _draw_map(c: Control) -> void:
 	# Phase 9 story objective pin (gold diamond + label).
 	if _missions and _missions.has_method("story_map_markers"):
 		for m in _missions.call("story_map_markers"):
+			_register_marker(rect, m["pos"], Localization.pick(m, "label"))
 			var p := _w2m(m["pos"], rect)
 			var col: Color = m["color"]
 			c.draw_colored_polygon(PackedVector2Array([
@@ -827,8 +974,35 @@ func _draw_map(c: Control) -> void:
 				p + Vector2(-9, 0), p + Vector2(0, -11)]), Color.WHITE, 1.8)
 			c.draw_string(font, p + Vector2(14, 5), Localization.pick(m, "label"),
 				HORIZONTAL_ALIGNMENT_LEFT, 300, 16, Color(1.0, 0.92, 0.55))
-	# Player arrow (rotates with heading).
+	# P10-2C GPS route: dashed line player -> tapped marker with
+	# chevrons + pulsing target ring + distance label. Straight-line
+	# guidance (the city grid has no road graph); the minimap carries
+	# the same line while driving.
 	var pp: Vector3 = _d.call("player_pos")
+	if _gps_active:
+		var ga := _w2m(pp, rect)
+		var gb := _w2m(_gps_pos, rect)
+		var gdist := int(Vector2(pp.x - _gps_pos.x, pp.z - _gps_pos.z).length())
+		var segs := maxi(int(ga.distance_to(gb) / 26.0), 1)
+		for i in range(segs):
+			var t0 := float(i) / float(segs)
+			var t1 := t0 + 0.55 / float(segs)
+			c.draw_line(ga.lerp(gb, t0), ga.lerp(gb, t1),
+				Color(0.25, 0.85, 1.0), 4.0)
+		var pulse_g := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.008)
+		c.draw_arc(gb, 16.0 + pulse_g * 6.0, 0, TAU, 32,
+			Color(0.25, 0.85, 1.0, 0.95 - pulse_g * 0.4), 3.0)
+		c.draw_circle(gb, 5.0, Color(0.25, 0.85, 1.0))
+		var glabel := "GPS: %s — %d m" % [_gps_label, gdist]
+		var pill_w := minf(460.0, vp.x - 16.0)
+		var pill := Rect2(Vector2(clampf(rect.get_center().x - pill_w * 0.5,
+			8.0, vp.x - pill_w - 8.0), 10), Vector2(pill_w, 34))
+		c.draw_rect(pill, Color(0.03, 0.10, 0.18, 0.92))
+		c.draw_rect(pill, Color(0.25, 0.85, 1.0, 0.9), false, 2.0)
+		c.draw_string(font, pill.position + Vector2(0, 24), glabel,
+			HORIZONTAL_ALIGNMENT_CENTER, int(pill_w), 18,
+			Color(0.55, 0.92, 1.0))
+	# Player arrow (rotates with heading).
 	var fwd: Vector3 = _d.call("hero_forward")
 	var mp := _w2m(pp, rect)
 	var f2 := Vector2(fwd.x, fwd.z).normalized()
@@ -848,12 +1022,14 @@ func _draw_map(c: Control) -> void:
 	c.draw_string(font, np + Vector2(-30, 15),
 		Localization.t("N", "N"), HORIZONTAL_ALIGNMENT_CENTER,
 		60, 13, Color(1.0, 0.92, 0.55))
-	# Title + legend panel (right).
-	var lx := rect.position.x + rect.size.x + 28.0
-	c.draw_string(font, Vector2(lx, rect.position.y + 30),
+	# Title + legend panel (right in landscape, below in portrait).
+	var lx := 24.0 if portrait else rect.position.x + rect.size.x + 28.0
+	var ly0 := rect.position.y + rect.size.y + 34.0 if portrait \
+		else rect.position.y + 30.0
+	c.draw_string(font, Vector2(lx, ly0),
 		Localization.t("City Map", "City Map"),
 		HORIZONTAL_ALIGNMENT_LEFT, 340, 34, Color(1.0, 0.88, 0.40))
-	c.draw_string(font, Vector2(lx, rect.position.y + 62),
+	c.draw_string(font, Vector2(lx, ly0 + 32),
 		Localization.t("Objectives: %d/%d   •   Missions done: %d",
 			": %d/%d • : %d") % [_found.size(),
 		COLLECTIBLES.size(), int(_missions.get("completed")) if _missions else 0],
@@ -864,13 +1040,14 @@ func _draw_map(c: Control) -> void:
 		[Color(0.45, 0.45, 0.48), Localization.t("🔒 Mission locked (finish earlier jobs)", "🔒 Mission locked (finish earlier jobs)")],
 		[Color(0.35, 0.95, 0.45), Localization.t("✓ Mission complete", "✓ Mission complete")],
 		[Color(1.0, 0.78, 0.25), Localization.t("⌂ Enterable place — gold beam, press [E]", "⌂ Enterable place — gold beam, press [E]")],
-		[Color(1.0, 0.35, 0.30), Localization.t("Gun Shop", "Gun Shop")],
+		[Color(1.0, 0.35, 0.30), Localization.t("GUN SHOP - buy weapons here", "GUN SHOP - buy weapons here")],
 		[Color(0.20, 0.80, 1.0), Localization.t("Garage & Service", "Garage & Service")],
 		[Color(0.30, 0.55, 1.0), Localization.t("Police Station", "Police Station")],
 		[Color(0.35, 0.95, 0.55), Localization.t("Hospital", "Hospital")],
 		[Color(0.90, 0.22, 0.22), Localization.t("⚠ Red Gang Turf — danger", "⚠ Red Gang Turf — danger")],
 		[Color(0.72, 0.38, 1.0), Localization.t("⚠ Violet Gang Turf — danger", "⚠ Violet Gang Turf — danger")],
 		[Color(0.20, 0.85, 0.78), Localization.t("⚠ Harbor Gang Turf — danger", "⚠ Harbor Gang Turf — danger")],
+		[Color(0.45, 1.0, 0.55), Localization.t("★ YOUR TURF — captured, pays income", "★ YOUR TURF — captured, pays income")],
 		[Color(1.0, 0.82, 0.25), Localization.t("Story objective ★", "Story objective ★")],
 		[TIER_COLOR[0], Localization.t("Easy objective: 50 CR", "Easy objective: 50 CR")],
 		[TIER_COLOR[1], Localization.t("Medium objective: 120 CR", "Medium objective: 120 CR")],
@@ -882,13 +1059,27 @@ func _draw_map(c: Control) -> void:
 		[Color(0.30, 0.75, 1.0), Localization.t("🏁 Harbor Sprint race start [R]", "🏁 Harbor Sprint race start [R]")],
 		[Color(0.95, 0.45, 0.90), Localization.t("📸 Photo spots + ✨ hidden secrets", "📸 Photo spots + ✨ hidden secrets")],
 	]
-	var ly := rect.position.y + 100.0
-	for item in legend:
-		c.draw_circle(Vector2(lx + 9, ly - 6), 7.0, item[0])
-		c.draw_arc(Vector2(lx + 9, ly - 6), 7.0, 0, TAU, 16, Color.WHITE, 1.2)
-		c.draw_string(font, Vector2(lx + 26, ly), item[1],
-			HORIZONTAL_ALIGNMENT_LEFT, 360, 15, Color(0.92, 0.95, 1.0))
-		ly += 21.0
+	# Legend in columns sized to the space actually available, so
+	# nothing runs off a phone screen (22 rows overflowed 720p).
+	var legend_top := ly0 + 70.0
+	var avail_h := vp.y - legend_top - 64.0
+	var row_h := 21.0
+	var rows_per_col := maxi(int(avail_h / row_h), 4)
+	var col_w := 372.0 if not portrait else \
+		((vp.x - 48.0) if rows_per_col >= legend.size() else (vp.x - 48.0) * 0.5)
+	var ly := legend_top
+	for idx in range(legend.size()):
+		var item: Array = legend[idx]
+		var col_i := idx / rows_per_col
+		var row_i := idx % rows_per_col
+		var ex := lx + col_i * col_w
+		var ey := legend_top + row_i * row_h
+		c.draw_circle(Vector2(ex + 9, ey - 6), 7.0, item[0])
+		c.draw_arc(Vector2(ex + 9, ey - 6), 7.0, 0, TAU, 16, Color.WHITE, 1.2)
+		c.draw_string(font, Vector2(ex + 26, ey), item[1],
+			HORIZONTAL_ALIGNMENT_LEFT, int(col_w - 30.0), 15,
+			Color(0.92, 0.95, 1.0))
+		ly = maxf(ly, ey)
 	c.draw_string(font, Vector2(lx, ly + 16),
 		Localization.t("Milestone bonuses:", "Milestone bonuses:"),
 		HORIZONTAL_ALIGNMENT_LEFT, 320, 16, Color(1.0, 0.85, 0.45))
@@ -898,12 +1089,18 @@ func _draw_map(c: Control) -> void:
 	c.draw_string(font, Vector2(lx, ly + 64),
 		Localization.t("40: 1500 • All: 5000 CR", "40: 1500 • All: 5000 CR"),
 		HORIZONTAL_ALIGNMENT_LEFT, 320, 16, Color(1.0, 0.85, 0.45))
-	c.draw_string(font, Vector2(rect.position.x, vp.y - 18),
-		Localization.t("[M]/[Esc] close  •  [Z] city/world zoom", "[M]/[Esc] close  •  [Z] city/world zoom"),
-		HORIZONTAL_ALIGNMENT_LEFT, 400, 16,
-		Color(0.75, 0.82, 0.92))
+	c.draw_string(font, Vector2(24, vp.y - 16),
+		Localization.t("Tap a marker = GPS route  •  tap empty ground = clear",
+			"Tap a marker = GPS route  •  tap empty ground = clear"),
+		HORIZONTAL_ALIGNMENT_LEFT, 560, 16,
+		Color(0.65, 0.88, 1.0))
+
+func _register_marker(rect: Rect2, pos: Vector3, label: String) -> void:
+	_map_markers.append({"pos": pos, "label": label,
+		"screen": _w2m(pos, rect)})
 
 func _pin(c: Control, rect: Rect2, pos: Vector3, col: Color, label: String, font: Font, label_off: Vector2 = Vector2(10, 5)) -> void:
+	_register_marker(rect, pos, label)
 	var p := _w2m(pos, rect)
 	c.draw_circle(p, 7.0, col)
 	c.draw_arc(p, 7.0, 0, TAU, 16, Color.WHITE, 1.8)
@@ -913,6 +1110,7 @@ func _pin(c: Control, rect: Rect2, pos: Vector3, col: Color, label: String, font
 
 ## P8-B1 enterable-place map icon: house glyph + name.
 func _house_pin(c: Control, rect: Rect2, pos: Vector3, col: Color, label: String, font: Font) -> void:
+	_register_marker(rect, pos, label)
 	var p := _w2m(pos, rect)
 	c.draw_circle(p, 11.0, Color(0.05, 0.07, 0.11, 0.85))
 	c.draw_arc(p, 11.0, 0, TAU, 24, Color(1.0, 0.82, 0.30), 1.8)

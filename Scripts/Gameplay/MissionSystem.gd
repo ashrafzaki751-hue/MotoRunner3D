@@ -23,6 +23,7 @@ extends Node3D
 
 const MapSystemScript := preload("res://Scripts/Gameplay/MapSystem.gd")
 const StorySystemScript := preload("res://Scripts/Gameplay/StorySystem.gd") # Program 6 Phase 9
+const IntroGuideScript := preload("res://Scripts/Gameplay/IntroGuide.gd") # P10-WS3 opening guidance
 const SAVE_PATH := "user://motorunner_progress.json"
 
 # Chain order = array order: each mission unlocks the next.
@@ -216,6 +217,7 @@ func _mfield(m: Dictionary, key: String) -> String:
 
 var map_system: Node3D = null
 var story: Node3D = null # Program 6 Phase 9 campaign layer
+var intro_guide: Node3D = null # P10-WS3: intro chain + gun-shop guidance
 
 func setup(director: Node3D) -> void:
 	_d = director
@@ -234,6 +236,12 @@ func setup(director: Node3D) -> void:
 	story.name = "StorySystem"
 	add_child(story)
 	story.call("setup", _d, self)
+	# P10-WS3: one-line opening guidance (move -> first job -> earn ->
+	# gun shop -> gang/police) + permanent gun-shop beam/signpost.
+	intro_guide = IntroGuideScript.new()
+	intro_guide.name = "IntroGuide"
+	add_child(intro_guide)
+	intro_guide.call("setup", _d, self)
 	_d.call("_log", "missions ready: %d givers, chain unlocked=%d" % [
 		MISSIONS.size(), _unlocked_count()])
 
@@ -418,8 +426,8 @@ func _build_start_marker(m: Dictionary) -> void:
 	label.text = "★ %s" % _mfield(m, "giver")
 	# WS2 declutter: giver name/distance only within 25 m, small.
 	label.position = Vector3(0, 3.2, 0)
-	label.font_size = 56
-	label.pixel_size = 0.0042
+	label.font_size = 52
+	label.pixel_size = 0.0032
 	label.modulate = color
 	label.outline_size = 10
 	label.outline_modulate = Color(0, 0, 0, 0.9)
@@ -460,7 +468,7 @@ func _build_briefing_panel() -> void:
 	add_child(layer)
 	_brief_panel = PanelContainer.new()
 	_brief_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_brief_panel.position = Vector2(-270, -460)
+	_brief_panel.position = Vector2(-270, -545)
 	_brief_panel.custom_minimum_size = Vector2(540, 0)
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.04, 0.07, 0.12, 0.94)
@@ -471,16 +479,48 @@ func _build_briefing_panel() -> void:
 	_brief_panel.add_theme_stylebox_override("panel", sb)
 	_brief_panel.visible = false
 	layer.add_child(_brief_panel)
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	_brief_panel.add_child(vbox)
 	_brief_lbl = Label.new()
 	_brief_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_brief_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_brief_lbl.add_theme_font_size_override("font_size", 16)
 	_brief_lbl.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0))
-	_brief_panel.add_child(_brief_lbl)
+	vbox.add_child(_brief_lbl)
+	# P10-WS3: touch-first briefing - big START / NOT NOW buttons
+	# (keyboard [G]/[B] still work).
+	var btn_row := HBoxContainer.new()
+	btn_row.add_theme_constant_override("separation", 12)
+	vbox.add_child(btn_row)
+	var start_btn := _brief_button("START JOB", Color(0.85, 0.62, 0.10))
+	start_btn.pressed.connect(func() -> void: try_interact())
+	btn_row.add_child(start_btn)
+	var later_btn := _brief_button("NOT NOW", Color(0.22, 0.26, 0.32))
+	later_btn.pressed.connect(func() -> void: _hide_briefing())
+	btn_row.add_child(later_btn)
+
+func _brief_button(text: String, bg: Color) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(252, 54)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.add_theme_font_size_override("font_size", 19)
+	b.add_theme_color_override("font_color", Color.WHITE)
+	b.add_theme_color_override("font_hover_color", Color.WHITE)
+	b.add_theme_color_override("font_pressed_color", Color.WHITE)
+	for state_name in ["normal", "hover", "pressed"]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = bg if state_name == "normal" else bg.lightened(0.18)
+		sb.set_corner_radius_all(10)
+		b.add_theme_stylebox_override(state_name, sb)
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	b.focus_mode = Control.FOCUS_NONE
+	return b
 
 func _show_briefing(m: Dictionary) -> void:
 	_briefing_id = str(m["id"])
-	_brief_lbl.text = _t("%s — %s\n%s\n\nOBJECTIVE: %s\n%s\nREWARD: %d CR + performance bonus up to %d CR   •   %s\n\n[G] Start job        [B] Not now",
+	_brief_lbl.text = _t("%s — %s\n%s\n\nOBJECTIVE: %s\n%s\nREWARD: %d CR + performance bonus up to %d CR   •   %s\n\nTap START JOB below to begin",
 		"%s — %s\n%s : %s\n%s\n: %d CR + %d CR • : %s [G] [B]") % [
 		_mfield(m, "name"), _mfield(m, "giver"), _mfield(m, "brief"),
 		_mfield(m, "objective"), _mfield(m, "fail"), int(m["reward"]),
@@ -785,12 +825,12 @@ func prompt_text() -> String:
 			"🔒 %s — «%s»") % [
 			_mfield(m, "giver"), _mfield(MISSIONS[idx - 1], "name")]
 	if str(m["id"]) == _last_failed_id:
-		return _t("[G] Retry: %s — %s", "[G] : %s — %s") % [
+		return _t("INTERACT - Retry: %s — %s", "[G] : %s — %s") % [
 			_mfield(m, "name"), _mfield(m, "giver")]
 	if _completed_ids.has(str(m["id"])):
-		return _t("[G] Talk to %s — \"%s\" (replay)", "[G] %s — «%s» ()") % [
+		return _t("INTERACT - Talk to %s — \"%s\" (replay)", "[G] %s — «%s» ()") % [
 			_mfield(m, "giver"), _mfield(m, "name")]
-	return _t("[G] Talk to %s — %s (%s)", "[G] %s — %s (%s)") % [
+	return _t("INTERACT - Talk to %s — %s (%s)", "[G] %s — %s (%s)") % [
 		_mfield(m, "giver"), _mfield(m, "name"), _mfield(m, "difficulty")]
 
 func try_interact() -> bool:

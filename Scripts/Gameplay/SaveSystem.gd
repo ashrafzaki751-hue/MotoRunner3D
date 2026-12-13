@@ -82,6 +82,7 @@ func collect_state() -> Dictionary:
 	var pickups := _group("pickups")
 	var settings := _group("settings")
 	var story := _group("story_system") # Phase 9 campaign state
+	var economy := _group("economy") # P10-2B jobs/levels/property
 	return {
 		"version": 2,
 		"saved_at_unix": int(Time.get_unix_time_from_system()),
@@ -112,6 +113,8 @@ func collect_state() -> Dictionary:
 		# --- Phase 9 story campaign + interior secrets ---
 		"story": story.call("collect_save") if story else {},
 		"secrets_found": InteriorMgrScript.secrets_found_ids(),
+		# --- P10-2B economy (v2-compatible extra field) ---
+		"economy": economy.call("collect_save") if economy else {},
 	}
 
 func save_game(quiet: bool = false) -> bool:
@@ -173,6 +176,11 @@ func load_game() -> bool:
 		story.call("apply_save", data["story"])
 	elif data.has("secrets_found"):
 		InteriorMgrScript.set_secrets_found(data.get("secrets_found", []))
+	# P10-2B: restore XP/property/outfits/jobs.
+	var economy := _group("economy")
+	if economy and typeof(data.get("economy")) == TYPE_DICTIONARY \
+			and not (data.get("economy") as Dictionary).is_empty():
+		economy.call("apply_save", data["economy"])
 	# Progress back to Phase D's file (applies to map/chain next boot;
 	# if this load happens before MissionSystem setup it applies now).
 	if data.has("collectibles_found") or data.has("missions_completed"):

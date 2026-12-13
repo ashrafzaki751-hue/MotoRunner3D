@@ -57,19 +57,19 @@ const STRIKES := [
 	{ # jab — fast lead hand, sets the combo up
 		"name": "jab", "wind": 0.07, "strike": 0.09, "hold": 0.03,
 		"recover": 0.17, "dmg": 13.0, "kb": 1.7, "reach": 2.45,
-		"heavy": false, "stop_ms": 38, "shake": 0.010},
+		"heavy": false, "stop_ms": 38, "shake": 0.016},
 	{ # cross — rear hand, hips drive it, real weight
 		"name": "cross", "wind": 0.11, "strike": 0.10, "hold": 0.04,
 		"recover": 0.23, "dmg": 18.0, "kb": 2.6, "reach": 2.55,
-		"heavy": false, "stop_ms": 52, "shake": 0.016},
+		"heavy": false, "stop_ms": 52, "shake": 0.024},
 	{ # hook — wide arc, big wind-up, finisher
 		"name": "hook", "wind": 0.17, "strike": 0.11, "hold": 0.06,
 		"recover": 0.36, "dmg": 26.0, "kb": 3.8, "reach": 2.45,
-		"heavy": true, "stop_ms": 72, "shake": 0.024},
+		"heavy": true, "stop_ms": 72, "shake": 0.034},
 	{ # bat — two-hand overhead diagonal, slowest, heaviest
 		"name": "bat", "wind": 0.21, "strike": 0.12, "hold": 0.05,
 		"recover": 0.40, "dmg": 34.0, "kb": 4.6, "reach": 2.90,
-		"heavy": true, "stop_ms": 85, "shake": 0.030},
+		"heavy": true, "stop_ms": 85, "shake": 0.042},
 ]
 
 const COMBO_WINDOW := 1.15 # s after a swing to keep the chain alive
@@ -120,6 +120,9 @@ var _bounce_t: float = 0.0
 var _stop_until_msec: int = 0
 var _stop_active: bool = false
 var _shake: float = 0.0
+var _shake_dir: float = 1.0 # P10-2A directional kick sign per strike
+var _impact_fx: CPUParticles3D = null # pooled contact burst (one system)
+var impact_fx_count: int = 0
 var _rng := RandomNumberGenerator.new()
 
 # Enemy overlay state: instance id -> Dictionary.
@@ -280,6 +283,14 @@ func _resolve_contact() -> void:
 		_dir.call("snd_punch_at", _dir.call("player_pos"), bool(s["heavy"]))
 		_hit_stop(int(s["stop_ms"]))
 		_shake = maxf(_shake, float(s["shake"]))
+		# P10-2A: kick direction follows the blow (jab/hook push right,
+		# cross left, bat drops) + a pooled impact puff at the contact
+		# point so the hit reads even with sound off / on a phone.
+		_shake_dir = [1.0, -1.0, 1.0, 0.3][_swing_kind]
+		var cp: Vector3 = _dir.call("player_pos") \
+			+ (_dir.call("hero_forward") as Vector3) * float(s["reach"]) * 0.82
+		cp.y += 1.35
+		_spawn_impact_fx(cp, bool(s["heavy"]))
 	else:
 		whiffs += 1
 		# No contact sound on a whiff. (Whoosh requested from audio item.)
@@ -657,17 +668,55 @@ func _apply_pose(_delta: float) -> void:
 		_skel.set_bone_pose_rotation(idx,
 			_skel.get_bone_pose_rotation(idx) * offset_q)
 
+## P10-2A pooled impact burst: ONE CPUParticles3D reused for every
+## contact (restart at the hit point), untextured soft quads, no
+## shadow, ~14 particles -- phone-cheap, zero residency.
+func _spawn_impact_fx(pos: Vector3, heavy: bool) -> void:
+	if _impact_fx == null or not is_instance_valid(_impact_fx):
+		_impact_fx = CPUParticles3D.new()
+		_impact_fx.name = "MeleeImpactFX"
+		_impact_fx.amount = 16
+		_impact_fx.lifetime = 0.38
+		_impact_fx.one_shot = true
+		_impact_fx.explosiveness = 0.92
+		_impact_fx.direction = Vector3(0, 0.35, 0)
+		_impact_fx.spread = 62.0
+		_impact_fx.initial_velocity_min = 1.1
+		_impact_fx.initial_velocity_max = 2.6
+		_impact_fx.gravity = Vector3(0, -3.2, 0)
+		_impact_fx.scale_amount_min = 0.5
+		_impact_fx.scale_amount_max = 1.15
+		_impact_fx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var quad := QuadMesh.new()
+		quad.size = Vector2(0.16, 0.16)
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(0.98, 0.90, 0.74, 0.55)
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		quad.material = m
+		_impact_fx.mesh = quad
+		add_child(_impact_fx)
+	_impact_fx.global_position = pos
+	_impact_fx.amount = 22 if heavy else 13
+	_impact_fx.restart()
+	impact_fx_count += 1
+
 func _apply_shake(delta: float) -> void:
 	var cam = _hero.get("camera")
 	if cam == null or not is_instance_valid(cam):
 		return
 	if _shake > 0.0005:
-		_shake = maxf(0.0, _shake - delta * 0.09)
+		_shake = maxf(0.0, _shake - delta * 0.065)
 		# Program 7: shake via frustum offsets ONLY. Writing
 		# cam.position here zeroed the SpringArm child camera into
 		# the hero's chest every frame (invisible-player bug).
-		(cam as Camera3D).h_offset = _rng.randf_range(-_shake, _shake)
-		(cam as Camera3D).v_offset = _rng.randf_range(-_shake, _shake) * 0.7
+		# P10-2A: directional kick + small jitter (was pure random
+		# noise, which read as vibration, not weight).
+		(cam as Camera3D).h_offset = _shake_dir * _shake * 0.85 \
+			+ _rng.randf_range(-_shake, _shake) * 0.35
+		(cam as Camera3D).v_offset = -_shake * 0.45 \
+			+ _rng.randf_range(-_shake, _shake) * 0.30
 	elif (cam as Camera3D).h_offset != 0.0 or (cam as Camera3D).v_offset != 0.0:
 		(cam as Camera3D).h_offset = 0.0
 		(cam as Camera3D).v_offset = 0.0

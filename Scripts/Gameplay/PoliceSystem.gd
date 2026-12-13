@@ -10,13 +10,16 @@ extends Node3D
 ##   FLANK   — runs alongside, then PIT/ram attempts into the player.
 ##   BLOCKER — races ahead of the player's line and parks across it.
 ## At 3★+ roadblocks (2 angled cars + cones + spike strip + officers)
-## are set on the road ahead; at 5★ a helicopter joins with a visual
+## are set on the road ahead; at 4★+ a helicopter joins with a visual
+## (P10-2B tune: was 5★, which play rarely reached; roadblock also
+## triggers at lower speed so bike riders actually meet one).
 ## searchlight. Officers deploy from stopped cars and chase on foot.
 ## Bust/escape fairness from Program 3 is unchanged: bust only when
 ## caught AND slow; escape by breaking line-of-sight, stars decay.
 ## Siren follows the lead car through the GameAudio API.
 
 const FactoryScript := preload("res://Scripts/Gameplay/PoliceUnitFactory.gd")
+const CrashSystemScript := preload("res://Scripts/Gameplay/CrashSystem.gd")
 const MAX_CARS := 5
 const MAX_OFFICERS := 6
 const ROLE_LEAD := 0
@@ -25,6 +28,7 @@ const ROLE_BLOCKER := 2
 const ROLE_PATTERN := [ROLE_LEAD, ROLE_FLANK, ROLE_BLOCKER, ROLE_FLANK, ROLE_LEAD]
 
 var escaping: bool = false
+var crash_system: Node3D = null # P10 WS2: explosion/fire/truck/unstuck
 var bust_progress: float = 0.0
 var cars_spawned: int = 0
 var escapes: int = 0
@@ -42,7 +46,7 @@ var _blockers: Array = [] # roadblock dicts {units, centre, dir, life, strip...}
 var _officers: Array = []
 var _heli: Dictionary = {}
 var _spawn_cd: float = 0.0
-var _roadblock_cd: float = 6.0
+var _roadblock_cd: float = 3.0
 var _escape_t: float = 0.0
 var _siren_on: bool = false
 var _siren_retry_t: float = 0.0
@@ -74,6 +78,12 @@ func setup(director: Node3D) -> void:
 	_factory = FactoryScript.new()
 	_rng.seed = 424242
 	_d.call("_log", "police system ready (phase C professional)")
+	# P10 WS2: crash/fire/fire-truck + unstuck safeguard ride along
+	# with the police response (wanted/chase/bust stay here).
+	crash_system = CrashSystemScript.new()
+	crash_system.name = "CrashSystem"
+	add_child(crash_system)
+	crash_system.setup(director)
 
 func active_cars() -> Array:
 	var out: Array = []
@@ -289,7 +299,7 @@ func _apply_spike_slow() -> void:
 
 # ---------------------------------------------------------------- helicopter
 func _update_heli(delta: float, stars: int, player_pos: Vector3) -> void:
-	if stars >= 5 and _heli.is_empty():
+	if stars >= 4 and _heli.is_empty():
 		_heli = _factory.build_helicopter()
 		add_child(_heli["node"])
 		add_child(_heli["cone"])
@@ -299,7 +309,7 @@ func _update_heli(delta: float, stars: int, player_pos: Vector3) -> void:
 		heli_active = true
 		_d.call("feedback", _t("Police helicopter overhead!", ""))
 		_d.call("_log", "police helicopter deployed")
-	elif stars < 5 and not _heli.is_empty():
+	elif stars < 4 and not _heli.is_empty():
 		_free_heli()
 	if _heli.is_empty():
 		return
@@ -442,7 +452,7 @@ func _process(delta: float) -> void:
 	_roadblock_cd -= delta
 	if stars >= 3 and _roadblock_cd <= 0.0 and _unseen_t < 1.0 \
 			and bool(_d.call("in_vehicle")) \
-			and float(_d.call("player_speed")) > 7.0:
+			and float(_d.call("player_speed")) > 5.0:
 		force_roadblock()
 	_update_cars(delta, stars, player_pos)
 	_update_roadblocks(delta, player_pos)

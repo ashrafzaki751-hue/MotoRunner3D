@@ -79,6 +79,8 @@ const COURIER_JOBS := [
 var _photo_nodes: Array = []
 var _secret_nodes: Array = []
 var _courier_state := "" # "", carrying
+var _courier_done: int = 0 # P10-2B counters (XP polling)
+var _race_wins: int = 0
 var _courier_idx := 0
 var _courier_t := 0.0
 var _courier_marker: Node3D = null
@@ -342,6 +344,8 @@ func _start_race() -> void:
 func _end_race(finished: bool) -> void:
 	var total := _route_length()
 	var player_won := finished and _rival_dist < total
+	if player_won:
+		_race_wins += 1 # P10-2B
 	if finished:
 		var best := float(_cfg.get_value("pro", "race_best", 0.0))
 		var is_best := best <= 0.0 or _race_t < best
@@ -440,6 +444,50 @@ func _race_tick(delta: float) -> void:
 		pass
 
 # ============================================================ input
+# ------------------------------------------------ P10-2B public job API
+## Touch entry points for EconomySystem's JOBS panel (the keyboard
+## [E]/[R] paths below keep working unchanged).
+func courier_state() -> String:
+	return _courier_state
+
+func race_state() -> String:
+	return _race_state
+
+func courier_done_count() -> int:
+	return _courier_done
+
+func race_wins() -> int:
+	return _race_wins
+
+func courier_info() -> Dictionary:
+	var job: Array = COURIER_JOBS[_courier_idx]
+	return {"from": str(job[0]), "to": str(job[3]),
+		"pickup_pos": job[2], "drop_pos": job[5], "pay": int(job[6]),
+		"detail": ("deliver to %s" % str(job[3]))
+			if _courier_state == "carrying"
+			else "pick up: %s (%d CR)" % [str(job[0]), int(job[6])]}
+
+func try_start_courier() -> bool:
+	if _courier_state != "" or _hero == null:
+		return false
+	var job: Array = COURIER_JOBS[_courier_idx]
+	if _hero.global_position.distance_to(job[2]) >= 8.0:
+		return false
+	_courier_state = "carrying"
+	_courier_t = 330.0
+	_update_courier_marker()
+	_feedback(_t("📦 Courier: deliver to %s — any vehicle, boat included!",
+		"") % str(job[3]))
+	return true
+
+func try_start_race() -> bool:
+	if _race_state != "" or not _in_vehicle():
+		return false
+	if _focus_pos().distance_to(RACE_START) >= 42.0:
+		return false
+	_start_race()
+	return true
+
 func _unhandled_input(event: InputEvent) -> void:
 	if _hero == null or not (event is InputEventKey):
 		return
@@ -558,6 +606,7 @@ func _process(delta: float) -> void:
 			_feedback(_t("📦 Delivered! +%d CR", "📦 ! +%d CR")
 				% reward)
 			_courier_state = ""
+			_courier_done += 1
 			_courier_idx = (_courier_idx + 1) % COURIER_JOBS.size()
 			_cfg.set_value("pro", "courier_idx", _courier_idx)
 			_save()
@@ -575,7 +624,7 @@ func _process(delta: float) -> void:
 		# Context prompt near race start.
 		if _in_vehicle() and focus.distance_to(RACE_START) < 42.0:
 			var best := float(_cfg.get_value("pro", "race_best", 0.0))
-			_label.text = _t("🏁 Harbor Sprint vs Rival — press [R] to race%s",
+			_label.text = _t("🏁 Harbor Sprint vs Rival — tap JOBS > START to race%s",
 				"🏁 — [R]%s") % (
 				_t("  (best %.1fs)", "( %.1f )") % best
 				if best > 0.0 else "")

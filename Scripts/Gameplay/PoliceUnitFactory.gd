@@ -493,3 +493,114 @@ func build_helicopter() -> Dictionary:
 	pool.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return {"node": node, "rotor": rotor, "tail_rotor": tail_rotor,
 		"cone": cone, "pool": pool}
+
+## Program 10 WS2 — fire truck. Model: Kenney Car Kit "firetruck"
+## (CC0 1.0, https://kenney.nl/assets/car-kit), already in the
+## project at Assets/Cars/firetruck.glb (unused by the main scene
+## until now; see CREDITS.md). Model front is +Z (grill/wheel-front
+## at +Z), body 1.5w x 1.7h x 3.25l m, so the holder flips it to
+## game forward -Z and stretches to ~2.3w x 2.9h x 6.3l m. Wheels
+## are separate named meshes, re-pivoted onto their axles for spin.
+## Dressed with red/amber strobes, ground-glow pools, FIRE labels
+## and a roof water cannon (CrashSystem aims the spray from it).
+const FIRE_TRUCK_PATH := "res://Assets/Cars/firetruck.glb"
+var _fire_truck_scene: PackedScene = null
+
+func build_fire_truck() -> Dictionary:
+	var node := Node3D.new()
+	node.name = "FireTruck"
+	var spins: Array = []
+	if _fire_truck_scene == null and ResourceLoader.exists(FIRE_TRUCK_PATH):
+		_fire_truck_scene = load(FIRE_TRUCK_PATH)
+	if _fire_truck_scene != null:
+		var holder := Node3D.new()
+		holder.name = "KenneyFireTruck"
+		holder.rotation.y = PI
+		holder.scale = Vector3(1.55, 1.70, 1.95)
+		node.add_child(holder)
+		var model := _fire_truck_scene.instantiate() as Node3D
+		holder.add_child(model)
+		# Axle centres from the GLB node translations (model space).
+		var wheel_specs := [
+			["wheel-front-left", Vector3(0.4, 0.3, 0.96)],
+			["wheel-front-right", Vector3(-0.4, 0.3, 0.96)],
+			["wheel-back-left", Vector3(0.4, 0.3, -0.66)],
+			["wheel-back-right", Vector3(-0.4, 0.3, -0.66)],
+		]
+		for spec in wheel_specs:
+			var wheel := _find_mesh(model, str(spec[0]))
+			if wheel == null:
+				continue
+			var axle: Vector3 = spec[1]
+			var spin := Node3D.new()
+			spin.position = axle
+			holder.add_child(spin)
+			wheel.get_parent().remove_child(wheel)
+			wheel.position = Vector3.ZERO
+			spin.add_child(wheel)
+			spins.append(spin)
+		for mi in _all_meshes(model):
+			(mi as MeshInstance3D).cast_shadow = \
+				GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			# Deepen the pale-orange Kenney livery toward fire-engine
+			# red (albedo multiply keeps the colormap detail).
+			var mesh := (mi as MeshInstance3D).mesh
+			if mesh != null:
+				for si in mesh.get_surface_count():
+					var m := mesh.surface_get_material(si)
+					if m is StandardMaterial3D:
+						var dup := (m as StandardMaterial3D).duplicate() \
+							as StandardMaterial3D
+						dup.albedo_color = Color(1.0, 0.52, 0.42)
+						(mi as MeshInstance3D).set_surface_override_material(si, dup)
+	else:
+		# Procedural fallback: red box truck with ladder + cannon.
+		if not _mats.has("fire_red"):
+			_mats["fire_red"] = _mat(Color(0.78, 0.10, 0.08), 0.4)
+		_box(node, Vector3(2.3, 1.5, 6.3), Vector3(0, 1.25, 0), "fire_red")
+		_box(node, Vector3(2.1, 1.0, 1.5), Vector3(0, 2.35, -2.1), "glass")
+		_box(node, Vector3(0.7, 0.22, 4.6), Vector3(0, 2.85, 0.5), "chrome")
+		for sx in [-1.0, 1.0]:
+			for wz in [-2.0, 1.7]:
+				var spin := Node3D.new()
+				spin.position = Vector3(sx * 1.05, 0.52, wz)
+				node.add_child(spin)
+				_cyl(spin, 0.52, 0.34, Vector3.ZERO, "tyre",
+					Vector3(0, 0, PI * 0.5))
+				spins.append(spin)
+	# Livery + strobes over either body.
+	for sx in [-1.0, 1.0]:
+		_label(node, "FIRE", Vector3(sx * 1.20, 1.55, 0.35),
+			sx * PI * 0.5, Color(0.96, 0.97, 1.0), 0.0075)
+	_label(node, "FIRE", Vector3(0, 1.45, 3.22), 0.0,
+		Color(0.96, 0.97, 1.0), 0.006)
+	_box(node, Vector3(1.5, 0.09, 0.42), Vector3(0, 2.98, -1.85), "black")
+	var red_mat := _mat(Color(1.0, 0.10, 0.10), 0.25, 3.6)
+	var amber_mat := _mat(Color(1.0, 0.62, 0.10), 0.25, 3.2)
+	for i in range(2):
+		for spec2 in [[red_mat, -0.52 + 0.30 * float(i)],
+				[amber_mat, 0.22 + 0.30 * float(i)]]:
+			var seg := MeshInstance3D.new()
+			seg.mesh = _box_mesh
+			seg.material_override = spec2[0]
+			seg.scale = Vector3(0.27, 0.20, 0.38)
+			seg.position = Vector3(float(spec2[1]), 3.12, -1.85)
+			seg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			node.add_child(seg)
+	# Roof water cannon (spray origin used by CrashSystem).
+	_cyl(node, 0.16, 0.35, Vector3(0, 2.78, -1.4), "black")
+	_cyl(node, 0.07, 0.85, Vector3(0, 3.02, -1.62), "chrome",
+		Vector3(deg_to_rad(58.0), 0, 0))
+	var red_glow := _glow_mat(Color(1.0, 0.12, 0.12), 0.30)
+	var amber_glow := _glow_mat(Color(1.0, 0.62, 0.10), 0.22)
+	for spec3 in [[-1.7, red_glow], [1.7, amber_glow]]:
+		var q := MeshInstance3D.new()
+		q.mesh = _quad_mesh
+		q.material_override = spec3[1]
+		q.scale = Vector3(3.8, 1.0, 7.2)
+		q.position = Vector3(float(spec3[0]), 0.06, 0)
+		q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.add_child(q)
+	return {"node": node, "red": red_mat, "amber": amber_mat,
+		"red_glow": red_glow, "amber_glow": amber_glow,
+		"spins": spins, "downloaded": _fire_truck_scene != null}

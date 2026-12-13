@@ -473,6 +473,31 @@ func _build_silhouette(kind: String, wid: int, color: Color) -> Node3D:
 		root.scale = Vector3.ONE * 0.8
 	return root
 
+## P10-WS3: short magenta beam over weapon pickups so a gun on the
+## ground reads as a gun from down the street (label alone was 25 m).
+func _add_weapon_beam(parent: Node3D, color: Color) -> void:
+	var beam := MeshInstance3D.new()
+	beam.name = "WeaponBeam"
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.30
+	cyl.bottom_radius = 0.55
+	cyl.height = 7.0
+	cyl.radial_segments = 10
+	beam.mesh = cyl
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(color.r, color.g, color.b, 0.20)
+	m.emission_enabled = true
+	m.emission = color
+	m.emission_energy_multiplier = 1.6
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	beam.material_override = m
+	beam.position.y = 3.5
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	beam.visibility_range_end = 130.0
+	parent.add_child(beam)
+
 func _add_item(kind: String, pos: Vector3, respawn_s: float, wid: int) -> void:
 	var color := _item_color(kind, wid)
 	var node := Node3D.new()
@@ -481,21 +506,23 @@ func _add_item(kind: String, pos: Vector3, respawn_s: float, wid: int) -> void:
 	node.visible = false
 	add_child(node)
 	var ring := _add_ring_glow(node, color)
+	if kind == "weapon":
+		_add_weapon_beam(node, color)
 	var spinner := _build_silhouette(kind, wid, color)
 	spinner.position.y = 0.95
 	spinner.rotation.x = -0.10
 	node.add_child(spinner)
-	var label_text: String = weapon_name(wid) if kind == "weapon" else _t({"health": "Health +", "armor": "Armor", "bribe": "Bribe ★", "ammo": "Ammo", "cash": "Cash"}.get(kind, kind), str(LABELS.get(kind, kind)))
+	var label_text: String = ("WEAPON: " + weapon_name(wid)) if kind == "weapon" else _t({"health": "Health +", "armor": "Armor", "bribe": "Bribe ★", "ammo": "Ammo", "cash": "Cash"}.get(kind, kind), str(LABELS.get(kind, kind)))
 	var lbl := Label3D.new()
 	lbl.text = label_text
 	lbl.position = Vector3(0, 1.72, 0)
-	lbl.font_size = 48
-	lbl.pixel_size = 0.0030 # WS2: small, short-range only
+	lbl.font_size = 56 if kind == "weapon" else 48
+	lbl.pixel_size = 0.0035 if kind == "weapon" else 0.0030
 	lbl.modulate = color
 	lbl.outline_size = 12
 	lbl.outline_modulate = Color(0, 0, 0, 0.85)
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	lbl.visibility_range_end = 25.0
+	lbl.visibility_range_end = 45.0 if kind == "weapon" else 25.0
 	node.add_child(lbl)
 	_items.append({"kind": kind, "wid": wid, "pos": pos, "node": node,
 		"spinner": spinner, "ring": ring, "active": true, "respawn": 0.0,
@@ -533,6 +560,8 @@ func _decorate_director_pickups() -> void:
 		holder.name = "Item8Ring"
 		(node as Node3D).add_child(holder)
 		var ring := _add_ring_glow(holder, color)
+		if kind == "weapon":
+			_add_weapon_beam(holder, color)
 		var spinner := _build_silhouette(kind, wid, color)
 		spinner.position.y = 0.95
 		spinner.rotation.x = -0.10

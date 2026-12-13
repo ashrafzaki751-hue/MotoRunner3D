@@ -34,6 +34,23 @@ const LEVELS := [
 const SAVE_PATH := "user://motorunner_quality.cfg"
 
 var current_level: int = 1
+# P10-2C auto quality: FPS-driven tier switch with hysteresis.
+# Default ON only on Android/iOS (unknown phone GPUs); desktop keeps
+# the player's chosen tier so Ashraf's HD 620 baseline never shifts
+# under him. Manual apply_quality() turns auto OFF (player wins).
+var auto_enabled: bool = false
+var _auto_grace_t: float = 6.0   # ignore boot/streaming hitches
+var _auto_eval_t: float = 0.0
+var _auto_frame_ms_ema: float = 16.7
+var _auto_low_evals: int = 0
+var _auto_high_evals: int = 0
+var _auto_cooldown_t: float = 0.0
+const AUTO_DOWN_FPS := 20.0  # sustained below -> step down
+const AUTO_UP_FPS := 50.0    # sustained above -> step up (hysteresis gap)
+const AUTO_EVAL_S := 2.0
+const AUTO_DOWN_EVALS := 3   # 6 s of low FPS before dropping
+const AUTO_UP_EVALS := 6     # 12 s of headroom before raising
+const AUTO_COOLDOWN_S := 25.0
 var _sun: DirectionalLight3D = null
 var _hero: Node3D = null
 var _traffic: Node = null
@@ -48,10 +65,12 @@ func setup(sun: DirectionalLight3D, hero: Node3D, traffic: Node, peds: Node) -> 
 	add_to_group("settings")
 	Localization.ensure_loaded() # Program 7: EN default / saved choice
 	current_level = _load_or_detect()
+	auto_enabled = _load_auto()
 	_ready_done = true
 	apply_quality(current_level, false)
 	print("[Settings] quality=", current_level, " (", quality_name_en(),
-		") os=", OS.get_name(), " renderer=", RenderingServer.get_current_rendering_method())
+		") auto=", auto_enabled, " os=", OS.get_name(),
+		" renderer=", RenderingServer.get_current_rendering_method())
 
 ## Quality name in the active language (EN primary, Program 7).
 func quality_name() -> String:
@@ -77,6 +96,9 @@ func cycle_quality() -> int:
 
 ## Public API for pause menu / touch button / F9.
 func apply_quality(level: int, persist: bool = true) -> void:
+	if persist and auto_enabled:
+		auto_enabled = false # explicit player choice wins over auto
+		print("[Settings] auto quality OFF (manual choice)")
 	current_level = clampi(level, 0, LEVELS.size() - 1)
 	var q: Dictionary = LEVELS[current_level]
 	var vp := get_viewport()
@@ -138,13 +160,82 @@ func _load_or_detect() -> int:
 func _save() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("quality", "level", current_level)
+	cfg.set_value("quality", "auto", auto_enabled)
 	cfg.save(SAVE_PATH)
 
-func _process(_delta: float) -> void:
+func _load_auto() -> bool:
+	var cfg := ConfigFile.new()
+	if cfg.load(SAVE_PATH) == OK and cfg.has_section_key("quality", "auto"):
+		return bool(cfg.get_value("quality", "auto", false))
+	return OS.has_feature("android") or OS.has_feature("ios")
+
+## Public API for the settings menu.
+func set_auto_quality(on: bool) -> void:
+	auto_enabled = on
+	_auto_grace_t = 3.0
+	_auto_low_evals = 0
+	_auto_high_evals = 0
+	_auto_cooldown_t = 0.0
+	_save()
+	print("[Settings] auto quality ", "ON" if on else "OFF",
+		" (tier ", quality_name_en(), ")")
+
+## One auto-quality evaluation at a measured FPS. Split out of
+## _process so harnesses can feed synthetic FPS deterministically.
+## Returns the new level if it switched, else -1.
+func auto_evaluate(fps: float) -> int:
+	if not auto_enabled or _auto_cooldown_t > 0.0:
+		return -1
+	if fps < AUTO_DOWN_FPS and current_level > 0:
+		_auto_low_evals += 1
+		_auto_high_evals = 0
+		if _auto_low_evals >= AUTO_DOWN_EVALS:
+			_auto_low_evals = 0
+			_auto_cooldown_t = AUTO_COOLDOWN_S
+			var lvl := current_level - 1
+			_apply_auto(lvl, fps)
+			return lvl
+	elif fps > AUTO_UP_FPS and current_level < LEVELS.size() - 1:
+		_auto_high_evals += 1
+		_auto_low_evals = 0
+		if _auto_high_evals >= AUTO_UP_EVALS:
+			_auto_high_evals = 0
+			_auto_cooldown_t = AUTO_COOLDOWN_S
+			var lvl2 := current_level + 1
+			_apply_auto(lvl2, fps)
+			return lvl2
+	else:
+		_auto_low_evals = 0
+		_auto_high_evals = 0
+	return -1
+
+func _apply_auto(level: int, fps: float) -> void:
+	# Bypass the manual-choice auto-off in apply_quality.
+	var was := auto_enabled
+	apply_quality(level, false)
+	auto_enabled = was
+	_save()
+	print("[Settings] AUTO quality -> ", quality_name_en(),
+		" at ", snappedf(fps, 0.1), " fps")
+
+func _process(delta: float) -> void:
 	# CityWorldAtmosphereSystem rewrites sun.shadow_enabled every
 	# frame (day/night arc); Low must win over it.
 	if _sun and not bool(LEVELS[current_level]["shadows"]) and _sun.shadow_enabled:
 		_sun.shadow_enabled = false
+	if not auto_enabled or delta <= 0.0:
+		return
+	# Real frame time (not physics delta): EMA over rendered frames.
+	var frame_ms := delta * 1000.0
+	_auto_frame_ms_ema = lerpf(_auto_frame_ms_ema, frame_ms, 0.05)
+	if _auto_grace_t > 0.0:
+		_auto_grace_t -= delta
+		return
+	_auto_cooldown_t = maxf(_auto_cooldown_t - delta, 0.0)
+	_auto_eval_t -= delta
+	if _auto_eval_t <= 0.0:
+		_auto_eval_t = AUTO_EVAL_S
+		auto_evaluate(1000.0 / maxf(_auto_frame_ms_ema, 0.1))
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo \

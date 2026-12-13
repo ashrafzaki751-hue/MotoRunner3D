@@ -448,7 +448,7 @@ func objective_text() -> String:
 		"ch2_talk":
 			txt = ("Go to Haj Mahmoud — he needs to talk to you about something important (%d m)" % dist) if en else ("(%d)" % dist)
 		"ch2_gunshop":
-			txt = (("Enter the gun shop and talk to Abu Fadi at the counter [E] (%d m)" % dist) if inside != "gunshop" else "Talk to Abu Fadi at the counter [E]") if en else (("[E] (%d)" % dist) if inside != "gunshop" else "[E]")
+			txt = (("Enter the gun shop and talk to Abu Fadi at the counter - tap ENTER (%d m)" % dist) if inside != "gunshop" else "Talk to Abu Fadi at the counter - tap ENTER") if en else (("[E] (%d)" % dist) if inside != "gunshop" else "[E]")
 		"ch2_garage":
 			txt = (("Drive to Karim's downtown workshop and talk to Master Hassan (%d m)" % dist) if inside != "garage" else "Talk to Master Hassan at the counter [E]") if en else (("(%d)" % dist) if inside != "garage" else "[E]")
 		"ch2_ambush":

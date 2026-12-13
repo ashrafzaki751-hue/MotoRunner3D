@@ -20,6 +20,13 @@ const TERRITORIES := [
 ]
 const LINGER_SECONDS := 3.5
 const MAX_SHOOTERS := 2
+# P10-2B: turf takeover. Clear every living member while inside the
+# turf (it must have turned hostile / been seen defended first) and
+# the turf becomes the player's: green/gold marker, no hostility,
+# passive income + respect via EconomySystem, persisted in cfg.
+const EconomyScript := preload("res://Scripts/Gameplay/EconomySystem.gd")
+const GANG_CFG := "user://motorunner_gangs.cfg"
+signal turf_captured(faction: int, turf_name: String)
 
 var _d: Node3D = null # director
 var _rng := RandomNumberGenerator.new()
@@ -31,6 +38,13 @@ var _shoot_cd: Dictionary = {} # npc instance id -> seconds
 var _gun_props: Dictionary = {} # npc instance id -> MeshInstance3D
 var _tick: float = 0.0
 var _markers: Dictionary = {}
+var economy: Node3D = null # P10-2B jobs/levels/property (child, like CrashSystem)
+var _owned: Dictionary = {} # faction -> true (captured turf)
+var _seen_defended: Dictionary = {} # faction -> true (members seen alive+hostile)
+var _ko_seen: Dictionary = {} # npc id -> true (KO counted for XP)
+var _kos: int = 0
+var _capture_baseline: Dictionary = {} # faction -> _kos when hostility began
+var _capture_needed: Dictionary = {} # faction -> KOs needed to take turf
 
 # P8-1 localization helper (English primary, Arabic toggle).
 var _loc_script: GDScript = null
@@ -48,10 +62,114 @@ func setup(director: Node3D) -> void:
 	add_to_group("localization_changed") # P8-B1 territory label relabel
 	_d = director
 	_rng.seed = 777001
+	var cfg := ConfigFile.new()
+	cfg.load(GANG_CFG)
+	for f in cfg.get_value("gangs", "owned_turfs", []):
+		_owned[int(f)] = true
 	_spawn_financial_gang()
 	for t in TERRITORIES:
 		_build_territory_marker(t)
-	_d.call("_log", "gangs ready: 3 territories")
+		if is_turf_owned(int(t["faction"])):
+			_paint_owned_marker(int(t["faction"]))
+	# P10-2B: economy/jobs/levels module (no director/scene edit).
+	economy = EconomyScript.new()
+	economy.name = "EconomySystem"
+	add_child(economy)
+	economy.setup(director)
+	_d.call("_log", "gangs ready: 3 territories, owned=%s" % str(_owned.keys()))
+
+# ---------------------------------------------------- P10-2B takeover
+func is_turf_owned(faction: int) -> bool:
+	return bool(_owned.get(faction, false))
+
+func owned_turf_count() -> int:
+	return _owned.size()
+
+func ko_count() -> int:
+	return _kos
+
+## Map/HUD state for every turf (integration: colour owned gold/green).
+func territory_states() -> Array:
+	var out: Array = []
+	for t in TERRITORIES:
+		var f := int(t["faction"])
+		out.append({"faction": f, "name": str(t["name_en"]),
+			"centre": t["centre"], "radius": float(t["radius"]),
+			"owner": "player" if is_turf_owned(f) else "gang",
+			"color": Color(0.45, 1.0, 0.55) if is_turf_owned(f)
+				else t["color"],
+			"alive": alive_members(f), "hostile": is_hostile(f)})
+	return out
+
+func _paint_owned_marker(faction: int) -> void:
+	var mk = _markers.get(faction)
+	if mk == null:
+		return
+	var lbl = mk.get_node_or_null("TerritoryLabel")
+	if lbl:
+		lbl.text = "★ YOUR TURF"
+		lbl.modulate = Color(0.45, 1.0, 0.55)
+	for n in mk.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		var m: Material = mi.material_override
+		if m is StandardMaterial3D:
+			var dup := (m as StandardMaterial3D).duplicate() \
+				as StandardMaterial3D
+			var c: Color = dup.albedo_color
+			# Recolour gang-coloured dressing only (skip dark poles).
+			if c.r + c.g + c.b > 0.55:
+				dup.albedo_color = Color(0.30, 0.85, 0.42, c.a)
+				if dup.emission_enabled:
+					dup.emission = Color(0.30, 0.85, 0.42)
+				mi.material_override = dup
+
+func capture_turf(faction: int) -> bool:
+	if is_turf_owned(faction):
+		return false
+	var tname := ""
+	for t in TERRITORIES:
+		if int(t["faction"]) == faction:
+			tname = str(t["name_en"])
+	_owned[faction] = true
+	_hostile_until[faction] = 0
+	var cfg := ConfigFile.new()
+	cfg.load(GANG_CFG)
+	cfg.set_value("gangs", "owned_turfs", _owned.keys())
+	cfg.save(GANG_CFG)
+	_paint_owned_marker(faction)
+	turf_captured.emit(faction, tname)
+	_d.call("feedback",
+		"★ TURF TAKEN! %s is yours (+income, +respect)" % tname)
+	_d.call("add_cash", 500, "Turf taken: " + tname)
+	if economy:
+		economy.call("add_xp", 150, "turf")
+	_d.call("_log", "turf captured faction=%d" % faction)
+	return true
+
+func _check_takeover(player_pos: Vector3) -> void:
+	# Count fresh KOs for combat XP.
+	for terr in TERRITORIES:
+		for npc in members(int(terr["faction"])):
+			if int(npc.get("ai_state")) == 3:
+				if not _ko_seen.has(npc.get_instance_id()):
+					_ko_seen[npc.get_instance_id()] = true
+					_kos += 1
+			else:
+				_ko_seen.erase(npc.get_instance_id()) # revived: can KO again
+	var t := territory_at(player_pos)
+	if t.is_empty():
+		return
+	var faction := int(t["faction"])
+	if is_turf_owned(faction):
+		return
+	# Taken when every defender has been KO'd during this hostility
+	# (members revive after knockdown, so count KOs, not bodies), or
+	# when nobody is left standing.
+	var needed := int(_capture_needed.get(faction, 0))
+	var kos_now := _kos - int(_capture_baseline.get(faction, _kos))
+	if is_hostile(faction) and (alive_members(faction) == 0
+			or (needed > 0 and kos_now >= needed)):
+		capture_turf(faction)
 
 func _spawn_financial_gang() -> void:
 	var crime: Node = _d.get("crime")
@@ -217,7 +335,12 @@ func is_hostile(faction: int) -> bool:
 	return int(_hostile_until.get(faction, 0)) > Time.get_ticks_msec()
 
 func make_hostile(faction: int, reason_ar: String, seconds: float = 45.0) -> void:
+	if is_turf_owned(faction):
+		return # P10-2B: your turf never turns on you
 	var was := is_hostile(faction)
+	if not was:
+		_capture_baseline[faction] = _kos
+		_capture_needed[faction] = maxi(members(faction).size(), 1)
 	_hostile_until[faction] = Time.get_ticks_msec() + int(seconds * 1000.0)
 	var crime: Node = _d.get("crime")
 	for npc in crime.get("_npcs"):
@@ -327,10 +450,12 @@ func _process(delta: float) -> void:
 			var mk = _markers.get(int(terr0["faction"]))
 			if mk != null:
 				mk.visible = player_pos.distance_to(terr0["centre"]) < 280.0 # P8-B1 seen from afar
+		_check_takeover(player_pos) # P10-2B
 		var t := territory_at(player_pos)
 		for terr in TERRITORIES:
 			var faction := int(terr["faction"])
-			if not t.is_empty() and int(t["faction"]) == faction:
+			if not t.is_empty() and int(t["faction"]) == faction \
+					and not is_turf_owned(faction):
 				if not bool(_entered.get(faction, false)):
 					_entered[faction] = true
 					_d.call("feedback", _t("⚠ %s — gang turf. They are watching you.",

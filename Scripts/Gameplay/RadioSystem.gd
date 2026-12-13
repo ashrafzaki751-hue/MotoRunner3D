@@ -301,6 +301,23 @@ func _stream(clip_name: String) -> AudioStream:
 ## Event duck (gunfire/crash/horn): fast attack to depth_db, hold for
 ## `seconds`, then slow release. Repeated events extend the hold and
 ## deepen (never shallow) the current duck.
+## P10-2C: verify every station clip + jingle file loads.
+func audit_clips() -> Dictionary:
+	var names: Array = ["radio_jingle"]
+	for st in STATIONS:
+		for clip_name in st["clips"]:
+			names.append(clip_name)
+	var missing: Array = []
+	var loaded := 0
+	for clip_name in names:
+		if _stream(str(clip_name)) != null:
+			loaded += 1
+		else:
+			missing.append(clip_name)
+	print("[Radio] audit loaded=", loaded, "/", names.size(),
+		" missing=", missing)
+	return {"loaded": loaded, "total": names.size(), "missing": missing}
+
 func duck(seconds: float = 1.2, depth_db: float = EVENT_DUCK_DB) -> void:
 	var was_holding := _duck_timer > 0.0
 	_duck_timer = maxf(_duck_timer, seconds)
