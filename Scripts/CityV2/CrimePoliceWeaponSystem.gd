@@ -487,7 +487,23 @@ func _update_npcs(delta: float) -> void:
 		return
 	var ppos := _hero.global_position
 	var cop_near := false
-	var skel_used := 0
+	# P12 hotfix WS1: skeletal LOD slots go to the 4 NEAREST NPCs
+	# (the comment always said nearest, but slots were first-4 in
+	# list order -- late-spawned mission/story people beside the hero
+	# stayed capsule men while distant gang members held real bodies;
+	# Ashraf's "why are people like this"). Same cap/budget.
+	var skel_ids := {}
+	if _nathan_ps != null:
+		var cand: Array = []
+		for n0 in _npcs:
+			if is_instance_valid(n0) \
+					and n0.ai_state != NpcState.KNOCKDOWN:
+				var dd := n0.global_position.distance_squared_to(ppos)
+				if dd <= 1444.0:
+					cand.append([dd, n0.get_instance_id()])
+		cand.sort_custom(func(a, b): return a[0] < b[0])
+		for i in range(mini(4, cand.size())):
+			skel_ids[cand[i][1]] = true
 	for npc in _npcs:
 		if not is_instance_valid(npc):
 			continue
@@ -522,12 +538,9 @@ func _update_npcs(delta: float) -> void:
 		if d2 > 6400.0: # > 80m scalable mobile pause
 			continue
 
-		# Distance-scaled skeletal Nathan hybrid (up to 4 nearest NPCs within 38m)
-		if d2 <= 1444.0 and skel_used < 4 and _nathan_ps != null:
-			skel_used += 1
-			_ensure_npc_skeletal_lod(npc, true)
-		else:
-			_ensure_npc_skeletal_lod(npc, false)
+		# Distance-scaled skeletal Nathan hybrid (4 nearest within 38m)
+		_ensure_npc_skeletal_lod(npc,
+			skel_ids.has(npc.get_instance_id()))
 
 		if npc.ai_state == NpcState.PATROL:
 			# Gang territory aggro check
