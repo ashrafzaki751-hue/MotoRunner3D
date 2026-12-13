@@ -76,6 +76,12 @@ var _entry_seat_local: Vector3 = Vector3.ZERO
 var _entry_cam_start_local: Vector3 = Vector3.ZERO
 var _entry_cam_t: float = 1.0
 const SEQ_SWING_DUR := 0.45
+# P12 hotfix: turn-to-forward settle at the staging point before the
+# swing-over, so the seated pose blend can never start (or pass
+# through) facing backwards, whatever yaw the walk ended with.
+const SEQ_SETTLE_DUR := 0.16
+var _mount_settle_yaw: float = 0.0
+var _mount_settle_started: bool = false
 const ENTRY_REACH_DUR := 0.14
 const ENTRY_SIT_DUR := 0.36
 const SCOOTER_SEAT_LOCAL := Vector3(0.0, -0.20, 0.16)
@@ -151,6 +157,11 @@ func _setup_bike_anchors() -> void:
 		anchor_parent.add_child(seat_anchor)
 	else:
 		seat_anchor.position = Vector3(0.0, -0.16, 0.18)
+	# P12 hotfix: the seat anchor defines seated facing (hero transform
+	# is glued to it). Its rotation must stay identity so the hero can
+	# never seat rotated/backwards relative to the bike, even if a
+	# scene-authored SeatAnchor ever carries a rotation.
+	seat_anchor.rotation = Vector3.ZERO
 
 	mount_area = bike.get_node_or_null("MountInteractionArea")
 	if mount_area == null:
@@ -181,6 +192,7 @@ func _ensure_scooter_anchor() -> Marker3D:
 		scooter_seat.name = "ScooterSeatAnchor"
 		scooter_seat.position = SCOOTER_SEAT_LOCAL
 		parent.add_child(scooter_seat)
+	scooter_seat.rotation = Vector3.ZERO # seated facing = scooter forward
 	return scooter_seat
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -439,23 +451,50 @@ func _local_yaw(dir: Vector3) -> float:
 ## Plan a walk path in vehicle-local space from the hero's current spot
 ## to `stage`, routing around the body (half extents hw/hl) via the
 ## nearer bumper when he starts on the wrong side / in front / behind.
-func _plan_walk_path(veh: Node3D, stage: Vector3, hw: float, hl: float) -> void:
+## P12 hotfix (mounted backwards): with `rear_approach` (bike/scooter
+## mount) the route NEVER comes around the front wheel. The old
+## nearer-bumper route sent front/right approaches around the nose, so
+## the final leg travelled +Z (toward the tail) and the hero arrived at
+## the seat facing backwards, then swung into the seat still rotating
+## from ~180 degrees. Now he always loops around the rear and walks the
+## last leg forward (-Z) into the staging point, arriving facing the
+## same way as the bike regardless of approach angle/side.
+func _plan_walk_path(veh: Node3D, stage: Vector3, hw: float, hl: float,
+		rear_approach: bool = false) -> void:
 	var start: Vector3 = veh.global_transform.affine_inverse() * hero.global_position
 	start.y = 0.0
 	_seq_path.clear()
 	_seq_path.append(start)
 	var clear_x := -(hw + 0.85)
-	if start.x > clear_x + 0.25:
-		var route_z := -(hl + 0.95) if start.z < stage.z else (hl + 0.95)
-		if absf(start.z) < hl + 0.55:
-			_seq_path.append(Vector3(start.x, 0.0, route_z))
-		_seq_path.append(Vector3(clear_x, 0.0, route_z))
-	_seq_path.append(stage)
+	if rear_approach:
+		# Penultimate point behind the stage: final leg is pure -Z.
+		var approach := Vector3(stage.x, 0.0, stage.z + 1.25)
+		var rear_z := hl + 0.95
+		if start.x > clear_x + 0.25:
+			# Right side / in front of the body: loop around the rear.
+			if start.z < rear_z - 0.2:
+				_seq_path.append(Vector3(maxf(start.x, hw + 0.85), 0.0, rear_z))
+			_seq_path.append(Vector3(clear_x, 0.0, rear_z))
+		elif start.z < approach.z - 0.2:
+			# Front-left: walk down the left side past the stage to the
+			# approach point, then turn and walk forward into stage.
+			_seq_path.append(Vector3(clear_x, 0.0, approach.z))
+		_seq_path.append(approach)
+		_seq_path.append(stage)
+	else:
+		if start.x > clear_x + 0.25:
+			var route_z := -(hl + 0.95) if start.z < stage.z else (hl + 0.95)
+			if absf(start.z) < hl + 0.55:
+				_seq_path.append(Vector3(start.x, 0.0, route_z))
+			_seq_path.append(Vector3(clear_x, 0.0, route_z))
+		_seq_path.append(stage)
 	_seq_path_len = 0.0
 	for i in range(1, _seq_path.size()):
 		_seq_path_len += _seq_path[i].distance_to(_seq_path[i - 1])
 	# Snappy: ~3.2 m/s walk, faster (jog) only when the route is long.
-	_seq_walk_dur = clampf(_seq_path_len / 3.2, 0.22, 0.62)
+	# Rear-approach mount routes are longer; allow a little more time so
+	# he jogs around the back instead of sprint-sliding.
+	_seq_walk_dur = clampf(_seq_path_len / 3.2, 0.22, 0.85 if rear_approach else 0.62)
 
 ## Position/facing along the planned path at time t (seconds).
 ## Returns walk speed (m/s) for animation sync.
@@ -489,9 +528,11 @@ func _face_vehicle(delta: float) -> void:
 func _begin_presentation(veh: Node3D) -> void:
 	# Preserve the hero's visual facing while switching his body yaw to
 	# the vehicle's, so model yaw becomes vehicle-local from here on.
-	var world_model_yaw := hero.rotation.y + (hero.model_root.rotation.y if hero.model_root else 0.0)
-	hero.rotation = Vector3(0.0, veh.rotation.y, 0.0)
-	_seq_model_yaw = wrapf(world_model_yaw - veh.rotation.y, -PI, PI)
+	var world_model_yaw := hero.global_rotation.y + (hero.model_root.rotation.y if hero.model_root else 0.0)
+	# Vehicle WORLD yaw (not local): a parented vehicle must not skew
+	# the vehicle-local model yaw the mount sequence animates.
+	hero.rotation = Vector3(0.0, veh.global_rotation.y, 0.0)
+	_seq_model_yaw = wrapf(world_model_yaw - veh.global_rotation.y, -PI, PI)
 	_seq_captured = false
 	hero.control_enabled = false
 	hero.begin_scripted_presentation()
@@ -634,7 +675,8 @@ func _begin_mount(veh: Node3D, is_scooter: bool, reverse: bool) -> void:
 		hero.begin_scripted_presentation()
 	else:
 		_begin_presentation(veh)
-		_plan_walk_path(veh, _mount_stage_local, 0.45, 1.10)
+		_mount_settle_started = false
+		_plan_walk_path(veh, _mount_stage_local, 0.45, 1.10, true)
 	state = HeroState.MOUNTING
 	# Frame the mount from the vehicle's chase camera.
 	if hero.camera:
@@ -652,7 +694,21 @@ func _step_mount_sequence(delta: float) -> void:
 	if not _mount_reverse and _mount_timer < _seq_walk_dur:
 		_walk_path_at(veh, _mount_timer, delta)
 		return
-	var swing_t := (_mount_timer - (0.0 if _mount_reverse else _seq_walk_dur)) / SEQ_SWING_DUR
+	if not _mount_reverse and _mount_timer < _seq_walk_dur + SEQ_SETTLE_DUR:
+		# P12 hotfix settle: standing at the left side, turn to face
+		# bike-forward (-Z local, model yaw 0) BEFORE swinging over.
+		# Rear-approach routing already arrives facing forward, so this
+		# is normally a no-op; it guarantees the swing/seated blend can
+		# never start from a backwards yaw on any approach.
+		if not _mount_settle_started:
+			_mount_settle_started = true
+			_mount_settle_yaw = _seq_model_yaw
+		var sk := _smooth((_mount_timer - _seq_walk_dur) / SEQ_SETTLE_DUR)
+		_seq_model_yaw = lerp_angle(_mount_settle_yaw, 0.0, sk)
+		hero.global_position = veh.global_transform * _mount_stage_local
+		hero.set_presentation_walk(0.0, _seq_model_yaw)
+		return
+	var swing_t := (_mount_timer - (0.0 if _mount_reverse else _seq_walk_dur + SEQ_SETTLE_DUR)) / SEQ_SWING_DUR
 	if swing_t < 1.0:
 		if not _seq_captured:
 			_seq_captured = true
@@ -1084,6 +1140,11 @@ func _apply_state(new_state: int) -> void:
 		if hero.camera: hero.camera.current = true
 	elif state == HeroState.ON_BIKE:
 		hero.visible = true; hero.control_enabled = false; hero.set_seated_mode(true, seat_anchor)
+		# P12 hotfix seat invariant: seated facing is bike-forward,
+		# independent of approach angle/side or sequence history.
+		if hero.model_root:
+			hero.model_root.rotation = Vector3.ZERO
+		hero.global_transform = seat_anchor.global_transform
 		if hero.camera: hero.camera.current = false
 		bike.set_physics_process(true)
 		if bike.chase_cam: bike.chase_cam.current = true
@@ -1093,6 +1154,10 @@ func _apply_state(new_state: int) -> void:
 		hero.visible = true; hero.control_enabled = false
 		var anchor := _ensure_scooter_anchor()
 		hero.set_seated_mode(true, anchor)
+		if hero.model_root:
+			hero.model_root.rotation = Vector3.ZERO
+		if anchor:
+			hero.global_transform = anchor.global_transform
 		if hero.has_method("apply_scooter_seated_pose"):
 			hero.apply_scooter_seated_pose()
 		if hero.camera: hero.camera.current = false
