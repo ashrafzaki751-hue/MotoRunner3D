@@ -75,6 +75,7 @@ func _init_materials() -> void:
 	asphalt.roughness = 0.96
 	asphalt.set("texture_repeat", 1) # TEXTURE_REPEAT_ENABLED
 	_mats["asphalt"] = asphalt
+	CityCellBuilder.register_wet_material(asphalt, 1.0) # P11-WS4 wet roads
 	var sand := StandardMaterial3D.new()
 	sand.vertex_color_use_as_albedo = true
 	sand.roughness = 1.0

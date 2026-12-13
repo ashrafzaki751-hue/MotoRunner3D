@@ -29,6 +29,19 @@ var _weather_timer: float = 0.0
 var rain_blend: float = 0.0 # 0 dry .. 1 full rain
 var mist_blend: float = 0.0
 var grip_factor: float = 1.0 # 1 dry, ~0.72 rain, ~0.92 mist
+# P11-WS4 wet roads: wetness lags the rain -- soaks to full in
+# ~10 s of rain, dries back over ~35 s after it stops (mist leaves
+# a slight damp). Drives CityCellBuilder's shared-material registry
+# (darken + sheen) and the pooled puddle MultiMesh below.
+var wetness: float = 0.0 # 0 dry .. 1 soaked
+var _wet_applied: float = -1.0
+var _puddle_mm: MultiMeshInstance3D = null
+var _puddle_mat: ShaderMaterial = null
+var _puddle_spots: Array = [] # {pos:Vector3 local, size:Vector2, rot:float, a:float}
+var _puddle_centre := Vector2.INF
+var _puddle_t: float = 0.0
+var _puddle_grid: CityGridData = null
+const PUDDLE_MAX := 110
 var routine_phase: String = "Midday"
 var _weather_dur: float = 110.0
 var _listener_pos: Vector3 = Vector3.ZERO
@@ -68,6 +81,7 @@ func setup(p_sun: DirectionalLight3D, p_world_env: WorldEnvironment) -> void:
 		if _env.sky and _env.sky.sky_material is ProceduralSkyMaterial:
 			_sky_mat = _env.sky.sky_material as ProceduralSkyMaterial
 	_setup_rain_particles()
+	_setup_puddles()
 	_setup_procedural_audio()
 	_apply_atmosphere(0.0)
 
@@ -93,6 +107,7 @@ func _process(delta: float) -> void:
 	mist_blend = lerpf(mist_blend,
 		1.0 if weather == WeatherState.COASTAL_MIST else 0.0, k)
 	grip_factor = 1.0 - 0.28 * rain_blend - 0.08 * mist_blend
+	_update_wetness(delta)
 	routine_phase = "Morning rush" if time_of_day < 9.5 else \
 		("Midday" if time_of_day < 13.5 else \
 		("Afternoon" if time_of_day < 16.0 else "Evening rush"))
@@ -110,6 +125,169 @@ func set_weather(w: int) -> void:
 	_weather_timer = 0.0
 	_weather_dur = [120.0, 50.0, 65.0][weather]
 	weather_events += 1
+
+## P11-WS4 wet-road driver. Soak fast, dry slow; publish to the
+## shared road-material registry only when it actually moves.
+func _update_wetness(delta: float) -> void:
+	var target := maxf(rain_blend, mist_blend * 0.18)
+	var rate := 0.11 if target > wetness else 0.028 # ~9 s soak, ~36 s dry
+	wetness = move_toward(wetness, target, rate * delta)
+	if absf(wetness - _wet_applied) > 0.004:
+		_wet_applied = wetness
+		CityCellBuilder.apply_wetness(wetness)
+	_puddle_t += delta
+	if _puddle_t >= 0.15:
+		_puddle_t = 0.0
+		_update_puddles()
+
+## Debug/harness: jump wetness (shots, dry-back checks).
+func force_wetness(w: float) -> void:
+	wetness = clampf(w, 0.0, 1.0)
+	_wet_applied = wetness
+	CityCellBuilder.apply_wetness(wetness)
+	_update_puddles()
+
+const PUDDLE_SHADER := """
+shader_type spatial;
+render_mode blend_mix, depth_draw_never, cull_disabled, unshaded;
+uniform float wetness : hint_range(0.0, 1.0) = 0.0;
+uniform float rain : hint_range(0.0, 1.0) = 0.0;
+varying vec2 luv;
+varying float inst_a;
+void vertex() {
+	luv = UV;
+	inst_a = COLOR.a;
+}
+void fragment() {
+	vec2 c = luv - vec2(0.5);
+	float d = length(c) * 2.0;
+	float fall = smoothstep(1.0, 0.45, d);
+	// Sky-reflecting core, dark wet rim; faint rain ripples.
+	// Strong contrast so puddles read at gameplay distance.
+	vec3 col = mix(vec3(0.03, 0.05, 0.08), vec3(0.74, 0.85, 0.97),
+		pow(clamp(1.0 - d, 0.0, 1.0), 1.4));
+	float ripple = sin(d * 26.0 - TIME * 7.0) * 0.5 + 0.5;
+	col += vec3(0.12, 0.14, 0.16) * ripple * rain * fall;
+	ALBEDO = col;
+	ALPHA = fall * wetness * inst_a * 0.96;
+	ROUGHNESS = 0.05;
+	SPECULAR = 1.0;
+}
+"""
+
+func _setup_puddles() -> void:
+	_puddle_grid = CityGridData.new()
+	var sh := Shader.new()
+	sh.code = PUDDLE_SHADER
+	_puddle_mat = ShaderMaterial.new()
+	_puddle_mat.shader = sh
+	_puddle_mat.render_priority = 2
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE
+	quad.orientation = QuadMesh.FACE_Y
+	quad.material = _puddle_mat
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = quad
+	mm.instance_count = PUDDLE_MAX
+	_puddle_mm = MultiMeshInstance3D.new()
+	_puddle_mm.name = "RainPuddles"
+	_puddle_mm.multimesh = mm
+	_puddle_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_puddle_mm.visibility_range_end = 150.0
+	_puddle_mm.custom_aabb = AABB(Vector3(-170, -2, -170),
+		Vector3(340, 4, 340))
+	_puddle_mm.visible = false
+	add_child(_puddle_mm)
+
+func _puddle_hash(gx: int, gz: int, seed_i: int) -> float:
+	var h := (gx * 73856093) ^ (gz * 19349663) ^ (seed_i * 83492791)
+	return float(absi(h) % 10000) / 10000.0
+
+## Re-spot puddles on the real road arms around the listener
+## (deterministic per cell/arm, so they do not swim as you move;
+## pool recentres after 45 m). City grid only -- bridge/desert/
+## Umbra roads still get the wet material, just no pooled discs.
+func _respot_puddles() -> void:
+	_puddle_centre = Vector2(_listener_pos.x, _listener_pos.z)
+	_puddle_mm.global_position = Vector3(_puddle_centre.x, 0.0,
+		_puddle_centre.y)
+	_puddle_spots.clear()
+	if absf(_listener_pos.x) > 990.0 or absf(_listener_pos.z) > 990.0:
+		return
+	var cell := _puddle_grid.world_to_cell(_listener_pos)
+	var cand: Array = []
+	for gx in range(maxi(cell.x - 1, 0), mini(cell.x + 2, 20)):
+		for gz in range(maxi(cell.y - 1, 0), mini(cell.y + 2, 20)):
+			var cd = _puddle_grid.get_cell(gx, gz)
+			if cd == null or cd.road_mask == 0 or cd.is_coastal_water:
+				continue
+			var ctr := _puddle_grid.cell_to_world_center(gx, gz)
+			var arms: Array[Vector3] = []
+			if cd.road_mask & CityGridData.DIR_N: arms.append(Vector3(0, 0, -1))
+			if cd.road_mask & CityGridData.DIR_S: arms.append(Vector3(0, 0, 1))
+			if cd.road_mask & CityGridData.DIR_E: arms.append(Vector3(1, 0, 0))
+			if cd.road_mask & CityGridData.DIR_W: arms.append(Vector3(-1, 0, 0))
+			for ai in range(arms.size()):
+				var dir: Vector3 = arms[ai]
+				var side := Vector3(-dir.z, 0, dir.x)
+				for k in range(5):
+					var s0 := ai * 11 + k * 13
+					var h1 := _puddle_hash(gx, gz, s0 + 1)
+					var h2 := _puddle_hash(gx, gz, s0 + 2)
+					var h3 := _puddle_hash(gx, gz, s0 + 3)
+					if h3 < 0.18:
+						continue # gaps: not every arm floods
+					var wp := ctr + dir * (10.0 + h1 * 34.0) \
+						+ side * ((h2 - 0.5) * 10.5)
+					wp.y = 0.045
+					cand.append({"pos": wp - _puddle_mm.global_position,
+						"size": Vector2(4.6 + h2 * 4.4, 6.0 + h1 * 5.6),
+						"rot": atan2(dir.x, dir.z) + (h3 - 0.5) * 0.5,
+						"a": 0.55 + h3 * 0.45,
+						"d": wp.distance_squared_to(_listener_pos)})
+	cand.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return float(a["d"]) < float(b["d"]))
+	var cap := PUDDLE_MAX
+	var settings := get_tree().get_first_node_in_group("settings") \
+		if is_inside_tree() else null
+	if settings != null and "current_level" in settings:
+		cap = [45, 80, PUDDLE_MAX][clampi(
+			int(settings.get("current_level")), 0, 2)]
+	for i in range(mini(cand.size(), cap)):
+		_puddle_spots.append(cand[i])
+
+func _update_puddles() -> void:
+	if _puddle_mm == null:
+		return
+	if wetness < 0.03:
+		_puddle_mm.visible = false
+		return
+	if Vector2(_listener_pos.x, _listener_pos.z).distance_to(
+			_puddle_centre) > 45.0 or _puddle_spots.is_empty():
+		_respot_puddles()
+	_puddle_mm.visible = not _puddle_spots.is_empty()
+	if not _puddle_mm.visible:
+		return
+	_puddle_mat.set_shader_parameter("wetness",
+		smoothstep(0.03, 0.55, wetness))
+	_puddle_mat.set_shader_parameter("rain", rain_blend)
+	# Puddles grow as it soaks, shrink as it dries.
+	var grow := 0.30 + 0.70 * smoothstep(0.05, 0.85, wetness)
+	var mm := _puddle_mm.multimesh
+	for i in range(PUDDLE_MAX):
+		if i < _puddle_spots.size():
+			var s: Dictionary = _puddle_spots[i]
+			var size: Vector2 = s["size"]
+			var basis := Basis(Vector3.UP, float(s["rot"])) \
+				.scaled(Vector3(size.x * grow, 1.0, size.y * grow))
+			mm.set_instance_transform(i,
+				Transform3D(basis, s["pos"]))
+			mm.set_instance_color(i, Color(1, 1, 1, float(s["a"])))
+		else:
+			mm.set_instance_transform(i, Transform3D(
+				Basis().scaled(Vector3.ZERO), Vector3(0, -5, 0)))
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:

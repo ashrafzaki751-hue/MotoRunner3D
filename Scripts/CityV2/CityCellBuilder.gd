@@ -186,13 +186,55 @@ func ensure_initialized() -> void:
 	_init_materials()
 	_init_shared_meshes()
 
+# ============================================================
+# P11-WS4 wet roads: ONE static registry of the shared road
+# materials (city asphalt/sidewalk/markings + expansion bridge &
+# desert asphalt + Port Umbra asphalt + marina deck). Atmosphere
+# publishes a 0..1 wetness (soaks in ~10 s of rain, dries over
+# ~35 s after); apply_wetness lerps albedo darker/cooler,
+# roughness down and specular/metallic up for a sky sheen.
+# Shared materials only: zero per-cell materials, zero extra
+# draw calls, no glow/post. Dry values are captured at register
+# time so drying restores the exact original look.
+# ============================================================
+static var _wet_mats: Array = [] # {mat, dry_color, dry_rough, dry_spec, dry_metal, strength}
+static var wetness: float = 0.0
+
+static func register_wet_material(mat: StandardMaterial3D,
+		strength: float = 1.0) -> void:
+	if mat == null:
+		return
+	for e in _wet_mats:
+		if e["mat"] == mat:
+			return
+	_wet_mats.append({"mat": mat, "dry_color": mat.albedo_color,
+		"dry_rough": mat.roughness, "dry_spec": mat.metallic_specular,
+		"dry_metal": mat.metallic, "strength": strength})
+	if wetness > 0.001:
+		apply_wetness(wetness) # late registrant joins current weather
+
+static func apply_wetness(w: float) -> void:
+	wetness = clampf(w, 0.0, 1.0)
+	for e in _wet_mats:
+		var m := e["mat"] as StandardMaterial3D
+		if m == null or not is_instance_valid(m):
+			continue
+		var k := wetness * float(e["strength"])
+		var dry: Color = e["dry_color"]
+		# Wet asphalt reads ~55% darker with a cool sky tint.
+		m.albedo_color = Color(
+			dry.r * lerpf(1.0, 0.42, k),
+			dry.g * lerpf(1.0, 0.46, k),
+			dry.b * lerpf(1.0, 0.58, k), dry.a)
+		m.roughness = lerpf(float(e["dry_rough"]), 0.12, k)
+		m.metallic_specular = lerpf(float(e["dry_spec"]), 0.92, k)
+		m.metallic = lerpf(float(e["dry_metal"]), 0.18, k)
+
+## Legacy binary hook (CoastalTestRoot weather flip). Atmosphere's
+## blended wetness overrides it within a frame, so roads still
+## soak/dry gradually instead of snapping.
 func set_rain_wetness(is_rain: bool) -> void:
-	if _asphalt_mat:
-		_asphalt_mat.roughness = 0.22 if is_rain else 0.88
-		_asphalt_mat.metallic_specular = 0.88 if is_rain else 0.22
-	if _sidewalk_mat:
-		_sidewalk_mat.roughness = 0.34 if is_rain else 0.86
-		_sidewalk_mat.metallic_specular = 0.65 if is_rain else 0.20
+	apply_wetness(1.0 if is_rain else wetness)
 
 func _init_materials() -> void:
 	_asphalt_mat = StandardMaterial3D.new()
@@ -215,6 +257,9 @@ func _init_materials() -> void:
 	_sidewalk_mat.roughness = 0.86
 	_sidewalk_mat.metallic_specular = 0.20
 	_sidewalk_mat.uv1_scale = Vector3(8.0, 8.0, 1.0)
+	# P11-WS4 wet-road registry (shared mats, see apply_wetness).
+	register_wet_material(_asphalt_mat, 1.0)
+	register_wet_material(_sidewalk_mat, 0.72)
 
 	_curb_mat = StreetTextureGen.get_curb_material()
 	_tactile_mat = StreetTextureGen.get_tactile_material()
@@ -384,6 +429,10 @@ func _init_materials() -> void:
 	_white_line_mat.vertex_color_use_as_albedo = true
 	_white_line_mat.albedo_color = Color(0.90, 0.92, 0.94)
 	_white_line_mat.roughness = 0.65
+	# P11-WS4: markings get a wet sheen too (half strength: this
+	# batch also carries plaza paving / flower carpets).
+	register_wet_material(_yellow_line_mat, 0.55)
+	register_wet_material(_white_line_mat, 0.45)
 
 	# Phase A: shared night shader for the whole LED batch (see the
 	# Phase-A block above). At night_factor 0 the head mode reproduces
@@ -2509,6 +2558,73 @@ func _fin_pilot_parked_vehicles(root: Node3D, cell: CityGridData.CellData) -> vo
 	bike_body.add_child(bike_vis)
 	root.add_child(bike_body)
 
+## P11 integration residency trim: the Atlanta .scn embeds 22 uncompressed
+## ImageTextures (RGB8/RGBA8, no mipmaps, ~45 MB) — the single biggest
+## texture block at spawn, pushing Medium residency over the 450 MB cap.
+## Compress them in place once (ETC2 on Android, S3TC on desktop; same
+## resolution, mipmaps added so distant views shimmer less, not more).
+## Measured in isolation: 45.3 MB -> 10.9 MB data, ~49 MB GPU texture
+## memory back, ~0.2-0.6 s one-time cost inside the boot loading stage.
+## Any device without a supported format keeps the original textures.
+static var _fin_atlanta_tex_trimmed := false
+
+static func _fin_atlanta_compress_textures(inst: Node) -> void:
+	if _fin_atlanta_tex_trimmed:
+		return
+	_fin_atlanta_tex_trimmed = true
+	var mode := -1
+	if OS.has_feature("etc2"):
+		mode = Image.COMPRESS_ETC2
+	elif OS.has_feature("s3tc"):
+		mode = Image.COMPRESS_S3TC
+	elif OS.has_feature("astc"):
+		mode = Image.COMPRESS_ASTC
+	if mode < 0:
+		return
+	var seen := {}
+	var stack: Array = [inst]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for ch in n.get_children():
+			stack.append(ch)
+		if not (n is MeshInstance3D):
+			continue
+		var mesh := (n as MeshInstance3D).mesh
+		if mesh == null:
+			continue
+		for s in range(mesh.get_surface_count()):
+			var m := mesh.surface_get_material(s)
+			if not (m is StandardMaterial3D):
+				continue
+			var sm := m as StandardMaterial3D
+			for t in [sm.albedo_texture, sm.normal_texture,
+					sm.roughness_texture, sm.metallic_texture,
+					sm.emission_texture, sm.ao_texture,
+					sm.heightmap_texture]:
+				if t is ImageTexture and not seen.has(t.get_rid()):
+					seen[t.get_rid()] = t
+	var count := 0
+	var before := 0
+	var after := 0
+	for rid in seen:
+		var tex := seen[rid] as ImageTexture
+		var img := tex.get_image()
+		if img == null:
+			continue
+		before += img.get_data_size()
+		if img.get_format() in [Image.FORMAT_RGB8, Image.FORMAT_RGBA8] \
+				and img.get_width() % 4 == 0 and img.get_height() % 4 == 0 \
+				and img.get_width() >= 64 and img.get_height() >= 64:
+			if not img.has_mipmaps():
+				img.generate_mipmaps()
+			if img.compress(mode) == OK:
+				tex.set_image(img)
+				count += 1
+		after += tex.get_image().get_data_size()
+	print("[Residency] Atlanta textures compressed n=", count,
+		" data_mb=", snappedf(float(before) / 1048576.0, 0.1), "->",
+		snappedf(float(after) / 1048576.0, 0.1))
+
 ## One-time (statically cached) raw AABB + uniform scale for the Atlanta
 ## scene, height-normalised to the project's existing 72 m convention.
 func _fin_atlanta_norm() -> Dictionary:
@@ -2520,6 +2636,7 @@ func _fin_atlanta_norm() -> Dictionary:
 	var inst := ps.instantiate() as Node3D
 	if inst == null:
 		return {}
+	_fin_atlanta_compress_textures(inst)
 	var ab := AABB()
 	var has := false
 	var stack: Array = [[inst, inst.transform]]

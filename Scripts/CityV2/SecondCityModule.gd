@@ -131,6 +131,7 @@ func _init_materials() -> void:
 	asphalt.roughness = 0.98
 	asphalt.set("texture_repeat", 1)
 	_mats["asphalt"] = asphalt
+	CityCellBuilder.register_wet_material(asphalt, 1.0) # P11-WS4 wet roads
 	var sign := StandardMaterial3D.new()
 	sign.albedo_texture = load(SIGN_ATLAS)
 	sign.roughness = 0.8

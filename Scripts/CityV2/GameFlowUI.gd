@@ -1165,6 +1165,11 @@ func take_photo() -> void:
 	print("[Photo] saved=", ok, " path=", path,
 		" size=", img.get_size() if img else Vector2i.ZERO)
 	show_toast("📷 Photo saved ✓" if ok else "Photo failed")
+	# P11 WS3: offer the Android share sheet for this photo moment.
+	if ok:
+		var replay := get_tree().get_first_node_in_group("director_replay")
+		if replay != null and replay.has_method("on_photo_saved"):
+			replay.call("on_photo_saved", path)
 	_photo_busy = false
 
 ## Manual save through the unified SaveSystem (arms autosave).

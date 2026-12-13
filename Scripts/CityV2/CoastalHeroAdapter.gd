@@ -29,6 +29,54 @@ const MALE_HERO_V3_PATH: String = "res://Character_Integration_Test/Models/GTA_M
 
 var _camera_touch_index: int = -1
 var _last_rot_ms: int = 0
+# Program 11 WS1: physique evolution amount 0..1 (0 = Ashraf's
+# approved original hero, untouched). EconomySystem drives this
+# from level/XP; bone pose scales only (no scale tracks in the
+# Idle/Walk/Run clips, so animation never fights it), head and
+# bone lengths stay 1.0 so the rig/face/grip never distort.
+var physique_amount: float = 0.0
+
+func apply_physique(amount: float) -> bool:
+	physique_amount = clampf(amount, 0.0, 1.0)
+	var ok := _apply_physique_scales()
+	print("[Hero] physique amount=", snappedf(physique_amount, 0.01),
+		" ok=", ok)
+	return ok
+
+func _apply_physique_scales() -> bool:
+	if _skeleton == null:
+		_skeleton = _find_node_of_class(self, "Skeleton3D") as Skeleton3D
+	if _skeleton == null:
+		return false
+	var a := physique_amount
+	# bone -> (thickness_x, length_y, thickness_z) growth at a=1.
+	var growth := {
+		"Hips": Vector3(0.04, 0.0, 0.03),
+		"Spine": Vector3(0.06, 0.0, 0.05),
+		"Spine1": Vector3(0.11, 0.0, 0.09),
+		"Spine2": Vector3(0.17, 0.0, 0.13),
+		"Neck": Vector3(0.09, 0.0, 0.09),
+		"LeftShoulder": Vector3(0.10, 0.05, 0.10),
+		"RightShoulder": Vector3(0.10, 0.05, 0.10),
+		"LeftArm": Vector3(0.24, 0.0, 0.24),
+		"RightArm": Vector3(0.24, 0.0, 0.24),
+		"LeftForeArm": Vector3(0.19, 0.0, 0.19),
+		"RightForeArm": Vector3(0.19, 0.0, 0.19),
+		"LeftUpLeg": Vector3(0.15, 0.0, 0.15),
+		"RightUpLeg": Vector3(0.15, 0.0, 0.15),
+		"LeftLeg": Vector3(0.11, 0.0, 0.11),
+		"RightLeg": Vector3(0.11, 0.0, 0.11),
+	}
+	var done := 0
+	for bone_name in growth:
+		var idx := _skeleton.find_bone(bone_name)
+		if idx < 0:
+			continue
+		var g: Vector3 = growth[bone_name]
+		_skeleton.set_bone_pose_scale(idx,
+			Vector3.ONE + g * a)
+		done += 1
+	return done > 0
 
 func _init() -> void:
 	hero_scene_path = MALE_HERO_V3_PATH
@@ -226,6 +274,8 @@ func _physics_process(delta: float) -> void:
 			qe_delta -= 1.8 * delta
 
 	super._physics_process(delta)
+	if physique_amount > 0.001:
+		_apply_physique_scales()
 	_cam_yaw -= qe_delta
 	_cam_pitch = clampf(_cam_pitch, PITCH_MIN, PITCH_MAX)
 

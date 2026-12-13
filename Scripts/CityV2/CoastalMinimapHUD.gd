@@ -495,8 +495,9 @@ func _draw_markers(c: Vector2, r: float) -> void:
 			draw_string(_font, p + Vector2(-2.2, 6.0), "!",
 				HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color.WHITE)
 
-## P10-2C GPS route on the minimap: dashed cyan line from the player
-## (centre) toward the tapped map marker, rim-clamped pin + distance.
+## P11-WS4 GPS route on the minimap: the MapSystem A* road polyline
+## (bends at real junctions), clipped to the rim, with direction
+## chevrons, rim-clamped pin and remaining by-road distance.
 func _draw_gps(c: Vector2, r: float) -> void:
 	var map_sys := get_tree().get_first_node_in_group("map_system")
 	if map_sys == null or not map_sys.has_method("gps_target"):
@@ -506,25 +507,86 @@ func _draw_gps(c: Vector2, r: float) -> void:
 		return
 	var target: Vector3 = gps["pos"]
 	var tp := _world_to_screen(target, true)
-	var segs := maxi(int(c.distance_to(tp) / 18.0), 1)
-	for i in range(segs):
-		var t0 := float(i) / float(segs)
-		var t1 := t0 + 0.55 / float(segs)
-		draw_line(c.lerp(tp, t0), c.lerp(tp, t1),
-			Color(0.25, 0.85, 1.0, 0.95), 3.2, true)
+	# Screen-space route: player centre, then each road waypoint
+	# (unclamped -- segments are circle-clipped below).
+	var pts: Array[Vector2] = [c]
+	var remaining := 0.0
+	if map_sys.has_method("gps_route"):
+		var route: Dictionary = map_sys.call("gps_route")
+		var wpts: PackedVector2Array = route.get("points",
+			PackedVector2Array())
+		var prev_w := Vector2(_player_pos.x, _player_pos.z)
+		for i in range(1, wpts.size()):
+			pts.append(_world_to_screen(
+				Vector3(wpts[i].x, 0, wpts[i].y), false))
+			remaining += prev_w.distance_to(wpts[i])
+			prev_w = wpts[i]
+	if pts.size() < 2:
+		pts.append(_world_to_screen(target, false))
+		remaining = Vector2(target.x - _player_pos.x,
+			target.z - _player_pos.z).length()
+	var clip_r := r - 7.0
+	for pass_i in range(2):
+		var col := Color(0.02, 0.10, 0.18, 0.92) if pass_i == 0 \
+			else Color(0.25, 0.85, 1.0, 0.97)
+		var wid := 6.4 if pass_i == 0 else 3.6
+		for i in range(pts.size() - 1):
+			var seg := _clip_segment_circle(pts[i] - c, pts[i + 1] - c,
+				clip_r)
+			if seg.size() == 2:
+				draw_line(c + seg[0], c + seg[1], col, wid, true)
+	# Chevrons along the visible route, pointing to the destination.
+	var carry := 20.0
+	for i in range(pts.size() - 1):
+		var a := pts[i]
+		var b := pts[i + 1]
+		var seg_len := a.distance_to(b)
+		if seg_len < 1.0:
+			continue
+		var dir := (b - a) / seg_len
+		var side := Vector2(-dir.y, dir.x)
+		var at := carry
+		while at < seg_len:
+			var p := a + dir * at
+			if p.distance_to(c) < clip_r - 4.0:
+				draw_polyline(PackedVector2Array([
+					p - dir * 5.0 + side * 4.0, p + dir * 3.5,
+					p - dir * 5.0 - side * 4.0]), Color.WHITE, 2.0, true)
+			at += 34.0
+		carry = at - seg_len
 	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.008)
 	draw_arc(tp, 11.0 + pulse * 4.0, 0, TAU, 28,
 		Color(0.25, 0.85, 1.0, 0.95 - pulse * 0.4), 2.6, true)
 	draw_circle(tp, 6.5, Color(0.10, 0.55, 0.85, 0.97))
 	draw_arc(tp, 6.5, 0, TAU, 20, Color.WHITE, 1.6, true)
 	if _font:
-		var dist := int(Vector2(target.x - _player_pos.x,
-			target.z - _player_pos.z).length())
-		var txt := "%d m" % dist
-		draw_string(_font, tp + Vector2(-30, 24), txt,
+		var txt := "%.1f km" % (remaining / 1000.0) \
+			if remaining >= 1000.0 else "%d m" % int(remaining)
+		# Keep the distance readable when the pin rides the rim.
+		var lp := Vector2(clampf(tp.x, c.x - r + 34.0, c.x + r - 34.0),
+			clampf(tp.y + 24.0, c.y - r + 16.0, c.y + r - 4.0))
+		draw_string(_font, lp + Vector2(-29, 0), txt,
 			HORIZONTAL_ALIGNMENT_CENTER, 60, 14, Color(0, 0, 0, 0.85))
-		draw_string(_font, tp + Vector2(-31, 23), txt,
+		draw_string(_font, lp + Vector2(-30, -1), txt,
 			HORIZONTAL_ALIGNMENT_CENTER, 60, 14, Color(0.55, 0.92, 1.0))
+
+## Segment vs circle (centred on origin) clip for the GPS polyline.
+func _clip_segment_circle(a: Vector2, b: Vector2, radius: float) -> Array:
+	var d := b - a
+	var qa := d.dot(d)
+	if qa < 0.001:
+		return []
+	var qb := 2.0 * a.dot(d)
+	var qc := a.dot(a) - radius * radius
+	var disc := qb * qb - 4.0 * qa * qc
+	if disc < 0.0:
+		return []
+	var sq := sqrt(disc)
+	var t0 := maxf((-qb - sq) / (2.0 * qa), 0.0)
+	var t1 := minf((-qb + sq) / (2.0 * qa), 1.0)
+	if t1 <= t0:
+		return []
+	return [a + d * t0, a + d * t1]
 
 func _star(centre: Vector2, r_out: float, r_in: float) -> PackedVector2Array:
 	var pts := PackedVector2Array()

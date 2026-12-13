@@ -358,6 +358,7 @@ func _build_drivable_ground_and_promenade(road_b: AABB, city_off: Vector3) -> vo
 	asphalt.normal_texture = load("res://Assets/City/Realistic/asphalt_normal.png")
 	asphalt.roughness = 0.88
 	asphalt.uv1_scale = Vector3(72.0, 36.0, 1.0)
+	CityCellBuilder.register_wet_material(asphalt, 1.0) # P11-WS4 wet roads
 
 	var stone := StandardMaterial3D.new()
 	stone.albedo_texture = load("res://Assets/CityV2/Textures/city_sidewalk_albedo.png")
