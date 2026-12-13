@@ -35,6 +35,21 @@ var _i18n: Dictionary = {} # button name -> [en, ar, font_en, font_ar]
 # MOTO_FORCE_TOUCH=1 for verification). Desktop keeps a clean screen;
 # keyboard/mouse already cover every disc action.
 var _touch_enabled: bool = false
+# P10-WS3: gun-shop buy bar (touch buying; keyboard 6/7/8/0/9 was the
+# only way before) + live WEAPON disc label.
+const SHOP_POS := Vector3(568.5, 0.0, -158.0)
+var _shop_panel: PanelContainer = null
+var _shop_btns: Dictionary = {} # keycode -> {btn, wid, price, label}
+var _shop_tick_t: float = 0.0
+var _weapon_btn: Button = null
+# P10-2C adjustable touch controls (persisted): size / opacity /
+# left-right swap for left-handed players. Cycled from Settings.
+const TOUCH_CFG := "user://motorunner_touch.cfg"
+const SIZE_STEPS := [0.8, 1.0, 1.25]
+const OPACITY_STEPS := [0.55, 0.8, 1.0]
+var touch_size_idx: int = 1
+var touch_opacity_idx: int = 1
+var touch_swapped: bool = false
 
 func setup(p_hero: Node3D, p_bike: Node3D, p_state: Node, p_crime: Node, p_ui: Node) -> void:
 	_hero = p_hero
@@ -48,7 +63,10 @@ func setup(p_hero: Node3D, p_bike: Node3D, p_state: Node, p_crime: Node, p_ui: N
 		or OS.has_feature("android") or OS.has_feature("ios") \
 		or OS.get_environment("MOTO_FORCE_TOUCH") == "1"
 	add_to_group("localization_changed") # Program 7: live EN/AR relabel
+	add_to_group("touch_controls") # P10-2C settings menu access
+	_load_touch_prefs()
 	_build_buttons()
+	_build_shop_bar()
 	refresh()
 	resized.connect(_layout)
 	_layout()
@@ -69,6 +87,8 @@ func _add_disc(name: String, text_en: String, radius: float, font_sz: int,
 	b.text = text_en
 	if text_ar != "":
 		_i18n[name] = [text_en, text_ar, font_sz]
+	b.set_meta("base_radius", radius)
+	b.set_meta("base_font", font_sz)
 	b.custom_minimum_size = Vector2(radius * 2.0, radius * 2.0)
 	b.size = Vector2(radius * 2.0, radius * 2.0)
 	b.add_theme_font_size_override("font_size", font_sz)
@@ -111,12 +131,27 @@ func _build_buttons() -> void:
 		if _hero_state: _hero_state.try_toggle_mount())
 	var interact := _add_disc("TouchInteract", "INTERACT", 36, 11, false, "")
 	interact.pressed.connect(func() -> void: _send_key(KEY_G))
-	var weapon := _add_disc("TouchWeapon", "WEAPON", 32, 12, false, "Weapon")
+	# P10-WS3: WEAPON disc big + obvious, label shows the held weapon
+	# (updated in _process); pulses while fists are selected so the
+	# starting pistol is findable.
+	var weapon := _add_disc("TouchWeapon", "WEAPON\nFists", 42, 13, false, "")
+	_weapon_btn = weapon
 	weapon.pressed.connect(func() -> void:
 		if _crime_sys: _crime_sys.cycle_weapon())
 	var reload_b := _add_disc("TouchReload", "RELOAD", 30, 11, false, "")
+	# P10-WS3: ENTER disc ([E] doors / counter talk) - touch players
+	# could not enter the gun shop at all before.
+	var door := _add_disc("TouchEnterDoor", "ENTER", 38, 14, false, "")
+	door.pressed.connect(func() -> void: _send_key(KEY_E))
 	reload_b.pressed.connect(func() -> void:
 		if _crime_sys: _crime_sys.try_reload())
+	# P10-2C photo moment: clean screenshot to user://photos + toast
+	# (GameFlowUI owns capture; [P] on desktop only hid the HUD).
+	var photo := _add_disc("TouchPhoto", "📷\nPHOTO", 30, 10, false, "")
+	photo.pressed.connect(func() -> void:
+		var flow := get_tree().get_first_node_in_group("game_flow_ui")
+		if flow and flow.has_method("take_photo"):
+			flow.call("take_photo"))
 	# ---- driving cluster
 	var steer_l := _add_disc("TouchSteerLeft", "◀", 52, 28, true)
 	steer_l.button_down.connect(func() -> void: _steer_held = -1.0)
@@ -135,6 +170,108 @@ func _build_buttons() -> void:
 	var exit_b := _add_disc("TouchExit", "EXIT", 40, 15, true, "")
 	exit_b.pressed.connect(func() -> void:
 		if _hero_state: _hero_state.try_toggle_mount())
+
+## P10-WS3: touch gun-shop buy bar. Appears on foot at the outdoor
+## kiosk or inside the gun-shop interior; each button sends the same
+## key the director already handles (6/7/8/0/9), so prices, cash and
+## equip behaviour stay in one place. Owned weapons disable (tapping
+## again would charge full price for ammo); unaffordable dim.
+func _build_shop_bar() -> void:
+	_shop_panel = PanelContainer.new()
+	_shop_panel.name = "TouchShopBar"
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.04, 0.07, 0.12, 0.92)
+	sb.border_color = Color(1.0, 0.42, 0.32)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(14)
+	sb.set_content_margin_all(10)
+	_shop_panel.add_theme_stylebox_override("panel", sb)
+	_shop_panel.visible = false
+	add_child(_shop_panel)
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 6)
+	_shop_panel.add_child(vbox)
+	var title := Label.new()
+	title.text = "GUN SHOP - tap to buy"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 16)
+	title.add_theme_color_override("font_color", Color(1.0, 0.72, 0.55))
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(title)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	vbox.add_child(row)
+	# [label, price, keycode, weapon id (-1 = ammo)]
+	for item in [["BAT", 100, KEY_6, 4], ["SMG", 450, KEY_7, 2],
+			["SHOTGUN", 600, KEY_8, 3], ["RIFLE", 900, KEY_0, 5],
+			["AMMO", 150, KEY_9, -1]]:
+		var b := Button.new()
+		b.name = "TouchBuy" + str(item[0])
+		b.text = "%s\n%d CR" % [item[0], item[1]]
+		b.custom_minimum_size = Vector2(108, 56)
+		b.add_theme_font_size_override("font_size", 15)
+		b.add_theme_color_override("font_color", Color.WHITE)
+		b.add_theme_color_override("font_hover_color", Color.WHITE)
+		b.add_theme_color_override("font_pressed_color", Color.WHITE)
+		b.add_theme_color_override("font_disabled_color", Color(0.75, 0.95, 0.75))
+		for state_name in ["normal", "hover", "pressed", "disabled"]:
+			var bs := StyleBoxFlat.new()
+			bs.bg_color = Color(0.45, 0.16, 0.12, 0.95) if state_name == "normal" \
+				else Color(0.62, 0.24, 0.17, 0.98)
+			if state_name == "disabled":
+				bs.bg_color = Color(0.14, 0.30, 0.16, 0.95)
+			bs.set_corner_radius_all(10)
+			b.add_theme_stylebox_override(state_name, bs)
+		b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+		b.focus_mode = Control.FOCUS_NONE
+		var keycode: int = item[2]
+		b.pressed.connect(func() -> void: _send_key(keycode))
+		row.add_child(b)
+		_shop_btns[keycode] = {"btn": b, "wid": int(item[3]),
+			"price": int(item[1]), "label": str(item[0])}
+
+func _update_shop_bar() -> void:
+	if _shop_panel == null:
+		return
+	var show: bool = false
+	if _touch_enabled and not _in_vehicle and _hero != null:
+		show = _hero.global_position.distance_to(SHOP_POS) < 5.5 \
+			or InteriorManager.is_inside("gunshop")
+	_shop_panel.visible = show
+	if not show or _crime_sys == null:
+		return
+	var weapons = _crime_sys.get("weapons")
+	var cash := -1
+	var svc = _crime_sys.get("_svc_mgr")
+	if svc != null:
+		cash = int(svc.get("_player_cash"))
+	for keycode in _shop_btns:
+		var e: Dictionary = _shop_btns[keycode]
+		var b := e["btn"] as Button
+		var wid := int(e["wid"])
+		var owned: bool = wid >= 0 and weapons is Array and wid < weapons.size() \
+			and bool((weapons[wid] as Dictionary).get("unlocked", false))
+		b.disabled = owned
+		b.text = ("%s OK\nOWNED" % e["label"]) if owned \
+			else "%s\n%d CR" % [e["label"], e["price"]]
+		b.modulate = Color(1, 1, 1, 0.55) \
+			if not owned and cash >= 0 and cash < int(e["price"]) \
+			else Color.WHITE
+
+## P10-WS3: WEAPON disc shows the held weapon; pulses on fists.
+func _update_weapon_disc() -> void:
+	if _weapon_btn == null or _crime_sys == null:
+		return
+	var wid := int(_crime_sys.get("current_weapon"))
+	var weapons = _crime_sys.get("weapons")
+	var wname := "Fists"
+	if weapons is Array and wid >= 0 and wid < weapons.size():
+		wname = str((weapons[wid] as Dictionary).get("name", wname))
+	_weapon_btn.text = "WEAPON\n" + wname
+	var oa2: float = OPACITY_STEPS[touch_opacity_idx]
+	_weapon_btn.modulate = Color(1, 1, 1, oa2 *
+		(0.72 + 0.28 * sin(Time.get_ticks_msec() * 0.006))) if wid == 0 \
+		else Color(1, 1, 1, oa2)
 
 ## Program 7: language toggled — relabel every disc.
 func refresh() -> void:
@@ -159,29 +296,127 @@ func _layout() -> void:
 		var vp := get_viewport_rect().size
 		w = vp.x
 		h = vp.y
+	_apply_touch_scale()
 	# Foot: fire big bottom-right, run left of it, jump above fire,
 	# aim above run, enter/interact further left, weapon+reload discs
-	# tucked under the weapon disc top-right.
-	_place(get_node("TouchFire") as Button, Vector2(w - 96, h - 104))
-	_place(get_node("TouchRun") as Button, Vector2(w - 216, h - 84))
-	_place(get_node("TouchJump") as Button, Vector2(w - 88, h - 232))
-	_place(get_node("TouchAim") as Button, Vector2(w - 208, h - 196))
-	_place(get_node("TouchEnter") as Button, Vector2(w - 324, h - 88))
-	_place(get_node("TouchInteract") as Button, Vector2(w - 320, h - 196))
-	_place(get_node("TouchWeapon") as Button, Vector2(w - 196, 112))
-	_place(get_node("TouchReload") as Button, Vector2(w - 196, 188))
-	# Driving: steering bottom-left, pedals bottom-right, exit above.
-	_place(get_node("TouchSteerLeft") as Button, Vector2(96, h - 104))
-	_place(get_node("TouchSteerRight") as Button, Vector2(240, h - 104))
+	# tucked under the weapon disc top-right. P10-2C: every centre is
+	# mirrored when the player swapped sides (left-handed layout);
+	# the joystick mirrors with it (see _joy_home).
+	var foot := {
+		"TouchFire": Vector2(w - 96, h - 104),
+		"TouchRun": Vector2(w - 216, h - 84),
+		"TouchJump": Vector2(w - 88, h - 232),
+		"TouchAim": Vector2(w - 208, h - 196),
+		"TouchEnter": Vector2(w - 324, h - 88),
+		"TouchInteract": Vector2(w - 320, h - 196),
+		"TouchWeapon": Vector2(w - 196, 118),
+		"TouchReload": Vector2(w - 196, 206),
+		"TouchPhoto": Vector2(w - 196, 282),
+		"TouchEnterDoor": Vector2(w - 452, h - 196),
+	}
+	for btn_name in foot:
+		var b := get_node_or_null(btn_name) as Button
+		if b:
+			_place(b, _mirror(foot[btn_name], w))
+	if _shop_panel:
+		# P10-2C portrait: buy bar fits the screen width, buttons share it.
+		var pw := minf(592.0, w * 0.96)
+		_shop_panel.position = Vector2((w - pw) * 0.5, h - 168.0)
+		_shop_panel.size = Vector2(pw, 104.0)
+		var bw := (pw - 52.0) / 5.0
+		for keycode in _shop_btns:
+			(_shop_btns[keycode]["btn"] as Button).custom_minimum_size = \
+				Vector2(bw, 56)
+	# Driving: steering bottom-left, pedals bottom-right, exit above
+	# (mirrored as a set when swapped, so pedals follow the thumb).
+	var veh := {
+		"TouchSteerLeft": Vector2(96, h - 104),
+		"TouchSteerRight": Vector2(240, h - 104),
+		"TouchGas": Vector2(w - 84, h - 118),
+		"TouchBrake": Vector2(w - 196, h - 96),
+		"TouchExit": Vector2(w - 92, h - 272),
+	}
 	var gas := get_node("TouchGas") as Button
-	gas.size = Vector2(92, 168)
-	_place(gas, Vector2(w - 84, h - 118))
+	gas.size = Vector2(92, 168) * SIZE_STEPS[touch_size_idx]
 	var brake := get_node("TouchBrake") as Button
-	brake.size = Vector2(88, 124)
-	_place(brake, Vector2(w - 196, h - 96))
-	_place(get_node("TouchExit") as Button, Vector2(w - 92, h - 272))
+	brake.size = Vector2(88, 124) * SIZE_STEPS[touch_size_idx]
+	for btn_name in veh:
+		var b2 := get_node_or_null(btn_name) as Button
+		if b2:
+			_place(b2, _mirror(veh[btn_name], w))
 	_apply_visibility()
 	queue_redraw()
+
+func _mirror(centre: Vector2, w: float) -> Vector2:
+	return Vector2(w - centre.x, centre.y) if touch_swapped else centre
+
+func _joy_home() -> Vector2:
+	var vp := get_viewport_rect().size
+	var x := vp.x - 118.0 if touch_swapped else 118.0
+	return Vector2(x, vp.y - 118.0)
+
+## P10-2C: apply size + opacity prefs to every disc (shop bar keeps
+## full opacity: it is a purchase decision, must stay readable).
+func _apply_touch_scale() -> void:
+	var k: float = SIZE_STEPS[touch_size_idx]
+	var alpha: float = OPACITY_STEPS[touch_opacity_idx]
+	for b in _foot_btns + _veh_btns:
+		if b.name in ["TouchGas", "TouchBrake"]:
+			pass # pedal rects sized in _layout
+		elif b.has_meta("base_radius"):
+			var r := float(b.get_meta("base_radius")) * k
+			b.custom_minimum_size = Vector2(r * 2.0, r * 2.0)
+			b.size = Vector2(r * 2.0, r * 2.0)
+		if b.has_meta("base_font"):
+			b.add_theme_font_size_override("font_size",
+				int(round(float(b.get_meta("base_font")) * k)))
+		# WEAPON disc pulses via modulate in _update_weapon_disc.
+		if b != _weapon_btn:
+			b.modulate = Color(1, 1, 1, alpha)
+	_joy_radius = 68.0 * k
+
+func _load_touch_prefs() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(TOUCH_CFG) == OK:
+		touch_size_idx = clampi(int(cfg.get_value("touch", "size", 1)), 0, 2)
+		touch_opacity_idx = clampi(int(cfg.get_value("touch", "opacity", 1)), 0, 2)
+		touch_swapped = bool(cfg.get_value("touch", "swapped", false))
+
+func _save_touch_prefs() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("touch", "size", touch_size_idx)
+	cfg.set_value("touch", "opacity", touch_opacity_idx)
+	cfg.set_value("touch", "swapped", touch_swapped)
+	cfg.save(TOUCH_CFG)
+
+## Settings-menu API (labels returned for the button text).
+func cycle_touch_size() -> String:
+	touch_size_idx = (touch_size_idx + 1) % SIZE_STEPS.size()
+	_save_touch_prefs()
+	_layout()
+	return touch_size_label()
+
+func cycle_touch_opacity() -> String:
+	touch_opacity_idx = (touch_opacity_idx + 1) % OPACITY_STEPS.size()
+	_save_touch_prefs()
+	_layout()
+	return touch_opacity_label()
+
+func toggle_touch_swap() -> String:
+	touch_swapped = not touch_swapped
+	_save_touch_prefs()
+	_reset_joy()
+	_layout()
+	return touch_swap_label()
+
+func touch_size_label() -> String:
+	return ["Small", "Normal", "Large"][touch_size_idx]
+
+func touch_opacity_label() -> String:
+	return ["Faint", "Normal", "Solid"][touch_opacity_idx]
+
+func touch_swap_label() -> String:
+	return "Swapped (left hand)" if touch_swapped else "Normal"
 
 func _apply_visibility() -> void:
 	for b in _foot_btns:
@@ -218,6 +453,11 @@ func _process(delta: float) -> void:
 			_reset_joy()
 		_apply_visibility()
 		queue_redraw()
+	_shop_tick_t -= delta
+	if _shop_tick_t <= 0.0:
+		_shop_tick_t = 0.25
+		_update_shop_bar()
+		_update_weapon_disc()
 	if _fire_held and _crime_sys:
 		_fire_t -= delta
 		if _fire_t <= 0.0:
@@ -256,8 +496,7 @@ func _push_vehicle_input() -> void:
 func _input(event: InputEvent) -> void:
 	if not visible or _in_vehicle or not _touch_enabled:
 		return
-	var vp_h := get_viewport_rect().size.y
-	_joy_center = Vector2(118.0, vp_h - 118.0)
+	_joy_center = _joy_home()
 	if event is InputEventScreenTouch:
 		if event.pressed:
 			if _joy_touch_idx == -1 and event.position.distance_to(_joy_center) <= _joy_radius * 1.8:
@@ -294,13 +533,14 @@ func _push_joy() -> void:
 func _draw() -> void:
 	if _in_vehicle or not _touch_enabled:
 		return
-	var vp_h := get_viewport_rect().size.y
-	_joy_center = Vector2(118.0, vp_h - 118.0)
-	draw_circle(_joy_center, _joy_radius, Color(0.08, 0.10, 0.14, 0.28))
+	_joy_center = _joy_home()
+	var oa: float = OPACITY_STEPS[touch_opacity_idx]
+	draw_circle(_joy_center, _joy_radius, Color(0.08, 0.10, 0.14, 0.28 * oa))
 	draw_arc(_joy_center, _joy_radius, 0.0, TAU, 40,
-		Color(1, 1, 1, 0.35), 2.0, true)
+		Color(1, 1, 1, 0.35 * oa), 2.0, true)
 	draw_arc(_joy_center, _joy_radius * 0.62, 0.0, TAU, 32,
 		Color(1, 1, 1, 0.14), 1.5, true)
-	draw_circle(_joy_center + _joy_knob, 27.0, Color(1, 1, 1, 0.34))
+	draw_circle(_joy_center + _joy_knob, 27.0 * SIZE_STEPS[touch_size_idx],
+		Color(1, 1, 1, 0.34 * oa))
 	draw_arc(_joy_center + _joy_knob, 27.0, 0.0, TAU, 32,
 		Color(1, 1, 1, 0.55), 2.0, true)

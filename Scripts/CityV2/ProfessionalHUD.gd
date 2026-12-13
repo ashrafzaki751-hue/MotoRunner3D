@@ -50,8 +50,11 @@ var _dc: Dictionary = {} # name -> cached foreign Control
 var _tut_raw: String = ""
 var _tut_show_t: float = 0.0
 var _touch_ui: bool = false
+var _intro_guide: Node = null # P10-WS3: banner yields to intro pill
+var _prompt_search_t: float = 0.0
 
 func _ready() -> void:
+	process_priority = 60 # P10-WS3: after director (50) prompt writes
 	add_to_group("localization_changed") # Program 7: live EN/AR relabel
 	# Optional weapon-disc icons (weapons item art); drawn silhouette
 	# stays the fallback when a file is absent.
@@ -169,6 +172,24 @@ func _process(delta: float) -> void:
 	if _label_sweep_t <= 0.0:
 		_label_sweep_t = 2.5
 		_label3d_sweep()
+	# P10-WS3: touch shop prompt wording (owner rewrites it at its
+	# own cadence; the keyboard [6]-[0] list means nothing on phone).
+	if _touch_ui:
+		var prompt := _dc.get("director_prompt") as Label
+		if prompt != null and is_instance_valid(prompt):
+			if prompt.text.begins_with("[G] Gun shop"):
+				prompt.text = "GUN SHOP - tap a weapon below to buy"
+			elif prompt.text == "[G] Talk":
+				prompt.text = "INTERACT - Talk"
+		else:
+			_prompt_search_t -= delta
+			if _prompt_search_t <= 0.0:
+				_prompt_search_t = 1.0
+				for l in get_tree().root.find_children("*", "Label", true, false):
+					var lt := (l as Label).text
+					if lt.begins_with("[G] Gun shop") or lt == "[G] Talk":
+						_dc["director_prompt"] = l
+						break
 	# Pulse animations only (stars flash while escaping, low-HP
 	# vignette): cheap 2D redraw, no allocations.
 	if visible and (bool(_s.get("escaping", false))
@@ -191,8 +212,15 @@ func _banner_rect() -> Rect2:
 func _weapon_centre() -> Vector2:
 	return Vector2(size.x - 66.0, 96.0)
 
+## P10-WS3: while the one-line intro guide is active it owns the
+## objective line; the mission banner would only repeat it.
+func _intro_active() -> bool:
+	if _intro_guide == null or not is_instance_valid(_intro_guide):
+		_intro_guide = get_tree().get_first_node_in_group("intro_guide")
+	return _intro_guide != null and int(_intro_guide.get("step")) < 99
+
 func _layout_labels() -> void:
-	var show := bool(_s.get("banner_show", false))
+	var show := bool(_s.get("banner_show", false)) and not _intro_active()
 	var br := _banner_rect()
 	var full := _banner_full_t > 0.6
 	_title_lbl.visible = show
@@ -236,10 +264,13 @@ func _layout_labels() -> void:
 	if wname == "" or (not Localization.is_arabic()
 			and not _s.has("weapon_name_en")):
 		wname = Localization.weapon_name(int(_s.get("weapon_id", 0)))
+	# P10-WS3: fists selected on touch - say where the weapon is.
+	if _touch_ui and int(_s.get("weapon_id", 0)) == 0:
+		wname = "Fists - tap WEAPON"
 	_weapon_name_lbl.text = wname
 	var wc := _weapon_centre()
-	_weapon_name_lbl.position = wc + Vector2(-70, 18)
-	_weapon_name_lbl.size = Vector2(140, 20)
+	_weapon_name_lbl.position = wc + Vector2(-95, 18)
+	_weapon_name_lbl.size = Vector2(190, 20)
 	_weapon_name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var district := Localization.pick(_s, "district")
 	if district == "" or (not Localization.is_arabic()
@@ -282,7 +313,7 @@ func _draw() -> void:
 		return
 	_draw_low_hp()
 	_draw_pill()
-	if bool(_s.get("banner_show", false)):
+	if bool(_s.get("banner_show", false)) and not _intro_active():
 		_draw_banner()
 	_draw_weapon_disc()
 	_draw_stars()
@@ -579,6 +610,16 @@ func _declutter_tick() -> void:
 				_dc["hint_strip"] = l
 				(l as Label).visible = false
 				break
+	if _touch_ui:
+		var shop_panel := _dc.get("shop_panel") as Control
+		if shop_panel != null and is_instance_valid(shop_panel):
+			shop_panel.modulate.a = 0.0
+		else:
+			for l in get_tree().root.find_children("*", "Label", true, false):
+				if "[6] Bat" in (l as Label).text:
+					_dc["shop_panel"] = (l as Label).get_parent()
+					((l as Label).get_parent() as Control).modulate.a = 0.0
+					break
 	_declutter_tutorial()
 
 func _declutter_tutorial() -> void:
@@ -646,6 +687,13 @@ func _label3d_sweep() -> void:
 			continue # damage numbers / counters: leave alone
 		var range_cap := 40.0
 		var pixel_cap := 0.005
+		if "GUN SHOP" in t or "FIRST JOB" in t:
+			# P10-WS3 guidance signage: readable from spawn.
+			range_cap = 90.0
+			pixel_cap = 0.006
+		elif "WEAPON:" in t:
+			range_cap = 45.0
+			pixel_cap = 0.004
 		if "[E]" in t or "Walk in" in t or "ENTER" in t or t.begins_with("★") \
 				or "Photo Spot" in t or "Courier" in t or "Secret" in t \
 				or "Harbor Sprint" in t or t == "TAXI" or "Boat" in t \

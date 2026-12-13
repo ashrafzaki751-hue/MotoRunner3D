@@ -53,12 +53,12 @@ const LOADING_SHOTS: Array = [
 ]
 # [tip_en, tip_ar]
 const LOADING_TIPS: Array = [
-	["Tip: Press F to ride the bike, E to use cars", ": F E"],
-	["Tip: The Corniche & marina are north-west — try the coast road", ""],
-	["Tip: Press M for the map, follow gold markers to earn cash", ": M"],
-	["Tip: Hold Shift to sprint on foot", ": Shift"],
-	["Tip: Press L to toggle the car headlights", ": L"],
-	["Tip: Explore Downtown, the Financial District and the port", ""],
+	["Tip: Drag the left stick to move, tap INTERACT to talk", ""],
+	["Tip: Follow the gold star to earn cash", ""],
+	["Tip: Tap Map, then tap a marker for a GPS route", ""],
+	["Tip: The red GUN SHOP sells stronger weapons", ""],
+	["Tip: Hold RUN to sprint, tap WEAPON to swap guns", ""],
+	["Tip: Coloured zones are gang turf — crime brings police", ""],
 ]
 var _load_img_a: TextureRect = null
 var _load_img_b: TextureRect = null
@@ -99,6 +99,19 @@ var _game_over_kind: String = ""
 var _touch_pause_btn: Button = null
 var _continue_btn: Button = null
 var _restarting: bool = false
+# P10-2C menu backdrop (one real in-game shot, freed in gameplay),
+# toast, photo capture, autosave arming.
+var _menu_bg: TextureRect = null
+var _menu_bg_tex: Texture2D = null
+var _toast_lbl: Label = null
+var _toast_t: float = 0.0
+var _photo_busy: bool = false
+var _autosave_t: float = 90.0
+var _autosave_armed: bool = false
+var _cash_at_enter: int = -1
+var _settings_btns: Dictionary = {}
+var _menu_hidden_layers: Array[CanvasLayer] = []
+var _menu_hide_t: float = 0.0
 
 # Upgrades
 var upgrade_speed_lv: int = 0
@@ -160,6 +173,19 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 
 func _process(_delta: float) -> void:
+	if _toast_t > 0.0:
+		_toast_t -= _delta
+		if _toast_lbl:
+			_toast_lbl.modulate.a = clampf(_toast_t / 0.6, 0.0, 1.0)
+			_toast_lbl.visible = _toast_t > 0.0
+	_autosave_tick(_delta)
+	# HUD layers built after the menu first shows (boot order) must
+	# not pop over it; re-hide twice a second while in menu/loading.
+	if not game_started:
+		_menu_hide_t -= _delta
+		if _menu_hide_t <= 0.0:
+			_menu_hide_t = 0.5
+			_set_menu_hud_hidden(true)
 	if _loading_overlay != null and _loading_overlay.visible and _load_textures.size() > 1:
 		var _now_ms := Time.get_ticks_msec()
 		var _wall_dt := float(_now_ms - _load_last_ms) / 1000.0 if _load_last_ms > 0 else _delta
@@ -210,7 +236,10 @@ func _make_panel(w: float, h: float) -> PanelContainer:
 		_center_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(_center_box)
 	var p := PanelContainer.new()
-	p.custom_minimum_size = Vector2(w, h)
+	# P10 WS2: panels must fit a phone in portrait too (440 px wide
+	# overflowed narrow screens, pushing Restart off-screen).
+	p.set_meta("want_size", Vector2(w, h))
+	p.custom_minimum_size = _fit_panel_size(w, h)
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.05, 0.08, 0.14, 0.94)
 	sb.border_color = Color(0.25, 0.65, 0.98, 0.85)
@@ -220,6 +249,18 @@ func _make_panel(w: float, h: float) -> PanelContainer:
 	p.add_theme_stylebox_override("panel", sb)
 	_center_box.add_child(p)
 	return p
+
+func _fit_panel_size(w: float, h: float) -> Vector2:
+	var vp := get_viewport().get_visible_rect().size
+	return Vector2(minf(w, vp.x * 0.94), minf(h, vp.y * 0.92))
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_RESIZED and _center_box != null:
+		for p in _center_box.get_children():
+			if p is PanelContainer and p.has_meta("want_size"):
+				var want: Vector2 = p.get_meta("want_size")
+				(p as PanelContainer).custom_minimum_size = \
+					_fit_panel_size(want.x, want.y)
 
 func _menu_label(parent: Node, text_en: String, size: int,
 		color: Color = Color.WHITE, text_ar: String = "") -> Label:
@@ -248,31 +289,37 @@ func _build_menus() -> void:
 	_main_menu = _make_panel(440, 470)
 	var mv := VBoxContainer.new(); mv.add_theme_constant_override("separation", 10)
 	_main_menu.add_child(mv)
-	_menu_label(mv, "MOTO RUNNER 3D", 30, Color(0.55, 0.80, 1.0))
+	_menu_label(mv, "MOTO RUNNER 3D", 34, Color(0.55, 0.80, 1.0))
 	_menu_label(mv, "Open City • Adventures by the Sea", 16, Color(0.85, 0.92, 1.0),
 		"")
-	_add_menu_btn(mv, "Start Game", func(): start_new_game(), "Start Game")
-	_continue_btn = _add_menu_btn(mv, "Continue Saved Game",
+	# P10-2C fast start: CONTINUE is the first, biggest button when a
+	# save exists (unified or legacy); START is the fresh-run path.
+	_continue_btn = _add_menu_btn(mv, "▶  CONTINUE",
 		func(): continue_saved_game(), "")
+	_continue_btn.custom_minimum_size.y = 64
+	_continue_btn.add_theme_font_size_override("font_size", 22)
+	_add_menu_btn(mv, "Start New Game", func(): start_new_game(), "Start Game")
 	_add_menu_btn(mv, "Garage & Shop", func(): _return_to_main = true; _open_shop(),
 		"")
 	_add_menu_btn(mv, "Settings", func(): _return_to_main = true; _open_settings(),
 		"")
 	_add_menu_btn(mv, "Quit", func(): get_tree().quit(), "")
-	_menu_label(mv, "Controls: WASD move • Shift sprint • Space jump\nE cars • F bike • G interact & missions\nM map • 1-5 weapons • Left click attack/fire\nRight click aim • R reload • Esc pause",
-		14, Color(0.75, 0.82, 0.92),
-		": WASD • Shift • E • F • G M • 1-5 • / • R • Esc")
+	_menu_label(mv, "Left stick move • INTERACT talk • Map = GPS\nWEAPON swap gun • 📷 PHOTO saves a clean shot",
+		14, Color(0.85, 0.90, 0.98), "")
 
 	# 2. Pause Menu (Phase F: resume / restart / settings hook / quit).
-	_pause_menu = _make_panel(380, 420)
+	_pause_menu = _make_panel(400, 560)
 	_pause_menu.visible = false
-	var pv := VBoxContainer.new(); pv.add_theme_constant_override("separation", 10)
+	var pv := VBoxContainer.new(); pv.add_theme_constant_override("separation", 8)
 	_pause_menu.add_child(pv)
 	_menu_label(pv, "Paused", 26, Color(0.55, 0.80, 1.0), "")
 	_add_menu_btn(pv, "Resume", func(): toggle_pause(), "")
 	_add_menu_btn(pv, "Restart from Beginning", func(): restart_game(),
 		"")
-	_add_menu_btn(pv, "Save Progress", func(): save_city_game(), "")
+	_add_menu_btn(pv, "Save Progress", func(): save_progress_now(), "")
+	_add_menu_btn(pv, "📷 Photo (clean shot)", func():
+		toggle_pause()
+		take_photo(), "")
 	_add_menu_btn(pv, "Garage & Shop", func(): _return_to_main = false; _open_shop(),
 		"")
 	_add_menu_btn(pv, "Settings & Quality",
@@ -282,33 +329,28 @@ func _build_menus() -> void:
 	# 3. Settings Menu (built-in fallback; a future quality-settings
 	# phase can take over via the "settings_ui" group — see
 	# _open_settings).
-	_settings_menu = _make_panel(420, 486)
+	_settings_menu = _make_panel(440, 580)
 	_settings_menu.visible = false
-	var sv := VBoxContainer.new(); sv.add_theme_constant_override("separation", 10)
+	var sv := VBoxContainer.new(); sv.add_theme_constant_override("separation", 8)
 	_settings_menu.add_child(sv)
-	_menu_label(sv, "Settings", 22, Color(0.55, 0.80, 1.0), "")
-	# Program 9: English only — language toggle removed.
-	_add_menu_btn(sv, "Graphics: Low (0.65x)", func(): _set_render_scale(0.65),
-		": (0.65x)")
-	_add_menu_btn(sv, "Graphics: Medium (0.85x)", func(): _set_render_scale(0.85),
-		": (0.85x)")
-	_add_menu_btn(sv, "Graphics: High (1.0x)", func(): _set_render_scale(1.0),
-		": (1.0x)")
-	_add_menu_btn(sv, "Mouse Sensitivity: Low (0.6x)", func(): _set_mouse_sens(0.6),
-		": (0.6x)")
-	_add_menu_btn(sv, "Mouse Sensitivity: Normal (1.0x)", func(): _set_mouse_sens(1.0),
-		": (1.0x)")
-	_add_menu_btn(sv, "Mouse Sensitivity: High (1.6x)", func(): _set_mouse_sens(1.6),
-		": (1.6x)")
-	_add_menu_btn(sv, "Show/Hide Touch Buttons", func():
-		if _touch_ui: _touch_ui.visible = not _touch_ui.visible
-	, "")
-	_add_menu_btn(sv, "Mute/Unmute Ambience", func(): _toggle_bus_mute("Ambient"),
-		"")
-	_add_menu_btn(sv, "Mute/Unmute Sound Effects", func(): _toggle_bus_mute("SFX"),
-		"")
-	_add_menu_btn(sv, "Mute/Unmute All Sound", func(): _toggle_bus_mute("Master"),
-		"")
+	_menu_label(sv, "Settings", 24, Color(0.55, 0.80, 1.0), "")
+	# P10-2C compact touch settings: quality tiers go through
+	# SettingsSystem (render scale + shadows + density), not the old
+	# render-scale-only buttons that fought it. One tap cycles.
+	_settings_btns["quality"] = _add_menu_btn(sv, "Quality: Medium",
+		func(): _cycle_quality(), "")
+	_settings_btns["auto"] = _add_menu_btn(sv, "Auto Quality: Off",
+		func(): _toggle_auto_quality(), "")
+	_settings_btns["touch_size"] = _add_menu_btn(sv, "Touch Buttons: Normal",
+		func(): _cycle_touch("size"), "")
+	_settings_btns["touch_opacity"] = _add_menu_btn(sv, "Touch Opacity: Normal",
+		func(): _cycle_touch("opacity"), "")
+	_settings_btns["touch_swap"] = _add_menu_btn(sv, "Touch Layout: Normal",
+		func(): _cycle_touch("swap"), "")
+	_settings_btns["sound"] = _add_menu_btn(sv, "Sound: On",
+		func(): _toggle_sound(), "")
+	_settings_btns["sens"] = _add_menu_btn(sv, "Camera Sensitivity: Normal",
+		func(): _cycle_sens(), "")
 	_add_menu_btn(sv, "Back", func():
 		_save_settings()
 		_settings_menu.visible = false
@@ -374,7 +416,7 @@ func _add_menu_btn(parent: Node, text_en: String, cb: Callable,
 	b.text = Localization.t(text_en, text_ar if text_ar != "" else text_en)
 	if text_ar != "":
 		_i18n.append({"node": b, "en": text_en, "ar": text_ar})
-	b.custom_minimum_size.y = 40
+	b.custom_minimum_size.y = 52 # P10 WS2: finger-sized touch target
 	b.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	b.add_theme_font_size_override("font_size", 18)
 	b.pressed.connect(cb)
@@ -557,6 +599,27 @@ func _build_loading_overlay() -> void:
 	_loading_bar.add_theme_stylebox_override("fill", bar_fill)
 	bottom.add_child(_loading_bar)
 
+## P10-2C: gameplay HUD (minimap pills, radio, jobs, ticker, intro)
+## must not float over the menu/loading screens. Hide every other
+## CanvasLayer; restore exactly those on entering gameplay. Pause
+## and game-over keep the HUD (they are in-run screens).
+func _set_menu_hud_hidden(hidden: bool) -> void:
+	if hidden:
+		var own: Node = self
+		while own != null and not (own is CanvasLayer):
+			own = own.get_parent()
+		for n in get_tree().root.find_children("*", "CanvasLayer", true, false):
+			var layer := n as CanvasLayer
+			if layer != own and layer.visible \
+					and not _menu_hidden_layers.has(layer):
+				layer.visible = false
+				_menu_hidden_layers.append(layer)
+	else:
+		for layer in _menu_hidden_layers:
+			if is_instance_valid(layer):
+				layer.visible = true
+		_menu_hidden_layers.clear()
+
 func show_loading() -> void:
 	game_started = false
 	is_paused = false
@@ -611,12 +674,15 @@ func show_main_menu() -> void:
 		_hero.control_enabled = false
 	if _touch_ui:
 		_touch_ui.visible = false
+	_show_menu_bg(true)
+	_set_menu_hud_hidden(true)
 	_main_menu.visible = true
 	_pause_menu.visible = false
 	_settings_menu.visible = false
 	_shop_menu.visible = false
 	_set_game_over_visible(false)
-	if _continue_btn: _continue_btn.visible = FileAccess.file_exists(SAVE_PATH)
+	if _continue_btn:
+		_continue_btn.visible = _has_any_save()
 	_sync_touch_pause_btn()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
@@ -641,8 +707,23 @@ func start_new_game() -> void:
 		_teleport_hero_to_spawn()
 	_enter_gameplay()
 
+func _has_any_save() -> bool:
+	var ss := get_tree().get_first_node_in_group("save_system")
+	if ss and ss.has_method("has_save"):
+		return bool(ss.call("has_save"))
+	return FileAccess.file_exists(SAVE_PATH)
+
 func continue_saved_game() -> void:
-	if load_city_save():
+	# P10-2C: unified save first (weapons/HP/story/position), legacy
+	# GameFlowUI file only as fallback. Loading arms autosave.
+	var ss := get_tree().get_first_node_in_group("save_system")
+	var loaded := false
+	if ss and ss.has_method("load_game"):
+		loaded = bool(ss.call("load_game"))
+	if not loaded:
+		loaded = load_city_save()
+	if loaded:
+		_autosave_armed = true
 		var d := _director()
 		if d and d.has_method("mark_run_started"):
 			d.call("mark_run_started")
@@ -753,6 +834,7 @@ func show_game_over(kind: String, penalty_ar: String, stats: Dictionary) -> void
 	_game_over_stats_data = stats
 	game_started = true
 	is_paused = true
+	_set_menu_hud_hidden(true)
 	get_tree().paused = true
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_render_game_over()
@@ -799,6 +881,10 @@ func _on_game_over_continue() -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func _enter_gameplay() -> void:
+	_show_menu_bg(false)
+	_set_menu_hud_hidden(false)
+	_autosave_t = 90.0
+	_cash_at_enter = int(_svc_mgr.get_cash()) if _svc_mgr else -1
 	# Polish item 1: entering gameplay before the staged boot finished
 	# (auto-test harnesses call start_new_game() directly) completes it
 	# synchronously first — same world, no half-built city.
@@ -830,6 +916,7 @@ func toggle_pause() -> void:
 	if _game_over_menu != null and _game_over_menu.visible:
 		return # game-over screen must be answered, not paused over
 	is_paused = not is_paused
+	_set_menu_hud_hidden(is_paused)
 	get_tree().paused = is_paused
 	mouse_filter = Control.MOUSE_FILTER_STOP if is_paused else Control.MOUSE_FILTER_IGNORE
 	if _hero and "control_enabled" in _hero:
@@ -856,6 +943,7 @@ func _open_settings() -> void:
 	_main_menu.visible = false
 	_pause_menu.visible = false
 	_settings_menu.visible = true
+	_refresh_settings_labels()
 
 func _open_shop() -> void:
 	_main_menu.visible = false
@@ -991,7 +1079,8 @@ func _save_settings() -> void:
 func _load_settings() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(SETTINGS_PATH) == OK:
-		get_viewport().scaling_3d_scale = float(cfg.get_value("graphics", "render_scale", 0.85))
+		# P10-2C: render scale belongs to SettingsSystem quality tiers
+		# (applied after this in boot order); do not fight it here.
 		AudioServer.set_bus_mute(AudioServer.get_bus_index("Master"), bool(cfg.get_value("audio", "muted", false)))
 		# Language boot source is Localization's own cfg; only fall
 		# back to this file when that cfg does not exist yet.
@@ -1000,3 +1089,168 @@ func _load_settings() -> void:
 			Localization.set_lang(str(cfg.get_value(
 				"localization", "language", "en")), get_tree())
 	refresh()
+
+
+# ------------------------------------------------------------ P10-2C
+## Menu backdrop: one real in-game screenshot behind the main menu
+## (the loading shots), dimmed; freed on entering gameplay so spawn
+## residency is unchanged, reloaded on quit-to-menu.
+func _show_menu_bg(on: bool) -> void:
+	if on:
+		if _menu_bg == null:
+			_menu_bg = TextureRect.new()
+			_menu_bg.name = "MenuBackdrop"
+			_menu_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			_menu_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			_menu_bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+			_menu_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_menu_bg.modulate = Color(0.55, 0.62, 0.75, 1.0) # dim for text
+			add_child(_menu_bg)
+			move_child(_menu_bg, 0)
+		if _menu_bg_tex == null and not LOADING_SHOTS.is_empty():
+			_menu_bg_tex = _load_shot_texture(str(LOADING_SHOTS[2][0]))
+		_menu_bg.texture = _menu_bg_tex
+		_menu_bg.visible = _menu_bg_tex != null
+	elif _menu_bg:
+		_menu_bg.visible = false
+		_menu_bg.texture = null
+		_menu_bg_tex = null # release ~4 MB before gameplay residency
+
+func show_toast(msg: String) -> void:
+	if _toast_lbl == null:
+		_toast_lbl = Label.new()
+		_toast_lbl.name = "FlowToast"
+		_toast_lbl.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+		_toast_lbl.position = Vector2(-260, -190)
+		_toast_lbl.size = Vector2(520, 40)
+		_toast_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_toast_lbl.add_theme_font_size_override("font_size", 20)
+		_toast_lbl.add_theme_color_override("font_color", Color.WHITE)
+		_toast_lbl.add_theme_color_override("font_shadow_color",
+			Color(0, 0, 0, 0.9))
+		_toast_lbl.add_theme_constant_override("shadow_offset_x", 2)
+		_toast_lbl.add_theme_constant_override("shadow_offset_y", 2)
+		_toast_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_toast_lbl)
+	_toast_lbl.text = msg
+	_toast_lbl.visible = true
+	_toast_lbl.modulate.a = 1.0
+	_toast_t = 2.6
+
+## Photo moment: hide every HUD layer, capture a clean frame to
+## user://photos/, restore, toast. Touch PHOTO disc + pause menu.
+func take_photo() -> void:
+	if _photo_busy or not game_started:
+		return
+	_photo_busy = true
+	var hidden: Array[CanvasLayer] = []
+	for n in get_tree().root.find_children("*", "CanvasLayer", true, false):
+		var layer := n as CanvasLayer
+		if layer.visible:
+			layer.visible = false
+			hidden.append(layer)
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	for layer in hidden:
+		if is_instance_valid(layer):
+			layer.visible = true
+	var ok := false
+	var path := ""
+	if img != null:
+		DirAccess.make_dir_recursive_absolute(
+			ProjectSettings.globalize_path("user://photos"))
+		path = "user://photos/photo_%d.png" % int(Time.get_unix_time_from_system())
+		ok = img.save_png(path) == OK
+	print("[Photo] saved=", ok, " path=", path,
+		" size=", img.get_size() if img else Vector2i.ZERO)
+	show_toast("📷 Photo saved ✓" if ok else "Photo failed")
+	_photo_busy = false
+
+## Manual save through the unified SaveSystem (arms autosave).
+func save_progress_now() -> bool:
+	var ss := get_tree().get_first_node_in_group("save_system")
+	var ok := false
+	if ss and ss.has_method("save_game"):
+		ok = bool(ss.call("save_game"))
+	if not ok:
+		ok = save_city_game()
+	if ok:
+		_autosave_armed = true
+		show_toast("Game saved ✓")
+	return ok
+
+## Autosave every 90 s once armed: after Continue, after a manual
+## save, or once the player has actually earned/spent cash this run
+## (a fresh Start never silently overwrites an old save at t=90 s).
+func _autosave_tick(delta: float) -> void:
+	if not game_started or is_paused:
+		return
+	if not _autosave_armed and _svc_mgr and _cash_at_enter >= 0 \
+			and int(_svc_mgr.get_cash()) != _cash_at_enter:
+		_autosave_armed = true
+	if not _autosave_armed:
+		return
+	_autosave_t -= delta
+	if _autosave_t <= 0.0:
+		_autosave_t = 90.0
+		var ss := get_tree().get_first_node_in_group("save_system")
+		if ss and ss.has_method("save_game"):
+			ss.call("save_game", true)
+			print("[Save] autosave (GameFlowUI)")
+
+# Settings rows ------------------------------------------------------
+func _settings_node() -> Node:
+	return get_tree().get_first_node_in_group("settings")
+
+func _refresh_settings_labels() -> void:
+	var st := _settings_node()
+	if st:
+		(_settings_btns["quality"] as Button).text = "Quality: " + \
+			str(st.call("quality_name_en"))
+		(_settings_btns["auto"] as Button).text = "Auto Quality: " + \
+			("On (FPS)" if bool(st.get("auto_enabled")) else "Off")
+	if _touch_ui and _touch_ui.has_method("touch_size_label"):
+		(_settings_btns["touch_size"] as Button).text = \
+			"Touch Buttons: " + str(_touch_ui.call("touch_size_label"))
+		(_settings_btns["touch_opacity"] as Button).text = \
+			"Touch Opacity: " + str(_touch_ui.call("touch_opacity_label"))
+		(_settings_btns["touch_swap"] as Button).text = \
+			"Touch Layout: " + str(_touch_ui.call("touch_swap_label"))
+	var bus := AudioServer.get_bus_index("Master")
+	(_settings_btns["sound"] as Button).text = "Sound: " + \
+		("Off" if bus >= 0 and AudioServer.is_bus_mute(bus) else "On")
+
+func _cycle_quality() -> void:
+	var st := _settings_node()
+	if st:
+		st.call("apply_quality", (int(st.get("current_level")) + 1) % 3)
+	_refresh_settings_labels()
+
+func _toggle_auto_quality() -> void:
+	var st := _settings_node()
+	if st:
+		st.call("set_auto_quality", not bool(st.get("auto_enabled")))
+	_refresh_settings_labels()
+
+func _cycle_touch(kind: String) -> void:
+	if _touch_ui == null:
+		return
+	match kind:
+		"size": _touch_ui.call("cycle_touch_size")
+		"opacity": _touch_ui.call("cycle_touch_opacity")
+		"swap": _touch_ui.call("toggle_touch_swap")
+	_refresh_settings_labels()
+
+func _toggle_sound() -> void:
+	_toggle_bus_mute("Master")
+	_save_settings()
+	_refresh_settings_labels()
+
+var _sens_idx: int = 1
+func _cycle_sens() -> void:
+	_sens_idx = (_sens_idx + 1) % 3
+	var vals := [0.6, 1.0, 1.6]
+	_set_mouse_sens(vals[_sens_idx])
+	(_settings_btns["sens"] as Button).text = \
+		"Camera Sensitivity: " + ["Low", "Normal", "High"][_sens_idx]

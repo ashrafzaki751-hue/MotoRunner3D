@@ -92,6 +92,10 @@ var _low_col_shape: BoxShape3D
 var _pad_col_shape: BoxShape3D
 var _pad_col_shape_a: BoxShape3D
 var _pad_col_shape_b: BoxShape3D
+var _curb_ramp_shape_42: BoxShape3D
+var _curb_ramp_shape_32: BoxShape3D
+var _curb_ramp_shape_16: BoxShape3D
+var _curb_ramp_shape_10: BoxShape3D # P10-2A L-notch edges
 
 # Cached architectural meshes (shared across all cells)
 var _building_meshes: Dictionary = {}
@@ -601,6 +605,19 @@ func _init_shared_meshes() -> void:
 	_pad_col_shape_a.size = Vector3(32.0, 0.24, 42.0)
 	_pad_col_shape_b = BoxShape3D.new()
 	_pad_col_shape_b.size = Vector3(10.0, 0.24, 32.0)
+	# P10 WS2 curb ramps: the 0.24 m pad lip was a vertical wall to
+	# every box-collider vehicle (hero capsule could scramble up,
+	# bike/car wedged or scraped speed away). Sloped collider wedges
+	# on the pad edges make the kerb mountable everywhere, like a
+	# dropped kerb; the visual pad is unchanged.
+	_curb_ramp_shape_42 = BoxShape3D.new()
+	_curb_ramp_shape_42.size = Vector3(1.62, 0.10, 42.0)
+	_curb_ramp_shape_32 = BoxShape3D.new()
+	_curb_ramp_shape_32.size = Vector3(1.62, 0.10, 32.0)
+	_curb_ramp_shape_16 = BoxShape3D.new()
+	_curb_ramp_shape_16.size = Vector3(1.62, 0.10, 16.0)
+	_curb_ramp_shape_10 = BoxShape3D.new()
+	_curb_ramp_shape_10.size = Vector3(1.62, 0.10, 10.0)
 
 ## Pre-warm all 14 Downtown building mesh variants (7 styles x 2 variants) into _building_meshes cache
 func prewarm_downtown_meshes() -> int:
@@ -737,6 +754,7 @@ func step_cell_build(job: Dictionary) -> bool:
 					p_col_b.position = Vector3(-psx * 16.0, 0.0, psz * 5.0)
 					pad_body.add_child(p_col_b)
 					root.add_child(pad_body)
+					_add_pad_curb_ramps(root, qpos)
 			else:
 				# Highway grass/gravel shoulders outside the 16m expressway
 				for qpos in quad_centers:
@@ -1065,6 +1083,58 @@ func _p8_flush_tree_colliders(root: Node3D) -> void:
 	root.add_child(body)
 	_p8_tree_colliders.clear()
 
+## P10 WS2: one sloped kerb-ramp collider. edge = pad edge line,
+## dir = outward normal (axis-aligned), length along the edge.
+func _add_curb_ramp(body: StaticBody3D, edge_centre: Vector3,
+		dir: Vector3, length: float) -> void:
+	var col := CollisionShape3D.new()
+	col.shape = _curb_ramp_shape_42 if length > 37.0 else \
+		(_curb_ramp_shape_32 if length > 24.0 else \
+		(_curb_ramp_shape_16 if length > 12.0 else _curb_ramp_shape_10))
+	var ang := atan2(0.24, 1.6)
+	# Basis columns: width axis (outward + down the slope), surface
+	# normal, length axis along the kerb. Top of the wedge is flush
+	# with the pad top (0.24) at the edge line, ~0 at 1.6 m out.
+	var w_axis := dir * cos(ang) - Vector3.UP * sin(ang)
+	var n_axis := dir * sin(ang) + Vector3.UP * cos(ang)
+	var l_axis := w_axis.cross(n_axis)
+	col.transform = Transform3D(Basis(w_axis, n_axis, l_axis),
+		edge_centre + dir * 0.8 + Vector3(0, 0.07, 0))
+	body.add_child(col)
+
+## Ramps on all four pad edges. Inner (road-facing) edges skip the
+## 10 m junction-corner cut so the corner arc stays collision-free
+## exactly as the Round-7 L-collider intended.
+func _add_pad_curb_ramps(root: Node3D, qpos: Vector3) -> void:
+	var body := StaticBody3D.new()
+	body.name = "CurbRamps"
+	var psx := 1.0 if qpos.x > 0.0 else -1.0
+	var psz := 1.0 if qpos.z > 0.0 else -1.0
+	# Inner edges (facing the cell-centre roads), 32 m, offset away
+	# from the cut corner.
+	_add_curb_ramp(body, Vector3(qpos.x - psx * 21.0, 0, qpos.z + psz * 5.0),
+		Vector3(-psx, 0, 0), 32.0)
+	_add_curb_ramp(body, Vector3(qpos.x + psx * 5.0, 0, qpos.z - psz * 21.0),
+		Vector3(0, 0, -psz), 32.0)
+	# Outer edges (cell boundary: neighbour may be road/water).
+	_add_curb_ramp(body, Vector3(qpos.x + psx * 21.0, 0, qpos.z),
+		Vector3(psx, 0, 0), 42.0)
+	_add_curb_ramp(body, Vector3(qpos.x, 0, qpos.z + psz * 21.0),
+		Vector3(0, 0, psz), 42.0)
+	# P10 Phase 2A curb-wedge leftover (WS3: hero wedges northbound at
+	# z=-167.6, x 558.6-566, Financial avenue): the L-collider's 10x10
+	# junction-corner cut leaves two INNER notch edges with no ramp --
+	# box B's road-facing end (world z=-168 on the spawn pad) and box
+	# A's road-facing side (x=568). Crossing the cut at road height
+	# then meeting either 0.24 m vertical face wedged the hero (and
+	# would scrape vehicles). Ramp both notch edges like every other
+	# pad edge; visual unchanged.
+	_add_curb_ramp(body, Vector3(qpos.x - psx * 16.0, 0, qpos.z - psz * 11.0),
+		Vector3(0, 0, -psz), 10.0)
+	_add_curb_ramp(body, Vector3(qpos.x - psx * 11.0, 0, qpos.z - psz * 16.0),
+		Vector3(-psx, 0, 0), 10.0)
+	root.add_child(body)
+
 func _build_coastal_water_cell(root: Node3D) -> void:
 	var water := MeshInstance3D.new()
 	water.name = "CoastalWater"
@@ -1073,14 +1143,18 @@ func _build_coastal_water_cell(root: Node3D) -> void:
 	water.position.y = -0.35
 	root.add_child(water)
 
-	# Boundary barrier collision so bikes cannot fall off the map into water
+	# Boundary barrier so vehicles cannot drive into deep water.
+	# P10 WS2: in the sea_wall group like every other deep-water
+	# edge, so the hero can swim past it (it was a 3.5 m invisible
+	# wall that also trapped the hero on foot).
 	var body := StaticBody3D.new()
 	body.name = "WaterCol"
+	body.add_to_group("sea_wall")
 	var col := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
-	shape.size = Vector3(CityGridData.CELL_SIZE, 4.0, CityGridData.CELL_SIZE)
+	shape.size = Vector3(CityGridData.CELL_SIZE, 2.6, CityGridData.CELL_SIZE)
 	col.shape = shape
-	body.position.y = 1.5
+	body.position.y = 0.8
 	body.add_child(col)
 	root.add_child(body)
 
@@ -1520,6 +1594,21 @@ func _p4_street_groundworks(root: Node3D, cell: CityGridData.CellData, st_c: Sur
 			if bool(spec[2]):
 				col.rotation_degrees.y = 90.0
 			body.add_child(col)
+			# P10 WS2: kerb ramps on the long edges of raised infill
+			# bands (same 0.24 m lip as the quadrant pads).
+			var sz: Vector3 = spec[1]
+			if sz.y > 0.15 and sz.x >= 40.0:
+				var c: Vector3 = spec[0]
+				if bool(spec[2]): # long axis along Z
+					_add_curb_ramp(body, Vector3(c.x - 8.0, 0, c.z),
+						Vector3(-1, 0, 0), 42.0)
+					_add_curb_ramp(body, Vector3(c.x + 8.0, 0, c.z),
+						Vector3(1, 0, 0), 42.0)
+				else:
+					_add_curb_ramp(body, Vector3(c.x, 0, c.z - 8.0),
+						Vector3(0, 0, -1), 42.0)
+					_add_curb_ramp(body, Vector3(c.x, 0, c.z + 8.0),
+						Vector3(0, 0, 1), 42.0)
 		root.add_child(body)
 
 ## Phase 4: the road-side lot fence of a street-addressed suburb
@@ -1692,10 +1781,12 @@ func _build_roundabout_feature(root: Node3D, st_c: SurfaceTool, st_bark: Surface
 	body.name = "RoundaboutIslandCol"
 	var col := CollisionShape3D.new()
 	var shp := CylinderShape3D.new()
-	shp.radius = 7.2
-	shp.height = 2.4
+	# P10 WS2: was r=7.2/h=2.4 — an invisible bulge past the 6.6 m
+	# flat sides of the plaza ring and 1.7 m above its rim.
+	shp.radius = 6.6
+	shp.height = 1.6
 	col.shape = shp
-	body.position.y = 1.2
+	body.position.y = 0.8
 	body.add_child(col)
 	root.add_child(body)
 
@@ -2314,6 +2405,16 @@ func _fin_pilot_sidewalk_infill(root: Node3D) -> void:
 		body.position = Vector3(sx * 29.0, 0.12, 0.0)
 		body.add_child(col)
 		root.add_child(body)
+		# P10 WS2: kerb ramps along the avenue edge of the strip.
+		var ramps := StaticBody3D.new()
+		ramps.name = "SidewalkStripRamps_" + side_tag
+		_add_curb_ramp(ramps, Vector3(sx * 8.0, 0, 0),
+			Vector3(-sx, 0, 0), 16.0)
+		_add_curb_ramp(ramps, Vector3(sx * 29.0, 0, -8.0),
+			Vector3(0, 0, -1), 42.0)
+		_add_curb_ramp(ramps, Vector3(sx * 29.0, 0, 8.0),
+			Vector3(0, 0, 1), 42.0)
+		root.add_child(ramps)
 
 ## 42 x 0.24 x 16 m sidewalk strip mesh. The top face's UVs are
 ## world-scaled to the quadrant pads (one texture repeat per 42 m, so
@@ -2593,6 +2694,18 @@ func _populate_highway_corridor(root: Node3D, cell: CityGridData.CellData, st_c:
 		# Continuous concrete Jersey edge barriers along highway shoulders
 		for sx in [-8.4, 8.4]:
 			_add_box_xf(st_c, xf, Vector3(sx, 0.55, 0.0), Vector3(0.65, 1.1, 96.0))
+			# P10 WS2: honest collider matching the visual barrier
+			# (was visual-only: cars drove through concrete).
+			var jb := StaticBody3D.new()
+			jb.name = "JerseyBarrierCol"
+			jb.rotation_degrees.y = rot_y
+			var jc := CollisionShape3D.new()
+			var js := BoxShape3D.new()
+			js.size = Vector3(0.65, 1.1, 96.0)
+			jc.shape = js
+			jb.position = xf * Vector3(sx, 0.55, 0.0)
+			jb.add_child(jc)
+			root.add_child(jb)
 		# Highway gantry sign arch every 3rd cell
 		if (cell.gx + cell.gz) % 3 == 0:
 			for sx in [-9.2, 9.2]:

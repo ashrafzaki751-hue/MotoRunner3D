@@ -28,6 +28,10 @@ var headlight_on: bool = false
 var _headlight: SpotLight3D = null
 var _taillight_mat: StandardMaterial3D = null
 var last_wall_impact_speed: float = 0.0
+var _impact_damp_cd: float = 0.0 # P10-2A scrape-proof impact damping
+var _grip: float = 1.0 # P10-2A weather grip (1 dry, ~0.72 rain)
+var _atm: Node = null
+var _grip_tick: int = 0
 var _wheel_rig: RefCounted = null # Program 3 A2: spin + fork steer (visual only)
 
 # Optional scripted/touch input overrides
@@ -116,6 +120,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		set_headlight_enabled(not headlight_on)
 
 func _physics_process(delta: float) -> void:
+	# P10-2A weather grip: rain lengthens braking and softens steering
+	# authority (never top speed -- the bike still goes, it just needs
+	# more road). Atmosphere publishes grip_factor; dry = exactly 1.
+	_grip_tick += 1
+	if _grip_tick % 30 == 1:
+		if _atm == null or not is_instance_valid(_atm):
+			_atm = get_tree().get_first_node_in_group("atmosphere")
+		_grip = clampf(float(_atm.get("grip_factor")), 0.55, 1.0) \
+			if _atm != null and "grip_factor" in _atm else 1.0
 	var throttle := 0.0
 	var steer := 0.0
 	var braking := false
@@ -143,7 +156,7 @@ func _physics_process(delta: float) -> void:
 
 	# Longitudinal acceleration / braking / reverse
 	if braking:
-		current_speed = move_toward(current_speed, 0.0, brake_decel * delta)
+		current_speed = move_toward(current_speed, 0.0, brake_decel * lerpf(0.62, 1.0, _grip) * delta)
 	elif throttle > 0.0:
 		if current_speed < 0.0:
 			current_speed = move_toward(current_speed, 0.0, brake_decel * delta)
@@ -162,7 +175,7 @@ func _physics_process(delta: float) -> void:
 	var steer_factor := clampf(speed_abs / 4.0, 0.0, 1.0)
 	var dir_sign := 1.0 if current_speed >= 0.0 else -1.0
 	if speed_abs > 0.2:
-		rotation.y += steer * turn_speed * steer_factor * dir_sign * delta
+		rotation.y += steer * turn_speed * steer_factor * dir_sign * lerpf(0.78, 1.0, _grip) * delta
 
 	# Horizontal velocity along bike's forward (-Z)
 	var forward_dir := -global_transform.basis.z
@@ -177,10 +190,26 @@ func _physics_process(delta: float) -> void:
 
 	move_and_slide()
 
-	# Damp speed on wall/building collision & record impact
-	if is_on_wall() and absf(current_speed) > 4.0:
-		last_wall_impact_speed = absf(current_speed)
-		current_speed *= 0.35
+	# P10-2A (WS2 flag): the old rule multiplied speed by 0.35 EVERY
+	# physics tick while touching anything, so scraping a kerb/planter/
+	# parked car collapsed speed to walking pace and it never climbed
+	# while contact lasted -- same bug WS2 fixed on cars. Now only a
+	# genuine into-wall impact (slide normal opposing travel) damps,
+	# once per 0.5 s, proportional to how head-on it was. Scrapes
+	# slide along and keep their speed.
+	_impact_damp_cd = maxf(_impact_damp_cd - delta, 0.0)
+	if is_on_wall() and absf(current_speed) > 4.0 and _impact_damp_cd <= 0.0:
+		var into := 0.0
+		for i in get_slide_collision_count():
+			var n := get_slide_collision(i).get_normal()
+			n.y = 0.0
+			if n.length_squared() > 0.01:
+				into = maxf(into, -n.normalized().dot(forward_dir) \
+					* (1.0 if current_speed >= 0.0 else -1.0))
+		if into > 0.45:
+			last_wall_impact_speed = absf(current_speed)
+			current_speed *= lerpf(0.72, 0.30, clampf((into - 0.45) / 0.55, 0.0, 1.0))
+			_impact_damp_cd = 0.5
 
 	if _taillight_mat:
 		var is_braking_vis := braking or (throttle < -0.1 and current_speed > 0.5)

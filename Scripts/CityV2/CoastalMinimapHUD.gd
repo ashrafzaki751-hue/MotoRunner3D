@@ -201,6 +201,7 @@ func _draw() -> void:
 		_draw_map_strips(c, r)
 	# Inner vignette ring for depth.
 	draw_arc(c, r - 7.0, 0, TAU, 64, Color(0, 0, 0, 0.20), 14.0, true)
+	_draw_gps(c, r)
 	_draw_markers(c, r)
 	# Player arrow (always pointing up: map rotates under it).
 	draw_circle(c, 13.0, Color(0, 0, 0, 0.30))
@@ -364,21 +365,30 @@ func _draw_markers(c: Vector2, r: float) -> void:
 	]
 	if _director != null:
 		var gangs: Node = _director.get("gangs")
-		if gangs != null:
-			var terr: Variant = gangs.get("TERRITORIES")
-			if terr is Array and not terr.is_empty():
+		# P10 integration: territory_states() so captured turf draws
+		# green (YOUR TURF) instead of the gang colour forever.
+		if gangs != null and gangs.has_method("territory_states"):
+			var states: Array = gangs.call("territory_states")
+			if not states.is_empty():
 				territories.clear()
-				for t in terr:
-					territories.append([t["centre"], t["color"]])
+				for t in states:
+					territories.append([t["centre"], t["color"],
+						float(t.get("radius", 30.0)),
+						str(t.get("owner", "gang")) == "player"])
 	var scale_m := r / VIEW_RADIUS_M
 	for t in territories:
 		var tp := _world_to_screen(t[0], false)
-		var tr := 30.0 * scale_m
+		var tr := (float(t[2]) if t.size() > 2 else 30.0) * scale_m
 		if tp.distance_to(c) > r + tr:
 			continue
 		var col: Color = t[1]
 		draw_circle(tp, tr, Color(col.r, col.g, col.b, 0.30))
 		draw_arc(tp, tr, 0, TAU, 40, Color(col.r, col.g, col.b, 0.9), 2.2, true)
+		if t.size() > 3 and bool(t[3]) and tp.distance_to(c) < r - 36.0: # captured: label it yours (inside rim)
+			var fnt := ThemeDB.fallback_font
+			draw_string(fnt, tp + Vector2(-34, 4), "★ YOUR TURF",
+				HORIZONTAL_ALIGNMENT_CENTER, 68, 11,
+				Color(0.55, 1.0, 0.62, 0.95))
 	# Nearby collectibles (not rim-clamped; only inside the view).
 	var tier_cols := [Color(1.0, 0.82, 0.20), Color(1.0, 0.55, 0.15),
 		Color(0.95, 0.30, 0.75)]
@@ -425,14 +435,20 @@ func _draw_markers(c: Vector2, r: float) -> void:
 				Color.WHITE, false, 1.4)
 			draw_rect(Rect2(mp + Vector2(-1.6, 2.5), Vector2(3.2, 4.5)),
 				Color(0.08, 0.10, 0.14))
-	# Gun shop.
+	# Gun shop. P10-WS3: red disc + white pistol glyph + pulse ring
+	# (was a green "$", which read as money, not weapons).
 	if _has_shop:
 		var p := _world_to_screen(_shop_pos, true)
-		draw_circle(p, 8.5, Color(0.16, 0.62, 0.30, 0.95))
-		draw_arc(p, 8.5, 0, TAU, 20, Color.WHITE, 1.6, true)
-		if _font:
-			draw_string(_font, p + Vector2(-4.0, 5.0), "$",
-				HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.WHITE)
+		var pulse3 := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.006)
+		draw_arc(p, 12.0 + pulse3 * 4.0, 0, TAU, 28,
+			Color(1.0, 0.42, 0.32, 0.9 - pulse3 * 0.45), 2.4, true)
+		draw_circle(p, 10.5, Color(0.72, 0.16, 0.12, 0.97))
+		draw_arc(p, 10.5, 0, TAU, 24, Color.WHITE, 1.8, true)
+		draw_colored_polygon(PackedVector2Array([
+			p + Vector2(-7, -3.5), p + Vector2(7, -3.5),
+			p + Vector2(7, -0.5), p + Vector2(1.5, -0.5),
+			p + Vector2(3, 6), p + Vector2(-1, 6),
+			p + Vector2(-2.5, -0.5), p + Vector2(-7, -0.5)]), Color.WHITE)
 	# P8-B1 ALL mission givers: gold star = available (pulsing, rim
 	# clamped), grey = locked, green = done. No mission is hidden.
 	var drew_givers := false
@@ -448,12 +464,14 @@ func _draw_markers(c: Vector2, r: float) -> void:
 					col = Color(0.55, 0.55, 0.58)
 				elif state == "done":
 					col = Color(0.35, 0.95, 0.45)
-				draw_circle(p, 10.5, Color(0.08, 0.10, 0.14, 0.78))
+				var disc_r := 10.5 if state == "available" else 7.0
+				draw_circle(p, disc_r, Color(0.08, 0.10, 0.14, 0.78))
 				if state == "available" and not _has_mission:
 					var pulse2 := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.006)
 					draw_arc(p, 12.0 + pulse2 * 4.0, 0, TAU, 28,
 						Color(1.0, 0.82, 0.25, 0.9 - pulse2 * 0.45), 2.4, true)
-				draw_colored_polygon(_star(p, 8.5, 3.6), col)
+				draw_colored_polygon(_star(p, 8.5 if state == "available" else 5.5,
+					3.6 if state == "available" else 2.4), col)
 	if not drew_givers and _has_next_mission and not _has_mission:
 		var p2 := _world_to_screen(_next_mission_pos, true)
 		draw_circle(p2, 10.0, Color(0.08, 0.10, 0.14, 0.75))
@@ -476,6 +494,37 @@ func _draw_markers(c: Vector2, r: float) -> void:
 		if _font:
 			draw_string(_font, p + Vector2(-2.2, 6.0), "!",
 				HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color.WHITE)
+
+## P10-2C GPS route on the minimap: dashed cyan line from the player
+## (centre) toward the tapped map marker, rim-clamped pin + distance.
+func _draw_gps(c: Vector2, r: float) -> void:
+	var map_sys := get_tree().get_first_node_in_group("map_system")
+	if map_sys == null or not map_sys.has_method("gps_target"):
+		return
+	var gps: Dictionary = map_sys.call("gps_target")
+	if not bool(gps.get("active", false)):
+		return
+	var target: Vector3 = gps["pos"]
+	var tp := _world_to_screen(target, true)
+	var segs := maxi(int(c.distance_to(tp) / 18.0), 1)
+	for i in range(segs):
+		var t0 := float(i) / float(segs)
+		var t1 := t0 + 0.55 / float(segs)
+		draw_line(c.lerp(tp, t0), c.lerp(tp, t1),
+			Color(0.25, 0.85, 1.0, 0.95), 3.2, true)
+	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.008)
+	draw_arc(tp, 11.0 + pulse * 4.0, 0, TAU, 28,
+		Color(0.25, 0.85, 1.0, 0.95 - pulse * 0.4), 2.6, true)
+	draw_circle(tp, 6.5, Color(0.10, 0.55, 0.85, 0.97))
+	draw_arc(tp, 6.5, 0, TAU, 20, Color.WHITE, 1.6, true)
+	if _font:
+		var dist := int(Vector2(target.x - _player_pos.x,
+			target.z - _player_pos.z).length())
+		var txt := "%d m" % dist
+		draw_string(_font, tp + Vector2(-30, 24), txt,
+			HORIZONTAL_ALIGNMENT_CENTER, 60, 14, Color(0, 0, 0, 0.85))
+		draw_string(_font, tp + Vector2(-31, 23), txt,
+			HORIZONTAL_ALIGNMENT_CENTER, 60, 14, Color(0.55, 0.92, 1.0))
 
 func _star(centre: Vector2, r_out: float, r_in: float) -> PackedVector2Array:
 	var pts := PackedVector2Array()

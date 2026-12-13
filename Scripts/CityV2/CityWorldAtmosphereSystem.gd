@@ -21,6 +21,24 @@ var gloom_factor: float = 0.0
 func set_gloom_factor(f: float) -> void:
 	gloom_factor = clampf(f, 0.0, 1.0)
 var _weather_timer: float = 0.0
+# P10 Phase 2A weather feel: states now BLEND over ~6 s (fog/sun/sky/
+# rain density/grip) instead of snapping every 75 s, clear spells last
+# longest, and weather is published for gameplay: grip_factor (bike +
+# AI traffic), rain_blend (ped umbrellas/hurry). Permanent daytime and
+# glow OFF are untouched -- rain is a grey daytime shower, never night.
+var rain_blend: float = 0.0 # 0 dry .. 1 full rain
+var mist_blend: float = 0.0
+var grip_factor: float = 1.0 # 1 dry, ~0.72 rain, ~0.92 mist
+var routine_phase: String = "Midday"
+var _weather_dur: float = 110.0
+var _listener_pos: Vector3 = Vector3.ZERO
+var _ped_tick: float = 0.0
+var _ped_mgr: Node = null
+var _umbrellas: Dictionary = {} # ped instance id -> MeshInstance3D
+var _umb_mesh: PrimitiveMesh = null
+var _umb_mats: Array = []
+var weather_events: int = 0
+var umbrellas_up: int = 0
 
 var _sun: DirectionalLight3D = null
 var _world_env: WorldEnvironment = null
@@ -36,6 +54,7 @@ var _lp1: float = 0.0
 var _lp2: float = 0.0
 
 func setup(p_sun: DirectionalLight3D, p_world_env: WorldEnvironment) -> void:
+	add_to_group("atmosphere") # P10-2A: grip/weather consumers find us
 	_sun = p_sun
 	_world_env = p_world_env
 	# City Program 2 / Phase A: global shader parameter carrying the
@@ -56,11 +75,41 @@ func _process(delta: float) -> void:
 	time_of_day = fmod(time_of_day + (24.0 / maxf(day_duration_seconds, 30.0)) * delta, 24.0)
 	_wrap_to_daytime()
 	_weather_timer += delta
-	if _weather_timer >= 75.0:
+	if _weather_timer >= _weather_dur:
 		_weather_timer = 0.0
-		weather = (weather + 1) % 3
+		# Weighted cycle: clear is home, mist/rain are events.
+		match weather:
+			WeatherState.CLEAR:
+				weather = WeatherState.LIGHT_RAIN if randf() < 0.55 \
+					else WeatherState.COASTAL_MIST
+			_:
+				weather = WeatherState.CLEAR
+		_weather_dur = [randf_range(90.0, 150.0), randf_range(40.0, 60.0),
+			randf_range(50.0, 75.0)][weather]
+		weather_events += 1
+	var k := clampf(delta / 4.5, 0.0, 1.0) # ~5 s blend in/out
+	rain_blend = lerpf(rain_blend,
+		1.0 if weather == WeatherState.LIGHT_RAIN else 0.0, k)
+	mist_blend = lerpf(mist_blend,
+		1.0 if weather == WeatherState.COASTAL_MIST else 0.0, k)
+	grip_factor = 1.0 - 0.28 * rain_blend - 0.08 * mist_blend
+	routine_phase = "Morning rush" if time_of_day < 9.5 else \
+		("Midday" if time_of_day < 13.5 else \
+		("Afternoon" if time_of_day < 16.0 else "Evening rush"))
 	_apply_atmosphere(delta)
+	_ped_tick += delta
+	if _ped_tick >= 0.5:
+		_ped_tick = 0.0
+		_update_ped_weather_routine()
 	_fill_audio_buffer()
+
+## P10-2A public weather switch (debug key / harness / future phone
+## forecast). Blend handles the transition; daytime never changes.
+func set_weather(w: int) -> void:
+	weather = clampi(w, 0, 2)
+	_weather_timer = 0.0
+	_weather_dur = [120.0, 50.0, 65.0][weather]
+	weather_events += 1
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -69,10 +118,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			_wrap_to_daytime()
 			_apply_atmosphere(0.0)
 		elif event.keycode == KEY_Y:
-			weather = (weather + 1) % 3
-			_apply_atmosphere(0.0)
+			set_weather((weather + 1) % 3)
 
 func update_listener_position(pos: Vector3) -> void:
+	_listener_pos = pos
 	if _rain_particles:
 		_rain_particles.global_position = pos + Vector3(0.0, 14.0, 0.0)
 	# Closer to North (z < -850) or East (x > 800) coast = stronger ocean surf, inland = city hum
@@ -171,22 +220,31 @@ func _apply_atmosphere(_delta: float) -> void:
 			_sky_mat.sky_top_color = Color(0.07, 0.12, 0.26)
 			_sky_mat.sky_horizon_color = Color(0.16, 0.24, 0.40)
 
+	# P10-2A: weather blends over the daytime base (sun dims + greys,
+	# fog thickens, sky washes out) -- a passing shower, still day.
+	if _sun and is_day:
+		_sun.light_energy *= 1.0 - 0.50 * rain_blend - 0.16 * mist_blend
+		_sun.light_color = _sun.light_color.lerp(
+			Color(0.72, 0.78, 0.86), rain_blend * 0.75)
+	if _sky_mat and is_day:
+		_sky_mat.sky_top_color = _sky_mat.sky_top_color.lerp(
+			Color(0.30, 0.38, 0.48), rain_blend * 0.95)
+		_sky_mat.sky_horizon_color = _sky_mat.sky_horizon_color.lerp(
+			Color(0.55, 0.61, 0.68), rain_blend * 0.95)
+		_sky_mat.sky_horizon_color = _sky_mat.sky_horizon_color.lerp(
+			Color(0.80, 0.86, 0.90), mist_blend * 0.7)
 	if _env:
 		var base_amb := 0.55 if is_day else 0.85 # P7-6 less blue shadow wash
 		_env.ambient_light_color = Color(0.80, 0.86, 0.94) if is_day else Color(0.26, 0.36, 0.54)
 		_env.ambient_light_energy = 0.50 if is_day else 2.0
-		if weather == WeatherState.LIGHT_RAIN:
-			_env.ambient_light_sky_contribution = base_amb * 0.78
-			_env.fog_density = 0.0028
-			_env.fog_light_color = Color(0.56, 0.64, 0.72) if is_day else Color(0.13, 0.19, 0.29)
-		elif weather == WeatherState.COASTAL_MIST:
-			_env.ambient_light_sky_contribution = base_amb * 0.90
-			_env.fog_density = 0.0022
-			_env.fog_light_color = Color(0.74, 0.82, 0.88) if is_day else Color(0.15, 0.22, 0.33)
-		else:
-			_env.ambient_light_sky_contribution = base_amb
-			_env.fog_density = 0.0012
-			_env.fog_light_color = Color(0.72, 0.84, 0.94) if is_day else Color(0.14, 0.21, 0.34) # P7-6 skyline haze
+		var fog_c := Color(0.72, 0.84, 0.94) if is_day else Color(0.14, 0.21, 0.34)
+		fog_c = fog_c.lerp(Color(0.74, 0.82, 0.88), mist_blend)
+		fog_c = fog_c.lerp(Color(0.52, 0.60, 0.68), rain_blend)
+		_env.fog_light_color = fog_c
+		_env.fog_density = lerpf(lerpf(0.0012, 0.0026, mist_blend),
+			0.0055, rain_blend)
+		_env.ambient_light_sky_contribution = base_amb * \
+			(1.0 - 0.10 * mist_blend - 0.24 * rain_blend)
 
 	# P8-B3: Port Umbra gloom blend over the (permanent) daytime.
 	# Dense grey-green fog, dimmed sun, overcast sky/ambient. At
@@ -215,7 +273,16 @@ func _apply_atmosphere(_delta: float) -> void:
 				_env.ambient_light_sky_contribution, 0.25, g)
 
 	if _rain_particles:
-		_rain_particles.emitting = (weather == WeatherState.LIGHT_RAIN)
+		# Pooled single system; density follows the blend and the
+		# quality tier (Low = sparse drizzle, still readable as rain).
+		var q := 1
+		var settings := get_tree().get_first_node_in_group("settings") \
+			if is_inside_tree() else null
+		if settings != null and "current_level" in settings:
+			q = int(settings.get("current_level"))
+		var qf: float = [0.22, 0.65, 1.0][clampi(q, 0, 2)]
+		_rain_particles.amount_ratio = clampf(rain_blend * qf, 0.0, 1.0)
+		_rain_particles.emitting = rain_blend > 0.02
 
 	# City Program 2 / Phase A: publish the night factor. Runs inside
 	# _apply_atmosphere so it also applies when time is set directly
@@ -227,29 +294,119 @@ func _apply_atmosphere(_delta: float) -> void:
 func _setup_rain_particles() -> void:
 	_rain_particles = GPUParticles3D.new()
 	_rain_particles.name = "WeatherRain"
-	_rain_particles.amount = 220
+	_rain_particles.amount = 1400 # P10-2A: 220 over a 36 m box was invisible
 	_rain_particles.lifetime = 0.55
 	_rain_particles.emitting = false
 	_rain_particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# P10-2A: emitter rides 14 m above the camera, so the default
+	# visibility AABB was frustum-culled and rain never drew at all.
+	_rain_particles.visibility_aabb = AABB(Vector3(-20.0, -20.0, -20.0), Vector3(40.0, 26.0, 40.0))
+	_rain_particles.local_coords = false
 	var pm := ParticleProcessMaterial.new()
 	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	pm.emission_box_extents = Vector3(18.0, 2.5, 18.0)
+	pm.emission_box_extents = Vector3(14.0, 2.5, 14.0)
 	pm.direction = Vector3(0.10, -1.0, 0.05)
 	pm.spread = 2.5
-	pm.initial_velocity_min = 24.0
-	pm.initial_velocity_max = 32.0
+	pm.initial_velocity_min = 19.0
+	pm.initial_velocity_max = 26.0
 	_rain_particles.process_material = pm
 
 	var drop := QuadMesh.new()
-	drop.size = Vector2(0.018, 1.45)
+	drop.size = Vector2(0.030, 1.55)
 	var dmat := StandardMaterial3D.new()
-	dmat.albedo_color = Color(0.78, 0.88, 0.98, 0.28)
+	dmat.albedo_color = Color(0.80, 0.88, 0.98, 0.50)
 	dmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	dmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	dmat.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
 	drop.material = dmat
 	_rain_particles.draw_pass_1 = drop
 	add_child(_rain_particles)
+
+## P10-2A living routines + rain behaviour, driven from here because
+## the ped manager is another workstream's file: we only read its pool
+## and nudge public fields. Time-of-day shift inside permanent daytime:
+## morning/evening rush hurries (+14%), midday strolls (-6%); rain adds
+## a hurry (+30%) and umbrellas on half the nearby peds. Walk-speed
+## base is tracked per ped so recycles never accumulate multipliers.
+func _update_ped_weather_routine() -> void:
+	if _ped_mgr == null or not is_instance_valid(_ped_mgr):
+		_ped_mgr = get_parent().get_node_or_null("PedestrianManager") \
+			if get_parent() else null
+		if _ped_mgr == null:
+			return
+	if not ("_pool" in _ped_mgr):
+		return
+	var pool = _ped_mgr.get("_pool")
+	if pool == null or not pool.has_method("get_all"):
+		return
+	var hour_mult := 1.14 if (time_of_day < 9.5 or time_of_day >= 16.0) \
+		else (0.94 if time_of_day < 13.5 else 1.04)
+	var mult := hour_mult * (1.0 + 0.30 * rain_blend)
+	umbrellas_up = 0
+	for ped in pool.get_all():
+		if not is_instance_valid(ped) or not bool(ped.get("is_active")):
+			continue
+		var pp: Vector3 = (ped as Node3D).global_position
+		if pp.distance_squared_to(_listener_pos) > 4900.0: # 70 m
+			continue
+		var cur := float(ped.get("walk_speed"))
+		if not ped.has_meta("p10_base_speed") or \
+				absf(cur - float(ped.get_meta("p10_set_speed", -1.0))) > 0.02:
+			# External change = fresh spawn speed = the new base.
+			ped.set_meta("p10_base_speed", cur)
+		var want := float(ped.get_meta("p10_base_speed")) * mult
+		ped.set("walk_speed", want)
+		ped.set_meta("p10_set_speed", want)
+		# Umbrellas: shared canopy mesh/materials, one node per ped,
+		# created lazily, shown only while it actually rains.
+		var pid := int(ped.get("ped_id")) if "ped_id" in ped else 0
+		var show := rain_blend > 0.35 and pid % 2 == 0
+		var umb: MeshInstance3D = _umbrellas.get(ped.get_instance_id())
+		if show and (umb == null or not is_instance_valid(umb)):
+			umb = _make_umbrella(pid)
+			(ped as Node3D).add_child(umb)
+			_umbrellas[ped.get_instance_id()] = umb
+		if umb != null and is_instance_valid(umb):
+			umb.visible = show
+			if show:
+				umbrellas_up += 1
+
+func _make_umbrella(pid: int) -> MeshInstance3D:
+	if _umb_mesh == null:
+		# One shared canopy: flattened cone + stick, vertex-colour free,
+		# 3 shared materials. Shadow off, culled past 70 m.
+		var cone := CylinderMesh.new()
+		cone.top_radius = 0.06
+		cone.bottom_radius = 0.78
+		cone.height = 0.30
+		cone.radial_segments = 10
+		_umb_mesh = cone
+		for c in [Color(0.16, 0.22, 0.42), Color(0.55, 0.16, 0.18),
+				Color(0.14, 0.34, 0.30)]:
+			var m := StandardMaterial3D.new()
+			m.albedo_color = c
+			m.roughness = 0.65
+			_umb_mats.append(m)
+	var mi := MeshInstance3D.new()
+	mi.name = "RainUmbrella"
+	mi.mesh = _umb_mesh
+	mi.material_override = _umb_mats[abs(pid) % _umb_mats.size()]
+	mi.position = Vector3(0.18, 2.08, 0.0)
+	mi.rotation_degrees = Vector3(6.0, 0.0, -8.0)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = 70.0
+	var stick := MeshInstance3D.new()
+	var sm := CylinderMesh.new()
+	sm.top_radius = 0.014
+	sm.bottom_radius = 0.014
+	sm.height = 0.95
+	sm.radial_segments = 6
+	stick.mesh = sm
+	stick.material_override = _umb_mats[0]
+	stick.position = Vector3(0.0, -0.55, 0.0)
+	stick.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.add_child(stick)
+	return mi
 
 func _setup_procedural_audio() -> void:
 	_audio_gen = AudioStreamGenerator.new()

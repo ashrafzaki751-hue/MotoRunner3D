@@ -687,8 +687,28 @@ func _island(b: Dictionary) -> void:
 					st.add_vertex(pts[idx])
 			gz += step
 		gx += step
+	# P10 WS2: the old 560x420 flat slab (top 1.55) floated metres
+	# above the sloped shore visual and past the ellipse over open
+	# water — an invisible floor/wall ring that trapped swimmers
+	# and drivers at the rim. Plateau slab now covers the built
+	# heart only; a sloped collider ring follows the shore visual
+	# down to the waterline so hero/bike/car can climb ashore.
 	_collider(b, Vector3(Data.ISLAND_CENTRE.x, 0.55, Data.ISLAND_CENTRE.y),
-		Vector3(560.0, 2.0, 420.0), 0.0, 0.0, true)
+		Vector3(440.0, 2.0, 340.0), 0.0, 0.0, true)
+	for i in range(28):
+		var a := TAU * float(i) / 28.0
+		var mx := Data.ISLAND_CENTRE.x + cos(a) * Data.ISLAND_RADII.x * 0.87
+		var mz := Data.ISLAND_CENTRE.y + sin(a) * Data.ISLAND_RADII.y * 0.87
+		var ix := Data.ISLAND_CENTRE.x + cos(a) * Data.ISLAND_RADII.x * 0.70
+		var iz := Data.ISLAND_CENTRE.y + sin(a) * Data.ISLAND_RADII.y * 0.70
+		var ox := Data.ISLAND_CENTRE.x + cos(a) * Data.ISLAND_RADII.x * 1.04
+		var oz := Data.ISLAND_CENTRE.y + sin(a) * Data.ISLAND_RADII.y * 1.04
+		var run := Vector2(ox - ix, oz - iz).length()
+		var pitch := rad_to_deg(atan2(
+			_island_ground_y(ix, iz) - _island_ground_y(ox, oz), run))
+		_collider(b, Vector3(mx, _island_ground_y(mx, mz) - 0.6, mz),
+			Vector3(68.0, 1.2, run + 6.0),
+			rad_to_deg(atan2(cos(a), sin(a))), pitch, true)
 	# Edge rock ring + barrier: rocks visual, collider ring segments.
 	# P8-B3: sea-wall kind — cars stop, the hero swims past to shore.
 	for i in range(40):
@@ -931,8 +951,11 @@ func _scatter_desert(b: Dictionary, z0: float, z1: float,
 		_sphere(b, "sand", Vector3(px, -r * 0.10, pz), r,
 			C_SAND.lerp(C_SAND_D, rng.randf() * 0.6), 0.16,
 			rng.randf() * 360.0)
-		_collider(b, Vector3(px, r * 0.05, pz),
-			Vector3(r * 1.3, r * 0.16, r * 1.3))
+		# P10 WS2: was a square box 1.3r wide with top at 0.13r —
+		# invisible corners/height past the flattened-sphere visual
+		# (top 0.06r). Honest footprint/top now; dunes are drive-over.
+		_collider(b, Vector3(px, 0.0, pz),
+			Vector3(r * 0.95, r * 0.12, r * 0.95))
 
 func _guardrail(b: Dictionary, x: float, z0: float, z1: float) -> void:
 	if z1 - z0 < 8.0:

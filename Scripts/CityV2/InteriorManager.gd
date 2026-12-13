@@ -697,9 +697,17 @@ func use_counter(e: Node3D) -> void:
 			else:
 				_display_feedback(_next_line(e))
 		"house", "villa_palm", "villa_sea", "house_garden", "apartment_sun":
+			# P10-2B: owned home rests to full health.
+			var economy := get_tree().get_first_node_in_group("economy")
+			var owned: bool = economy != null \
+				and economy.has_method("is_home_owned") \
+				and bool(economy.call("is_home_owned", id))
 			if director:
-				director.call("heal_player", 60.0)
-			_display_feedback(Localization.t("Rested at %s (+60 health)" % str(e.def.get("name_en", "home")), "%s (+60 )" % str(e.def["name_ar"])))
+				director.call("heal_player", 1000.0 if owned else 60.0)
+			_display_feedback(Localization.t(
+				"🏠 Rested at YOUR home - full health!" if owned
+				else "Rested at %s (+60 health). FOR SALE - buy at the door sign!" % str(e.def.get("name_en", "home")),
+				""))
 		"hotel":
 			if story_free and director:
 				director.call("heal_player", 100.0)

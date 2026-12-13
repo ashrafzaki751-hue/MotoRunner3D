@@ -276,8 +276,11 @@ func _ribbon(b: Dictionary, pts: Array, width: float, y: float) -> void:
 		dist += seg
 
 func _collider(b: Dictionary, centre: Vector3, size: Vector3,
-		yaw_deg := 0.0, deck := false) -> void:
-	var basis := Basis(Vector3.UP, deg_to_rad(yaw_deg))
+		yaw_deg := 0.0, deck := false, pitch_deg := 0.0,
+		roll_deg := 0.0) -> void:
+	var basis := Basis(Vector3.UP, deg_to_rad(yaw_deg)) \
+		* Basis(Vector3.RIGHT, deg_to_rad(pitch_deg)) \
+		* Basis(Vector3.BACK, deg_to_rad(roll_deg))
 	b.colliders.append([Transform3D(basis, centre), size, 1 if deck else 0])
 
 func _sign_quad(b: Dictionary, centre: Vector3, w: float, h: float,
@@ -405,6 +408,25 @@ func _ground(b: Dictionary) -> void:
 	# Town plateau collider (top at UMBRA_Y).
 	_collider(b, Vector3(centre.x, SeaDataScript.UMBRA_Y - 1.0, centre.y),
 		Vector3(545.0, 2.0, 435.0), 0.0, true)
+	# P10 WS2: sloped shore ring following the ground visual down
+	# to the waterline. The plateau slab alone was a 1.4 m invisible
+	# wall/floor past the elliptical shore; swimming ashore or
+	# driving off the plateau edge now meets the visible slope.
+	for i in range(28):
+		var a := TAU * float(i) / 28.0
+		var mid := Vector3(centre.x + cos(a) * radii.x * 0.94, 0,
+			centre.y + sin(a) * radii.y * 0.94)
+		var inner := Vector3(centre.x + cos(a) * radii.x * 0.84, 0,
+			centre.y + sin(a) * radii.y * 0.84)
+		var outer := Vector3(centre.x + cos(a) * radii.x * 1.05, 0,
+			centre.y + sin(a) * radii.y * 1.05)
+		var run := Vector2(outer.x - inner.x, outer.z - inner.z).length()
+		var pitch := rad_to_deg(atan2(
+			SeaDataScript.umbra_ground_y(inner)
+			- SeaDataScript.umbra_ground_y(outer), run))
+		mid.y = SeaDataScript.umbra_ground_y(mid) - 0.6
+		_collider(b, mid, Vector3(64.0, 1.2, run + 6.0),
+			rad_to_deg(atan2(cos(a), sin(a))), true, pitch)
 
 func _streets(b: Dictionary) -> void:
 	var y := SeaDataScript.UMBRA_Y + 0.04
@@ -430,6 +452,9 @@ func _dock(b: Dictionary) -> void:
 		C_WOOD.darkened(0.15))
 	_collider(b, Vector3(1466, dy - 0.5, -260), Vector3(76, 1.0, 11),
 		0.0, true)
+	# P10 WS2: ramp from dock deck (0.9) up to town plateau (1.4).
+	_collider(b, Vector3(1506, 0.92, -260), Vector3(7.0, 0.5, 11.0),
+		0.0, true, 0.0, rad_to_deg(atan2(0.5, 7.0)))
 	for px in range(1434, 1502, 9):
 		for pz in [-264.6, -255.4]:
 			_cyl(b, "vc", Vector3(px, 0.1, pz), 0.28, 0.24, 2.2,
@@ -762,10 +787,13 @@ func _street_dressing(b: Dictionary) -> void:
 	# Barricades + crates on streets.
 	for bp in [Vector3(1620, gy, -300), Vector3(1780, gy, -150),
 			Vector3(1940, gy, -400), Vector3(1720, gy, -260)]:
+		var byaw := _rng.randf_range(-12, 12)
 		_box(b, "vc", bp + Vector3(0, 0.7, 0), Vector3(5.5, 1.4, 0.5),
-			C_CONCRETE.darkened(0.2), _rng.randf_range(-12, 12))
+			C_CONCRETE.darkened(0.2), byaw)
 		_box(b, "vc", bp + Vector3(0, 1.15, 0), Vector3(5.5, 0.3, 0.56),
-			Color(0.55, 0.30, 0.12), _rng.randf_range(-12, 12))
+			Color(0.55, 0.30, 0.12), byaw)
+		# P10 WS2: honest collider (was visual-only, drove through).
+		_collider(b, bp + Vector3(0, 0.7, 0), Vector3(5.5, 1.4, 0.56), byaw)
 
 func _scatter_kit() -> void:
 	var gy := SeaDataScript.UMBRA_Y

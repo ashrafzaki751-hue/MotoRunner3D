@@ -108,6 +108,10 @@ const SIREN_POOL_SIZE: int = 4
 const STEP_SURFACES: Dictionary = {
 	"concrete": 5, "grass": 3, "wood": 3, "carpet": 2,
 }
+## P10-2C every recorded SFX shipped in Assets/Audio/Program3.
+## audit_streams() loads each once (verification / settings check);
+## never called at boot, so spawn residency is unchanged.
+const ALL_FILES: Array = ["bike_engine_idle", "car_drive_loop", "car_engine_idle", "car_passby", "city_ambience", "crash", "empty_click", "gun_pistol", "gun_rifle", "gun_shotgun", "gun_smg", "horn", "horn_long", "impact_metal", "impact_soft", "landing", "punch_0", "punch_1", "punch_2", "punch_3", "punch_heavy", "reload_clip", "reload_pistol", "siren_wail", "step_carpet_0", "step_carpet_1", "step_concrete_0", "step_concrete_1", "step_concrete_2", "step_concrete_3", "step_concrete_4", "step_grass_0", "step_grass_1", "step_grass_2", "step_wood_0", "step_wood_1", "step_wood_2", "stinger_fail", "stinger_success", "ui_click", "ui_confirm", "ui_error"]
 const LOOP_FILES: Array = [
 	"car_engine_idle", "car_drive_loop", "bike_engine_idle",
 	"city_ambience", "siren_wail",
@@ -288,6 +292,21 @@ func _stream(name: String) -> AudioStream:
 		(s as AudioStreamOggVorbis).loop = true
 	_cache[name] = s
 	return s
+
+## Load every recorded stream once; report any missing file (a
+## missing file is the only path to a synth fallback / silence).
+func audit_streams() -> Dictionary:
+	var missing: Array = []
+	var loaded := 0
+	for name in ALL_FILES:
+		if _stream(str(name)) != null:
+			loaded += 1
+		else:
+			missing.append(name)
+	print("[GameAudio] audit loaded=", loaded, "/", ALL_FILES.size(),
+		" missing=", missing)
+	return {"loaded": loaded, "total": ALL_FILES.size(),
+		"missing": missing, "fallback_used": not _fb_cache.is_empty()}
 
 func set_muted(m: bool) -> void:
 	_muted = m

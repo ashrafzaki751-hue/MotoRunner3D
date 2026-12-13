@@ -288,6 +288,12 @@ func _build_grand_marina_cell(cell: CityGridData.CellData, world_center: Vector3
 
 	# Walkable Main Pier Collision
 	_add_oriented_col(root, xf * Vector3(0.0, 0.04, 10.0), yaw, Vector3(pier_w, 0.80, 53.0), "MainPierCol")
+	# P10 WS2: pier deck top (0.44) stood 0.16 m above the quay
+	# (0.28) as a vertical lip across the pier root. Sloped ramp
+	# collider over the visual transition strip.
+	_add_oriented_col(root, xf * Vector3(0.0, 0.10, 37.6), yaw,
+		Vector3(pier_w, 0.55, 3.4), "MainPierRampCol",
+		rad_to_deg(atan2(0.16, 3.4)))
 
 	if is_lighthouse:
 		# North Harbor Lighthouse at pier tip (built with static stone/metal/crown so it stays rock-solid)
@@ -296,7 +302,7 @@ func _build_grand_marina_cell(cell: CityGridData.CellData, world_center: Vector3
 		_add_tapered_cylinder(st_m, xf * Vector3(0.0, 17.15, -14.0), 2.3, 2.3, 1.0, 10, false)
 		_add_tapered_cylinder(st_crown, xf * Vector3(0.0, 18.15, -14.0), 1.5, 1.5, 2.4, 8, false)
 		_add_tapered_cylinder(st_m, xf * Vector3(0.0, 20.55, -14.0), 1.8, 0.1, 2.2, 8, false)
-		_add_oriented_col(root, xf * Vector3(0.0, 4.0, -14.0), yaw, Vector3(6.0, 8.0, 6.0), "LighthouseCol")
+		_add_oriented_col(root, xf * Vector3(0.0, 4.0, -14.0), yaw, Vector3(7.6, 8.0, 7.6), "LighthouseCol")
 	elif is_ferry_terminal:
 		# Passenger Ferry Boarding Canopy + Moored Tourist Passenger Vessel
 		_add_box_xf(st_m, xf, Vector3(-3.8, 2.2, 22.0), Vector3(0.3, 4.0, 0.3))
@@ -358,7 +364,7 @@ func _build_grand_marina_cell(cell: CityGridData.CellData, world_center: Vector3
 		# Harbor life-ring posts along quay edge
 		for lrx in [-10.0, 10.0]:
 			_add_tapered_cylinder(st_led, xf * Vector3(lrx, 0.92, 36.25), 0.34, 0.34, 0.12, 8, false)
-		_add_oriented_col(root, xf * Vector3(-20.0, 1.9, 43.5), yaw, Vector3(8.2, 3.4, 5.0), "HarborPavilionCol")
+		_add_oriented_col(root, xf * Vector3(-20.0, 1.9, 43.5), yaw, Vector3(8.2, 3.4, 4.6), "HarborPavilionCol")
 
 	# Commit batched marina geometry
 	_commit_batch(root, st_quay, _concrete_mat, "Batch_MarinaQuay", 360.0)
@@ -601,7 +607,15 @@ func _add_coastal_promenade_strip(root: Node3D, cell: CityGridData.CellData) -> 
 			_add_textured_box_xf(st_bw, Transform3D.IDENTITY, Vector3(0.0, 3.42, -15.25), Vector3(7.4, 0.20, 5.4))
 
 		_add_oriented_col(root, Vector3(0.0, -0.20, -15.0), 0.0, Vector3(100.0, 0.96, 12.0), "PromenadeColN")
-		_add_oriented_col(root, Vector3(0.0, -0.32, -35.5), 0.0, Vector3(100.0, 0.80, 29.0), "BeachColN")
+		# P10 WS2: beach collider now slopes WITH the visual sand
+		# (top 0.29 at the boardwalk edge -> -0.29 at the water).
+		# The old flat box (top 0.08) left a hidden 0.20 m wall at
+		# the promenade face and sank wheels 0.21 m into the sand
+		# visual at the landward edge — Ashraf's beach wedge photo:
+		# bike on the sand could not climb back to the city.
+		_add_oriented_col(root, Vector3(0.0, -0.40, -35.5), 0.0,
+			Vector3(100.0, 0.80, 30.0), "BeachColN",
+			-rad_to_deg(atan2(0.58, 29.0)))
 		_add_oriented_col(root, Vector3(0.0, 0.80, -49.0), 0.0, Vector3(100.0, 2.6, 2.0), "DeepWaterEdgeN")
 
 	if cell.gx == 19:
@@ -632,7 +646,10 @@ func _add_coastal_promenade_strip(root: Node3D, cell: CityGridData.CellData) -> 
 		_p6_railing(st_m, Vector3(20.3, 0.28, -7.0), 0.0, 6.0)
 		_p6_railing(st_m, Vector3(20.3, 0.28, 7.0), 0.0, 6.0)
 		_add_oriented_col(root, Vector3(15.0, -0.20, 0.0), 0.0, Vector3(12.0, 0.96, 100.0), "PromenadeColE")
-		_add_oriented_col(root, Vector3(35.5, -0.32, 0.0), 0.0, Vector3(29.0, 0.80, 100.0), "BeachColE")
+		# P10 WS2: east twin of the sloped BeachColN fix.
+		_add_oriented_col(root, Vector3(35.5, -0.40, 0.0), 0.0,
+			Vector3(30.0, 0.80, 100.0), "BeachColE",
+			0.0, -rad_to_deg(atan2(0.58, 29.0)))
 		_add_oriented_col(root, Vector3(49.0, 0.80, 0.0), 0.0, Vector3(2.0, 2.6, 100.0), "DeepWaterEdgeE")
 
 	_commit_batch(root, st_bw, _boardwalk_mat, "Batch_Promenade", 320.0)
@@ -645,7 +662,7 @@ func _add_coastal_promenade_strip(root: Node3D, cell: CityGridData.CellData) -> 
 	_commit_batch(root, st_palm, _palm_frond_mat, "Batch_CoastalPalmsFrond", 260.0)
 	_commit_batch(root, st_umb, _umbrella_mat, "Batch_CoastalUmbrellas", 220.0)
 
-func _add_oriented_col(root: Node3D, pos: Vector3, yaw_deg: float, size: Vector3, col_name: String) -> void:
+func _add_oriented_col(root: Node3D, pos: Vector3, yaw_deg: float, size: Vector3, col_name: String, pitch_deg: float = 0.0, roll_deg: float = 0.0) -> void:
 	var body := StaticBody3D.new()
 	body.name = col_name
 	# P8-B3 swimming: deep-water edge barriers still stop CARS (the
@@ -654,7 +671,7 @@ func _add_oriented_col(root: Node3D, pos: Vector3, yaw_deg: float, size: Vector3
 	if col_name.begins_with("DeepWaterEdge"):
 		body.add_to_group("sea_wall")
 	body.position = pos
-	body.rotation_degrees.y = yaw_deg
+	body.rotation_degrees = Vector3(pitch_deg, yaw_deg, roll_deg)
 	var col := CollisionShape3D.new()
 	var shp := BoxShape3D.new()
 	shp.size = size
@@ -674,7 +691,9 @@ func _add_outskirt_boundaries(root: Node3D, cell: CityGridData.CellData) -> void
 		if not is_ind:
 			for tz in [-34.0, -12.0, 12.0, 34.0]:
 				_append_palm_tree(st_bark, st_palm, Vector3(-43.0, 0.0, tz), 1.0)
-		_add_oriented_col(root, Vector3(-49.2, 1.2, 0.0), 0.0, Vector3(1.6, 3.0, 100.0), "OutskirtColW")
+		# P10 WS2: collider inner face flush with the visual wall
+		# (was 0.45 m of invisible wall inside the city, top 2.7).
+		_add_oriented_col(root, Vector3(-48.6, 1.0, 0.0), 0.0, Vector3(1.4, 2.0, 100.0), "OutskirtColW")
 
 	if cell.gz == 19 and cell.gx < 19:
 		if cell.gx == 2:
@@ -683,11 +702,11 @@ func _add_outskirt_boundaries(root: Node3D, cell: CityGridData.CellData) -> void
 			for sx in [-32.0, 32.0]:
 				_add_box_xf(st_wall, Transform3D.IDENTITY,
 					Vector3(sx, 0.55, 48.5), Vector3(36.0, 1.1, 1.2))
-				_add_oriented_col(root, Vector3(sx, 1.2, 49.2), 0.0,
-					Vector3(36.0, 3.0, 1.6), "OutskirtColS")
+				_add_oriented_col(root, Vector3(sx, 1.0, 48.6), 0.0,
+					Vector3(36.0, 2.0, 1.4), "OutskirtColS")
 		else:
 			_add_box_xf(st_wall, Transform3D.IDENTITY, Vector3(0.0, 0.55, 48.5), Vector3(100.0, 1.1, 1.2))
-			_add_oriented_col(root, Vector3(0.0, 1.2, 49.2), 0.0, Vector3(100.0, 3.0, 1.6), "OutskirtColS")
+			_add_oriented_col(root, Vector3(0.0, 1.0, 48.6), 0.0, Vector3(100.0, 2.0, 1.4), "OutskirtColS")
 		if not is_ind:
 			for tx in [-34.0, -12.0, 12.0, 34.0]:
 				if cell.gx == 2 and absf(tx) < 20.0:

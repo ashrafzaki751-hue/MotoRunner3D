@@ -410,6 +410,13 @@ func _start_shader_warm() -> void:
 ## within a per-frame budget), traffic/ped prebuilds (their managers),
 ## audio (worker thread), threaded preloads, shader warm. Progress is
 ## the real completion fraction of those stages.
+## P10 integration: a manager whose script failed to parse (or that
+## lacks the boot API) must read as "ready", never spam errors every
+## frame from _process_boot (phase-3 flag: unguarded ped_mgr call).
+func _mgr_ready(mgr: Node) -> bool:
+	return mgr == null or not is_instance_valid(mgr) \
+		or not mgr.has_method("startup_ready") or mgr.startup_ready()
+
 func _process_boot() -> void:
 	if _boot_done:
 		return
@@ -419,7 +426,7 @@ func _process_boot() -> void:
 		streamer.update_streaming(hero.global_position, 1)
 		if float(Time.get_ticks_usec() - t0) / 1000.0 >= 10.0:
 			break
-	if streamer.active_cells.size() >= 25 and traffic_mgr.startup_ready() and ped_mgr.startup_ready():
+	if streamer.active_cells.size() >= 25 and _mgr_ready(traffic_mgr) and _mgr_ready(ped_mgr):
 		_start_shader_warm()
 	if _warm_frames_left > 0:
 		_warm_frames_left -= 1
@@ -430,9 +437,9 @@ func _process_boot() -> void:
 		var status := "Loading city..."
 		if streamer.active_cells.size() < 25:
 			status = "Building city (%d/25)..." % streamer.active_cells.size()
-		elif not traffic_mgr.startup_ready():
+		elif not _mgr_ready(traffic_mgr):
 			status = "Preparing traffic..."
-		elif not ped_mgr.startup_ready():
+		elif not _mgr_ready(ped_mgr):
 			status = "Waking pedestrians..."
 		elif _boot_preload_progress() < 1.0:
 			status = "Loading buildings..."
