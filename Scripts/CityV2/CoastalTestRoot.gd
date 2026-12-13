@@ -47,6 +47,10 @@ const NO_CAST_DECOR_NAMES := [
 var _styled_cells: Dictionary = {}
 var _coastal_district: Node3D = null
 var _resort_villas: Node3D = null
+# Program 8 B2: world expansion (Harbor Bridge/Island + Desert
+# Highway) lazy-loads on first approach like the coastal modules;
+# nothing of it is resident at spawn. Freed again back in the city.
+var _expansion: Node3D = null
 # VRAM round 3 coastal streaming state (see _update_coastal_streaming).
 const _DISTRICT_CENTRE := Vector2(-350.0, -885.0)
 const _DISTRICT_PRELOAD_DIST := 950.0
@@ -283,6 +287,19 @@ func _ready() -> void:
 	save_system.name = "SaveSystem"
 	add_child(save_system)
 	save_system.setup(hero, bike, _crime_sys, _services_missions, _game_ui)
+
+	# Program 8 Part B3: sea + second city + professional ideas.
+	# Both managers are light at spawn (markers/HUD only); buoys,
+	# Port Umbra, the race gate/rival all distance-stream in.
+	var sea_life = load("res://Scripts/CityV2/SeaLifeModule.gd").new()
+	sea_life.name = "SeaLife"
+	add_child(sea_life)
+	sea_life.setup(hero, hero_state, _boat, _gameplay, _crime_sys,
+		_atmosphere, get_node_or_null("OceanHorizonV2"), hud)
+	var pro_ideas = load("res://Scripts/Gameplay/ProIdeasModule.gd").new()
+	pro_ideas.name = "ProIdeas"
+	add_child(pro_ideas)
+	pro_ideas.setup(hero, hero_state, _gameplay, hud)
 
 	_build_phase_g_touch_buttons(hud)
 
@@ -533,6 +550,28 @@ func _threaded_ready(paths: Array, dist: float, force_dist: float) -> bool:
 			return false
 	return true
 
+## P8-B2: expansion module lifecycle. Load when the focus nears
+## either corridor (bridge approach / desert highway junction),
+## stream its chunks by distance, free it entirely once the player
+## is back inside the city so residency returns to the city level.
+func _update_expansion_streaming(focus_pos: Vector3) -> void:
+	var near_bridge := focus_pos.z < -480.0 and absf(focus_pos.x + 50.0) < 560.0
+	var near_desert := focus_pos.z > 430.0 and focus_pos.x < -420.0
+	if _expansion == null:
+		if near_bridge or near_desert:
+			_expansion = load("res://Scripts/CityV2/WorldExpansionModule.gd").new()
+			_expansion.name = "WorldExpansion"
+			add_child(_expansion)
+			_expansion.update_streaming(focus_pos)
+		return
+	var deep_city := focus_pos.z > -380.0 and focus_pos.z < 380.0
+	if deep_city and not near_bridge and not near_desert:
+		remove_child(_expansion)
+		_expansion.queue_free()
+		_expansion = null
+		return
+	_expansion.update_streaming(focus_pos)
+
 func _build_modern_hud() -> void:
 	# Program 5 Item 5: professional HUD replaces the old bottom-right
 	# debug card. Circular minimap top-left, mission banner top-centre,
@@ -645,9 +684,12 @@ func _feed_professional_hud(spd_now: int, focus_pos: Vector3, facing_yaw: float)
 			for st in states:
 				if str(st.get("state", "")) == "available":
 					banner_show = true
-					banner_title = "المهمة التالية: " + str(st.get("name_ar", ""))
-					banner_desc = "قابل %s (%s) عند العلامة الذهبية — المكافأة %d" % [
-						str(st.get("giver_ar", "")), str(st.get("difficulty_ar", "")),
+					# P8-1: was hardcoded Arabic (name_ar/giver_ar) even in
+					# English mode; mission_states() already localizes
+					# name/giver/difficulty, so use those + t() chrome.
+					banner_title = Localization.t("Next Mission: ", "المهمة التالية: ") + str(st.get("name", ""))
+					banner_desc = Localization.t("Meet %s (%s) at the gold marker — Reward %d CR", "قابل %s (%s) عند العلامة الذهبية — المكافأة %d") % [
+						str(st.get("giver", "")), str(st.get("difficulty", "")),
 						int(st.get("reward", 0))]
 					banner_target = next_pos
 					break
@@ -687,6 +729,7 @@ func _feed_professional_hud(spd_now: int, focus_pos: Vector3, facing_yaw: float)
 		"collect_found": int(map_system.call("found_count")) if map_system else 0,
 		"collect_total": int(map_system.call("total_count")) if map_system else 50,
 		"district_ar": minimap.call("get_district_ar") if minimap and minimap.has_method("get_district_ar") else "",
+		"district_en": minimap.call("get_district_en") if minimap and minimap.has_method("get_district_en") else "",
 	})
 	# Minimap extended markers at the same cadence.
 	if minimap and minimap.has_method("set_hud_state"):
@@ -845,6 +888,7 @@ func _process(_delta: float) -> void:
 	if streamer.total_loaded_events != _last_streamer_loaded_events:
 		_last_streamer_loaded_events = streamer.total_loaded_events
 		_apply_shadow_filter_to_new_cells()
+	_update_expansion_streaming(focus_pos)
 	if _coastal_district != null:
 		_coastal_district.update_distance_culling(focus_pos)
 	if _resort_villas != null:
@@ -938,7 +982,9 @@ func _process(_delta: float) -> void:
 	# body's physics velocity if the car's speed bookkeeping reads 0
 	# while the body is actually moving.
 	var spd_now: int = 0
-	if on_bike and bike:
+	if hero_state and hero_state.state == HeroStateControllerScript.HeroState.ON_BOAT and is_instance_valid(_boat):
+		spd_now = int(round(_boat.get_speed_kmh()))
+	elif on_bike and bike:
 		spd_now = int(round(bike.get_speed_kmh()))
 	elif hero_state and hero_state.state == HeroStateControllerScript.HeroState.ON_CAR and is_instance_valid(hero_state.active_car):
 		spd_now = int(round(hero_state.active_car.get_speed_kmh()))

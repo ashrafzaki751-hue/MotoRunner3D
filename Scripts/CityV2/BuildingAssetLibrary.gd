@@ -13,7 +13,7 @@ extends RefCounted
 ## MODEL_CATEGORY. All meshes are loaded lazily and cached (static _cache) so
 ## the heavy GLBs are never duplicated and never all loaded at once.
 
-enum Category { SKYSCRAPERS, OFFICE, COMMERCIAL, RESIDENTIAL, HOTELS, INDUSTRIAL }
+enum Category { SKYSCRAPERS, OFFICE, COMMERCIAL, RESIDENTIAL, HOTELS, INDUSTRIAL, HOUSES }
 
 const CATEGORY_NAMES: Dictionary = {
 	Category.SKYSCRAPERS: "Skyscrapers",
@@ -22,6 +22,7 @@ const CATEGORY_NAMES: Dictionary = {
 	Category.RESIDENTIAL: "Residential Buildings",
 	Category.HOTELS: "Hotels",
 	Category.INDUSTRIAL: "Industrial Buildings",
+	Category.HOUSES: "Suburban Houses",
 }
 
 const MODEL_SPECS: Dictionary = {
@@ -49,6 +50,52 @@ const MODEL_SPECS: Dictionary = {
 	# --- Hotels ---
 	"bldg_m": {"glb": "res://Assets/City/building-m.glb", "footprint": 23.5, "yaw": 0.0, "role": "hotel"},
 	"bldg_e": {"glb": "res://Assets/City/building-e.glb", "footprint": 22.5, "yaw": 0.0, "role": "hotel"},
+	# --- Program 8 B1: Kenney City Kit (Suburban) CC0 houses a-u ---
+	"house_a": {"glb": "res://Assets/CityKitSuburban/building-type-a.glb", "footprint": 19.5, "yaw": 0.0, "role": "house", "kit": 1, "hscale": 1.12},
+	"house_b": {"glb": "res://Assets/CityKitSuburban/building-type-b.glb", "footprint": 19.5, "yaw": 0.0, "role": "house", "kit": 1, "hscale": 1.12},
+	"house_c": {"glb": "res://Assets/CityKitSuburban/building-type-c.glb", "footprint": 19.5, "yaw": 0.0, "role": "house", "kit": 1, "hscale": 1.12},
+	"house_d": {"glb": "res://Assets/CityKitSuburban/building-type-d.glb", "footprint": 19.5, "yaw": 0.0, "role": "house", "kit": 1, "hscale": 1.12},
+	"house_e": {"glb": "res://Assets/CityKitSuburban/building-type-e.glb", "footprint": 19.5, "yaw": 0.0, "role": "house", "kit": 1, "hscale": 1.12},
+	"house_f": {"glb": "res://Assets/CityKitSuburban/building-type-f.glb", "footprint": 19.5, "yaw": 0.0, "role": "house", "kit": 1, "hscale": 1.12},
+	"house_g": {"glb": "res://Assets/CityKitSuburban/building-type-g.glb", "footprint": 19.5, "yaw": 0.0, "role": "house", "kit": 1, "hscale": 1.12},
+	"house_h": {"glb": "res://Assets/CityKitSuburban/building-type-h.glb", "footprint": 19.5, "yaw": 0.0, "role": "house", "kit": 1, "hscale": 1.12},
+	"house_i": {"glb": "res://Assets/CityKitSuburban/building-type-i.glb", "footprint": 19.5, "yaw": 0.0, "role": "house", "kit": 1, "hscale": 1.12},
+	"house_j": {"glb": "res://Assets/CityKitSuburban/building-type-j.glb", "footprint": 19.5, "yaw": 0.0, "role": "house", "kit": 1, "hscale": 1.12},
+	"house_k": {"glb": "res://Assets/CityKitSuburban/building-type-k.glb", "footprint": 19.5, "yaw": 0.0, "role": "house", "kit": 1, "hscale": 1.12},
+	"house_l": {"glb": "res://Assets/CityKitSuburban/building-type-l.glb", "footprint": 19.5, "yaw": 0.0, "role": "house", "kit": 1, "hscale": 1.12},
+	"house_m": {"glb": "res://Assets/CityKitSuburban/building-type-m.glb", "footprint": 19.5, "yaw": 0.0, "role": "house", "kit": 1, "hscale": 1.12},
+	"house_n": {"glb": "res://Assets/CityKitSuburban/building-type-n.glb", "footprint": 19.5, "yaw": 0.0, "role": "house", "kit": 1, "hscale": 1.12},
+	"house_o": {"glb": "res://Assets/CityKitSuburban/building-type-o.glb", "footprint": 19.5, "yaw": 0.0, "role": "house", "kit": 1, "hscale": 1.12},
+	"house_p": {"glb": "res://Assets/CityKitSuburban/building-type-p.glb", "footprint": 19.5, "yaw": 0.0, "role": "house", "kit": 1, "hscale": 1.12},
+	"house_q": {"glb": "res://Assets/CityKitSuburban/building-type-q.glb", "footprint": 19.5, "yaw": 0.0, "role": "house", "kit": 1, "hscale": 1.12},
+	"house_r": {"glb": "res://Assets/CityKitSuburban/building-type-r.glb", "footprint": 19.5, "yaw": 0.0, "role": "house", "kit": 1, "hscale": 1.12},
+	"house_s": {"glb": "res://Assets/CityKitSuburban/building-type-s.glb", "footprint": 19.5, "yaw": 0.0, "role": "house", "kit": 1, "hscale": 1.12},
+	"house_t": {"glb": "res://Assets/CityKitSuburban/building-type-t.glb", "footprint": 19.5, "yaw": 0.0, "role": "house", "kit": 1, "hscale": 1.12},
+	"house_u": {"glb": "res://Assets/CityKitSuburban/building-type-u.glb", "footprint": 19.5, "yaw": 0.0, "role": "house", "kit": 1, "hscale": 1.12},
+	# --- Program 8 B1: Kenney City Kit (Industrial) CC0 warehouses a-t + landmarks ---
+	"ind_a": {"glb": "res://Assets/CityKitIndustrial/building-a.glb", "footprint": 29.0, "yaw": 0.0, "role": "warehouse", "kit": 2, "hscale": 0.58},
+	"ind_b": {"glb": "res://Assets/CityKitIndustrial/building-b.glb", "footprint": 29.0, "yaw": 0.0, "role": "warehouse", "kit": 2, "hscale": 0.58},
+	"ind_c": {"glb": "res://Assets/CityKitIndustrial/building-c.glb", "footprint": 29.0, "yaw": 0.0, "role": "warehouse", "kit": 2, "hscale": 0.58},
+	"ind_d": {"glb": "res://Assets/CityKitIndustrial/building-d.glb", "footprint": 29.0, "yaw": 0.0, "role": "warehouse", "kit": 2, "hscale": 0.58},
+	"ind_e": {"glb": "res://Assets/CityKitIndustrial/building-e.glb", "footprint": 29.0, "yaw": 0.0, "role": "warehouse", "kit": 2, "hscale": 0.58},
+	"ind_f": {"glb": "res://Assets/CityKitIndustrial/building-f.glb", "footprint": 29.0, "yaw": 0.0, "role": "warehouse", "kit": 2, "hscale": 0.58},
+	"ind_g": {"glb": "res://Assets/CityKitIndustrial/building-g.glb", "footprint": 29.0, "yaw": 0.0, "role": "warehouse", "kit": 2, "hscale": 0.58},
+	"ind_h": {"glb": "res://Assets/CityKitIndustrial/building-h.glb", "footprint": 29.0, "yaw": 0.0, "role": "warehouse", "kit": 2, "hscale": 0.58},
+	"ind_i": {"glb": "res://Assets/CityKitIndustrial/building-i.glb", "footprint": 29.0, "yaw": 0.0, "role": "warehouse", "kit": 2, "hscale": 0.58},
+	"ind_j": {"glb": "res://Assets/CityKitIndustrial/building-j.glb", "footprint": 29.0, "yaw": 0.0, "role": "warehouse", "kit": 2, "hscale": 0.58},
+	"ind_k": {"glb": "res://Assets/CityKitIndustrial/building-k.glb", "footprint": 29.0, "yaw": 0.0, "role": "warehouse", "kit": 2, "hscale": 0.58},
+	"ind_l": {"glb": "res://Assets/CityKitIndustrial/building-l.glb", "footprint": 29.0, "yaw": 0.0, "role": "warehouse", "kit": 2, "hscale": 0.58},
+	"ind_m": {"glb": "res://Assets/CityKitIndustrial/building-m.glb", "footprint": 29.0, "yaw": 0.0, "role": "warehouse", "kit": 2, "hscale": 0.58},
+	"ind_n": {"glb": "res://Assets/CityKitIndustrial/building-n.glb", "footprint": 29.0, "yaw": 0.0, "role": "warehouse", "kit": 2, "hscale": 0.58},
+	"ind_o": {"glb": "res://Assets/CityKitIndustrial/building-o.glb", "footprint": 29.0, "yaw": 0.0, "role": "warehouse", "kit": 2, "hscale": 0.58},
+	"ind_p": {"glb": "res://Assets/CityKitIndustrial/building-p.glb", "footprint": 29.0, "yaw": 0.0, "role": "warehouse", "kit": 2, "hscale": 0.58},
+	"ind_q": {"glb": "res://Assets/CityKitIndustrial/building-q.glb", "footprint": 29.0, "yaw": 0.0, "role": "warehouse", "kit": 2, "hscale": 0.58},
+	"ind_r": {"glb": "res://Assets/CityKitIndustrial/building-r.glb", "footprint": 29.0, "yaw": 0.0, "role": "warehouse", "kit": 2, "hscale": 0.58},
+	"ind_s": {"glb": "res://Assets/CityKitIndustrial/building-s.glb", "footprint": 29.0, "yaw": 0.0, "role": "warehouse", "kit": 2, "hscale": 0.58},
+	"ind_t": {"glb": "res://Assets/CityKitIndustrial/building-t.glb", "footprint": 29.0, "yaw": 0.0, "role": "warehouse", "kit": 2, "hscale": 0.58},
+	"ind_chimney": {"glb": "res://Assets/CityKitIndustrial/chimney-large.glb", "footprint": 7.0, "yaw": 0.0, "role": "landmark", "kit": 2, "hscale": 1.6},
+	"ind_watertower": {"glb": "res://Assets/CityKitIndustrial/water-tower.glb", "footprint": 9.0, "yaw": 0.0, "role": "landmark", "kit": 2, "hscale": 1.25},
+	"ind_tank": {"glb": "res://Assets/CityKitIndustrial/detail-tank-large.glb", "footprint": 13.0, "yaw": 0.0, "role": "landmark", "kit": 2, "hscale": 1.1},
 }
 
 ## Maps every model key to exactly one architectural category.
@@ -60,6 +107,48 @@ const MODEL_CATEGORY: Dictionary = {
 	"bldg_d": Category.COMMERCIAL, "bldg_h": Category.COMMERCIAL,
 	"bldg_f": Category.RESIDENTIAL, "bldg_i": Category.RESIDENTIAL, "bldg_l": Category.RESIDENTIAL,
 	"bldg_m": Category.HOTELS, "bldg_e": Category.HOTELS,
+	"house_a": Category.HOUSES,
+	"house_b": Category.HOUSES,
+	"house_c": Category.HOUSES,
+	"house_d": Category.HOUSES,
+	"house_e": Category.HOUSES,
+	"house_f": Category.HOUSES,
+	"house_g": Category.HOUSES,
+	"house_h": Category.HOUSES,
+	"house_i": Category.HOUSES,
+	"house_j": Category.HOUSES,
+	"house_k": Category.HOUSES,
+	"house_l": Category.HOUSES,
+	"house_m": Category.HOUSES,
+	"house_n": Category.HOUSES,
+	"house_o": Category.HOUSES,
+	"house_p": Category.HOUSES,
+	"house_q": Category.HOUSES,
+	"house_r": Category.HOUSES,
+	"house_s": Category.HOUSES,
+	"house_t": Category.HOUSES,
+	"house_u": Category.HOUSES,
+	"ind_a": Category.INDUSTRIAL,
+	"ind_b": Category.INDUSTRIAL,
+	"ind_c": Category.INDUSTRIAL,
+	"ind_d": Category.INDUSTRIAL,
+	"ind_e": Category.INDUSTRIAL,
+	"ind_f": Category.INDUSTRIAL,
+	"ind_g": Category.INDUSTRIAL,
+	"ind_h": Category.INDUSTRIAL,
+	"ind_i": Category.INDUSTRIAL,
+	"ind_j": Category.INDUSTRIAL,
+	"ind_k": Category.INDUSTRIAL,
+	"ind_l": Category.INDUSTRIAL,
+	"ind_m": Category.INDUSTRIAL,
+	"ind_n": Category.INDUSTRIAL,
+	"ind_o": Category.INDUSTRIAL,
+	"ind_p": Category.INDUSTRIAL,
+	"ind_q": Category.INDUSTRIAL,
+	"ind_r": Category.INDUSTRIAL,
+	"ind_s": Category.INDUSTRIAL,
+	"ind_t": Category.INDUSTRIAL,
+	"ind_chimney": Category.INDUSTRIAL, "ind_watertower": Category.INDUSTRIAL, "ind_tank": Category.INDUSTRIAL,
 	# Industrial category is reserved for the Industrial district; the Downtown
 	# pilot never selects it (see pick_category_for_cell). No dedicated
 	# industrial GLB is loaded here so Downtown keeps a clean commercial skyline.
@@ -239,7 +328,7 @@ static func _ensure_cached(key: String) -> Dictionary:
 	var max_horiz := maxf(combined_aabb.size.x, combined_aabb.size.z)
 	var target_fp: float = float(spec.get("footprint", 23.0))
 	var s := target_fp / maxf(max_horiz, 0.01)
-	var hs: float = float(HEIGHT_SCALE.get(key, 1.0))
+	var hs: float = float(spec.get("hscale", HEIGHT_SCALE.get(key, 1.0)))
 
 	# Pivot at the horizontal centre of the footprint and the model's base so the
 	# building sits exactly on the sidewalk (y = 0) and is centred on its quadrant.
@@ -311,6 +400,7 @@ instance uniform vec4 wall_color : source_color = vec4(0.62, 0.68, 0.74, 1.0);
 instance uniform vec4 glass_color : source_color = vec4(0.30, 0.48, 0.66, 1.0);
 instance uniform vec4 accent_color : source_color = vec4(0.16, 0.34, 0.52, 1.0);
 instance uniform float win_density = 1.0;
+instance uniform float palette_mode = 0.0; // P8-B1 0 commercial, 1 suburban, 2 industrial
 
 varying vec3 world_pos;
 varying vec3 world_normal;
@@ -351,8 +441,19 @@ void fragment() {
 	// Wall: palette colour carrying the texel's own light/shade steps.
 	float wall_shade = clamp(lum / 0.80, 0.50, 1.08);
 	albedo = mix(albedo, wall_color.rgb * wall_shade, peach);
-	// Accent trim / exotic entries.
-	albedo = mix(albedo, accent_color.rgb * clamp(lum / 0.45, 0.6, 1.3), max(hot, exotic * 0.85));
+	// Accent trim / exotic entries. P8-B1: suburban houses keep their
+	// coloured roofs (hot/exotic mostly untouched); industrial mutes
+	// saturated entries toward grey-accent so warehouses read as plant.
+	float accent_mix = max(hot, exotic * 0.85);
+	if (palette_mode > 0.5 && palette_mode < 1.5) {
+		accent_mix = exotic * 0.25;
+	} else if (palette_mode > 1.5) {
+		accent_mix = max(hot * 0.85, exotic * 0.9);
+	}
+	albedo = mix(albedo, accent_color.rgb * clamp(lum / 0.45, 0.6, 1.3), accent_mix);
+	if (palette_mode > 1.5) {
+		albedo = mix(albedo, vec3(lum) * vec3(0.98, 1.0, 1.04), 0.30 * (1.0 - peach) * (1.0 - glass_tex));
+	}
 	// Modelled glass: palette glass with sky-bright top texels kept bright.
 	float glass_shade = clamp(lum / 0.52, 0.55, 1.55);
 	albedo = mix(albedo, glass_color.rgb * glass_shade, glass_tex);
@@ -435,6 +536,17 @@ const PALETTES: Dictionary = {
 		[Color(0.66, 0.62, 0.58), Color(0.32, 0.48, 0.62), Color(0.18, 0.30, 0.44)],
 		[Color(0.68, 0.50, 0.46), Color(0.36, 0.48, 0.56), Color(0.30, 0.22, 0.20)],
 	],
+	# INDUSTRIAL: grey / rust / slate warehouses (P8-B1)
+	2: [
+		[Color(0.62, 0.64, 0.66), Color(0.30, 0.42, 0.52), Color(0.55, 0.30, 0.20)],
+		[Color(0.72, 0.52, 0.40), Color(0.28, 0.40, 0.50), Color(0.30, 0.32, 0.36)],
+		[Color(0.52, 0.58, 0.64), Color(0.24, 0.40, 0.54), Color(0.68, 0.42, 0.22)],
+		[Color(0.78, 0.74, 0.66), Color(0.32, 0.44, 0.52), Color(0.24, 0.40, 0.44)],
+		[Color(0.58, 0.62, 0.56), Color(0.26, 0.42, 0.48), Color(0.60, 0.34, 0.24)],
+		[Color(0.66, 0.60, 0.52), Color(0.30, 0.44, 0.56), Color(0.20, 0.30, 0.42)],
+		[Color(0.48, 0.52, 0.58), Color(0.22, 0.38, 0.52), Color(0.72, 0.50, 0.26)],
+		[Color(0.70, 0.66, 0.60), Color(0.34, 0.48, 0.56), Color(0.44, 0.26, 0.20)],
+	],
 	# SUBURBS_COASTAL / coastal hotels: white + aqua
 	4: [
 		[Color(0.92, 0.93, 0.92), Color(0.28, 0.58, 0.66), Color(0.10, 0.52, 0.58)],
@@ -443,6 +555,10 @@ const PALETTES: Dictionary = {
 		[Color(0.84, 0.90, 0.94), Color(0.26, 0.54, 0.70), Color(0.14, 0.40, 0.62)],
 		[Color(0.94, 0.90, 0.84), Color(0.32, 0.60, 0.64), Color(0.16, 0.56, 0.50)],
 		[Color(0.76, 0.88, 0.82), Color(0.24, 0.56, 0.60), Color(0.66, 0.40, 0.26)],
+		[Color(0.96, 0.88, 0.76), Color(0.30, 0.48, 0.62), Color(0.62, 0.30, 0.24)],
+		[Color(0.88, 0.92, 0.80), Color(0.28, 0.50, 0.58), Color(0.30, 0.48, 0.34)],
+		[Color(0.94, 0.84, 0.84), Color(0.32, 0.50, 0.64), Color(0.52, 0.34, 0.44)],
+		[Color(0.86, 0.90, 0.96), Color(0.26, 0.48, 0.66), Color(0.24, 0.38, 0.58)],
 	],
 }
 
@@ -458,20 +574,52 @@ static func height_jitter(gx: int, gz: int, quadrant: int) -> float:
 	h = (h ^ (h >> 13)) * 1274126177
 	h = h ^ (h >> 16)
 	var r := float(absi(h) % 1000) / 1000.0
-	return 0.90 + r * 0.30
+	return 0.82 + r * 0.50 # P8-B1 wider skyline variety (was 0.90..1.20)
 
 static var _glb_night_mat: ShaderMaterial = null
+static var _kit_mats: Dictionary = {} # P8-B1 kit id -> ShaderMaterial
+
+## P8-B1: one shared shader material per Kenney kit (each kit ships its
+## own colormap palette; instance uniforms still carry per-building
+## colours, so draw calls stay 1 per surface).
+static func get_kit_material(kit: int) -> ShaderMaterial:
+	if _kit_mats.has(kit):
+		return _kit_mats[kit]
+	var sh := Shader.new()
+	sh.code = GLB_NIGHT_SHADER_CODE
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	var path := "res://Assets/City/Textures/colormap.png"
+	if kit == 1:
+		path = "res://Assets/CityKitSuburban/Textures/colormap.png"
+	elif kit == 2:
+		path = "res://Assets/CityKitIndustrial/Textures/colormap.png"
+	m.set_shader_parameter("colormap_tex", load(path))
+	_kit_mats[kit] = m
+	return m
 
 static func get_glb_night_material() -> ShaderMaterial:
 	if _glb_night_mat != null:
 		return _glb_night_mat
-	var sh := Shader.new()
-	sh.code = GLB_NIGHT_SHADER_CODE
-	_glb_night_mat = ShaderMaterial.new()
-	_glb_night_mat.shader = sh
-	var tex: Texture2D = load("res://Assets/City/Textures/colormap.png")
-	_glb_night_mat.set_shader_parameter("colormap_tex", tex)
+	_glb_night_mat = get_kit_material(0)
 	return _glb_night_mat
+
+## P8-B1 anti-adjacent pickers for the new kits: global quadrant index
+## (qx + 2*qz) % N — edge neighbours always differ (N >= 20).
+static func pick_house_key(gx: int, gz: int, quadrant: int) -> String:
+	var pool: Array = get_category_keys(Category.HOUSES)
+	var qx := gx * 2 + (quadrant % 2)
+	var qz := gz * 2 + (quadrant / 2)
+	return String(pool[(qx + 2 * qz) % pool.size()])
+
+static func pick_industrial_key(gx: int, gz: int, quadrant: int) -> String:
+	var pool: Array = []
+	for k in get_category_keys(Category.INDUSTRIAL):
+		if not String(k).begins_with("ind_") or String(k).length() == 5:
+			pool.append(k)
+	var qx := gx * 2 + (quadrant % 2)
+	var qz := gz * 2 + (quadrant / 2)
+	return String(pool[(qx + 2 * qz) % pool.size()])
 
 static func build_building_node(key: String, vis_end: float = 460.0, district: int = 0, gx: int = 0, gz: int = 0, quadrant: int = 0) -> Dictionary:
 	var data := _ensure_cached(key)
@@ -494,13 +642,18 @@ static func build_building_node(key: String, vis_end: float = 460.0, district: i
 		mi.visibility_range_end = vis_end
 		# Phase A night-window shader, extended by Program 7 item 5
 		# with palette remapping + procedural windows on blank wall
-		# faces. Instance uniforms keep one shared material.
-		var night_mat := get_glb_night_material()
+		# faces. Instance uniforms keep one shared material per kit.
+		var kit := int(MODEL_SPECS.get(key, {}).get("kit", 0))
+		var night_mat := get_kit_material(kit)
 		for s in range(mi.mesh.get_surface_count()):
 			mi.set_surface_override_material(s, night_mat)
 		mi.set_instance_shader_parameter("wall_color", pal[0])
 		mi.set_instance_shader_parameter("glass_color", pal[1])
 		mi.set_instance_shader_parameter("accent_color", pal[2])
+		mi.set_instance_shader_parameter("palette_mode", float(kit))
+		# Houses carry modelled windows; warehouses get sparse ones.
+		mi.set_instance_shader_parameter("win_density",
+			0.0 if kit == 1 else (0.45 if kit == 2 else 1.0))
 		root.add_child(mi)
 
 	var size: Vector3 = data["size"]

@@ -648,6 +648,11 @@ func _add_coastal_promenade_strip(root: Node3D, cell: CityGridData.CellData) -> 
 func _add_oriented_col(root: Node3D, pos: Vector3, yaw_deg: float, size: Vector3, col_name: String) -> void:
 	var body := StaticBody3D.new()
 	body.name = col_name
+	# P8-B3 swimming: deep-water edge barriers still stop CARS (the
+	# round-10 sea-driving fix is untouched), but SeaLifeModule adds
+	# a hero-only collision exception so the hero can wade/swim past.
+	if col_name.begins_with("DeepWaterEdge"):
+		body.add_to_group("sea_wall")
 	body.position = pos
 	body.rotation_degrees.y = yaw_deg
 	var col := CollisionShape3D.new()
@@ -672,11 +677,22 @@ func _add_outskirt_boundaries(root: Node3D, cell: CityGridData.CellData) -> void
 		_add_oriented_col(root, Vector3(-49.2, 1.2, 0.0), 0.0, Vector3(1.6, 3.0, 100.0), "OutskirtColW")
 
 	if cell.gz == 19 and cell.gx < 19:
-		_add_box_xf(st_wall, Transform3D.IDENTITY, Vector3(0.0, 0.55, 48.5), Vector3(100.0, 1.1, 1.2))
+		if cell.gx == 2:
+			# P8-B2: Desert Highway gap in the south boundary wall
+			# (x=-750 axis); wall + collider split around the road.
+			for sx in [-32.0, 32.0]:
+				_add_box_xf(st_wall, Transform3D.IDENTITY,
+					Vector3(sx, 0.55, 48.5), Vector3(36.0, 1.1, 1.2))
+				_add_oriented_col(root, Vector3(sx, 1.2, 49.2), 0.0,
+					Vector3(36.0, 3.0, 1.6), "OutskirtColS")
+		else:
+			_add_box_xf(st_wall, Transform3D.IDENTITY, Vector3(0.0, 0.55, 48.5), Vector3(100.0, 1.1, 1.2))
+			_add_oriented_col(root, Vector3(0.0, 1.2, 49.2), 0.0, Vector3(100.0, 3.0, 1.6), "OutskirtColS")
 		if not is_ind:
 			for tx in [-34.0, -12.0, 12.0, 34.0]:
+				if cell.gx == 2 and absf(tx) < 20.0:
+					continue # keep the highway gap clear
 				_append_palm_tree(st_bark, st_palm, Vector3(tx, 0.0, 43.0), 1.0)
-		_add_oriented_col(root, Vector3(0.0, 1.2, 49.2), 0.0, Vector3(100.0, 3.0, 1.6), "OutskirtColS")
 
 	_commit_batch(root, st_wall, _concrete_mat if is_ind else _boardwalk_mat, "Batch_OutskirtWall", 320.0)
 	_commit_batch(root, st_bark, _bark_mat, "Batch_OutskirtTreesBark", 260.0)

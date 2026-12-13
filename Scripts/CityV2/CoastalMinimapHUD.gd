@@ -10,6 +10,7 @@ extends Control
 ## reference; markers: mission target, next mission giver, gun shop,
 ## garages/fuel, police units, nearby collectibles; N rides the rim.
 
+const ExpansionData := preload("res://Scripts/CityV2/WorldExpansionData.gd")
 const TEX_SIZE: int = 240
 const WORLD_SIZE: float = 2000.0
 const HALF_WORLD: float = 1000.0
@@ -33,6 +34,7 @@ var _has_shop: bool = true
 var _next_mission_pos: Vector3 = Vector3.ZERO
 var _has_next_mission: bool = false
 var _collectibles: Array = [] # Array[Vector4] x,z,tier,found
+var _director: Node = null # P8-B1 cached for mission/gang markers
 
 func _ready() -> void:
 	add_to_group("localization_changed") # Program 7: live EN/AR relabel
@@ -64,7 +66,12 @@ func setup(grid_data: CityGridData) -> void:
 func update_player(world_pos: Vector3, facing_yaw_rad: float) -> void:
 	_player_pos = world_pos
 	_player_yaw = facing_yaw_rad
-	if _grid_data:
+	# P8-B2: expansion district names outside the city grid.
+	var zone := ExpansionData.zone_name(world_pos)
+	if not zone.is_empty():
+		_district_name = str(zone[0])
+		_district_ar = str(zone[1])
+	elif _grid_data:
 		var c := _grid_data.world_to_cell(world_pos)
 		var cell := _grid_data.get_cell(c.x, c.y)
 		if cell:
@@ -236,9 +243,142 @@ func _draw_map_strips(c: Vector2, r: float) -> void:
 				dest.size * px_per_m)
 			draw_texture_rect_region(_map_tex, dest, src)
 		y += strip_h
+	_draw_expansion_local()
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
+## P8 final integration fix: expansion shapes must clip to the minimap
+## circle like the baked-map strips do; unclipped, the desert rect and
+## the Port Umbra ellipse spill across the whole screen (visible in the
+## B2/B3 pin screenshots). Strips/lines below are clipped to
+## VIEW_RADIUS_M in local (metres-relative-to-player) space.
+func _draw_clipped_rect(rect: Rect2, color: Color) -> void:
+	var strip_h := 9.0
+	var y := -VIEW_RADIUS_M
+	while y < VIEW_RADIUS_M:
+		var y_mid := y + strip_h * 0.5
+		if y_mid >= rect.position.y \
+				and y_mid <= rect.position.y + rect.size.y:
+			var half_w := sqrt(maxf(VIEW_RADIUS_M * VIEW_RADIUS_M
+				- y_mid * y_mid, 0.0))
+			var x0 := maxf(rect.position.x, -half_w)
+			var x1 := minf(rect.position.x + rect.size.x, half_w)
+			if x1 > x0:
+				draw_rect(Rect2(x0, y, x1 - x0, strip_h + 0.6), color)
+		y += strip_h
+
+func _draw_clipped_ellipse(centre: Vector2, radii: Vector2,
+		color: Color) -> void:
+	var strip_h := 9.0
+	var y := -VIEW_RADIUS_M
+	while y < VIEW_RADIUS_M:
+		var y_mid := y + strip_h * 0.5
+		var t := (y_mid - centre.y) / radii.y
+		if absf(t) < 1.0:
+			var dx := radii.x * sqrt(1.0 - t * t)
+			var half_w := sqrt(maxf(VIEW_RADIUS_M * VIEW_RADIUS_M
+				- y_mid * y_mid, 0.0))
+			var x0 := maxf(centre.x - dx, -half_w)
+			var x1 := minf(centre.x + dx, half_w)
+			if x1 > x0:
+				draw_rect(Rect2(x0, y, x1 - x0, strip_h + 0.6), color)
+		y += strip_h
+
+func _draw_clipped_line(a: Vector2, b: Vector2, color: Color,
+		width: float) -> void:
+	# Segment-circle clip against the minimap rim.
+	var d := b - a
+	var qa := d.dot(d)
+	if qa < 0.001:
+		return
+	var qb := 2.0 * a.dot(d)
+	var qc := a.dot(a) - VIEW_RADIUS_M * VIEW_RADIUS_M
+	var disc := qb * qb - 4.0 * qa * qc
+	if disc < 0.0:
+		return
+	var sq := sqrt(disc)
+	var t0 := maxf((-qb - sq) / (2.0 * qa), 0.0)
+	var t1 := minf((-qb + sq) / (2.0 * qa), 1.0)
+	if t1 <= t0:
+		return
+	draw_line(a + d * t0, a + d * t1, color, width)
+
+func _draw_clipped_dot(p: Vector2, radius: float, color: Color) -> void:
+	# Rim-clamp like the other markers so dots never leave the circle.
+	var max_r := VIEW_RADIUS_M - 14.0
+	if p.length() > max_r:
+		p = p.normalized() * max_r
+	draw_circle(p, radius, color)
+
+## P8-B2: desert land, island and expansion roads in minimap local
+## space (metres relative to the player, already transformed).
+func _draw_expansion_local() -> void:
+	var px := _player_pos.x
+	var pz := _player_pos.z
+	# Desert ground (south-west) + island landmass.
+	_draw_clipped_rect(Rect2(-1300.0 - px, 1000.0 - pz, 1100.0, 1900.0),
+		Color(0.66, 0.54, 0.33))
+	var ic := Vector2(ExpansionData.ISLAND_CENTRE.x - px,
+		ExpansionData.ISLAND_CENTRE.y - pz)
+	_draw_clipped_ellipse(ic, ExpansionData.ISLAND_RADII,
+		Color(0.48, 0.56, 0.32))
+	for line in ExpansionData.map_lines():
+		var prev := Vector2.ZERO
+		var first := true
+		for p in line["pts"]:
+			var pt := Vector2(p.x - px, p.y - pz)
+			if not first:
+				_draw_clipped_line(prev, pt, Color(0.92, 0.80, 0.45), 13.0)
+			prev = pt
+			first = false
+	# Gas station + motel dots.
+	_draw_clipped_dot(Vector2(ExpansionData.GAS_CENTRE.x - px,
+		ExpansionData.GAS_CENTRE.y - pz), 11.0, Color(0.95, 0.55, 0.15))
+	_draw_clipped_dot(Vector2(ExpansionData.MOTEL_CENTRE.x - px,
+		ExpansionData.MOTEL_CENTRE.y - pz), 11.0, Color(0.85, 0.45, 0.85))
+	# P8-B3 Port Umbra island (dark) + boat channel + dock dot.
+	var uc := Vector2(1780.0 - px, -260.0 - pz)
+	_draw_clipped_ellipse(uc, Vector2(310.0, 250.0),
+		Color(0.20, 0.24, 0.22))
+	var prev_u := Vector2.ZERO
+	for i in range(25):
+		var a2 := TAU * float(i) / 24.0
+		var pt_u := uc + Vector2(cos(a2) * 310.0, sin(a2) * 250.0)
+		if i > 0:
+			_draw_clipped_line(prev_u, pt_u, Color(0.55, 0.62, 0.58), 5.0)
+		prev_u = pt_u
+	_draw_clipped_line(Vector2(926.0 - px, -255.0 - pz),
+		Vector2(1452.0 - px, -260.0 - pz), Color(0.45, 0.85, 1.0, 0.85), 7.0)
+	_draw_clipped_dot(Vector2(1452.0 - px, -260.0 - pz), 12.0,
+		Color(0.45, 0.90, 0.85))
+	_draw_clipped_dot(Vector2(926.0 - px, -250.0 - pz), 10.0,
+		Color(0.45, 0.85, 1.0))
+
 func _draw_markers(c: Vector2, r: float) -> void:
+	# P8-B1 gang territory tint (under everything else).
+	if _director == null or not is_instance_valid(_director):
+		_director = get_tree().get_first_node_in_group("gameplay_director")
+	var territories: Array = [
+		[Vector3(461, 0, -76), Color(0.72, 0.38, 1.0)],
+		[Vector3(369, 0, -32), Color(0.90, 0.22, 0.22)],
+		[Vector3(847, 0, -331), Color(0.20, 0.85, 0.78)],
+	]
+	if _director != null:
+		var gangs: Node = _director.get("gangs")
+		if gangs != null:
+			var terr: Variant = gangs.get("TERRITORIES")
+			if terr is Array and not terr.is_empty():
+				territories.clear()
+				for t in terr:
+					territories.append([t["centre"], t["color"]])
+	var scale_m := r / VIEW_RADIUS_M
+	for t in territories:
+		var tp := _world_to_screen(t[0], false)
+		var tr := 30.0 * scale_m
+		if tp.distance_to(c) > r + tr:
+			continue
+		var col: Color = t[1]
+		draw_circle(tp, tr, Color(col.r, col.g, col.b, 0.30))
+		draw_arc(tp, tr, 0, TAU, 40, Color(col.r, col.g, col.b, 0.9), 2.2, true)
 	# Nearby collectibles (not rim-clamped; only inside the view).
 	var tier_cols := [Color(1.0, 0.82, 0.20), Color(1.0, 0.55, 0.15),
 		Color(0.95, 0.30, 0.75)]
@@ -259,15 +399,32 @@ func _draw_markers(c: Vector2, r: float) -> void:
 		draw_circle(p, 7.0, Color(0.10, 0.55, 0.85, 0.95))
 		draw_arc(p, 7.0, 0, TAU, 20, Color.WHITE, 1.6, true)
 		draw_circle(p, 2.6, Color.WHITE)
-	# Phase 8 enterable buildings: small coloured door dots.
+	# P8-B1 enterable buildings: house icons (roof + body), nearest one
+	# rim-clamped with a pulse so there is always a door to head for.
 	if InteriorManager.markers_enabled:
+		var nearest: Dictionary = InteriorManager.nearest_enterable(_player_pos)
 		for m in InteriorManager.enterable_map_markers():
-			if Vector2(m["pos"].x - _player_pos.x, m["pos"].z - _player_pos.z).length() > VIEW_RADIUS_M:
+			var dist_m := Vector2(m["pos"].x - _player_pos.x,
+				m["pos"].z - _player_pos.z).length()
+			var is_nearest: bool = not nearest.is_empty() \
+				and str(nearest.get("id", "")) == str(m["id"])
+			if dist_m > VIEW_RADIUS_M and not is_nearest:
 				continue
-			var mp := _world_to_screen(m["pos"], false)
-			# One canvas draw per marker: an antialiased arc measured
-			# ~5 draw calls per marker at the downtown pin (phase 8 A/B).
-			draw_circle(mp, 6.0, m["color"])
+			var mp := _world_to_screen(m["pos"], is_nearest)
+			var col: Color = m["color"]
+			if is_nearest and dist_m > VIEW_RADIUS_M:
+				var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.006)
+				draw_arc(mp, 11.0 + pulse * 3.0, 0, TAU, 24,
+					Color(1.0, 0.82, 0.30, 0.9 - pulse * 0.4), 2.2, true)
+			# House glyph: roof triangle + body + door notch.
+			draw_colored_polygon(PackedVector2Array([
+				mp + Vector2(-7, -1), mp + Vector2(0, -8), mp + Vector2(7, -1)]),
+				Color(1.0, 0.82, 0.30))
+			draw_rect(Rect2(mp + Vector2(-5.5, -1), Vector2(11, 8)), col)
+			draw_rect(Rect2(mp + Vector2(-5.5, -1), Vector2(11, 8)),
+				Color.WHITE, false, 1.4)
+			draw_rect(Rect2(mp + Vector2(-1.6, 2.5), Vector2(3.2, 4.5)),
+				Color(0.08, 0.10, 0.14))
 	# Gun shop.
 	if _has_shop:
 		var p := _world_to_screen(_shop_pos, true)
@@ -276,11 +433,31 @@ func _draw_markers(c: Vector2, r: float) -> void:
 		if _font:
 			draw_string(_font, p + Vector2(-4.0, 5.0), "$",
 				HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.WHITE)
-	# Next mission giver (gold star) when no mission is active.
-	if _has_next_mission and not _has_mission:
-		var p := _world_to_screen(_next_mission_pos, true)
-		draw_circle(p, 10.0, Color(0.08, 0.10, 0.14, 0.75))
-		draw_colored_polygon(_star(p, 8.5, 3.6), Color(1.0, 0.80, 0.22))
+	# P8-B1 ALL mission givers: gold star = available (pulsing, rim
+	# clamped), grey = locked, green = done. No mission is hidden.
+	var drew_givers := false
+	if _director != null:
+		var missions: Node = _director.get("missions")
+		if missions != null and missions.has_method("mission_states"):
+			drew_givers = true
+			for st in missions.call("mission_states"):
+				var p := _world_to_screen(st["pos"], true)
+				var state := str(st["state"])
+				var col := Color(1.0, 0.80, 0.22)
+				if state == "locked":
+					col = Color(0.55, 0.55, 0.58)
+				elif state == "done":
+					col = Color(0.35, 0.95, 0.45)
+				draw_circle(p, 10.5, Color(0.08, 0.10, 0.14, 0.78))
+				if state == "available" and not _has_mission:
+					var pulse2 := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.006)
+					draw_arc(p, 12.0 + pulse2 * 4.0, 0, TAU, 28,
+						Color(1.0, 0.82, 0.25, 0.9 - pulse2 * 0.45), 2.4, true)
+				draw_colored_polygon(_star(p, 8.5, 3.6), col)
+	if not drew_givers and _has_next_mission and not _has_mission:
+		var p2 := _world_to_screen(_next_mission_pos, true)
+		draw_circle(p2, 10.0, Color(0.08, 0.10, 0.14, 0.75))
+		draw_colored_polygon(_star(p2, 8.5, 3.6), Color(1.0, 0.80, 0.22))
 	# Police units: red/blue strobe blips.
 	var strobe := (Time.get_ticks_msec() / 280) % 2 == 0
 	for pos in _police_pos:

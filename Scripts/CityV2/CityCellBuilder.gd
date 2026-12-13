@@ -31,6 +31,8 @@ var _sidewalk_mat: StandardMaterial3D
 var _facade_mat: StandardMaterial3D
 var _glass_tower_mat: StandardMaterial3D
 var _signage_mat: StandardMaterial3D
+var _banner_mat: StandardMaterial3D # P8-2 avenue banner atlas
+var _p8_tree_colliders: Array = [] # P8-7 [pos, size(Vector3 box) or radius(float trunk)]
 var _concrete_mat: StandardMaterial3D
 var _tunnel_dark_mat: StandardMaterial3D
 var _metal_mat: StandardMaterial3D
@@ -225,7 +227,7 @@ func _init_materials() -> void:
 	# --- Luxury Skyline Materials (Task 17.1 + 17.2.3 realistic daytime reflection) ---
 	_luxury_glass_mat = StandardMaterial3D.new()
 	_luxury_glass_mat.albedo_texture = load("res://Assets/City/Realistic/facade_atlas_albedo.png")
-	_luxury_glass_mat.albedo_color = Color(0.62, 0.80, 0.96)  # Crisp sapphire glass
+	_luxury_glass_mat.albedo_color = Color(0.78, 0.90, 1.0)  # P8-B1 sapphire glass (atlas carries detail)
 	_luxury_glass_mat.normal_enabled = true
 	_luxury_glass_mat.normal_texture = load("res://Assets/City/Realistic/facade_atlas_normal.png")
 	_luxury_glass_mat.normal_scale = 0.65
@@ -237,7 +239,7 @@ func _init_materials() -> void:
 
 	_glass_emerald_mat = StandardMaterial3D.new()
 	_glass_emerald_mat.albedo_texture = load("res://Assets/City/Realistic/facade_atlas_albedo.png")
-	_glass_emerald_mat.albedo_color = Color(0.56, 0.84, 0.78)  # Coastal emerald glass
+	_glass_emerald_mat.albedo_color = Color(0.74, 0.96, 0.92)  # P8-B1 emerald glass
 	_glass_emerald_mat.normal_enabled = true
 	_glass_emerald_mat.normal_texture = load("res://Assets/City/Realistic/facade_atlas_normal.png")
 	_glass_emerald_mat.normal_scale = 0.65
@@ -249,7 +251,7 @@ func _init_materials() -> void:
 
 	_stone_travertine_tower_mat = StandardMaterial3D.new()
 	_stone_travertine_tower_mat.albedo_texture = load("res://Assets/City/Realistic/facade_atlas_albedo.png")
-	_stone_travertine_tower_mat.albedo_color = Color(0.96, 0.88, 0.74)  # Warm Egyptian limestone / travertine
+	_stone_travertine_tower_mat.albedo_color = Color(1.02, 0.97, 0.88)  # P8-B1 limestone
 	_stone_travertine_tower_mat.normal_enabled = true
 	_stone_travertine_tower_mat.normal_texture = load("res://Assets/City/Realistic/facade_atlas_normal.png")
 	_stone_travertine_tower_mat.normal_scale = 0.85
@@ -261,7 +263,7 @@ func _init_materials() -> void:
 
 	_platinum_silver_mat = StandardMaterial3D.new()
 	_platinum_silver_mat.albedo_texture = load("res://Assets/City/Realistic/facade_atlas_albedo.png")
-	_platinum_silver_mat.albedo_color = Color(0.86, 0.88, 0.92)  # Platinum silver curtain wall
+	_platinum_silver_mat.albedo_color = Color(0.96, 0.98, 1.0)  # P8-B1 platinum
 	_platinum_silver_mat.normal_enabled = true
 	_platinum_silver_mat.normal_texture = load("res://Assets/City/Realistic/facade_atlas_normal.png")
 	_platinum_silver_mat.normal_scale = 0.70
@@ -273,7 +275,7 @@ func _init_materials() -> void:
 
 	_warm_terracotta_mat = StandardMaterial3D.new()
 	_warm_terracotta_mat.albedo_texture = load("res://Assets/City/Realistic/facade_atlas_albedo.png")
-	_warm_terracotta_mat.albedo_color = Color(0.92, 0.78, 0.68)  # Mediterranean terracotta/sandstone
+	_warm_terracotta_mat.albedo_color = Color(1.0, 0.92, 0.86)  # P8-B1 terracotta
 	_warm_terracotta_mat.normal_enabled = true
 	_warm_terracotta_mat.normal_texture = load("res://Assets/City/Realistic/facade_atlas_normal.png")
 	_warm_terracotta_mat.normal_scale = 0.90
@@ -332,7 +334,7 @@ func _init_materials() -> void:
 
 	_glass_tower_mat = StandardMaterial3D.new()
 	_glass_tower_mat.albedo_texture = load("res://Assets/City/Realistic/facade_atlas_albedo.png")
-	_glass_tower_mat.albedo_color = Color(0.80, 0.90, 0.98)
+	_glass_tower_mat.albedo_color = Color(0.90, 0.97, 1.02)
 	_glass_tower_mat.normal_enabled = true
 	_glass_tower_mat.normal_texture = load("res://Assets/City/Realistic/facade_atlas_normal.png")
 	_glass_tower_mat.normal_scale = 0.75
@@ -348,6 +350,12 @@ func _init_materials() -> void:
 	_signage_mat.emission_enabled = true
 	_signage_mat.emission_texture = load("res://Assets/CityV2/Textures/city_signage_emission.png")
 	_signage_mat.emission_energy_multiplier = 1.1
+
+	# P8-2: avenue banners / bus-stop signs (English atlas, in-house).
+	_banner_mat = StandardMaterial3D.new()
+	_banner_mat.albedo_texture = load("res://Assets/CityV2/Textures/city_banner_albedo.png")
+	_banner_mat.roughness = 0.55
+	_banner_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 
 	_metal_mat = StandardMaterial3D.new()
 	# Item 6: vertex colours tint dressing in the shared metal batch
@@ -404,8 +412,10 @@ shader_type spatial;
 render_mode cull_disabled, depth_draw_opaque;
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap;
 uniform float sway_amp = 0.10;
+varying vec3 world_pos;
 void vertex() {
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	world_pos = wp;
 	float weight = clamp(1.0 - UV.y, 0.0, 1.0);
 	float gust = sin(TIME * 2.1 + wp.x * 0.27 + wp.z * 0.23) + 0.35 * sin(TIME * 4.3 + wp.x * 0.7);
 	VERTEX.x += gust * sway_amp * weight;
@@ -413,11 +423,20 @@ void vertex() {
 	VERTEX.y += sin(TIME * 3.2 + wp.x * 0.5 + wp.z * 0.5) * sway_amp * 0.18 * weight;
 }
 void fragment() {
+	// P8-7: leaves very close to the camera dither out instead of
+	// filling the screen (bike-in-planter photo). Full discard <0.9 m,
+	// Bayer-style fade to 2.4 m; normal viewing distances untouched.
+	float cam_d = distance(CAMERA_POSITION_WORLD, world_pos);
+	if (cam_d < 2.4) {
+		float keep = smoothstep(0.9, 2.4, cam_d);
+		float bayer = fract(sin(dot(floor(FRAGCOORD.xy), vec2(12.9898, 78.233))) * 43758.5453);
+		if (bayer > keep) discard;
+	}
 	vec4 tex = texture(albedo_tex, UV);
 	if (tex.a < 0.34) discard;
 	// P6-2: vertical AO gradient (dark canopy underside, lit crown) + desat
 	float ao_grad = mix(0.66, 1.14, 1.0 - UV.y);
-	ALBEDO = tex.rgb * COLOR.rgb * vec3(0.86, 1.06, 0.78) * ao_grad; // P7-5 vivid canopy green
+	ALBEDO = tex.rgb * COLOR.rgb * vec3(0.82, 0.94, 0.74) * ao_grad; // P8-11 natural canopy (was vivid 0.86,1.06,0.78)
 	ROUGHNESS = 0.86;
 	SPECULAR = 0.22;
 }
@@ -434,7 +453,7 @@ void fragment() {
 
 	_grass_mat = StandardMaterial3D.new()
 	_grass_mat.albedo_texture = load("res://Assets/CityV2/Textures/city_grass_albedo.png")
-	_grass_mat.albedo_color = Color(0.78, 1.08, 0.66) # P7-5 richer reference green
+	_grass_mat.albedo_color = Color(0.63, 0.73, 0.53) # P8-11 natural desaturated (was 0.78,1.08,0.66 neon)
 	_grass_mat.normal_enabled = true
 	_grass_mat.normal_texture = load("res://Assets/CityV2/Textures/city_grass_normal.png")
 	_grass_mat.normal_scale = 0.70
@@ -482,23 +501,23 @@ void fragment() {
 	# keeps the glass family above; Downtown brick/warm, Suburbs pastel,
 	# Industrial grey/rust, Coastal white/aqua, Highway concrete.
 	var p7_defs := {
-		"brick": [Color(0.80, 0.54, 0.44), 0.82, 0.05],
-		"sandstone": [Color(0.94, 0.84, 0.68), 0.78, 0.05],
-		"sage": [Color(0.72, 0.82, 0.70), 0.80, 0.05],
-		"dusty_blue": [Color(0.62, 0.72, 0.84), 0.62, 0.20],
-		"pastel_rose": [Color(0.96, 0.78, 0.74), 0.80, 0.04],
-		"pastel_mint": [Color(0.76, 0.92, 0.82), 0.80, 0.04],
-		"pastel_sky": [Color(0.74, 0.86, 0.98), 0.78, 0.04],
-		"pastel_cream": [Color(0.98, 0.92, 0.78), 0.80, 0.04],
-		"pastel_lilac": [Color(0.86, 0.80, 0.96), 0.80, 0.04],
-		"pastel_peach": [Color(0.98, 0.84, 0.70), 0.80, 0.04],
-		"industrial_grey": [Color(0.64, 0.66, 0.68), 0.86, 0.30],
-		"industrial_rust": [Color(0.74, 0.50, 0.38), 0.88, 0.22],
-		"industrial_slate": [Color(0.52, 0.58, 0.64), 0.84, 0.30],
-		"coastal_white": [Color(0.98, 0.99, 0.98), 0.62, 0.08],
-		"coastal_aqua": [Color(0.72, 0.94, 0.94), 0.58, 0.12],
-		"coastal_sand": [Color(0.94, 0.90, 0.80), 0.72, 0.05],
-		"highway_concrete": [Color(0.80, 0.81, 0.82), 0.88, 0.10],
+		"brick": [Color(0.904, 0.779, 0.731), 0.82, 0.05],
+		"sandstone": [Color(0.971, 0.923, 0.846), 0.78, 0.05],
+		"sage": [Color(0.866, 0.914, 0.856), 0.80, 0.05],
+		"dusty_blue": [Color(0.818, 0.866, 0.923), 0.62, 0.20],
+		"pastel_rose": [Color(0.981, 0.894, 0.875), 0.80, 0.04],
+		"pastel_mint": [Color(0.885, 0.962, 0.914), 0.80, 0.04],
+		"pastel_sky": [Color(0.875, 0.933, 0.99), 0.78, 0.04],
+		"pastel_cream": [Color(0.99, 0.962, 0.894), 0.80, 0.04],
+		"pastel_lilac": [Color(0.933, 0.904, 0.981), 0.80, 0.04],
+		"pastel_peach": [Color(0.99, 0.923, 0.856), 0.80, 0.04],
+		"industrial_grey": [Color(0.827, 0.837, 0.846), 0.86, 0.30],
+		"industrial_rust": [Color(0.875, 0.76, 0.702), 0.88, 0.22],
+		"industrial_slate": [Color(0.77, 0.798, 0.827), 0.84, 0.30],
+		"coastal_white": [Color(0.99, 0.995, 0.99), 0.62, 0.08],
+		"coastal_aqua": [Color(0.866, 0.971, 0.971), 0.58, 0.12],
+		"coastal_sand": [Color(0.971, 0.952, 0.904), 0.72, 0.05],
+		"highway_concrete": [Color(0.904, 0.909, 0.914), 0.88, 0.10],
 	}
 	for mname in p7_defs:
 		var d: Array = p7_defs[mname]
@@ -651,6 +670,7 @@ func step_cell_build(job: Dictionary) -> bool:
 	match phase:
 		0:
 			ensure_initialized()
+			_p8_tree_colliders.clear() # P8-7
 			var root := Node3D.new()
 			root.name = "CityV2_%d_%d_%d" % [cell.district, cell.gx, cell.gz]
 			root.position = world_center
@@ -768,6 +788,7 @@ func step_cell_build(job: Dictionary) -> bool:
 			var st_hazard := _begin_st()
 			var st_storefront := _begin_st()
 			var st_awning := _begin_st()
+			var st_banner := _begin_st() # P8-2
 			var st_roof_equip := _begin_st()
 			var st_balcony_glass := _begin_st()
 			var st_wall_ac := _begin_st()
@@ -797,6 +818,7 @@ func step_cell_build(job: Dictionary) -> bool:
 			job["root"] = root
 			job["quad_centers"] = quad_centers
 			job["st_awning"] = st_awning
+			job["st_banner"] = st_banner
 			job["st_balcony_glass"] = st_balcony_glass
 			job["st_bark"] = st_bark
 			job["st_c_blue"] = st_c_blue
@@ -870,7 +892,7 @@ func step_cell_build(job: Dictionary) -> bool:
 			# Item 6 (city realism): flower beds, hedges, railings, bins,
 			# banners, plaza paving, wet/tar road patches — all appended
 			# to the EXISTING per-cell batches (0 new draw calls/textures).
-			_p6_city_dressing(cell, st_metal, st_white, st_leaf, st_concrete, st_bark, st_wood)
+			_p6_city_dressing(cell, st_metal, st_white, st_leaf, st_concrete, st_bark, st_wood, job.get("st_banner", null))
 
 		2:
 			var root: Node3D = job["root"]
@@ -994,15 +1016,54 @@ func step_cell_build(job: Dictionary) -> bool:
 			_commit_batch(root, st_hazard, _hazard_curb_mat, "Batch_HazardCurbs", 220.0)
 			_commit_batch(root, st_storefront, _storefront_mat, "Batch_Storefronts", 260.0)
 			_commit_batch(root, st_awning, _awning_mat, "Batch_Awnings", 220.0)
+			if job.has("st_banner"):
+				_commit_batch(root, job["st_banner"], _banner_mat, "Batch_Banners", 200.0) # P8-2
 			_commit_batch(root, st_roof_equip, _roof_equip_mat, "Batch_RooftopEquipment", 320.0)
 			_commit_batch(root, st_balcony_glass, _balcony_glass_mat, "Batch_BalconyGlass", 240.0)
 			_commit_batch(root, st_wall_ac, _wall_ac_mat, "Batch_WallACUnits", 180.0)
 			_commit_batch(root, st_luxury_crown, _luxury_crown_mat, "Batch_LuxuryCrown", 400.0)
 			_commit_batch(root, st_luxury_accent, _luxury_accent_mat, "Batch_LuxuryAccent", 350.0)
 			_commit_batch(root, st_luxury_spire, _luxury_spire_mat, "Batch_LuxurySpire", 500.0)
+			_p8_flush_tree_colliders(root) # P8-7 planter/trunk collision
 			job["done"] = true
 			return true
 	return false
+
+## P8-7: planters/trees were visual-only, so the bike could ride into
+## a planter and wedge against the trunk (Ashraf photo). One static
+## body per cell carries every planter box + trunk cylinder recorded
+## during this cell's build; shapes are shared/cached by size.
+var _p8_shape_cache: Dictionary = {}
+func _p8_flush_tree_colliders(root: Node3D) -> void:
+	if _p8_tree_colliders.is_empty():
+		return
+	var body := StaticBody3D.new()
+	body.name = "PlanterTreeColliders"
+	for entry in _p8_tree_colliders:
+		var pos: Vector3 = entry[0]
+		var col := CollisionShape3D.new()
+		if entry[1] is Vector3:
+			var size: Vector3 = entry[1]
+			var key := "b" + str(size)
+			if not _p8_shape_cache.has(key):
+				var bs := BoxShape3D.new()
+				bs.size = size
+				_p8_shape_cache[key] = bs
+			col.shape = _p8_shape_cache[key]
+			col.position = pos + Vector3(0, size.y * 0.5, 0)
+		else:
+			var radius := float(entry[1])
+			var key2 := "c" + str(radius)
+			if not _p8_shape_cache.has(key2):
+				var cs := CylinderShape3D.new()
+				cs.radius = radius
+				cs.height = 3.2
+				_p8_shape_cache[key2] = cs
+			col.shape = _p8_shape_cache[key2]
+			col.position = pos + Vector3(0, 1.6, 0)
+		body.add_child(col)
+	root.add_child(body)
+	_p8_tree_colliders.clear()
 
 func _build_coastal_water_cell(root: Node3D) -> void:
 	var water := MeshInstance3D.new()
@@ -1706,6 +1767,52 @@ func _p234_facade_detail(st_c: SurfaceTool, st_m: SurfaceTool, st_bglass: Surfac
 			var ac_xf := Transform3D(Basis(Vector3.UP, deg_to_rad(90.0 if sx < 0.0 else -90.0)), ac_pos)
 			_add_vertical_wall_quad_uv(st_ac, ac_xf, Vector3.ZERO, 1.1, 0.78, Rect2(0, 0, 1, 1))
 
+## P8-B1 roof silhouettes: deterministic per quadrant, batched into the
+## concrete batch (vertex-tinted), zero new draw calls. Variants:
+## 0 parapet+penthouse, 1 pitched, 2 dome, 3 spire, 4 stepped crown.
+func _p8_roof_variant(st_c: SurfaceTool, qpos: Vector3, top_y: float, w: float, seed_i: int) -> void:
+	var variant := absi(seed_i * 2654435761 >> 8) % 5
+	var roof_cols := [Color(0.52, 0.30, 0.22), Color(0.30, 0.36, 0.44),
+		Color(0.16, 0.52, 0.54), Color(0.24, 0.26, 0.32), Color(0.72, 0.62, 0.48)]
+	var col: Color = roof_cols[variant]
+	var y := top_y + 0.24
+	match variant:
+		0:
+			_p6_tint_box(st_c, Transform3D.IDENTITY, Vector3(qpos.x, y + 0.35, qpos.z),
+				Vector3(w * 0.96, 0.7, w * 0.96), col.lightened(0.25))
+			_p6_tint_box(st_c, Transform3D.IDENTITY, Vector3(qpos.x - w * 0.14, y + 1.7, qpos.z + w * 0.10),
+				Vector3(w * 0.42, 2.2, w * 0.40), col)
+		1:
+			var slab_w := w * 0.62
+			for side in [-1.0, 1.0]:
+				var xf := Transform3D(Basis(Vector3(0, 0, 1), side * 0.62),
+					Vector3(qpos.x + side * w * 0.24, y + w * 0.16, qpos.z))
+				_p6_tint_box(st_c, xf, Vector3.ZERO, Vector3(slab_w, 0.35, w * 0.98), col)
+			_p6_tint_box(st_c, Transform3D.IDENTITY, Vector3(qpos.x, y + w * 0.30, qpos.z),
+				Vector3(0.7, 0.5, w * 0.98), col.darkened(0.25))
+		2:
+			_p6_tint_box(st_c, Transform3D.IDENTITY, Vector3(qpos.x, y + 0.8, qpos.z),
+				Vector3(w * 0.62, 1.6, w * 0.62), col.lightened(0.35))
+			st_c.set_color(col)
+			_add_tapered_cylinder(st_c, Vector3(qpos.x, y + 1.6, qpos.z), w * 0.30, w * 0.20, w * 0.16, 12)
+			_add_tapered_cylinder(st_c, Vector3(qpos.x, y + 1.6 + w * 0.16, qpos.z), w * 0.20, 0.4, w * 0.18, 12)
+			st_c.set_color(Color.WHITE)
+			_p6_tint_box(st_c, Transform3D.IDENTITY, Vector3(qpos.x, y + 2.0 + w * 0.36, qpos.z),
+				Vector3(0.55, 1.6, 0.55), Color(0.85, 0.70, 0.34))
+		3:
+			_p6_tint_box(st_c, Transform3D.IDENTITY, Vector3(qpos.x, y + 1.1, qpos.z),
+				Vector3(w * 0.44, 2.2, w * 0.44), col.lightened(0.2))
+			st_c.set_color(col)
+			_add_tapered_cylinder(st_c, Vector3(qpos.x, y + 2.2, qpos.z), w * 0.17, 0.25, w * 0.52, 4)
+			st_c.set_color(Color.WHITE)
+		_:
+			_p6_tint_box(st_c, Transform3D.IDENTITY, Vector3(qpos.x, y + 0.9, qpos.z),
+				Vector3(w * 0.72, 1.8, w * 0.72), col)
+			_p6_tint_box(st_c, Transform3D.IDENTITY, Vector3(qpos.x, y + 2.5, qpos.z),
+				Vector3(w * 0.48, 1.6, w * 0.48), col.lightened(0.18))
+			_p6_tint_box(st_c, Transform3D.IDENTITY, Vector3(qpos.x, y + 3.9, qpos.z),
+				Vector3(w * 0.26, 1.4, w * 0.26), col.lightened(0.36))
+
 func _populate_downtown_quadrants(root: Node3D, cell: CityGridData.CellData, quad_centers: Array, st_m: SurfaceTool, st_c: SurfaceTool, st_led: SurfaceTool, st_bark: SurfaceTool, st_leaf: SurfaceTool, st_wd: SurfaceTool, st_store: SurfaceTool, st_awn: SurfaceTool, st_roof: SurfaceTool, st_bglass: SurfaceTool, st_ac: SurfaceTool) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = cell.seed_val
@@ -1747,10 +1854,10 @@ func _populate_downtown_quadrants(root: Node3D, cell: CityGridData.CellData, qua
 			var b_inst := MeshInstance3D.new()
 			b_inst.mesh = _get_or_build_downtown_building(style_id, variant)
 			b_inst.material_override = _district_mat(CityGridData.District.DOWNTOWN, cell.gx, cell.gz, i) # P7-5
-			var h_scale := 1.0 + float((cell.gx * 2 + cell.gz + i) % 4 - 1) * 0.08
+			var h_scale := 0.84 + float(absi((cell.gx * 7 + cell.gz * 13 + i * 29) * 2654435761 >> 6) % 100) / 100.0 * 0.52 # P8-B1 0.84..1.36
 			b_inst.position = Vector3(qpos.x, 0.24, qpos.z)
 			b_inst.rotation_degrees.y = rot_y
-			b_inst.scale = Vector3(1.0, h_scale, 1.0)
+			b_inst.scale = Vector3(0.92 + float((cell.gx + i) % 3) * 0.06, h_scale, 0.92 + float((cell.gz + i) % 3) * 0.06)
 			b_inst.visibility_range_end = 480.0
 			root.add_child(b_inst)
 			top_y = 20.0 * h_scale
@@ -1776,6 +1883,9 @@ func _populate_downtown_quadrants(root: Node3D, cell: CityGridData.CellData, qua
 
 		# Rooftop Equipment (HVAC Chiller, Louvers, Antenna) seated on the real roof
 		_append_rooftop_equipment(st_roof, st_m, qpos, rot_y, top_y > 40.0, false, top_y + 0.24)
+		# P8-B1 distinct roof silhouette per building (not on interactive lots).
+		if not is_interactive:
+			_p8_roof_variant(st_c, qpos, top_y, 21.0, cell.gx * 31 + cell.gz * 17 + i * 7)
 
 		# Corner Infill Kiosk / Cafe Pavilion or Marked Parking Bay on outer block corner (keeps sidewalks clear)
 		if not is_interactive:
@@ -2330,6 +2440,18 @@ static func _fin_xf_aabb(xf: Transform3D, aabb: AABB) -> AABB:
 # DISTRICT 3: INDUSTRIAL ZONE (Factories, Warehouses, Containers, Silos)
 # ==============================================================================
 
+
+## P8-B1: procedural warehouse when a Kenney industrial GLB fails.
+func _p8_industrial_fallback(root: Node3D, cell: CityGridData.CellData, i: int, qpos: Vector3, style_id: int, variant: int, rot_y: float, st_roof: SurfaceTool, st_m: SurfaceTool) -> void:
+	var ind := MeshInstance3D.new()
+	ind.mesh = _get_or_build_industrial(style_id, variant)
+	ind.material_override = _district_mat(CityGridData.District.INDUSTRIAL, cell.gx, cell.gz, i)
+	ind.position = Vector3(qpos.x, 0.24, qpos.z)
+	ind.rotation_degrees.y = rot_y
+	ind.visibility_range_end = 450.0
+	root.add_child(ind)
+	_add_box_collider(root, Vector3(qpos.x, 14.24, qpos.z), _bldg_col_shape)
+
 func _populate_industrial_quadrants(root: Node3D, cell: CityGridData.CellData, quad_centers: Array, st_m: SurfaceTool, st_c: SurfaceTool, st_led: SurfaceTool, st_cr: SurfaceTool, st_cb: SurfaceTool, st_cg: SurfaceTool, st_roof: SurfaceTool, st_ac: SurfaceTool, st_bark: SurfaceTool, st_leaf: SurfaceTool) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = cell.seed_val + 144
@@ -2351,6 +2473,37 @@ func _populate_industrial_quadrants(root: Node3D, cell: CityGridData.CellData, q
 					var top_st: SurfaceTool = [st_cb, st_cg, st_cr][(c_idx + cell.gz) % 3]
 					_add_box_xf(top_st, Transform3D.IDENTITY, Vector3(cx, 4.74, cz), Vector3(12.2, 3.0, 3.2))
 			_add_box_collider(root, Vector3(qpos.x, 6.24, qpos.z), _low_col_shape)
+		elif absi((cell.gx * 11 + cell.gz * 7 + i * 13) * 2654435761 >> 5) % 100 < 58:
+			# P8-B1: Kenney City Kit (Industrial) CC0 warehouse — real
+			# varied silhouettes (sheds, plants, chimneys) vs procedural.
+			var ind_key := BuildingLib.pick_industrial_key(cell.gx, cell.gz, i)
+			var ind_built: Dictionary = BuildingLib.build_building_node(ind_key, 450.0,
+				CityGridData.District.INDUSTRIAL, cell.gx, cell.gz, i)
+			if not ind_built.is_empty():
+				var ind_root: Node3D = ind_built["node"]
+				var ind_size: Vector3 = ind_built["size"]
+				ind_root.position = Vector3(qpos.x, 0.24, qpos.z)
+				ind_root.rotation_degrees.y = rot_y
+				ind_root.set_meta("asset_key", ind_key)
+				root.add_child(ind_root)
+				var ind_col := BoxShape3D.new()
+				ind_col.size = Vector3(maxf(ind_size.x, ind_size.z), ind_size.y,
+					maxf(ind_size.x, ind_size.z))
+				_add_box_collider(root, Vector3(qpos.x, 0.24 + ind_size.y * 0.5, qpos.z), ind_col)
+				# Landmark plant beside some warehouses: chimney / water
+				# tower / tank — district silhouette from any street.
+				var lm_roll := absi((cell.gx * 3 + cell.gz * 19 + i * 23) * 2246822519 >> 4) % 100
+				if lm_roll < 34:
+					var lm_key: String = ["ind_chimney", "ind_watertower", "ind_tank"][lm_roll % 3]
+					var lm: Dictionary = BuildingLib.build_building_node(lm_key, 520.0,
+						CityGridData.District.INDUSTRIAL, cell.gx, cell.gz, i)
+					if not lm.is_empty():
+						var lm_root: Node3D = lm["node"]
+						lm_root.position = Vector3(qpos.x + (16.0 if qpos.x < 0.0 else -16.0),
+							0.24, qpos.z + (15.0 if qpos.z < 0.0 else -15.0))
+						root.add_child(lm_root)
+			else:
+				_p8_industrial_fallback(root, cell, i, qpos, style_id, variant, rot_y, st_roof, st_m)
 		else:
 			var ind := MeshInstance3D.new()
 			ind.mesh = _get_or_build_industrial(style_id, variant)
@@ -2362,6 +2515,7 @@ func _populate_industrial_quadrants(root: Node3D, cell: CityGridData.CellData, q
 			ind.material_override = _district_mat(CityGridData.District.INDUSTRIAL, cell.gx, cell.gz, i) # P7-5
 			ind.position = Vector3(qpos.x, 0.24, qpos.z)
 			ind.rotation_degrees.y = rot_y
+			ind.scale = Vector3(1.0, 0.85 + float(absi((cell.gx + cell.gz * 3 + i) * 40503 >> 3) % 50) / 100.0, 1.0) # P8-B1 height variety
 			ind.visibility_range_end = 450.0
 			root.add_child(ind)
 			_add_box_collider(root, Vector3(qpos.x, 14.24, qpos.z), _bldg_col_shape)
@@ -2734,6 +2888,7 @@ func _populate_suburbs_coastal_quadrants(root: Node3D, cell: CityGridData.CellDa
 					hotel.material_override = _coastal_mat(cell.gx, cell.gz, i) # P7-5 white/aqua hotels
 					hotel.position = Vector3(qpos.x, 0.22, qpos.z)
 					hotel.rotation_degrees.y = rot_y
+					hotel.scale = Vector3(1.0, 0.86 + float(absi((cell.gx + cell.gz * 7 + i) * 2654435761 >> 9) % 44) / 100.0, 1.0) # P8-B1
 					hotel.visibility_range_end = 500.0
 					root.add_child(hotel)
 					var is_interactive_cafe := (cell.gx == 5 and cell.gz == 0 and i == 3)
@@ -2781,6 +2936,8 @@ func _populate_suburbs_coastal_quadrants(root: Node3D, cell: CityGridData.CellDa
 
 					# Rooftop equipment
 					_append_rooftop_equipment(st_roof, st_m, qpos, rot_y, false, false, 30.0)
+					# P8-B1 hotel roof silhouette (dome/spire/stepped mix).
+					_p8_roof_variant(st_c, qpos, 33.0, 20.0, cell.gx * 13 + cell.gz * 29 + i * 3)
 					_append_palm_tree(st_bark, st_palm, Vector3(qpos.x - sx * 13.0, 0.22, qpos.z - sz * 13.0), 1.15)
 
 				2: # Modern Coastal Terrace Apartments (Staggered balconies, solar panels, grocery store)
@@ -2849,6 +3006,33 @@ func _populate_suburbs_coastal_quadrants(root: Node3D, cell: CityGridData.CellDa
 						house_rot = 0.0 if sz < 0.0 else 180.0
 					else:
 						house_rot = 90.0 if sx < 0.0 else -90.0
+				# P8-B1: Kenney City Kit (Suburban) CC0 houses on a
+				# deterministic ~45% of lots — 21 real house silhouettes
+				# (gables, dormers, porches) among the procedural villas.
+				if absi((cell.gx * 17 + cell.gz * 5 + i * 11) * 2654435761 >> 7) % 100 < 45:
+					var house_key := BuildingLib.pick_house_key(cell.gx, cell.gz, i)
+					var house_built: Dictionary = BuildingLib.build_building_node(house_key,
+						400.0, CityGridData.District.SUBURBS_COASTAL, cell.gx, cell.gz, i)
+					if not house_built.is_empty():
+						var house_root: Node3D = house_built["node"]
+						var house_size: Vector3 = house_built["size"]
+						house_root.position = Vector3(qpos.x, 0.22, qpos.z)
+						house_root.rotation_degrees.y = house_rot
+						house_root.set_meta("asset_key", house_key)
+						root.add_child(house_root)
+						var house_col := BoxShape3D.new()
+						house_col.size = Vector3(maxf(house_size.x, house_size.z),
+							house_size.y, maxf(house_size.x, house_size.z))
+						_add_box_collider(root, Vector3(qpos.x, 0.22 + house_size.y * 0.5, qpos.z), house_col)
+						# Lot dressing shared with procedural houses below
+						# is skipped; trees/fences follow after this branch
+						# via the common tail (walkway/driveway/fence).
+						var hv_xf := Transform3D(Basis(Vector3.UP, deg_to_rad(house_rot)), Vector3(qpos.x, 0.22, qpos.z))
+						_add_textured_box_xf(st_c, hv_xf, Vector3(0.0, 0.04, 13.5), Vector3(4.2, 0.08, 10.5))
+						_add_textured_box_xf(st_c, hv_xf, Vector3(7.2, 0.04, 11.5), Vector3(5.6, 0.08, 12.0))
+						_append_palm_tree(st_bark, st_palm, Vector3(qpos.x - sx * 13.0, 0.22, qpos.z - sz * 13.0), 1.05)
+						_append_broadleaf_tree(st_c, st_bark, st_leaf, Vector3(qpos.x + sx * 12.5, 0.22, qpos.z + sz * 12.0), rng.randf_range(0.85, 1.15), false, _p5_species_pick(cell.gx, cell.gz, i, 512, [0, 1, 3]))
+						continue
 				var res := MeshInstance3D.new()
 				var v_var := (cell.gx * 3 + cell.gz * 2 + i) % 7
 				res.mesh = _get_or_build_suburb_building(v_var)
@@ -2856,6 +3040,9 @@ func _populate_suburbs_coastal_quadrants(root: Node3D, cell: CityGridData.CellDa
 				res.material_override = _district_mat(CityGridData.District.SUBURBS_COASTAL, cell.gx, cell.gz, i) # P7-5 pastel houses
 				res.position = Vector3(qpos.x, 0.22, qpos.z)
 				res.rotation_degrees.y = house_rot
+				res.scale = Vector3(0.94 + float((cell.gx + i) % 3) * 0.05,
+					0.88 + float(absi((cell.gx * 3 + cell.gz + i * 7) * 40503 >> 2) % 40) / 100.0,
+					0.94 + float((cell.gz + i) % 3) * 0.05) # P8-B1 size variety
 				res.visibility_range_end = 400.0
 				root.add_child(res)
 				_add_box_collider(root, Vector3(qpos.x, 6.22, qpos.z), _low_col_shape)
@@ -2933,6 +3120,7 @@ func _populate_suburbs_coastal_quadrants(root: Node3D, cell: CityGridData.CellDa
 
 ## Planter + soil + soft contact shade (concrete batch, vertex tint).
 func _p234_planter(st_c: SurfaceTool, pos: Vector3, sc: float) -> void:
+	_p8_tree_colliders.append([pos, Vector3(2.6, 0.75, 2.6)]) # P8-7
 	# Contact shade: two nested flat quads just above the pad/grass.
 	st_c.set_color(Color(0.74, 0.76, 0.74))
 	_add_flat_quad(st_c, pos + Vector3(0.0, 0.015, 0.0), 4.4 * sc, 4.4 * sc, 12.0)
@@ -2973,6 +3161,7 @@ func _append_broadleaf_tree(st_c: SurfaceTool, st_bark: SurfaceTool, st_leaf: Su
 		return
 	if with_planter:
 		_p234_planter(st_c, pos, sc)
+	_p8_tree_colliders.append([pos, 0.36 * sc]) # P8-7 trunk
 	_add_tapered_cylinder(st_bark, pos, 0.42 * sc, 0.20 * sc, 4.1 * sc, 7) # P7-6 sturdier trunk
 	var b_rot := fmod(absf(pos.x * 13.7 + pos.z * 7.3), 180.0)
 	for bi in range(3):
@@ -3022,6 +3211,7 @@ static func _p5_scale_jitter(gx: int, gz: int, i: int, salt: int, amt: float) ->
 func _append_tree_species(st_c: SurfaceTool, st_bark: SurfaceTool, st_leaf: SurfaceTool, pos: Vector3, sc: float, with_planter: bool, species: int) -> void:
 	if with_planter:
 		_p234_planter(st_c, pos, sc)
+	_p8_tree_colliders.append([pos, 0.34 * sc]) # P8-7 trunk
 	var rot := fmod(absf(pos.x * 13.7 + pos.z * 7.3), 180.0) + float(species) * 47.0
 	match species:
 		1: # Round canopy — dense ball, shorter trunk
@@ -3047,6 +3237,7 @@ func _append_tree_species(st_c: SurfaceTool, st_bark: SurfaceTool, st_leaf: Surf
 			_p234_card_ring(st_leaf, pos, sc, rot + 26.0, Color(0.94, 1.07, 0.90), 5, 5.2, 1.0, 5.9, 3.5, -14.0)
 
 func _append_palm_tree(st_bark: SurfaceTool, st_palm: SurfaceTool, pos: Vector3, sc: float) -> void:
+	_p8_tree_colliders.append([pos, 0.30 * sc]) # P8-7 palm trunk
 	var seed_hash := fmod(absf(pos.x * 0.37 + pos.z * 0.53), 1.0)
 	var varied_sc := sc * (0.85 + seed_hash * 0.35)
 	var lean_ang := seed_hash * TAU
@@ -3210,7 +3401,24 @@ func _p6_railing(st_m: SurfaceTool, pos: Vector3, rot_y: float, length: float) -
 	for t in [-0.5, 0.0, 0.5]:
 		_p6_tint_box(st_m, xf, Vector3(0.0, 0.52, t * (length - 0.2)), Vector3(0.09, 1.04, 0.09), tint)
 
-func _p6_city_dressing(cell: CityGridData.CellData, st_m: SurfaceTool, st_w: SurfaceTool, st_leaf: SurfaceTool, st_c: SurfaceTool = null, st_bark: SurfaceTool = null, st_wd: SurfaceTool = null) -> void:
+# P8-2: one banner quad into the per-cell banner batch. Atlas layout:
+# idx 0..3 vertical banners (128x384 each), 4 = BUS STOP, 5 = TAXI.
+func _p8_banner_quad(st: SurfaceTool, centre: Vector3, w: float, hgt: float, idx: int) -> void:
+	var u0: float; var u1: float; var v0: float; var v1: float
+	if idx < 4:
+		u0 = float(idx) * 0.25; u1 = u0 + 0.25; v0 = 0.0; v1 = 0.75
+	else:
+		u0 = 0.0 if idx == 4 else 0.5; u1 = u0 + 0.5; v0 = 0.75; v1 = 1.0
+	var hw := w * 0.5; var hh := hgt * 0.5
+	st.set_normal(Vector3(0, 0, 1))
+	st.set_uv(Vector2(u0, v1)); st.add_vertex(centre + Vector3(-hw, -hh, 0))
+	st.set_uv(Vector2(u1, v0)); st.add_vertex(centre + Vector3(hw, hh, 0))
+	st.set_uv(Vector2(u1, v1)); st.add_vertex(centre + Vector3(hw, -hh, 0))
+	st.set_uv(Vector2(u0, v1)); st.add_vertex(centre + Vector3(-hw, -hh, 0))
+	st.set_uv(Vector2(u0, v0)); st.add_vertex(centre + Vector3(-hw, hh, 0))
+	st.set_uv(Vector2(u1, v0)); st.add_vertex(centre + Vector3(hw, hh, 0))
+
+func _p6_city_dressing(cell: CityGridData.CellData, st_m: SurfaceTool, st_w: SurfaceTool, st_leaf: SurfaceTool, st_c: SurfaceTool = null, st_bark: SurfaceTool = null, st_wd: SurfaceTool = null, st_banner: SurfaceTool = null) -> void:
 	if cell.road_mask == 0:
 		return
 	var dist: int = cell.district
@@ -3339,7 +3547,10 @@ func _p6_city_dressing(cell: CityGridData.CellData, st_m: SurfaceTool, st_w: Sur
 			_p6_tint_box(st_w, Transform3D(Basis(Vector3.FORWARD, deg_to_rad(-7.0 * sx)), bsp + Vector3(0.0, 2.68, 0.0)), Vector3.ZERO, Vector3(4.6, 0.09, 2.1), Color(0.22, 0.55, 0.62))
 			_append_bench(st_wd, st_m, bsp + Vector3(0.0, 0.0, sx * 0.55), 0.0 if sx < 0.0 else 180.0)
 			_add_box_xf(st_m, Transform3D.IDENTITY, bsp + Vector3(2.6, 1.55, -sx * 0.6), Vector3(0.08, 3.1, 0.08))
-			_p6_tint_box(st_w, Transform3D.IDENTITY, bsp + Vector3(2.6, 3.05, -sx * 0.6), Vector3(0.85, 0.60, 0.06), Color(0.16, 0.50, 0.85))
+			if st_banner != null: # P8-2 BUS STOP sign, was plain blue box
+				_p8_banner_quad(st_banner, bsp + Vector3(2.6, 3.05, -sx * 0.6), 0.95, 0.48, 4)
+			else:
+				_p6_tint_box(st_w, Transform3D.IDENTITY, bsp + Vector3(2.6, 3.05, -sx * 0.6), Vector3(0.85, 0.60, 0.06), Color(0.16, 0.50, 0.85))
 		if _p5_hash01(cell.gx, cell.gz, i, 745) < 0.30 * dressing_density:
 			# Market/vendor stall anchor: striped canopy + counter + crates.
 			var mp := Vector3(sx * 19.6, 0.24, sz * 19.6)
@@ -3366,8 +3577,13 @@ func _p6_city_dressing(cell: CityGridData.CellData, st_m: SurfaceTool, st_w: Sur
 			# Avenue banner pole: district-colour flag on the sidewalk.
 			var bp := Vector3(sx * 10.2, 0.24, sz * 31.0)
 			_p6_tint_box(st_m, Transform3D.IDENTITY, bp + Vector3(0.0, 2.6, 0.0), Vector3(0.09, 5.2, 0.09), Color.WHITE)
-			var col: Color = _P6_BANNERS[int(h * 5.0) % 5]
-			_p6_tint_box(st_w, Transform3D.IDENTITY, bp + Vector3(sx * 0.55, 4.15, 0.0), Vector3(1.0, 1.9, 0.06), col)
+			# P8-2: was a plain tinted box (blank mint-green board in
+			# Ashraf's spawn photo); now a real English banner from the
+			# atlas, batched per cell. Falls back to tint if no batch.
+			if st_banner != null:
+				_p8_banner_quad(st_banner, bp + Vector3(sx * 0.55, 4.15, 0.0), 1.0, 1.9, int(h * 4.0) % 4)
+			else:
+				_p6_tint_box(st_w, Transform3D.IDENTITY, bp + Vector3(sx * 0.55, 4.15, 0.0), Vector3(1.0, 1.9, 0.06), _P6_BANNERS[int(h * 5.0) % 5])
 
 func _append_bench(st_wd: SurfaceTool, st_m: SurfaceTool, pos: Vector3, rot_y: float) -> void:
 	var b_xf := Transform3D(Basis(Vector3.UP, deg_to_rad(rot_y)), pos)
@@ -3402,6 +3618,15 @@ func _add_signage_board(root: Node3D, st_m: SurfaceTool, pos: Vector3, rot_y: fl
 	face.rotation_degrees.y = rot_y
 	face.visibility_range_end = 300.0
 	root.add_child(face)
+	# P8-2: back face too — the board's rear was a blank pale slab
+	# visible down the avenue (every sign board shows real signage).
+	var back := MeshInstance3D.new()
+	back.mesh = _get_sign_quad(idx)
+	back.material_override = _signage_mat
+	back.position = pos - Basis(Vector3.UP, deg_to_rad(rot_y)) * Vector3(0.0, 0.0, 0.24)
+	back.rotation_degrees.y = rot_y + 180.0
+	back.visibility_range_end = 300.0
+	root.add_child(back)
 
 func _get_sign_quad(idx: int) -> ArrayMesh:
 	if _sign_quads.has(idx):
@@ -3845,7 +4070,7 @@ func _get_or_build_suburb_building(variant: int) -> ArrayMesh:
 				_add_uv_box(st, Vector3(px, 2.4, 8.9), Vector3(0.45, 4.0, 0.45), 3, 2)
 			# Attached 2-Car Garage + Chimney
 			_add_uv_box(st, Vector3(7.2, 2.0, 1.5), Vector3(7.2, 4.0, 9.5), 2, 0)
-			_add_uv_gable_roof(st, Vector3(7.2, 4.0, 1.5), Vector3(8.0, 2.0, 10.2), 3, 3)
+			_add_uv_gable_roof(st, Vector3(7.2, 4.0, 1.5), Vector3(8.0, 2.0, 10.2), 3, 1) # P8-B1 corrugated roof
 			_add_uv_box(st, Vector3(7.2, 1.6, 6.35), Vector3(5.4, 3.0, 0.25), 3, 3) # Garage door
 			_add_uv_box(st, Vector3(-6.8, 10.5, -3.5), Vector3(1.2, 3.4, 1.2), 2, 0) # Brick chimney
 
@@ -4007,7 +4232,7 @@ func _add_uv_box(st: SurfaceTool, center: Vector3, size: Vector3, row: int, col:
 	for fi in range(faces.size()):
 		var f: Array = faces[fi]
 		var fu0 := u0 if fi < 4 else 0.505; var fu1 := u1 if fi < 4 else 0.745
-		var fv0 := v0 if fi < 4 else 0.755; var fv1 := v1 if fi < 4 else 0.995
+		var fv0 := v0 if fi < 4 else 0.755; var fv1 := v1 if fi < 4 else 0.815 # P8-B1 roof gravel strip
 		st.set_normal(f[0])
 		st.set_uv(Vector2(fu0, fv1)); st.add_vertex(center + f[1])
 		st.set_uv(Vector2(fu1, fv0)); st.add_vertex(center + f[3])

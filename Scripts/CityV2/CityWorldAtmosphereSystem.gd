@@ -13,6 +13,13 @@ enum WeatherState { CLEAR, COASTAL_MIST, LIGHT_RAIN }
 
 var time_of_day: float = 10.5 # 0.0 .. 24.0
 var weather: int = WeatherState.CLEAR
+# P8-B3 Port Umbra local gloom (0 bright day .. 1 fog-bound haunted
+# port). Environment blend ONLY while near the second city; the
+# permanent-daytime clock above is never touched and glow stays OFF.
+var gloom_factor: float = 0.0
+
+func set_gloom_factor(f: float) -> void:
+	gloom_factor = clampf(f, 0.0, 1.0)
 var _weather_timer: float = 0.0
 
 var _sun: DirectionalLight3D = null
@@ -180,6 +187,32 @@ func _apply_atmosphere(_delta: float) -> void:
 			_env.ambient_light_sky_contribution = base_amb
 			_env.fog_density = 0.0012
 			_env.fog_light_color = Color(0.72, 0.84, 0.94) if is_day else Color(0.14, 0.21, 0.34) # P7-6 skyline haze
+
+	# P8-B3: Port Umbra gloom blend over the (permanent) daytime.
+	# Dense grey-green fog, dimmed sun, overcast sky/ambient. At
+	# gloom 0 every value above is exactly the pre-B3 daytime look,
+	# so returning to MotoCity fully restores it.
+	if gloom_factor > 0.001:
+		var g := gloom_factor
+		if _sun:
+			_sun.light_energy *= lerpf(1.0, 0.38, g)
+			_sun.light_color = _sun.light_color.lerp(
+				Color(0.62, 0.68, 0.66), g)
+		if _sky_mat:
+			_sky_mat.sky_top_color = _sky_mat.sky_top_color.lerp(
+				Color(0.16, 0.20, 0.22), g)
+			_sky_mat.sky_horizon_color = _sky_mat.sky_horizon_color.lerp(
+				Color(0.42, 0.48, 0.47), g)
+		if _env:
+			_env.fog_density = lerpf(_env.fog_density, 0.0105, g)
+			_env.fog_light_color = _env.fog_light_color.lerp(
+				Color(0.40, 0.47, 0.45), g)
+			_env.ambient_light_color = _env.ambient_light_color.lerp(
+				Color(0.42, 0.50, 0.48), g)
+			_env.ambient_light_energy = lerpf(
+				_env.ambient_light_energy, 0.34, g)
+			_env.ambient_light_sky_contribution = lerpf(
+				_env.ambient_light_sky_contribution, 0.25, g)
 
 	if _rain_particles:
 		_rain_particles.emitting = (weather == WeatherState.LIGHT_RAIN)

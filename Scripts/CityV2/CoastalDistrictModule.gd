@@ -412,11 +412,12 @@ func _build_drivable_ground_and_promenade(road_b: AABB, city_off: Vector3) -> vo
 	# project and also stops the hero on foot at the waterline.
 	var wall := StaticBody3D.new()
 	wall.name = "DistrictSeaWall"
+	wall.add_to_group("sea_wall") # P8-B3: hero swims past, cars stop
 	var wcol := CollisionShape3D.new()
 	var wcs := BoxShape3D.new()
-	wcs.size = Vector3(400.0, 1.2, 1.2)
+	wcs.size = Vector3(400.0, 3.4, 2.0) # P8-B3 taller: fast cars cannot ramp/tunnel over
 	wcol.shape = wcs
-	wcol.position = Vector3(-50.0, 0.6, -115.6)
+	wcol.position = Vector3(-50.0, 1.7, -115.6)
 	wall.add_child(wcol)
 	add_child(wall)
 	# Visible stone curb so the stop reads as a sea wall, not a phantom wall.

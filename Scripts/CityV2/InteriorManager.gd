@@ -112,11 +112,15 @@ func _exit_tree() -> void:
 		instance = null
 	inside_id = ""
 
+var _legacy_markers: Array = [] # P8-B1 {ring, label, name_en, name_ar}
+
 func _ready() -> void:
+	add_to_group("localization_changed") # P8-B1 legacy marker relabel
 	_hero = get_node_or_null(hero_path)
 	_pending_defs = _interior_defs()
 	_create_hud_ui()
 	_spawn_enterable_shells()
+	_build_legacy_door_markers()
 	_update_pending_builds() # builds immediately if spawned next to one
 
 ## -----------------------------------------------------------------------------
@@ -149,6 +153,97 @@ func _interior_defs() -> Array:
 			"rot_y": -90.0
 		}
 	]
+
+## P8-B1: gold door beacons for the four legacy walk-in interiors, so
+## EVERY enterable place reads the same from the street. Always present
+## (the interiors themselves stream in later), visibility-ranged.
+func _build_legacy_door_markers() -> void:
+	var defs := [
+		{"name_en": "Beach Café", "name_ar": "مقهى الشاطئ", "pos": Vector3(-434.6, 0.22, -935.0)},
+		{"name_en": "Seafood Restaurant", "name_ar": "مطعم المأكولات البحرية", "pos": Vector3(-534.6, 0.22, -935.0)},
+		{"name_en": "Fresh Market", "name_ar": "سوبرماركت التموينات", "pos": Vector3(-165.4, 0.24, -165.0)},
+		{"name_en": "Fashion Boutique", "name_ar": "بوتيك الأزياء", "pos": Vector3(-134.6, 0.24, -165.0)},
+	]
+	var col := Color(1.0, 0.78, 0.25)
+	for d in defs:
+		var root := Node3D.new()
+		root.name = "LegacyDoorMarker"
+		root.position = d["pos"]
+		add_child(root)
+		var beacon := MeshInstance3D.new()
+		var bm := CylinderMesh.new()
+		bm.top_radius = 0.48
+		bm.bottom_radius = 0.88
+		bm.height = 15.0
+		bm.radial_segments = 12
+		beacon.mesh = bm
+		var bmat := StandardMaterial3D.new()
+		bmat.albedo_color = Color(col.r, col.g, col.b, 0.30)
+		bmat.emission_enabled = true
+		bmat.emission = col
+		bmat.emission_energy_multiplier = 1.6
+		bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		bmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		beacon.material_override = bmat
+		beacon.position.y = 7.5
+		beacon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		beacon.visibility_range_end = 220.0
+		root.add_child(beacon)
+		var ring := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = 1.25
+		tm.outer_radius = 1.55
+		tm.rings = 28
+		tm.ring_segments = 6
+		ring.mesh = tm
+		var rmat := StandardMaterial3D.new()
+		rmat.albedo_color = Color(col.r, col.g, col.b, 0.92)
+		rmat.emission_enabled = true
+		rmat.emission = col
+		rmat.emission_energy_multiplier = 1.8
+		rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		ring.material_override = rmat
+		ring.position.y = 0.14
+		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ring.visibility_range_end = 110.0
+		root.add_child(ring)
+		var label := Label3D.new()
+		label.font_size = 72
+		label.pixel_size = 0.0085
+		label.modulate = Color(1.0, 0.88, 0.42)
+		label.outline_size = 16
+		label.outline_modulate = Color(0, 0, 0, 0.9)
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.no_depth_test = true
+		label.position.y = 5.6
+		label.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		label.visibility_range_end = 220.0
+		root.add_child(label)
+		_legacy_markers.append({"ring": ring, "label": label,
+			"name_en": d["name_en"], "name_ar": d["name_ar"]})
+	refresh()
+
+## P8-B1: language toggled — relabel legacy door markers.
+func refresh() -> void:
+	for m in _legacy_markers:
+		var nm := Localization.t(str(m["name_en"]), str(m["name_ar"]))
+		(m["label"] as Label3D).text = "⌂ %s\n%s" % [nm,
+			Localization.t("Walk in", "ادخل مشياً")]
+
+## P8-B1: nearest enterable place (tutorial + minimap rim arrow).
+static func nearest_enterable(from_pos: Vector3) -> Dictionary:
+	var best: Dictionary = {}
+	var best_d := 1e18
+	for m in enterable_map_markers():
+		var p: Vector3 = m["pos"]
+		var d := Vector2(p.x - from_pos.x, p.z - from_pos.z).length()
+		if d < best_d:
+			best_d = d
+			best = m.duplicate()
+			best["dist"] = d
+	return best
 
 func _build_interior(d: Dictionary) -> void:
 	if _interior_script == null:
@@ -191,13 +286,13 @@ func _build_legacy_overlay(interior: Node3D, d: Dictionary) -> void:
 	if _enterable_script == null:
 		_enterable_script = load(_ENTERABLE_SCRIPT_PATH)
 	var meta := {
-		"cafe": {"npc": "الباريستا يوسف", "role": "مقهى الشاطئ", "accent": Color(0.72, 0.45, 0.20),
+		"cafe": {"npc": "الباريستا يوسف", "npc_en": "Youssef the barista", "role": "مقهى الشاطئ", "role_en": "Coastal Cafe", "accent": Color(0.72, 0.45, 0.20),
 			"shirt": Color(0.25, 0.20, 0.16), "secret": Vector3(-6.2, 0.55, 10.6), "reward": 200},
-		"restaurant": {"npc": "الشيف محمود", "role": "مطعم المأكولات البحرية", "accent": Color(0.16, 0.42, 0.62),
+		"restaurant": {"npc": "الشيف محمود", "npc_en": "Chef Mahmoud", "role": "مطعم المأكولات البحرية", "role_en": "Seafood Restaurant", "accent": Color(0.16, 0.42, 0.62),
 			"shirt": Color(0.94, 0.94, 0.94), "secret": Vector3(6.2, 0.55, 10.6), "reward": 250},
-		"grocery": {"npc": "الحاج علي", "role": "سوبرماركت التموينات", "accent": Color(0.20, 0.62, 0.30),
+		"grocery": {"npc": "الحاج علي", "npc_en": "Haj Ali", "role": "سوبرماركت التموينات", "role_en": "Fresh Market", "accent": Color(0.20, 0.62, 0.30),
 			"shirt": Color(0.30, 0.55, 0.35), "secret": Vector3(-6.0, 0.55, 1.6), "reward": 180},
-		"boutique": {"npc": "مدام سحر", "role": "بوتيك الأزياء", "accent": Color(0.72, 0.30, 0.55),
+		"boutique": {"npc": "مدام سحر", "npc_en": "Madame Sahar", "role": "بوتيك الأزياء", "role_en": "Fashion Boutique", "accent": Color(0.72, 0.30, 0.55),
 			"shirt": Color(0.55, 0.25, 0.45), "secret": Vector3(6.0, 0.55, 1.6), "reward": 220},
 	}
 	var m: Dictionary = meta.get(str(d["id"]), meta["cafe"])
@@ -216,7 +311,7 @@ func _build_legacy_overlay(interior: Node3D, d: Dictionary) -> void:
 	var shell_mi: MeshInstance3D = batch.build(_enterable_script.mat_lit(), "OverlayShell")
 	root.add_child(shell_mi)
 	var label := Label3D.new()
-	label.text = str(d["name"]).split(" (")[0]
+	label.text = Localization.t(str(d["name"]).split(" (")[1].trim_suffix(")"), str(d["name"]).split(" (")[0]) # P8-1 English sign in EN mode
 	label.font_size = 150
 	label.pixel_size = 0.0042
 	label.modulate = Color(1.0, 0.97, 0.90)
@@ -245,7 +340,7 @@ func _build_legacy_overlay(interior: Node3D, d: Dictionary) -> void:
 	# Staff NPC behind the counter (counter front at z=8.5, staff z=9.7).
 	var npc_def := {
 		"id": str(d["id"]), "kind": str(d["id"]), "accent": m["accent"],
-		"npc_name": m["npc"], "npc_role": m["role"],
+		"npc_name": m["npc"], "npc_name_en": m.get("npc_en", m["npc"]), "npc_role": m["role"], "npc_role_en": m.get("role_en", m["role"]),
 		"npc_colors": [m["shirt"], Color(0.22, 0.22, 0.26), Color(0.85, 0.62, 0.45),
 			Color(0.12, 0.10, 0.09)],
 		"lines": [],
@@ -282,7 +377,7 @@ static func enterable_defs() -> Array:
 			"floor": "wood", "floor_tint": Color(0.95, 0.90, 0.85),
 			"wall": Color(0.78, 0.72, 0.64), "accent": Color(0.72, 0.42, 0.14),
 			"sign": Color(0.16, 0.14, 0.18), "shell_wall": Color(0.80, 0.74, 0.66),
-			"npc_name": "أبو فادي", "npc_role": "بائع الأسلحة",
+			"npc_name": "أبو فادي", "npc_name_en": "Abu Fadi", "npc_role": "بائع الأسلحة", "npc_role_en": "Gun dealer",
 			"npc_colors": [Color(0.28, 0.30, 0.22), Color(0.20, 0.20, 0.22),
 				Color(0.82, 0.58, 0.42), Color(0.10, 0.09, 0.08)],
 			"counter_prompt_en": "Buy weapons & ammo [E]", "counter_prompt": "شراء أسلحة وذخيرة [E]", "secret_reward": 300,
@@ -294,7 +389,7 @@ static func enterable_defs() -> Array:
 			"floor": "concrete", "floor_tint": Color(0.82, 0.94, 1.18),
 			"wall": Color(0.72, 0.74, 0.76), "accent": Color(0.16, 0.42, 0.78),
 			"sign": Color(0.10, 0.30, 0.62), "shell_wall": Color(0.76, 0.78, 0.80),
-			"npc_name": "الأسطى حسن", "npc_role": "ميكانيكي الورشة",
+			"npc_name": "الأسطى حسن", "npc_name_en": "Hassan", "npc_role": "ميكانيكي الورشة", "npc_role_en": "Workshop mechanic",
 			"npc_colors": [Color(0.16, 0.36, 0.66), Color(0.22, 0.26, 0.34),
 				Color(0.80, 0.56, 0.40), Color(0.14, 0.12, 0.10)],
 			"counter_prompt_en": "Repair & refuel [E]", "counter_prompt": "تصليح وتزويد بنزين [E]", "secret_reward": 250,
@@ -306,7 +401,7 @@ static func enterable_defs() -> Array:
 			"floor": "tiles", "floor_tint": Color(0.88, 0.94, 1.12),
 			"wall": Color(0.80, 0.84, 0.90), "accent": Color(0.14, 0.30, 0.72),
 			"sign": Color(0.08, 0.20, 0.55), "shell_wall": Color(0.78, 0.82, 0.88),
-			"npc_name": "النقيب سامح", "npc_role": "ضابط الاستقبال",
+			"npc_name": "النقيب سامح", "npc_name_en": "Capt. Sameh", "npc_role": "ضابط الاستقبال", "npc_role_en": "Desk officer",
 			"npc_colors": [Color(0.14, 0.26, 0.58), Color(0.12, 0.18, 0.38),
 				Color(0.84, 0.60, 0.44), Color(0.10, 0.09, 0.08)],
 			"counter_prompt_en": "Talk to the officer [E]", "counter_prompt": "التحدث مع الضابط [E]", "secret_reward": 350,
@@ -318,7 +413,7 @@ static func enterable_defs() -> Array:
 			"floor": "marble", "floor_tint": Color(1.02, 1.06, 1.08),
 			"wall": Color(0.90, 0.94, 0.94), "accent": Color(0.16, 0.62, 0.55),
 			"sign": Color(0.10, 0.55, 0.42), "shell_wall": Color(0.90, 0.92, 0.92),
-			"npc_name": "الممرضة ندى", "npc_role": "استقبال المستشفى",
+			"npc_name": "الممرضة ندى", "npc_name_en": "Nurse Nada", "npc_role": "استقبال المستشفى", "npc_role_en": "Hospital reception",
 			"npc_colors": [Color(0.92, 0.95, 0.96), Color(0.30, 0.62, 0.68),
 				Color(0.88, 0.66, 0.50), Color(0.25, 0.16, 0.12)],
 			"counter_prompt_en": "Full treatment [E]", "counter_prompt": "علاج كامل [E]", "secret_reward": 250,
@@ -330,7 +425,7 @@ static func enterable_defs() -> Array:
 			"floor": "wood", "floor_tint": Color(1.02, 0.96, 0.90),
 			"wall": Color(0.88, 0.80, 0.70), "accent": Color(0.62, 0.34, 0.24),
 			"sign": Color(0.45, 0.26, 0.18), "shell_wall": Color(0.84, 0.74, 0.62),
-			"npc_name": "الحاجة أم سامي", "npc_role": "صاحبة الشقة",
+			"npc_name": "الحاجة أم سامي", "npc_name_en": "Um Sami", "npc_role": "صاحبة الشقة", "npc_role_en": "Landlady",
 			"npc_colors": [Color(0.55, 0.30, 0.42), Color(0.35, 0.25, 0.30),
 				Color(0.86, 0.64, 0.48), Color(0.75, 0.73, 0.70)],
 			"counter_prompt_en": "Rest & home food [E]", "counter_prompt": "راحة وأكل بيتي [E]", "secret_reward": 200,
@@ -342,13 +437,63 @@ static func enterable_defs() -> Array:
 			"floor": "marble", "floor_tint": Color(1.10, 1.00, 0.86),
 			"wall": Color(0.88, 0.82, 0.72), "accent": Color(0.72, 0.55, 0.26),
 			"sign": Color(0.24, 0.18, 0.14), "shell_wall": Color(0.86, 0.80, 0.70),
-			"npc_name": "الأستاذ رامي", "npc_role": "موظف الاستقبال",
+			"npc_name": "الأستاذ رامي", "npc_name_en": "Rami", "npc_role": "موظف الاستقبال", "npc_role_en": "Receptionist",
 			"npc_colors": [Color(0.18, 0.18, 0.24), Color(0.14, 0.14, 0.18),
 				Color(0.84, 0.60, 0.44), Color(0.12, 0.10, 0.09)],
 			"counter_prompt_en": "Book a room & rest [E]", "counter_prompt": "حجز غرفة وراحة [E]", "secret_reward": 400,
 			"lines_en": ["Rami: Welcome to the Corniche Hotel. Rooms are 100 a night.", "Rami: Elevators at both ends, the lobby is at your service.", "Rami: A guest forgot a bag by the plant near the door..."], "lines": ["الأستاذ رامي: أهلاً بيك في فندق الكورنيش، الغرفة بـ 100 الليلة.",
 				"الأستاذ رامي: الأسانسير على الطرفين، واللوبي تحت أمرك.",
 				"الأستاذ رامي: ضيف نسي شنطة عند الزرع اللي جنب الباب..."]},
+		# --- Program 8 B1: four more enterable homes on the suburb
+		# avenue (gz=15 road), same shell/room system, own NPC+secret.
+		{"id": "villa_palm", "kind": "house", "name_en": "Palm Villa", "name_ar": "فيلا النخيل",
+			"pos": Vector3(478.0, 0.24, 536.2), "rot_y": 180.0, "w": 13.0, "d": 10.0, "h": 3.4,
+			"floor": "wood", "floor_tint": Color(1.04, 0.98, 0.90),
+			"wall": Color(0.90, 0.84, 0.72), "accent": Color(0.20, 0.52, 0.42),
+			"sign": Color(0.12, 0.38, 0.32), "shell_wall": Color(0.88, 0.82, 0.70),
+			"npc_name": "الحاج سالم", "npc_name_en": "Haj Salem", "npc_role": "صاحب الفيلا", "npc_role_en": "Villa owner",
+			"npc_colors": [Color(0.92, 0.90, 0.84), Color(0.40, 0.36, 0.30),
+				Color(0.82, 0.58, 0.42), Color(0.72, 0.70, 0.68)],
+			"counter_prompt_en": "Tea & rest [E]", "counter_prompt": "شاي وراحة [E]", "secret_reward": 220,
+			"lines_en": ["Haj Salem: Welcome to Palm Villa. The garden is my pride.", "Haj Salem: My grandson hid something behind the sofa again...", "Haj Salem: Suburb life is quiet — until the gangs drive through."], "lines": ["الحاج سالم: أهلاً بيك في فيلا النخيل، الجنينة دي فخري.",
+				"الحاج سالم: حفيدي خبّى حاجة ورا الكنبة تاني...",
+				"الحاج سالم: حياة الضواحي هادية، لحد ما العصابات تعدي."]},
+		{"id": "villa_sea", "kind": "house", "name_en": "Sea Breeze House", "name_ar": "بيت نسيم البحر",
+			"pos": Vector3(678.0, 0.24, 536.2), "rot_y": 180.0, "w": 12.0, "d": 9.0, "h": 3.2,
+			"floor": "tiles", "floor_tint": Color(0.92, 1.0, 1.04),
+			"wall": Color(0.86, 0.90, 0.90), "accent": Color(0.18, 0.48, 0.68),
+			"sign": Color(0.10, 0.34, 0.55), "shell_wall": Color(0.84, 0.88, 0.88),
+			"npc_name": "منى", "npc_name_en": "Mona", "npc_role": "رسامة", "npc_role_en": "Painter",
+			"npc_colors": [Color(0.30, 0.55, 0.70), Color(0.25, 0.28, 0.40),
+				Color(0.88, 0.66, 0.50), Color(0.20, 0.14, 0.10)],
+			"counter_prompt_en": "Rest & juice [E]", "counter_prompt": "راحة وعصير [E]", "secret_reward": 240,
+			"lines_en": ["Mona: I paint the corniche from that window every morning.", "Mona: Careful with the canvases — one hides a little surprise.", "Mona: The sea breeze here beats any air conditioner."], "lines": ["منى: برسم الكورنيش من الشباك ده كل صبح.",
+				"منى: خلي بالك من اللوحات، واحدة فيهم مخبية مفاجأة صغيرة.",
+				"منى: نسيم البحر هنا أحلى من أي تكييف."]},
+		{"id": "house_garden", "kind": "house", "name_en": "Garden House", "name_ar": "بيت الحديقة",
+			"pos": Vector3(378.0, 0.24, 563.8), "rot_y": 0.0, "w": 12.0, "d": 9.0, "h": 3.2,
+			"floor": "wood", "floor_tint": Color(0.98, 0.94, 0.86),
+			"wall": Color(0.88, 0.82, 0.68), "accent": Color(0.55, 0.38, 0.20),
+			"sign": Color(0.40, 0.26, 0.14), "shell_wall": Color(0.86, 0.78, 0.64),
+			"npc_name": "عم حسن", "npc_name_en": "Uncle Hassan", "npc_role": "بستاني متقاعد", "npc_role_en": "Retired gardener",
+			"npc_colors": [Color(0.42, 0.52, 0.34), Color(0.36, 0.32, 0.26),
+				Color(0.80, 0.56, 0.40), Color(0.68, 0.66, 0.64)],
+			"counter_prompt_en": "Rest & dates [E]", "counter_prompt": "راحة وتمر [E]", "secret_reward": 200,
+			"lines_en": ["Uncle Hassan: Forty years I kept the city gardens green.", "Uncle Hassan: Something glints under the plant pots, if you look.", "Uncle Hassan: Sit, son. The shade here is free."], "lines": ["عم حسن: أربعين سنة وأنا بحافظ على جناين المدينة خضرا.",
+				"عم حسن: في حاجة بتلمع تحت قصاري الزرع لو دورت.",
+				"عم حسن: اقعد يا ابني، الضل هنا ببلاش."]},
+		{"id": "apartment_sun", "kind": "house", "name_en": "Sunrise Apartments", "name_ar": "شقق الشروق",
+			"pos": Vector3(478.0, 0.24, 563.8), "rot_y": 0.0, "w": 15.0, "d": 11.0, "h": 3.6,
+			"floor": "marble", "floor_tint": Color(1.04, 1.0, 0.94),
+			"wall": Color(0.90, 0.86, 0.78), "accent": Color(0.78, 0.48, 0.20),
+			"sign": Color(0.52, 0.30, 0.12), "shell_wall": Color(0.88, 0.82, 0.72),
+			"npc_name": "أستاذ كريم", "npc_name_en": "Karim", "npc_role": "بواب العمارة", "npc_role_en": "Building porter",
+			"npc_colors": [Color(0.30, 0.34, 0.48), Color(0.22, 0.24, 0.32),
+				Color(0.84, 0.60, 0.44), Color(0.14, 0.12, 0.10)],
+			"counter_prompt_en": "Rest in the lobby [E]", "counter_prompt": "راحة في البهو [E]", "secret_reward": 260,
+			"lines_en": ["Karim: Sunrise Apartments — best balconies in the suburbs.", "Karim: A tenant left a package behind the lobby plant...", "Karim: Mind the stairs, the elevator is moody."], "lines": ["أستاذ كريم: شقق الشروق، أحلى بلكونات في الضواحي.",
+				"أستاذ كريم: ساكن ساب طرد ورا زرعة البهو...",
+				"أستاذ كريم: خلي بالك من السلم، الأسانسير مزاجي."]},
 	]
 
 ## Map/minimap markers for every enterable place (Phase 8 + legacy).
@@ -358,6 +503,8 @@ static func enterable_map_markers() -> Array:
 		"gunshop": Color(1.0, 0.35, 0.30), "garage": Color(0.20, 0.80, 1.0),
 		"police": Color(0.30, 0.55, 1.0), "hospital": Color(0.35, 0.95, 0.55),
 		"house": Color(0.95, 0.65, 0.30), "hotel": Color(0.85, 0.65, 0.95),
+		"villa_palm": Color(0.40, 0.90, 0.55), "villa_sea": Color(0.35, 0.75, 0.95),
+		"house_garden": Color(0.65, 0.90, 0.40), "apartment_sun": Color(1.0, 0.80, 0.35),
 		"cafe": Color(0.95, 0.75, 0.35), "restaurant": Color(0.40, 0.80, 0.95),
 		"grocery": Color(0.45, 0.90, 0.45), "boutique": Color(0.95, 0.45, 0.75),
 	}
@@ -514,7 +661,7 @@ func use_counter(e: Node3D) -> void:
 		"garage":
 			var svc := get_node_or_null("../CityServicesAndMissions")
 			if svc and svc.has_method("perform_service"):
-				svc.call("perform_service", true, "ورشة كريم")
+				svc.call("perform_service", true, Localization.t("Karim's Workshop", "ورشة كريم"))
 			else:
 				_display_feedback(_next_line(e))
 		"police":
@@ -526,7 +673,7 @@ func use_counter(e: Node3D) -> void:
 						and bool(story.call("has_unlock", "fine_half")):
 					fine = fine / 2 # Phase 9 unlock: مفتاح المدينة
 				if int(director.call("cash")) >= fine:
-					director.call("add_cash", -fine, "غرامة شرطة")
+					director.call("add_cash", -fine, Localization.t("Police fine", "غرامة شرطة"))
 					crime.set("wanted_level", 0)
 					crime.set("wanted_cooldown", 0.0)
 					if crime.has_signal("wanted_changed"):
@@ -540,21 +687,21 @@ func use_counter(e: Node3D) -> void:
 			if director:
 				var cost := 50 if int(director.call("cash")) >= 50 else 0
 				if cost > 0:
-					director.call("add_cash", -cost, "علاج مستشفى")
+					director.call("add_cash", -cost, Localization.t("Hospital treatment", "علاج مستشفى"))
 				director.call("heal_player", 100.0)
 				_display_feedback(Localization.t("Fully healed (-%d CR). Take care!" % cost, "تم العلاج بالكامل (-%d CR). سلامتك!" % cost) if cost > 0 else Localization.t("Free emergency treatment. Take care!", "علاج طوارئ مجاني. سلامتك!"))
 			else:
 				_display_feedback(_next_line(e))
-		"house":
+		"house", "villa_palm", "villa_sea", "house_garden", "apartment_sun":
 			if director:
 				director.call("heal_player", 60.0)
-			_display_feedback(Localization.t("Ate and rested at Um Sami's (+60 health)", "أكلت ونمت شوية عند الحاجة أم سامي (+60 صحة)"))
+			_display_feedback(Localization.t("Rested at %s (+60 health)" % str(e.def.get("name_en", "home")), "ارتحت في %s (+60 صحة)" % str(e.def["name_ar"])))
 		"hotel":
 			if story_free and director:
 				director.call("heal_player", 100.0)
 				_display_feedback(Localization.t("Stay on the city — full health!", "إقامة على حساب المدينة — صحة كاملة!"))
 			elif director and int(director.call("cash")) >= 100:
-				director.call("add_cash", -100, "غرفة فندق")
+				director.call("add_cash", -100, Localization.t("Hotel room", "غرفة فندق"))
 				director.call("heal_player", 100.0)
 				_display_feedback(Localization.t("Slept at the Corniche (-100 CR) — full health!", "نمت في غرفة على الكورنيش (-100 CR) — صحة كاملة!"))
 			elif director:
@@ -575,8 +722,8 @@ func collect_secret(id: String, reward: int, holder: Node3D) -> void:
 		holder.hide_secret()
 	var director := _director()
 	if director:
-		director.call("add_cash", reward, "سر مخفي")
-	_display_feedback("لقيت سر مخفي! +%d CR (%d/%d أسرار)" % [reward,
+		director.call("add_cash", reward, Localization.t("Hidden secret", "سر مخفي"))
+	_display_feedback(Localization.t("Hidden secret found! +%d CR (%d/%d secrets)", "لقيت سر مخفي! +%d CR (%d/%d أسرار)") % [reward,
 		_secrets_found.size(), enterable_map_markers().size()])
 	# Phase 9: lore line + milestone bonuses + persistence via story.
 	var story := get_tree().get_first_node_in_group("story_system")
@@ -594,7 +741,7 @@ func _create_hud_ui() -> void:
 	# 1. Sleek rounded Interaction Button / Pill (Center-Bottom)
 	_prompt_btn = Button.new()
 	_prompt_btn.name = "InteriorInteractButton"
-	_prompt_btn.text = "تفاعل [E]"
+	_prompt_btn.text = Localization.t("Interact [E]", "تفاعل [E]")
 	_prompt_btn.custom_minimum_size = Vector2(240, 56)
 	_prompt_btn.anchor_left = 0.5
 	_prompt_btn.anchor_right = 0.5
@@ -692,6 +839,9 @@ func _process(delta: float) -> void:
 		_hero = get_node_or_null(hero_path)
 		return
 	_time += delta
+	for m in _legacy_markers: # P8-B1 marker pulse
+		var pulse := 1.0 + sin(_time * 3.4) * 0.13
+		(m["ring"] as MeshInstance3D).scale = Vector3(pulse, 1.0, pulse)
 	_hook_quality()
 	var hero_pos: Vector3 = _hero.global_position
 
@@ -741,13 +891,13 @@ func _process(delta: float) -> void:
 			if not secret_found(inside_id) \
 					and hero_pos.distance_to(e.secret_world_pos()) <= 2.3:
 				_phase8_prompt = {"kind": "secret", "building": e,
-					"text": "التقاط السر المخفي [E]"}
+					"text": Localization.t("Collect the hidden secret [E]", "التقاط السر المخفي [E]")}
 			elif _xz_dist(hero_pos, e.counter_world_pos()) <= 2.7:
 				_phase8_prompt = {"kind": "counter", "building": e,
 					"text": Localization.t(str(e.def.get("counter_prompt_en", e.def["counter_prompt"])), str(e.def["counter_prompt"]))}
 			elif _xz_dist(hero_pos, e.entry_spawn_world()) <= 2.9:
 				_phase8_prompt = {"kind": "exit", "building": e,
-					"text": "خروج إلى الشارع [E]"}
+					"text": Localization.t("Exit to the street [E]", "خروج إلى الشارع [E]")}
 	else:
 		# Legacy secrets (walk-in interiors).
 		for ov in _legacy_overlays:
@@ -759,7 +909,7 @@ func _process(delta: float) -> void:
 			var spos: Vector3 = interior.to_global(ov["secret_local"])
 			if hero_pos.distance_to(spos) <= 2.3:
 				_phase8_prompt = {"kind": "legacy_secret", "overlay": ov,
-					"text": "التقاط السر المخفي [E]"}
+					"text": Localization.t("Collect the hidden secret [E]", "التقاط السر المخفي [E]")}
 				break
 		if _phase8_prompt.is_empty():
 			var best: Node3D = null
@@ -771,7 +921,7 @@ func _process(delta: float) -> void:
 					best = e
 			if best:
 				_phase8_prompt = {"kind": "door", "building": best,
-					"text": Localization.t("Enter: " + str(best.def.get("name_en", best.def["name_ar"])) + " [E]", "دخول: " + str(best.def["name_ar"]) + " [E]")}
+					"text": Localization.t("[E] ENTER — " + str(best.def.get("name_en", best.def["name_ar"])), "[E] دخول — " + str(best.def["name_ar"]))}
 
 	# 3. Registered interactables, distance-capped (Phase 8 fix: the old
 	# selection had no cap, so distant service spots owned the prompt).

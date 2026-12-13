@@ -1,5 +1,6 @@
 class_name EnterableInterior
 extends Node3D
+const Localization := preload("res://Scripts/Gameplay/Localization.gd") # P8-1
 
 ## Program 6 Phase 8 — enterable key buildings (gun shop, garage, police,
 ## hospital, house/apartment, hotel lobby; the existing cafe/restaurant/
@@ -203,8 +204,13 @@ var _npc_local := Vector3.ZERO
 var _secret_local := Vector3.ZERO
 var _stats := {"draw_calls": 0, "tris": 0, "nodes": 0}
 var _time := 0.0
+var _sign_label: Label3D = null # P8-B1
+var _float_label: Label3D = null # P8-B1 door name + [E] ENTER
+var _beacon: MeshInstance3D = null # P8-B1 glowing door beam
+var _door_ring: MeshInstance3D = null # P8-B1 pulsing door ring
 
 func setup(p_def: Dictionary) -> void:
+	add_to_group("localization_changed") # P8-B1 live EN/AR sign relabel
 	def = p_def
 	name = "Enterable_" + str(def["id"])
 	room_w = float(def.get("w", 13.0))
@@ -266,9 +272,15 @@ func play_door_swing() -> void:
 	tw.tween_property(_door_r, "rotation:y", 0.0, 0.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
 
 func _process(delta: float) -> void:
+	_time += delta
+	# P8-B1 door marker pulse (cheap; visibility ranges cull far doors).
+	if _door_ring:
+		var pulse := 1.0 + sin(_time * 3.4) * 0.13
+		_door_ring.scale = Vector3(pulse, 1.0, pulse)
+	if _float_label:
+		_float_label.position.y = 5.6 + sin(_time * 1.8) * 0.16
 	if not built or _room == null or not _room.visible:
 		return
-	_time += delta
 	if _npc:
 		# P6-10 shopkeeper routine: breathing/weight shift, a slow work
 		# cycle (step along the counter, lean in as if wiping/sorting/
@@ -341,12 +353,13 @@ func _build_shell() -> void:
 	var shell_mi := b.build(mat_lit(), "ShellBatch")
 	shell_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	_shell.add_child(shell_mi)
-	# Arabic sign text.
+	# P8-B1: sign text in the active language (was Arabic-only).
 	var label := Label3D.new()
 	label.name = "SignLabel"
-	label.text = str(def["name_ar"])
+	_sign_label = label
+	label.text = Localization.t(str(def.get("name_en", def["name_ar"])), str(def["name_ar"]))
 	label.font_size = 160
-	label.pixel_size = 0.0042 * minf(1.0, 20.0 / maxf(float(str(def["name_ar"]).length()), 1.0))
+	label.pixel_size = 0.0042 * minf(1.0, 20.0 / maxf(float(label.text.length()), 1.0))
 	label.modulate = Color(1.0, 0.97, 0.90)
 	label.outline_size = 14
 	label.outline_modulate = Color(0, 0, 0, 0.75)
@@ -359,6 +372,7 @@ func _build_shell() -> void:
 	_door_r = _make_door_wing(1.0)
 	_shell.add_child(_door_l)
 	_shell.add_child(_door_r)
+	_build_door_marker(accent)
 	# Shell colliders: facade segments + closed-door blocker, so the
 	# player/car cannot walk through the storefront; entry is the [E]
 	# prompt (TeleportService), exactly like GTA interior doors.
@@ -382,6 +396,80 @@ func _build_shell() -> void:
 		body.add_child(col)
 	_shell.add_child(body)
 	apply_quality(quality_level)
+
+## P8-B1: OBVIOUS door marker — tall glowing beam + pulsing ground ring
+## + floating name label, readable from down the street. Visibility
+## ranged (beam/label 220 m, ring 90 m) so distant doors cost nothing.
+func _build_door_marker(accent: Color) -> void:
+	var col := Color(1.0, 0.78, 0.25) # GTA-gold door marker, all enterables
+	_beacon = MeshInstance3D.new()
+	_beacon.name = "DoorBeacon"
+	var bm := CylinderMesh.new()
+	bm.top_radius = 0.48
+	bm.bottom_radius = 0.88
+	bm.height = 15.0
+	bm.radial_segments = 12
+	_beacon.mesh = bm
+	var bmat := StandardMaterial3D.new()
+	bmat.albedo_color = Color(col.r, col.g, col.b, 0.30)
+	bmat.emission_enabled = true
+	bmat.emission = col
+	bmat.emission_energy_multiplier = 1.6
+	bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_beacon.material_override = bmat
+	_beacon.position = Vector3(0, 7.5, -1.15)
+	_beacon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_beacon.visibility_range_end = 220.0
+	_shell.add_child(_beacon)
+	_door_ring = MeshInstance3D.new()
+	_door_ring.name = "DoorRing"
+	var tm := TorusMesh.new()
+	tm.inner_radius = 1.25
+	tm.outer_radius = 1.55
+	tm.rings = 28
+	tm.ring_segments = 6
+	_door_ring.mesh = tm
+	var rmat := StandardMaterial3D.new()
+	rmat.albedo_color = Color(col.r, col.g, col.b, 0.92)
+	rmat.emission_enabled = true
+	rmat.emission = col
+	rmat.emission_energy_multiplier = 1.8
+	rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_door_ring.material_override = rmat
+	_door_ring.position = Vector3(0, 0.14, -1.15)
+	_door_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_door_ring.visibility_range_end = 110.0
+	_shell.add_child(_door_ring)
+	_float_label = Label3D.new()
+	_float_label.name = "DoorFloatLabel"
+	_float_label.font_size = 72
+	_float_label.pixel_size = 0.0085
+	_float_label.modulate = Color(1.0, 0.88, 0.42)
+	_float_label.outline_size = 16
+	_float_label.outline_modulate = Color(0, 0, 0, 0.9)
+	_float_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_float_label.no_depth_test = true
+	_float_label.position = Vector3(0, 5.6, -1.15)
+	_float_label.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_float_label.visibility_range_end = 220.0
+	_shell.add_child(_float_label)
+	refresh()
+
+## P8-B1: language toggled — relabel sign + floating door label.
+func refresh() -> void:
+	if def.is_empty():
+		return
+	var nm := Localization.t(str(def.get("name_en", def.get("name_ar", ""))),
+		str(def.get("name_ar", "")))
+	if _sign_label:
+		_sign_label.text = nm
+		_sign_label.pixel_size = 0.0042 * minf(1.0, 20.0 / maxf(float(nm.length()), 1.0))
+	if _float_label:
+		_float_label.text = "⌂ %s\n%s" % [nm,
+			Localization.t("[E] ENTER", "[E] دخول")]
 
 func _make_door_wing(side: float) -> Node3D:
 	var pivot := Node3D.new()
@@ -947,7 +1035,7 @@ func _build_npc() -> void:
 	_npc.add_child(mi)
 	var label := Label3D.new()
 	label.name = "NPCLabel"
-	label.text = str(def.get("npc_name", "")) + "\n" + str(def.get("npc_role", ""))
+	label.text = Localization.t(str(def.get("npc_name_en", def.get("npc_name", ""))), str(def.get("npc_name", ""))) + "\n" + Localization.t(str(def.get("npc_role_en", def.get("npc_role", ""))), str(def.get("npc_role", ""))) # P8-1
 	label.font_size = 72
 	label.pixel_size = 0.0038
 	label.modulate = Color(1.0, 0.96, 0.85)

@@ -85,6 +85,8 @@ func _ready() -> void:
 		camera.top_level = true # spring arm must never move the render camera
 		camera.current = true # Guarantee this camera is immediately active
 
+	_p8_professional_outfit()
+
 	# Capture mouse cursor on start
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -237,3 +239,56 @@ func _physics_process(delta: float) -> void:
 				var slide_dir := (fwd - wn * fwd.dot(wn)).normalized()
 				if slide_dir.length_squared() > 0.01:
 					model_root.rotation.y = lerp_angle(model_root.rotation.y, atan2(-slide_dir.x, -slide_dir.z), clampf(20.0 * delta, 0.0, 1.0))
+
+
+## P8-3 professional outfit: the hero model geometry is a short-sleeve
+## resort shirt + shorts (Ashraf photo: blue checkered shirt/shorts).
+## Shirt/shorts textures are re-authored as a dark jacket + denim, and
+## snug bone-attached shells add the missing long jacket sleeves and
+## full jeans legs, so the rig/animations (Idle/Walk/Run + weapon
+## poses) are untouched. 8 small cylinders, shared materials.
+func _p8_professional_outfit() -> void:
+	var skel: Skeleton3D = null
+	for n in find_children("*", "Skeleton3D", true, false):
+		skel = n
+		break
+	if skel == null:
+		return
+	var jacket := StandardMaterial3D.new()
+	jacket.albedo_color = Color(0.10, 0.12, 0.17)
+	jacket.roughness = 0.72
+	var denim := StandardMaterial3D.new()
+	denim.albedo_color = Color(0.13, 0.20, 0.36)
+	denim.roughness = 0.92
+	# bone, radius, material, length fraction
+	var parts := [
+		["LeftArm", 0.092, jacket, 1.0], ["RightArm", 0.092, jacket, 1.0],
+		["LeftForeArm", 0.074, jacket, 0.90], ["RightForeArm", 0.074, jacket, 0.90],
+		["LeftUpLeg", 0.136, denim, 1.06], ["RightUpLeg", 0.136, denim, 1.06],
+		["LeftLeg", 0.116, denim, 0.98], ["RightLeg", 0.116, denim, 0.98],
+	]
+	for part in parts:
+		var bone_name: String = part[0]
+		var idx := skel.find_bone(bone_name)
+		if idx < 0:
+			continue
+		var children := skel.get_bone_children(idx)
+		var length := 0.30
+		if not children.is_empty():
+			length = skel.get_bone_rest(children[0]).origin.length()
+		length *= float(part[3])
+		var attach := BoneAttachment3D.new()
+		attach.name = "P8Outfit_" + bone_name
+		attach.bone_name = bone_name
+		skel.add_child(attach)
+		var mi := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = float(part[1]) * 0.92
+		cyl.bottom_radius = float(part[1])
+		cyl.height = length + 0.06 # overlap joints, no gaps at elbow/knee
+		cyl.radial_segments = 12
+		mi.mesh = cyl
+		mi.material_override = part[2]
+		mi.position = Vector3(0, length * 0.5, 0)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		attach.add_child(mi)

@@ -23,17 +23,28 @@ varying vec3 world_pos;
 
 void vertex() {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	// Gentle rolling coastal hills further outside the city border
+	// Gentle rolling coastal hills further outside the city border.
+	// P8-B2: flatten the desert-highway corridor + desert ground so
+	// hills never poke through the expansion roads (x~-750, z>900).
 	float dist_w = max(-1020.0 - world_pos.x, 0.0);
 	float dist_s = max(world_pos.z - 1020.0, 0.0);
 	float d = max(dist_w, dist_s);
 	float hill = sin(world_pos.x * 0.012) * cos(world_pos.z * 0.012) * min(d * 0.04, 18.0);
+	float corridor = smoothstep(560.0, 260.0, abs(world_pos.x + 750.0))
+		* smoothstep(760.0, 1080.0, world_pos.z);
+	hill *= 1.0 - corridor;
 	VERTEX.y += max(hill, 0.0);
 }
 
 void fragment() {
 	float n = sin(world_pos.x * 0.05) * cos(world_pos.z * 0.05) * 0.5 + 0.5;
-	ALBEDO = mix(grass_color, hill_color, n);
+	vec3 col = mix(grass_color, hill_color, n);
+	// P8-B2: desert sand south-west of the city (matches the
+	// expansion ground so the horizon reads as one desert).
+	float desert = smoothstep(1080.0, 1500.0, world_pos.z)
+		* smoothstep(-120.0, -420.0, world_pos.x);
+	vec3 sand = mix(vec3(0.55, 0.42, 0.26), vec3(0.66, 0.51, 0.32), n);
+	ALBEDO = mix(col, sand, desert);
 	ROUGHNESS = 0.92;
 }
 """
@@ -43,26 +54,26 @@ void fragment() {
 func _build_skirts() -> void:
 	# West outskirts (x = -1000 to -2600, z = -980 to +2600)
 	var west_mesh := PlaneMesh.new()
-	west_mesh.size = Vector2(1600.0, 3580.0)
+	west_mesh.size = Vector2(1600.0, 4180.0)
 	west_mesh.subdivide_width = 16
 	west_mesh.subdivide_depth = 24
 	var west_mi := MeshInstance3D.new()
 	west_mi.name = "WestOutskirtsHorizon"
 	west_mi.mesh = west_mesh
 	west_mi.material_override = _terrain_mat
-	west_mi.position = Vector3(-1800.0, -0.15, 810.0)
+	west_mi.position = Vector3(-1800.0, -0.15, 1110.0)
 	west_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(west_mi)
 
 	# South outskirts (z = +1000 to +2600, x = -1000 to +980)
 	var south_mesh := PlaneMesh.new()
-	south_mesh.size = Vector2(1980.0, 1600.0)
+	south_mesh.size = Vector2(1980.0, 2300.0)
 	south_mesh.subdivide_width = 20
 	south_mesh.subdivide_depth = 16
 	var south_mi := MeshInstance3D.new()
 	south_mi.name = "SouthOutskirtsHorizon"
 	south_mi.mesh = south_mesh
 	south_mi.material_override = _terrain_mat
-	south_mi.position = Vector3(-10.0, -0.15, 1800.0)
+	south_mi.position = Vector3(-10.0, -0.15, 2150.0)
 	south_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(south_mi)

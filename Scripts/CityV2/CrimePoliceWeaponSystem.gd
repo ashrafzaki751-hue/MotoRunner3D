@@ -126,6 +126,14 @@ func setup(p_hero: Node3D, p_hero_state: Node, p_traffic: Node, p_svc: Node, p_g
 func spawn_test_npc_at(pos: Vector3, faction: int = NpcFaction.GANG_EASTSIDE) -> FactionNPC:
 	return _spawn_faction_npc(faction, NpcState.PATROL, pos)
 
+## P8-B3: streamed-area NPCs (Port Umbra) despawn cleanly with their
+## module instead of lingering in the roster forever.
+func despawn_npc(npc) -> void:
+	if npc == null or not is_instance_valid(npc):
+		return
+	_npcs.erase(npc)
+	(npc as Node).queue_free()
+
 func _spawn_gang_territories() -> void:
 	# Eastside Syndicate (Industrial / East Downtown)
 	for i in range(4):

@@ -120,6 +120,20 @@ func set_atmosphere_state(is_night: bool, is_rain: bool) -> void:
 		_ocean_mat.set_shader_parameter("deep_color", Color(0.015, 0.11, 0.24))
 	_ocean_mat.set_shader_parameter("rain_chop", 1.0 if is_rain else 0.0)
 
+## P8-B3: Port Umbra gloom darkens the sea toward slate green.
+## Called by SeaLifeModule with the same factor as the atmosphere.
+var _gloom := 0.0
+func set_gloom(f: float) -> void:
+	if _ocean_mat == null or absf(f - _gloom) < 0.02:
+		return
+	_gloom = clampf(f, 0.0, 1.0)
+	_ocean_mat.set_shader_parameter("sky_reflect_color",
+		Color(0.55, 0.74, 0.88).lerp(Color(0.30, 0.38, 0.38), _gloom))
+	_ocean_mat.set_shader_parameter("deep_color",
+		Color(0.015, 0.11, 0.24).lerp(Color(0.012, 0.07, 0.09), _gloom))
+	_ocean_mat.set_shader_parameter("shallow_color",
+		Color(0.06, 0.44, 0.52).lerp(Color(0.05, 0.24, 0.26), _gloom))
+
 func _build_ocean_planes() -> void:
 	# North ocean expanse (from z = -938m northwards to z = -2938m, x = -1800 to +2800)
 	var north_mesh := PlaneMesh.new()

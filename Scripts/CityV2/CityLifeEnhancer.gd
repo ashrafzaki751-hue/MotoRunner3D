@@ -108,7 +108,9 @@ func _spawn_skyline_and_clouds() -> void:
 	rng.seed = 712367
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var tints := [Color(0.62, 0.71, 0.82), Color(0.68, 0.76, 0.85), Color(0.58, 0.67, 0.79), Color(0.72, 0.79, 0.86)]
+	# P8-6: deeper blue-grey silhouettes (were near-white, read as
+	# unfinished cylinders in fog) + window-grid texture below.
+	var tints := [Color(0.42, 0.52, 0.66), Color(0.48, 0.57, 0.70), Color(0.38, 0.48, 0.62), Color(0.52, 0.60, 0.72)]
 	for i in range(96):
 		var ang := TAU * float(i) / 96.0 + rng.randf_range(-0.02, 0.02)
 		var radius := rng.randf_range(810.0, 880.0)
@@ -126,6 +128,9 @@ func _spawn_skyline_and_clouds() -> void:
 	_skyline.mesh = st.commit()
 	var smat := StandardMaterial3D.new()
 	smat.vertex_color_use_as_albedo = true
+	smat.albedo_texture = _skyline_facade_texture() # P8-6 windows
+	smat.texture_repeat = 1 # TEXTURE_REPEAT_ENABLED (P8-6)
+	smat.texture_filter = 3 # linear+mipmaps
 	smat.roughness = 1.0
 	smat.metallic = 0.0
 	_skyline.material_override = smat
@@ -179,14 +184,53 @@ func _sky_box(st: SurfaceTool, centre: Vector3, ang: float, w: float, h: float, 
 	for face in range(4):
 		var a: Vector3 = corners[face]
 		var b: Vector3 = corners[(face + 1) % 4]
+		var face_w := a.distance_to(b)
+		var u1 := face_w / 16.0 # P8-6 window bays ~16 m per texture tile
+		var v1 := h / 16.0
 		st.set_normal((b - a).cross(Vector3.UP).normalized())
-		st.add_vertex(a)
-		st.add_vertex(b)
-		st.add_vertex(b + Vector3(0, h, 0))
-		st.add_vertex(a)
-		st.add_vertex(b + Vector3(0, h, 0))
-		st.add_vertex(a + Vector3(0, h, 0))
+		st.set_uv(Vector2(0, v1)); st.add_vertex(a)
+		st.set_uv(Vector2(u1, v1)); st.add_vertex(b)
+		st.set_uv(Vector2(u1, 0)); st.add_vertex(b + Vector3(0, h, 0))
+		st.set_uv(Vector2(0, v1)); st.add_vertex(a)
+		st.set_uv(Vector2(u1, 0)); st.add_vertex(b + Vector3(0, h, 0))
+		st.set_uv(Vector2(0, 0)); st.add_vertex(a + Vector3(0, h, 0))
+	# P8-6 roof cap (darker parapet slab) so towers end like buildings.
+	st.set_color(tint.darkened(0.38))
+	st.set_normal(Vector3.UP)
+	var top := centre + Vector3(0, h, 0)
+	var tc := [top - right * hw - fwd * hd, top + right * hw - fwd * hd,
+		top + right * hw + fwd * hd, top - right * hw + fwd * hd]
+	st.set_uv(Vector2(0.02, 0.02)); st.add_vertex(tc[0])
+	st.set_uv(Vector2(0.06, 0.02)); st.add_vertex(tc[1])
+	st.set_uv(Vector2(0.06, 0.06)); st.add_vertex(tc[2])
+	st.set_uv(Vector2(0.02, 0.02)); st.add_vertex(tc[0])
+	st.set_uv(Vector2(0.06, 0.06)); st.add_vertex(tc[2])
+	st.set_uv(Vector2(0.02, 0.06)); st.add_vertex(tc[3])
 	st.set_color(Color.WHITE)
+
+## P8-6: 256px procedural facade (concrete + window grid, some lit)
+## generated in code — no download, ~64 KB, one shared texture.
+func _skyline_facade_texture() -> ImageTexture:
+	var img := Image.create(256, 256, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4242
+	for y in range(256):
+		for x in range(256):
+			var n := rng.randf_range(-0.03, 0.03)
+			img.set_pixel(x, y, Color(0.78 + n, 0.80 + n, 0.84 + n))
+	for row in range(8):
+		for col in range(6):
+			var x0 := 14 + col * 40
+			var y0 := 12 + row * 30
+			var lit := rng.randf() < 0.16
+			var glass := Color(0.98, 0.82, 0.45) if lit else Color(0.16, 0.24, 0.36).lightened(rng.randf_range(0.0, 0.25))
+			for y in range(y0, y0 + 19):
+				for x in range(x0, x0 + 26):
+					img.set_pixel(x, y, glass)
+			for x in range(x0 - 2, x0 + 28): # sill shadow
+				img.set_pixel(x, y0 + 20, Color(0.45, 0.47, 0.52))
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
 
 func _cloud_quad(st: SurfaceTool, centre: Vector3, size: Vector2, rot_deg: float) -> void:
 	var b := Basis(Vector3.UP, deg_to_rad(rot_deg))
