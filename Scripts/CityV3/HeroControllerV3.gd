@@ -414,7 +414,15 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		if event.pressed:
 			var vp_w := get_viewport().get_visible_rect().size.x
-			if _hero_cam_touch_idx == -1 and event.position.x >= vp_w * 0.45:
+			# P13 WS3: touches on FIRE/AIM/etc discs are button
+			# presses, not camera drags. Claiming them froze
+			# drag-aim while AIM/FIRE was held (yaw change 0.0).
+			var tc := get_tree().get_first_node_in_group("touch_controls")
+			var on_button: bool = tc != null \
+				and tc.has_method("is_touch_button_at") \
+				and bool(tc.call("is_touch_button_at", event.position))
+			if _hero_cam_touch_idx == -1 and not on_button \
+					and event.position.x >= vp_w * 0.45:
 				_hero_cam_touch_idx = event.index
 		elif event.index == _hero_cam_touch_idx:
 			_hero_cam_touch_idx = -1
