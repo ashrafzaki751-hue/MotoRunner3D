@@ -16,11 +16,11 @@
 [ext_resource type="Script" path="res://Scripts/CityV2/InteriorManager.gd" id="14_interiors"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_c"]
-sky_top_color = Color(0.10, 0.42, 0.88, 1)
-sky_horizon_color = Color(0.74, 0.87, 0.95, 1)
+sky_top_color = Color(0.17, 0.38, 0.70, 1)
+sky_horizon_color = Color(0.76, 0.84, 0.90, 1)
 sky_curve = 0.09
-ground_bottom_color = Color(0.08, 0.25, 0.40, 1)
-ground_horizon_color = Color(0.58, 0.82, 0.94, 1)
+ground_bottom_color = Color(0.16, 0.18, 0.20, 1)
+ground_horizon_color = Color(0.62, 0.68, 0.72, 1)
 sun_angle_max = 12.0
 sun_curve = 0.08
 
@@ -31,14 +31,14 @@ sky_material = SubResource("ProceduralSkyMaterial_c")
 background_mode = 2
 sky = SubResource("Sky_c")
 ambient_light_source = 3
-ambient_light_sky_contribution = 0.55
-ambient_light_energy = 0.5
-tonemap_mode = 2
-tonemap_exposure = 1.0
+ambient_light_sky_contribution = 0.42
+ambient_light_energy = 0.34
+tonemap_mode = 3
+tonemap_exposure = 0.99
 adjustment_enabled = true
-adjustment_brightness = 1.01
-adjustment_contrast = 1.04
-adjustment_saturation = 1.06
+adjustment_brightness = 1.0
+adjustment_contrast = 1.07
+adjustment_saturation = 0.96
 glow_enabled = false
 glow_levels/6 = 0.5
 glow_levels/7 = 0.25
@@ -47,11 +47,11 @@ glow_strength = 1.2
 glow_bloom = 0.1
 fog_enabled = true
 fog_mode = 1
-fog_light_color = Color(0.72, 0.84, 0.94, 1)
-fog_density = 0.0014
-fog_sky_affect = 0.12
-fog_depth_begin = 340.0
-fog_depth_end = 950.0
+fog_light_color = Color(0.74, 0.82, 0.89, 1)
+fog_density = 0.00062
+fog_sky_affect = 0.22
+fog_depth_begin = 240.0
+fog_depth_end = 1500.0
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_bike_c"]
 size = Vector3(0.76, 1.15, 2.15)
@@ -68,11 +68,11 @@ light_color = Color(1, 0.94, 0.85, 1)
 light_energy = 1.28
 shadow_enabled = true
 shadow_bias = 0.06
-shadow_blur = 1.2
-shadow_opacity = 0.52
+shadow_blur = 0.9
+shadow_opacity = 0.74
 directional_shadow_mode = 1
 directional_shadow_blend_splits = true
-directional_shadow_max_distance = 135.0
+directional_shadow_max_distance = 165.0
 
 [node name="OceanHorizonV2" type="Node3D" parent="."]
 script = ExtResource("3_ocean")

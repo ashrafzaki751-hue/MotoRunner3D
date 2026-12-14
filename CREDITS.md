@@ -167,3 +167,36 @@ ambientCG + Poly Haven textures (Poly Haven used; ambientCG also CC0).
    glows, FIRE labels and a roof water cannon. No new download was
    needed. Explosion/fire/smoke/water effects are in-house pooled
    particles (`Scripts/Gameplay/CrashSystem.gd`).
+
+## Program 13 WS1 — Realistic cars (material overhaul, NO downloads)
+
+No new assets were downloaded and no fleet model was replaced.
+Searched 2026-12-14: Kenney Car Kit (CC0 — low-poly cartoon style,
+already in project as the fire truck), Quaternius Cars (CC0 —
+low-poly flat materials, already in project as the pursuit car),
+Poly Haven (CC0 — no drivable cars, only a covered-car prop),
+OpenGameArt (mixed licences, old low-poly cars). None beats the
+existing textured fleet models within the VRAM/draw-call budget,
+so realism was raised in-house: clearcoat automotive paint,
+tinted reflective glass, matte tyres, chrome, emissive lamps,
+desaturated paint palette and roughness variation, applied in
+`Scripts/CityV2/VehicleFleetRegistry.gd` and
+`Scripts/Gameplay/PoliceUnitFactory.gd`. The only new texture is
+a shared 256px procedural noise generated at runtime (in-house,
+no licence obligation).
+
+## Program 13 WS2 — Realistic city textures (CC0 downloads)
+Poly Haven (https://polyhaven.com/license — all assets CC0 1.0),
+2K diffuse/normal/roughness maps, graded/resized/composited in-house:
+Asphalt 02 — Rob Tuytel; Concrete Pavement 02 — Charlotte Baglioni;
+Leafy Grass — Charlotte Baglioni; Coast Sand 01 — Rob Tuytel;
+Sand 01 — Rob Tuytel; Red Brick — Rob Tuytel; Brown Brick 02 —
+Rob Tuytel; Sandstone Blocks 05 — Rob Tuytel; White Plaster 02 —
+Rob Tuytel; Grey Plaster — Rob Tuytel; Concrete Tile Facade —
+Charlotte Baglioni; Corrugated Iron 02 — Sergej Majboroda /
+Jenelle van Heerden; Painted Brick — Amal Kumar; Concrete Slab
+Wall — Dimitrios Savva; Clay Roof Tiles 02 — Amal Kumar;
+Rectangular Facade Tiles — Charlotte Baglioni; Concrete Panels —
+Amal Kumar; Gravel — Dimitrios Savva.
+Facade atlas (2048) and signage atlas composited/drawn in-house
+from the above CC0 maps; no other third-party content.
