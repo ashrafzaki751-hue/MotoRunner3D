@@ -91,7 +91,7 @@ static func get_awning_material() -> StandardMaterial3D:
 	for y in range(0, 128):
 		for x in range(0, 128):
 			var is_color := ((x / 16) % 2 == 0)
-			var c := Color(0.78, 0.12, 0.12) if is_color else Color(0.95, 0.93, 0.90)
+			var c := Color(0.62, 0.20, 0.18) if is_color else Color(0.95, 0.93, 0.90)
 			# Fabric weave noise
 			var noise := (float((x * 17 + y * 31) % 11) / 100.0) - 0.05
 			img.set_pixel(x, y, Color(c.r + noise, c.g + noise, c.b + noise, 1.0))
@@ -100,7 +100,7 @@ static func get_awning_material() -> StandardMaterial3D:
 	for y in range(0, 128):
 		for x in range(128, 256):
 			var is_color := (((x - 128) / 16) % 2 == 0)
-			var c := Color(0.08, 0.35, 0.65) if is_color else Color(0.96, 0.96, 0.96)
+			var c := Color(0.16, 0.34, 0.52) if is_color else Color(0.96, 0.96, 0.96)
 			var noise := (float((x * 17 + y * 31) % 11) / 100.0) - 0.05
 			img.set_pixel(x, y, Color(c.r + noise, c.g + noise, c.b + noise, 1.0))
 
@@ -108,7 +108,7 @@ static func get_awning_material() -> StandardMaterial3D:
 	for y in range(128, 256):
 		for x in range(0, 128):
 			var is_color := ((x / 16) % 2 == 0)
-			var c := Color(0.12, 0.44, 0.22) if is_color else Color(0.94, 0.92, 0.84)
+			var c := Color(0.20, 0.40, 0.26) if is_color else Color(0.94, 0.92, 0.84)
 			var noise := (float((x * 17 + y * 31) % 11) / 100.0) - 0.05
 			img.set_pixel(x, y, Color(c.r + noise, c.g + noise, c.b + noise, 1.0))
 
@@ -116,7 +116,7 @@ static func get_awning_material() -> StandardMaterial3D:
 	for y in range(128, 256):
 		for x in range(128, 256):
 			var is_color := (((x - 128) / 16) % 2 == 0)
-			var c := Color(0.10, 0.14, 0.24) if is_color else Color(0.85, 0.70, 0.32)
+			var c := Color(0.10, 0.14, 0.24) if is_color else Color(0.72, 0.60, 0.36)
 			var noise := (float((x * 17 + y * 31) % 11) / 100.0) - 0.05
 			img.set_pixel(x, y, Color(c.r + noise, c.g + noise, c.b + noise, 1.0))
 

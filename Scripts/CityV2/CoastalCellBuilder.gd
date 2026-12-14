@@ -40,19 +40,27 @@ func _init_coastal_materials() -> void:
 			img.set_pixel(x, y, Color(r, g, b))
 	var sand_tex := ImageTexture.create_from_image(img)
 
+	# P13: photographic coast_sand_01 (Poly Haven CC0) replaces the
+	# procedural noise sand; procedural texture kept as fallback name.
 	_sand_mat = StandardMaterial3D.new()
-	_sand_mat.albedo_texture = sand_tex
-	_sand_mat.roughness = 0.93
+	_sand_mat.albedo_texture = load("res://Assets/City/Realistic/sand_albedo.png")
+	_sand_mat.normal_enabled = true
+	_sand_mat.normal_texture = load("res://Assets/City/Realistic/sand_normal.png")
+	_sand_mat.normal_scale = 0.55
+	_sand_mat.roughness = 0.95
 	_sand_mat.metallic = 0.0
-	_sand_mat.metallic_specular = 0.16
-	_sand_mat.uv1_scale = Vector3(6.0, 6.0, 1.0)
+	_sand_mat.metallic_specular = 0.12
+	_sand_mat.uv1_scale = Vector3(8.0, 8.0, 1.0)
 
 	_wet_sand_mat = StandardMaterial3D.new()
-	_wet_sand_mat.albedo_texture = sand_tex
-	_wet_sand_mat.albedo_color = Color(0.60, 0.54, 0.42)
-	_wet_sand_mat.roughness = 0.34
-	_wet_sand_mat.metallic_specular = 0.45
-	_wet_sand_mat.uv1_scale = Vector3(6.0, 6.0, 1.0)
+	_wet_sand_mat.albedo_texture = _sand_mat.albedo_texture
+	_wet_sand_mat.normal_enabled = true
+	_wet_sand_mat.normal_texture = _sand_mat.normal_texture
+	_wet_sand_mat.normal_scale = 0.35
+	_wet_sand_mat.albedo_color = Color(0.58, 0.54, 0.47)
+	_wet_sand_mat.roughness = 0.30
+	_wet_sand_mat.metallic_specular = 0.50
+	_wet_sand_mat.uv1_scale = Vector3(8.0, 8.0, 1.0)
 
 	# 2. Procedural staggered-plank coastal timber boardwalk texture (512x256, zero repetition)
 	var wood_noise := FastNoiseLite.new()
@@ -87,7 +95,7 @@ func _init_coastal_materials() -> void:
 	# Item 6: vertex colours tint promenade flower carpets in the
 	# umbrella batch; umbrellas themselves stay white-tinted red.
 	_umbrella_mat.vertex_color_use_as_albedo = true
-	_umbrella_mat.albedo_color = Color(0.86, 0.30, 0.22)
+	_umbrella_mat.albedo_color = Color(0.70, 0.32, 0.26) # P13 sun-faded canvas
 	_umbrella_mat.roughness = 0.72
 	_umbrella_mat.metallic_specular = 0.15
 

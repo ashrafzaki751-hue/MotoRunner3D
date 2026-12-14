@@ -26,10 +26,10 @@ func _init_material() -> void:
 shader_type spatial;
 render_mode cull_back, specular_schlick_ggx;
 
-uniform vec3 deep_color : source_color = vec3(0.015, 0.11, 0.24);
-uniform vec3 mid_color : source_color = vec3(0.030, 0.24, 0.40);
-uniform vec3 shallow_color : source_color = vec3(0.06, 0.44, 0.52);
-uniform vec3 sky_reflect_color : source_color = vec3(0.55, 0.74, 0.88);
+uniform vec3 deep_color : source_color = vec3(0.012, 0.075, 0.15); // P13 photographic deep sea
+uniform vec3 mid_color : source_color = vec3(0.025, 0.16, 0.26);
+uniform vec3 shallow_color : source_color = vec3(0.05, 0.30, 0.36); // P13 muted shallows, no turquoise cartoon
+uniform vec3 sky_reflect_color : source_color = vec3(0.48, 0.62, 0.74);
 uniform vec3 foam_color : source_color = vec3(0.93, 0.97, 1.0);
 uniform float rain_chop : hint_range(0.0, 1.0) = 0.0;
 
@@ -116,8 +116,8 @@ func set_atmosphere_state(is_night: bool, is_rain: bool) -> void:
 		_ocean_mat.set_shader_parameter("sky_reflect_color", Color(0.38, 0.46, 0.54))
 		_ocean_mat.set_shader_parameter("deep_color", Color(0.015, 0.10, 0.20))
 	else:
-		_ocean_mat.set_shader_parameter("sky_reflect_color", Color(0.55, 0.74, 0.88))
-		_ocean_mat.set_shader_parameter("deep_color", Color(0.015, 0.11, 0.24))
+		_ocean_mat.set_shader_parameter("sky_reflect_color", Color(0.48, 0.62, 0.74))
+		_ocean_mat.set_shader_parameter("deep_color", Color(0.012, 0.075, 0.15))
 	_ocean_mat.set_shader_parameter("rain_chop", 1.0 if is_rain else 0.0)
 
 ## P8-B3: Port Umbra gloom darkens the sea toward slate green.
@@ -128,11 +128,11 @@ func set_gloom(f: float) -> void:
 		return
 	_gloom = clampf(f, 0.0, 1.0)
 	_ocean_mat.set_shader_parameter("sky_reflect_color",
-		Color(0.55, 0.74, 0.88).lerp(Color(0.30, 0.38, 0.38), _gloom))
+		Color(0.48, 0.62, 0.74).lerp(Color(0.30, 0.38, 0.38), _gloom))
 	_ocean_mat.set_shader_parameter("deep_color",
-		Color(0.015, 0.11, 0.24).lerp(Color(0.012, 0.07, 0.09), _gloom))
+		Color(0.012, 0.075, 0.15).lerp(Color(0.012, 0.07, 0.09), _gloom))
 	_ocean_mat.set_shader_parameter("shallow_color",
-		Color(0.06, 0.44, 0.52).lerp(Color(0.05, 0.24, 0.26), _gloom))
+		Color(0.05, 0.30, 0.36).lerp(Color(0.05, 0.24, 0.26), _gloom))
 
 func _build_ocean_planes() -> void:
 	# North ocean expanse (from z = -938m northwards to z = -2938m, x = -1800 to +2800)

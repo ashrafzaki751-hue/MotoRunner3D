@@ -137,15 +137,17 @@ const BIKE_SPECS: Dictionary = {
 	}
 }
 
+# Program 13 WS1: desaturated, real-world paint tones (toy-bright
+# primaries were a big part of the cartoon read).
 const PAINT_PALETTE: Array[Color] = [
-	Color(0.84, 0.86, 0.89), # Pearl Silver
-	Color(0.14, 0.16, 0.20), # Obsidian Graphite
-	Color(0.68, 0.11, 0.13), # Crimson Red
-	Color(0.11, 0.28, 0.56), # Cobalt Blue
-	Color(0.12, 0.36, 0.28), # Emerald Metallic
-	Color(0.76, 0.58, 0.24), # Champagne Gold
-	Color(0.92, 0.93, 0.95), # Pure White
-	Color(0.28, 0.22, 0.19)  # Espresso Bronze
+	Color(0.72, 0.74, 0.77), # Pearl Silver
+	Color(0.13, 0.14, 0.17), # Obsidian Graphite
+	Color(0.48, 0.13, 0.14), # Deep Crimson
+	Color(0.16, 0.27, 0.45), # Steel Blue
+	Color(0.17, 0.32, 0.27), # British Green
+	Color(0.62, 0.52, 0.34), # Champagne
+	Color(0.86, 0.87, 0.88), # Glacier White
+	Color(0.30, 0.25, 0.21)  # Espresso Bronze
 ]
 
 # District spawn weights matching CityGridData.District:
@@ -185,6 +187,16 @@ static var _lightbar_mats_cache: Dictionary = {}
 ## their own look; only the physics/AI spec family is shared.
 const MAX_CACHED_GLBS: int = 8
 const MAX_CACHED_PAINT_MATS: int = 48
+const MAX_CACHED_UPGRADED_MATS: int = 384
+static var _upgraded_mat_cache: Dictionary = {}
+static var _rough_noise_tex: NoiseTexture2D = null
+## Program 13 (Ashraf 2026-12-14): modern phones are the target
+## (Android 10+/API 29, arm64, Vulkan, 4 GB min / 6 GB+ recommended).
+## High (2) is the default: clearcoat paint, anisotropic filtering,
+## longer detail ranges, part shadows. Medium (1) is the 4 GB
+## fallback: no clearcoat, shorter ranges. SettingsSystem/integration
+## may set this from the player's tier; builds read it per vehicle.
+static var quality_level: int = 2
 
 static func get_car_spec(cat: String) -> Dictionary:
 	return CAR_SPECS.get(cat, CAR_SPECS["sedan"])
@@ -375,43 +387,224 @@ static func _optimize_meshes_for_mobile(root: Node, cat: String, spec: Dictionar
 	if spec.has("force_color"):
 		paint_col = spec["force_color"]
 	var can_tint: bool = apply_livery and bool(spec.get("tintable", false))
+	var high: bool = quality_level >= 2
 
 	var stack: Array[Node] = [root]
 	while not stack.is_empty():
 		var n: Node = stack.pop_back()
-		if n is MeshInstance3D:
-			# LOD: keep full quality close to player, cull small details early & disable shadows on sub-parts
-			var b: AABB = n.mesh.get_aabb() if n.mesh else AABB()
+		if n is MeshInstance3D and n.mesh != null:
+			# Detail ranges: High (modern phones) keeps mirrors/lamps/
+			# trim visible across a street; Medium keeps the old ranges.
+			var b: AABB = n.mesh.get_aabb()
 			var max_dim := maxf(b.size.x, maxf(b.size.y, b.size.z))
 			if max_dim < 0.6:
-				n.visibility_range_end = 75.0
+				n.visibility_range_end = 95.0 if high else 75.0
 				n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			elif max_dim < 1.5:
-				n.visibility_range_end = 125.0
-				n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				n.visibility_range_end = 160.0 if high else 125.0
+				n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if (high and max_dim > 0.9) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			else:
-				n.visibility_range_end = 185.0
+				n.visibility_range_end = 240.0 if high else 185.0
 			n.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
-
-			if can_tint and n.mesh != null:
-				var mname := n.name.to_lower()
-				if "body" in mname or "paint" in mname or "car" in mname or "chassis" in mname or "door" in mname or "hood" in mname or "fender" in mname:
-					for s_idx in range(n.mesh.get_surface_count()):
-						var mat: Material = n.get_active_material(s_idx)
-						if mat is StandardMaterial3D:
-							var ckey := "%s_%d_%s" % [cat, mat.get_rid().get_id(), paint_col.to_html(false)]
-							var sm: StandardMaterial3D = _paint_mat_cache.get(ckey, null)
-							if sm == null:
-								if _paint_mat_cache.size() >= MAX_CACHED_PAINT_MATS:
-									_paint_mat_cache.clear()
-								sm = mat.duplicate()
-								sm.albedo_color = paint_col
-								sm.metallic = 0.55 if cat in ["luxury", "sports", "supercar"] else 0.38
-								sm.roughness = 0.22 if cat in ["luxury", "sports", "supercar"] else 0.30
-								_paint_mat_cache[ckey] = sm
-							n.set_surface_override_material(s_idx, sm)
+			# Program 13 WS1: every surface gets the realistic-PBR
+			# upgrade (paint clearcoat, tinted glass, tyres, chrome,
+			# emissive lamps, de-washed emission), tintable paint
+			# additionally recolours. Cached per source material.
+			for s_idx in range(n.mesh.get_surface_count()):
+				var mat: Material = n.get_active_material(s_idx)
+				if mat is StandardMaterial3D:
+					var tint := paint_col if (can_tint and _is_paint_name(n.name.to_lower(), (mat as StandardMaterial3D).resource_name.to_lower())) else Color(0, 0, 0, 0)
+					n.set_surface_override_material(s_idx, _upgrade_material(mat as StandardMaterial3D, n.name, tint))
 		for ch in n.get_children():
 			stack.append(ch)
+
+static func _is_paint_name(node_name: String, mat_name: String) -> bool:
+	var s := node_name + " " + mat_name
+	return "paint" in s or "body" in s or "chassis" in s or "door" in s or "hood" in s or "fender" in s
+
+static func _desaturate(c: Color, amount: float) -> Color:
+	var lum := 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+	return Color(lerpf(c.r, lum, amount), lerpf(c.g, lum, amount), lerpf(c.b, lum, amount), c.a)
+
+## Shared 256px seamless noise used as roughness variation (dust /
+## road film) on paint, tyres and trim. One tiny texture for the
+## whole fleet; only applied where the source has no roughness map.
+static func _get_rough_noise() -> NoiseTexture2D:
+	if _rough_noise_tex != null:
+		return _rough_noise_tex
+	var noise := FastNoiseLite.new()
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.frequency = 0.045
+	noise.fractal_octaves = 3
+	var ramp := Gradient.new()
+	ramp.set_color(0, Color(0.55, 0.55, 0.55))
+	ramp.set_color(1, Color(1.0, 1.0, 1.0))
+	_rough_noise_tex = NoiseTexture2D.new()
+	_rough_noise_tex.width = 256
+	_rough_noise_tex.height = 256
+	_rough_noise_tex.seamless = true
+	_rough_noise_tex.noise = noise
+	_rough_noise_tex.color_ramp = ramp
+	return _rough_noise_tex
+
+## Program 13 WS1 — realistic material upgrade. The fleet GLBs are
+## already textured, detailed models; they read cartoon because the
+## imported glTF materials were used raw: metallic=1/roughness=1
+## defaults, white emissive wash on body materials, flat
+## metallic .5/roughness .5 on bus/truck/ambulance, saturated flat
+## paint, pale opaque glass. Classify each surface by material +
+## node name and apply real-world PBR values. Textures, UVs, mesh
+## structure and WheelRig pivots are untouched, so rolling/steering,
+## entry, speed and traffic AI are unaffected. No new textures are
+## loaded (one shared 256px noise), so residency is flat and draw
+## calls are unchanged (same surfaces, cached shared materials).
+static func _upgrade_material(src: StandardMaterial3D, node_name: String, tint: Color) -> StandardMaterial3D:
+	var key := "%d|%s|%d" % [src.get_rid().get_id(), tint.to_html(false), quality_level]
+	var cached: StandardMaterial3D = _upgraded_mat_cache.get(key, null)
+	if cached != null:
+		return cached
+	if _upgraded_mat_cache.size() >= MAX_CACHED_UPGRADED_MATS:
+		_upgraded_mat_cache.clear()
+	var m: StandardMaterial3D = src.duplicate()
+	var high: bool = quality_level >= 2
+	var s := (node_name + " " + src.resource_name).to_lower()
+	var has_tex: bool = m.albedo_texture != null
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC if high else BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	# Kill the white/grey emissive wash several GLBs ship on body and
+	# generic materials (it flattens all shading). Coloured emission
+	# (screens, lamps) is kept and handled by class below.
+	var is_lamp := "light" in s or "lamp" in s or "headlight" in s or "taillight" in s
+	if m.emission_enabled and not is_lamp:
+		var e := m.emission
+		if absf(e.r - e.g) < 0.08 and absf(e.g - e.b) < 0.08:
+			m.emission_enabled = false
+	if ("glass" in s or "window" in s or "windshield" in s) and not is_lamp:
+		# Tinted, reflective automotive glass.
+		if has_tex:
+			m.albedo_color = Color(0.16, 0.20, 0.24, m.albedo_color.a)
+		else:
+			m.albedo_color = Color(0.05, 0.08, 0.11, maxf(m.albedo_color.a, 0.62) if m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED else 1.0)
+		m.metallic = 0.85
+		m.roughness = 0.06
+		m.metallic_specular = 0.9
+		if high:
+			m.clearcoat_enabled = true
+			m.clearcoat = 0.6
+			m.clearcoat_roughness = 0.05
+	elif "headlight" in s or "headlamp" in s or "head_light" in s:
+		m.metallic = 0.1
+		m.roughness = 0.14
+		m.emission_enabled = true
+		m.emission = Color(1.0, 0.95, 0.82)
+		m.emission_energy_multiplier = 1.5
+		if not has_tex:
+			m.albedo_color = Color(0.92, 0.94, 0.95, m.albedo_color.a)
+	elif "taillight" in s or "tail_light" in s or "brakelight" in s or "brake_light" in s or "red_light" in s or "redlight" in s:
+		m.metallic = 0.1
+		m.roughness = 0.18
+		m.emission_enabled = true
+		m.emission = Color(0.9, 0.05, 0.05)
+		m.emission_energy_multiplier = 1.7
+		if not has_tex:
+			m.albedo_color = Color(0.45, 0.04, 0.04, m.albedo_color.a)
+	elif "amber" in s or "indicator" in s or "signal" in s or "blinker" in s or "orange_light" in s:
+		m.metallic = 0.1
+		m.roughness = 0.2
+		m.emission_enabled = true
+		m.emission = Color(1.0, 0.55, 0.08)
+		m.emission_energy_multiplier = 1.3
+	elif is_lamp:
+		# Generic lamp/lens: gentle emissive from its own colour so
+		# lenses read as glass optics, not flat plastic.
+		m.metallic = 0.15
+		m.roughness = 0.16
+		if not m.emission_enabled:
+			m.emission_enabled = true
+			m.emission = _desaturate(m.albedo_color, 0.15) if not has_tex else Color(0.9, 0.92, 0.95)
+			m.emission_energy_multiplier = 0.55
+	elif "tyre" in s or "tire" in s or "rubber" in s:
+		# Real rubber: near-black, matte, dusty variation. (Textured
+		# tyre maps keep their tread detail, just darkened.)
+		m.albedo_color = Color(m.albedo_color.r * 0.55, m.albedo_color.g * 0.55, m.albedo_color.b * 0.58, m.albedo_color.a)
+		m.metallic = 0.0
+		m.roughness = 0.94
+		m.metallic_specular = 0.25
+		if m.roughness_texture == null:
+			m.roughness_texture = _get_rough_noise()
+			m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+	elif "rim" in s or "hub" in s or "alloy" in s:
+		m.metallic = 0.92
+		m.roughness = 0.30
+		m.metallic_specular = 0.8
+		if not has_tex and m.albedo_color.get_luminance() < 0.25:
+			m.albedo_color = Color(0.55, 0.57, 0.60, m.albedo_color.a)
+	elif "wheel" in s:
+		# Combined wheel maps (tyre + rim in one texture): compromise
+		# so rims shine without making the tyre look wet.
+		m.metallic = 0.38
+		m.roughness = 0.44
+		m.metallic_specular = 0.6
+	elif "chrome" in s or "mirror" in s:
+		m.metallic = 1.0
+		m.roughness = 0.13
+		m.metallic_specular = 0.95
+		if not has_tex and m.albedo_color.get_luminance() < 0.4:
+			m.albedo_color = Color(0.72, 0.75, 0.78, m.albedo_color.a)
+	elif _is_paint_name(node_name.to_lower(), src.resource_name.to_lower()) or tint.a > 0.0:
+		# Automotive paint: coloured base + clearcoat (the single
+		# biggest realism cue in daylight). Metallic stays low so
+		# the colour survives; clearcoat carries the reflections.
+		if tint.a > 0.0:
+			m.albedo_color = tint
+		elif has_tex:
+			# Pull textured paint off pure white so panels stop
+			# blowing out in midday sun.
+			m.albedo_color = Color(m.albedo_color.r * 0.90, m.albedo_color.g * 0.90, m.albedo_color.b * 0.91, m.albedo_color.a)
+		elif not has_tex:
+			m.albedo_color = _desaturate(m.albedo_color, 0.35)
+			# Lift near-black paint slightly so panels read in sun.
+			if m.albedo_color.get_luminance() < 0.03:
+				m.albedo_color = Color(0.05, 0.05, 0.06, m.albedo_color.a)
+		m.metallic = 0.28
+		m.roughness = 0.34
+		m.metallic_specular = 0.65
+		if high:
+			m.clearcoat_enabled = true
+			m.clearcoat = 1.0
+			m.clearcoat_roughness = 0.07
+		if m.roughness_texture == null:
+			m.roughness_texture = _get_rough_noise()
+			m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+	elif "plastic" in s or "trim" in s or "interior" in s or "seat" in s or "dash" in s or "leather" in s or "carpet" in s or "undercarriage" in s or "bottom" in s:
+		m.metallic = 0.0
+		m.roughness = 0.78
+		m.metallic_specular = 0.3
+		if not has_tex:
+			m.albedo_color = _desaturate(m.albedo_color, 0.25)
+	elif "metal" in s or "steel" in s or "disc" in s or "brake" in s:
+		m.metallic = 0.9
+		m.roughness = clampf(m.roughness, 0.22, 0.45)
+		m.metallic_specular = 0.8
+	elif has_tex:
+		# Generic textured surface (bus/truck/ambulance body maps,
+		# liveries, decals): keep the artwork, give it a painted-
+		# metal sheen instead of flat metallic .5 / rough .5 or
+		# the glTF metallic 1 / rough 1 default.
+		m.metallic = clampf(m.metallic, 0.12, 0.30)
+		m.roughness = clampf(m.roughness, 0.30, 0.50)
+		m.metallic_specular = 0.6
+		if high and m.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED:
+			m.clearcoat_enabled = true
+			m.clearcoat = 0.55
+			m.clearcoat_roughness = 0.10
+	else:
+		# Generic flat colour: mute saturation, keep it in a
+		# plausible roughness band.
+		m.albedo_color = _desaturate(m.albedo_color, 0.18)
+		m.metallic = clampf(m.metallic, 0.0, 0.45)
+		m.roughness = clampf(m.roughness, 0.35, 0.68)
+	_upgraded_mat_cache[key] = m
+	return m
 
 static func _attach_license_plate(holder: Node3D, target_len: float, rng: RandomNumberGenerator) -> void:
 	if _plate_mesh_cache == null:

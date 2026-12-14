@@ -393,6 +393,7 @@ const GLB_NIGHT_SHADER_CODE := """
 shader_type spatial;
 
 uniform sampler2D colormap_tex : source_color, filter_linear_mipmap;
+uniform sampler2D detail_tex : source_color, filter_linear_mipmap, repeat_enable; // P13 photographic wall grain
 global uniform float night_factor;
 // Program 7 item 5: per-building palette (instance uniforms, one shared
 // material => zero new draw calls). Defaults = neutral blue-grey tower.
@@ -484,10 +485,31 @@ void fragment() {
 	albedo *= mix(0.72, 1.0, smoothstep(0.0, 2.2, world_pos.y));
 	albedo *= 0.96 + 0.07 * smoothstep(0.0, 42.0, world_pos.y);
 
+	// P13 photographic detail: world-space triplanar grain on walls so
+	// Kenney slabs stop reading as flat cartoon colour; panel seams and
+	// rain grime under windows; fresnel sky reflection on glass.
+	vec3 an = abs(world_normal);
+	vec2 duv = an.x > an.z ? world_pos.zy : world_pos.xy;
+	if (an.y > max(an.x, an.z)) { duv = world_pos.xz; }
+	float grain = texture(detail_tex, duv * 0.16).r;
+	float grain2 = texture(detail_tex, duv * 0.035 + 0.37).r;
+	float wall_all = clamp(peach + (1.0 - glass_tex) * 0.35, 0.0, 1.0);
+	albedo *= mix(1.0, (0.76 + grain * 0.34) * (0.90 + grain2 * 0.16), wall_all * (1.0 - win * wall_mask));
+	float seam_v = 1.0 - smoothstep(0.0, 0.045, abs(fract(u / 3.1) - 0.5) * 3.1 - 1.50);
+	albedo *= 1.0 - seam_v * wall_mask * 0.10;
+	float grime = smoothstep(0.86, 1.0, f.y) * step(0.30, f.x) * step(f.x, 0.70);
+	albedo *= 1.0 - grime * wall_mask * (0.10 + 0.14 * wh);
+	float glass_all2 = max(glass_tex, win * wall_mask);
+	float fres = pow(1.0 - clamp(dot(normalize(world_normal), VIEW), 0.0, 1.0), 3.0);
+	albedo += vec3(0.42, 0.52, 0.62) * fres * glass_all2 * 0.22;
+	// Final desaturation: photographic, not toy-like. Glass gets a
+	// stronger pull toward grey-blue (cyan slabs were the cartoon tell).
+	float fl = dot(albedo, vec3(0.299, 0.587, 0.114));
+	albedo = mix(albedo, vec3(fl) * vec3(0.94, 0.99, 1.05), 0.08 + glass_all2 * 0.08);
 	ALBEDO = albedo;
-	ROUGHNESS = mix(0.86, 0.24, max(glass_tex, win * wall_mask));
-	METALLIC = mix(0.0, 0.35, max(glass_tex, win * wall_mask));
-	SPECULAR = 0.42;
+	ROUGHNESS = mix(0.84 - grain * 0.10, 0.16, glass_all2);
+	METALLIC = mix(0.0, 0.42, glass_all2);
+	SPECULAR = mix(0.36, 0.62, glass_all2);
 
 	// Night: modelled glass + procedural windows light up (dormant in
 	// permanent daytime, night_factor == 0).
@@ -524,13 +546,13 @@ const PALETTES: Dictionary = {
 	1: [
 		[Color(0.42, 0.55, 0.70), Color(0.16, 0.38, 0.66), Color(0.08, 0.20, 0.40)],
 		[Color(0.88, 0.87, 0.83), Color(0.28, 0.48, 0.62), Color(0.55, 0.42, 0.24)],
-		[Color(0.22, 0.48, 0.50), Color(0.10, 0.52, 0.55), Color(0.85, 0.70, 0.35)],
+		[Color(0.31, 0.44, 0.46), Color(0.20, 0.44, 0.48), Color(0.72, 0.60, 0.38)],
 		[Color(0.80, 0.66, 0.48), Color(0.30, 0.44, 0.56), Color(0.42, 0.28, 0.16)],
 		[Color(0.26, 0.30, 0.38), Color(0.20, 0.42, 0.66), Color(0.80, 0.62, 0.26)],
 		[Color(0.62, 0.36, 0.28), Color(0.30, 0.44, 0.54), Color(0.88, 0.80, 0.66)],
-		[Color(0.55, 0.68, 0.62), Color(0.18, 0.54, 0.46), Color(0.12, 0.32, 0.28)],
+		[Color(0.56, 0.65, 0.61), Color(0.26, 0.47, 0.44), Color(0.20, 0.34, 0.31)],
 		[Color(0.72, 0.58, 0.42), Color(0.36, 0.50, 0.62), Color(0.30, 0.20, 0.12)],
-		[Color(0.48, 0.52, 0.62), Color(0.14, 0.34, 0.58), Color(0.78, 0.34, 0.24)],
+		[Color(0.50, 0.54, 0.61), Color(0.24, 0.39, 0.53), Color(0.64, 0.36, 0.28)],
 		[Color(0.84, 0.76, 0.62), Color(0.24, 0.52, 0.60), Color(0.16, 0.44, 0.48)],
 	],
 	# DOWNTOWN: brick / warm varied
@@ -603,6 +625,7 @@ static func get_kit_material(kit: int) -> ShaderMaterial:
 	elif kit == 2:
 		path = "res://Assets/CityKitIndustrial/Textures/colormap.png"
 	m.set_shader_parameter("colormap_tex", load(path))
+	m.set_shader_parameter("detail_tex", load("res://Assets/City/Realistic/wall_detail.png")) # P13
 	_kit_mats[kit] = m
 	return m
 

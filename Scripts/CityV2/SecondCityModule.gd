@@ -123,11 +123,19 @@ func _quality_detail() -> float:
 func _init_materials() -> void:
 	var vc := StandardMaterial3D.new()
 	vc.vertex_color_use_as_albedo = true
+	vc.albedo_texture = load("res://Assets/City/Realistic/wall_detail.png") # P13 grain
+	vc.uv1_triplanar = true
+	vc.uv1_world_triplanar = true
+	vc.uv1_scale = Vector3(0.35, 0.35, 0.35)
 	vc.roughness = 0.94
 	_mats["vc"] = vc
 	var asphalt := StandardMaterial3D.new()
 	asphalt.albedo_texture = load(ASPHALT_TEX)
-	asphalt.albedo_color = Color(0.55, 0.57, 0.58)
+	asphalt.albedo_color = Color(0.62, 0.65, 0.68) # P13 asphalt_02 under gloom
+	asphalt.normal_enabled = true
+	asphalt.normal_texture = load("res://Assets/City/Realistic/asphalt_normal.png")
+	asphalt.normal_scale = 0.7
+	asphalt.roughness_texture = load("res://Assets/City/Realistic/asphalt_roughness.png")
 	asphalt.roughness = 0.98
 	asphalt.set("texture_repeat", 1)
 	_mats["asphalt"] = asphalt
@@ -137,7 +145,10 @@ func _init_materials() -> void:
 	sign.roughness = 0.8
 	_mats["sign"] = sign
 	var glass := StandardMaterial3D.new()
-	glass.albedo_color = Color(0.05, 0.08, 0.10)
+	glass.albedo_color = Color(0.04, 0.07, 0.09) # P13 dead reflective glass
+	glass.metallic = 0.45
+	glass.roughness = 0.18
+	glass.metallic_specular = 0.6
 	glass.roughness = 0.25
 	glass.metallic = 0.4
 	_mats["glass"] = glass

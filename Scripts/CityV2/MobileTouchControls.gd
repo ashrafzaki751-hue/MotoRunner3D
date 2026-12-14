@@ -27,6 +27,14 @@ var _veh_btns: Array[Button] = []
 var _in_vehicle: bool = false
 var _fire_held: bool = false
 var _fire_t: float = 0.0
+# P13 WS3: explicit touch aim state. The old AIM disc synthesised a
+# right-mouse-button event; combined with touch->mouse emulation the
+# drag-look then rotated the camera TWICE (ScreenDrag + MouseMotion
+# while RMB 'held') and overshot the target by ~70%. GameplayDirector
+# reads this flag instead; no synthetic mouse buttons any more.
+var touch_aim_held: bool = false
+var touch_fire_held: bool = false
+var _disc_touches := {} # touch index -> Button (multitouch discs)
 var _steer_held: float = 0.0
 var _gas_held: bool = false
 var _brake_held: bool = false
@@ -112,9 +120,12 @@ func _build_buttons() -> void:
 	var fire := _add_disc("TouchFire", "◎\nFIRE", 50, 16, false, "")
 	fire.button_down.connect(func() -> void:
 		_fire_held = true
+		touch_fire_held = true
 		_fire_t = 0.0
 		if _crime_sys: _crime_sys.try_attack())
-	fire.button_up.connect(func() -> void: _fire_held = false)
+	fire.button_up.connect(func() -> void:
+		_fire_held = false
+		touch_fire_held = false)
 	var run := _add_disc("TouchRun", "RUN", 40, 16, false, "")
 	run.button_down.connect(func() -> void:
 		if _hero: _hero.touch_sprint = true)
@@ -124,8 +135,8 @@ func _build_buttons() -> void:
 	jump.button_down.connect(func() -> void:
 		if _hero: _hero.touch_jump = true)
 	var aim := _add_disc("TouchAim", "AIM", 38, 15, false, "")
-	aim.button_down.connect(func() -> void: _send_rmb(true))
-	aim.button_up.connect(func() -> void: _send_rmb(false))
+	aim.button_down.connect(func() -> void: touch_aim_held = true)
+	aim.button_up.connect(func() -> void: touch_aim_held = false)
 	var enter := _add_disc("TouchEnter", "RIDE", 38, 15, false, "")
 	enter.pressed.connect(func() -> void:
 		if _hero_state: _hero_state.try_toggle_mount())
@@ -446,6 +457,8 @@ func _process(delta: float) -> void:
 	if in_veh != _in_vehicle:
 		_in_vehicle = in_veh
 		_fire_held = false
+		touch_fire_held = false
+		touch_aim_held = false
 		_steer_held = 0.0
 		_gas_held = false
 		_brake_held = false
@@ -493,8 +506,39 @@ func _push_vehicle_input() -> void:
 	if "touch_brake" in v:
 		v.set("touch_brake", _brake_held)
 
+## P13 WS3: true when a screen position is on a touch disc. The
+## hero's drag-look must not claim button touches as camera touches
+## (holding AIM/FIRE froze drag-aim: measured yaw change 0.0).
+func is_touch_button_at(pos: Vector2) -> bool:
+	if not _touch_enabled:
+		return false
+	for b in _foot_btns + _veh_btns:
+		if b.visible and b.get_global_rect().has_point(pos):
+			return true
+	return false
+
 func _input(event: InputEvent) -> void:
-	if not visible or _in_vehicle or not _touch_enabled:
+	if not _touch_enabled:
+		return
+	# P13 WS3 multitouch discs (see header note in apply script):
+	# direct ScreenTouch hit-test so FIRE works while AIM is held.
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			for b in _foot_btns + _veh_btns:
+				if b.visible and b.get_global_rect().has_point(event.position):
+					_disc_touches[event.index] = b
+					b.button_down.emit()
+					b.pressed.emit()
+					get_viewport().set_input_as_handled()
+					return
+		elif _disc_touches.has(event.index):
+			var b2: Button = _disc_touches[event.index]
+			_disc_touches.erase(event.index)
+			if is_instance_valid(b2):
+				b2.button_up.emit()
+			get_viewport().set_input_as_handled()
+			return
+	if not visible or _in_vehicle:
 		return
 	_joy_center = _joy_home()
 	if event is InputEventScreenTouch:

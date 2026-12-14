@@ -80,6 +80,7 @@ func setup(p_sun: DirectionalLight3D, p_world_env: WorldEnvironment) -> void:
 		_env = _world_env.environment
 		if _env.sky and _env.sky.sky_material is ProceduralSkyMaterial:
 			_sky_mat = _env.sky.sky_material as ProceduralSkyMaterial
+	_apply_photographic_grade()
 	_setup_rain_particles()
 	_setup_puddles()
 	_setup_procedural_audio()
@@ -361,7 +362,75 @@ func get_night_factor() -> float:
 		return 1.0 - smoothstep(5.3, 6.3, time_of_day)
 	return 0.0
 
+## P13 WS2 photographic daylight grade (modern-phone target: Android
+## 10+/Vulkan, High default, Medium fallback). ACES tonemap, saturation
+## pulled DOWN (the old 1.06 boost was a cartoon driver), deeper sun
+## shadows, sky-reflected ambient, aerial-perspective fog. Glow is
+## High-tier only and subtle (threshold above 1.0 so only true emissives
+## bloom: signs, lamp heads, crown lights) — Medium/Low keep it OFF.
+## Tier is read from the settings group; re-checked when it changes.
+var _grade_level := -1
+var _settings_node: Node = null
+
+func _quality_level() -> int:
+	if _settings_node == null or not is_instance_valid(_settings_node):
+		_settings_node = get_tree().get_first_node_in_group("settings") \
+			if is_inside_tree() else null
+	if _settings_node != null and "current_level" in _settings_node:
+		return int(_settings_node.get("current_level"))
+	return 2 # no settings yet: modern-phone High baseline
+
+func _apply_photographic_grade() -> void:
+	var level := _quality_level()
+	if level == _grade_level:
+		return
+	_grade_level = level
+	if _env:
+		_env.tonemap_mode = Environment.TONE_MAPPER_ACES
+		_env.tonemap_exposure = 0.99
+		_env.tonemap_white = 1.0
+		_env.adjustment_enabled = true
+		_env.adjustment_brightness = 1.0
+		_env.adjustment_contrast = 1.07
+		_env.adjustment_saturation = 0.96
+		_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+		_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+		_env.fog_enabled = true
+		_env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
+		_env.fog_sky_affect = 0.22
+		_env.fog_depth_begin = 240.0
+		_env.fog_depth_end = 1500.0
+		# Glow: High only, measured in the P13 capture (residency stated
+		# in the WS2 report). Never on Medium/Low.
+		_env.glow_enabled = level >= 2
+		if _env.glow_enabled:
+			_env.glow_intensity = 0.32
+			_env.glow_strength = 0.85
+			_env.glow_bloom = 0.03
+			_env.glow_hdr_threshold = 1.05
+			_env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
+	if _sky_mat:
+		_sky_mat.sky_curve = 0.11
+		_sky_mat.sky_energy_multiplier = 1.0
+		_sky_mat.ground_bottom_color = Color(0.16, 0.18, 0.20)
+		_sky_mat.ground_horizon_color = Color(0.62, 0.68, 0.72)
+		_sky_mat.sun_angle_max = 14.0
+		_sky_mat.sun_curve = 0.06
+	if _sun:
+		_sun.shadow_opacity = 0.74
+		_sun.shadow_blur = 0.9
+		_sun.shadow_bias = 0.05
+		_sun.shadow_normal_bias = 0.8
+		_sun.directional_shadow_mode = \
+			DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+		_sun.directional_shadow_blend_splits = true
+		_sun.directional_shadow_split_1 = 0.08
+		_sun.directional_shadow_split_2 = 0.24
+		_sun.directional_shadow_split_3 = 0.52
+		_sun.light_angular_distance = 0.6
+
 func _apply_atmosphere(_delta: float) -> void:
+	_apply_photographic_grade()
 	# Sun elevation: noon (12:00) = +70 deg, 6:00/18:00 = 0 deg, midnight = -50 deg
 	var day_frac := (time_of_day - 6.0) / 12.0 # 0 at 6am, 1 at 6pm
 	var sun_angle := sin(day_frac * PI)
@@ -374,8 +443,8 @@ func _apply_atmosphere(_delta: float) -> void:
 		_sun.rotation_degrees = Vector3(-pitch, -48.0 + time_of_day * 5.0, 0.0)
 		_sun.shadow_enabled = (sun_angle > -0.02)
 		if sun_angle > 0.25:
-			_sun.light_color = Color(1.0, 0.97, 0.91) # P7-6 neutral daylight (was warm wash)
-			_sun.light_energy = lerpf(0.95, 1.35, sun_angle)
+			_sun.light_color = Color(1.0, 0.955, 0.885) # P13 photographic noon sun
+			_sun.light_energy = lerpf(0.98, 1.30, sun_angle) # P13 stronger key light, deeper modelling
 		elif sun_angle > -0.05:
 			_sun.light_color = Color(1.0, 0.68, 0.42) # Golden sunset/sunrise
 			_sun.light_energy = lerpf(0.25, 0.85, (sun_angle + 0.05) / 0.30)
@@ -389,8 +458,8 @@ func _apply_atmosphere(_delta: float) -> void:
 
 	if _sky_mat:
 		if sun_angle > 0.2:
-			_sky_mat.sky_top_color = Color(0.10, 0.42, 0.88) # P7-6 reference sky
-			_sky_mat.sky_horizon_color = Color(0.74, 0.87, 0.95)
+			_sky_mat.sky_top_color = Color(0.17, 0.38, 0.70) # P13 desaturated photographic zenith
+			_sky_mat.sky_horizon_color = Color(0.76, 0.84, 0.90) # P13 warm-haze horizon
 		elif sun_angle > -0.1:
 			_sky_mat.sky_top_color = Color(0.16, 0.26, 0.48)
 			_sky_mat.sky_horizon_color = Color(0.88, 0.56, 0.42)
@@ -412,14 +481,14 @@ func _apply_atmosphere(_delta: float) -> void:
 		_sky_mat.sky_horizon_color = _sky_mat.sky_horizon_color.lerp(
 			Color(0.80, 0.86, 0.90), mist_blend * 0.7)
 	if _env:
-		var base_amb := 0.55 if is_day else 0.85 # P7-6 less blue shadow wash
-		_env.ambient_light_color = Color(0.80, 0.86, 0.94) if is_day else Color(0.26, 0.36, 0.54)
-		_env.ambient_light_energy = 0.50 if is_day else 2.0
-		var fog_c := Color(0.72, 0.84, 0.94) if is_day else Color(0.14, 0.21, 0.34)
+		var base_amb := 0.42 if is_day else 0.85 # P13 less ambient fill = real shadow depth
+		_env.ambient_light_color = Color(0.74, 0.81, 0.90) if is_day else Color(0.26, 0.36, 0.54)
+		_env.ambient_light_energy = 0.34 if is_day else 2.0
+		var fog_c := Color(0.74, 0.82, 0.89) if is_day else Color(0.14, 0.21, 0.34)
 		fog_c = fog_c.lerp(Color(0.74, 0.82, 0.88), mist_blend)
 		fog_c = fog_c.lerp(Color(0.52, 0.60, 0.68), rain_blend)
 		_env.fog_light_color = fog_c
-		_env.fog_density = lerpf(lerpf(0.0012, 0.0026, mist_blend),
+		_env.fog_density = lerpf(lerpf(0.00062, 0.0024, mist_blend), # P13 aerial perspective, landmarks stay readable
 			0.0055, rain_blend)
 		_env.ambient_light_sky_contribution = base_amb * \
 			(1.0 - 0.10 * mist_blend - 0.24 * rain_blend)

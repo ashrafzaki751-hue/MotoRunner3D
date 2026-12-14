@@ -353,7 +353,7 @@ func _build_drivable_ground_and_promenade(road_b: AABB, city_off: Vector3) -> vo
 	# builder) instead of flat blue-grey / blown-white planes.
 	var asphalt := StandardMaterial3D.new()
 	asphalt.albedo_texture = load("res://Assets/City/Realistic/asphalt_albedo.png")
-	asphalt.albedo_color = Color(0.82, 0.89, 0.99) # P7-5 neutral grey
+	asphalt.albedo_color = Color(0.94, 0.96, 0.99) # P13 asphalt_02
 	asphalt.normal_enabled = true
 	asphalt.normal_texture = load("res://Assets/City/Realistic/asphalt_normal.png")
 	asphalt.roughness = 0.88
@@ -362,7 +362,10 @@ func _build_drivable_ground_and_promenade(road_b: AABB, city_off: Vector3) -> vo
 
 	var stone := StandardMaterial3D.new()
 	stone.albedo_texture = load("res://Assets/CityV2/Textures/city_sidewalk_albedo.png")
-	stone.albedo_color = Color(0.78, 0.81, 0.84) # P7-5
+	stone.albedo_color = Color(0.92, 0.94, 0.96) # P13 pavement
+	stone.normal_enabled = true
+	stone.normal_texture = load("res://Assets/City/Realistic/sidewalk_normal.png")
+	stone.normal_scale = 0.7
 	stone.roughness = 0.82
 	stone.uv1_scale = Vector3(76.0, 3.0, 1.0)
 
@@ -442,7 +445,11 @@ func _build_drivable_ground_and_promenade(road_b: AABB, city_off: Vector3) -> vo
 func _dress_promenade_and_forecourt() -> void:
 	var stone := StandardMaterial3D.new()
 	stone.vertex_color_use_as_albedo = true # P6-4 tinted bands/grass/flowers
-	stone.albedo_color = Color(0.84, 0.86, 0.88) # P7-5 white promenade stone
+	stone.albedo_color = Color(0.88, 0.89, 0.90) # P13 promenade stone
+	stone.albedo_texture = load("res://Assets/City/Realistic/wall_detail.png")
+	stone.uv1_triplanar = true
+	stone.uv1_world_triplanar = true
+	stone.uv1_scale = Vector3(0.25, 0.25, 0.25)
 	stone.roughness = 0.80
 	var metal := StandardMaterial3D.new()
 	metal.vertex_color_use_as_albedo = true
@@ -460,7 +467,11 @@ func _dress_promenade_and_forecourt() -> void:
 	frond.cull_mode = BaseMaterial3D.CULL_DISABLED
 	frond.roughness = 0.85
 	var wood := StandardMaterial3D.new()
-	wood.albedo_color = Color(0.42, 0.30, 0.18)
+	wood.albedo_color = Color(0.50, 0.38, 0.27) # P13 weathered timber
+	wood.albedo_texture = load("res://Assets/City/Realistic/wall_detail.png")
+	wood.uv1_triplanar = true
+	wood.uv1_world_triplanar = true
+	wood.uv1_scale = Vector3(0.8, 0.8, 0.8)
 	wood.roughness = 0.80
 
 	var st_m := _dst_begin()
@@ -725,14 +736,22 @@ func _dst_bench(st_wd: SurfaceTool, st_m: SurfaceTool, pos: Vector3, rot_y: floa
 ## meshes south of the promenade.
 func _build_hotel_row() -> void:
 	var stone := StandardMaterial3D.new()
-	stone.albedo_color = Color(0.84, 0.86, 0.88) # P7-5 white promenade stone
+	stone.albedo_color = Color(0.88, 0.89, 0.90) # P13 promenade stone
+	stone.albedo_texture = load("res://Assets/City/Realistic/wall_detail.png")
+	stone.uv1_triplanar = true
+	stone.uv1_world_triplanar = true
+	stone.uv1_scale = Vector3(0.25, 0.25, 0.25)
 	stone.roughness = 0.80
 	var metal := StandardMaterial3D.new()
 	metal.albedo_color = Color(0.16, 0.17, 0.19)
 	metal.roughness = 0.55
 	metal.metallic = 0.60
 	var wood := StandardMaterial3D.new()
-	wood.albedo_color = Color(0.42, 0.30, 0.18)
+	wood.albedo_color = Color(0.50, 0.38, 0.27) # P13 weathered timber
+	wood.albedo_texture = load("res://Assets/City/Realistic/wall_detail.png")
+	wood.uv1_triplanar = true
+	wood.uv1_world_triplanar = true
+	wood.uv1_scale = Vector3(0.8, 0.8, 0.8)
 	wood.roughness = 0.80
 	var bark := StandardMaterial3D.new()
 	bark.albedo_color = Color(0.32, 0.24, 0.17)

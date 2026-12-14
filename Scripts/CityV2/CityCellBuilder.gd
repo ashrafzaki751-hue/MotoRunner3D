@@ -239,24 +239,25 @@ func set_rain_wetness(is_rain: bool) -> void:
 func _init_materials() -> void:
 	_asphalt_mat = StandardMaterial3D.new()
 	_asphalt_mat.albedo_texture = load("res://Assets/City/Realistic/asphalt_albedo.png")
-	_asphalt_mat.albedo_color = Color(0.86, 0.93, 1.05) # P7-5: cool-neutral grey (tex is warm; was pink-washed)
+	_asphalt_mat.albedo_color = Color(0.94, 0.96, 0.99) # P13 asphalt_02 graded neutral in texture
 	_asphalt_mat.normal_enabled = true
 	_asphalt_mat.normal_texture = load("res://Assets/City/Realistic/asphalt_normal.png")
-	_asphalt_mat.normal_scale = 0.85
+	_asphalt_mat.normal_scale = 0.70
 	_asphalt_mat.roughness_texture = load("res://Assets/City/Realistic/asphalt_roughness.png")
-	_asphalt_mat.roughness = 0.88
-	_asphalt_mat.metallic_specular = 0.22
-	_asphalt_mat.uv1_scale = Vector3(18.0, 18.0, 1.0) # CC0 clean_asphalt physical scale
+	_asphalt_mat.roughness = 0.94
+	_asphalt_mat.metallic_specular = 0.18
+	_asphalt_mat.uv1_scale = Vector3(15.0, 15.0, 1.0) # P13 asphalt_02 physical scale
 
 	_sidewalk_mat = StandardMaterial3D.new()
-	_sidewalk_mat.albedo_texture = load("res://Assets/CityV2/Textures/city_sidewalk_albedo.png")
-	_sidewalk_mat.albedo_color = Color(0.76, 0.87, 1.01) # P7-5: light neutral grey slabs (tex is sand-toned)
+	_sidewalk_mat.albedo_texture = load("res://Assets/City/Realistic/sidewalk_albedo.png")
+	_sidewalk_mat.albedo_color = Color(0.80, 0.82, 0.85) # P13 concrete_pavement_02 graded in texture
 	_sidewalk_mat.normal_enabled = true
 	_sidewalk_mat.normal_texture = load("res://Assets/City/Realistic/sidewalk_normal.png")
-	_sidewalk_mat.normal_scale = 0.80
-	_sidewalk_mat.roughness = 0.86
-	_sidewalk_mat.metallic_specular = 0.20
-	_sidewalk_mat.uv1_scale = Vector3(8.0, 8.0, 1.0)
+	_sidewalk_mat.normal_scale = 0.75
+	_sidewalk_mat.roughness_texture = load("res://Assets/City/Realistic/sidewalk_roughness.png")
+	_sidewalk_mat.roughness = 0.90
+	_sidewalk_mat.metallic_specular = 0.16
+	_sidewalk_mat.uv1_scale = Vector3(10.0, 10.0, 1.0)
 	# P11-WS4 wet-road registry (shared mats, see apply_wetness).
 	register_wet_material(_asphalt_mat, 1.0)
 	register_wet_material(_sidewalk_mat, 0.72)
@@ -276,27 +277,27 @@ func _init_materials() -> void:
 	# --- Luxury Skyline Materials (Task 17.1 + 17.2.3 realistic daytime reflection) ---
 	_luxury_glass_mat = StandardMaterial3D.new()
 	_luxury_glass_mat.albedo_texture = load("res://Assets/City/Realistic/facade_atlas_albedo.png")
-	_luxury_glass_mat.albedo_color = Color(0.78, 0.90, 1.0)  # P8-B1 sapphire glass (atlas carries detail)
+	_luxury_glass_mat.albedo_color = Color(0.86, 0.92, 0.98) # P13 neutral curtain glass
 	_luxury_glass_mat.normal_enabled = true
 	_luxury_glass_mat.normal_texture = load("res://Assets/City/Realistic/facade_atlas_normal.png")
 	_luxury_glass_mat.normal_scale = 0.65
-	_luxury_glass_mat.metallic = 0.84
-	_luxury_glass_mat.roughness = 0.11
+	_luxury_glass_mat.metallic = 0.55
+	_luxury_glass_mat.roughness = 0.17
 	_luxury_glass_mat.emission_enabled = true
 	_luxury_glass_mat.emission_texture = load("res://Assets/City/Realistic/facade_atlas_emission.png")
-	_luxury_glass_mat.emission_energy_multiplier = 0.22
+	_luxury_glass_mat.emission_energy_multiplier = 0.10
 
 	_glass_emerald_mat = StandardMaterial3D.new()
 	_glass_emerald_mat.albedo_texture = load("res://Assets/City/Realistic/facade_atlas_albedo.png")
-	_glass_emerald_mat.albedo_color = Color(0.74, 0.96, 0.92)  # P8-B1 emerald glass
+	_glass_emerald_mat.albedo_color = Color(0.82, 0.93, 0.90) # P13 muted green-grey glass
 	_glass_emerald_mat.normal_enabled = true
 	_glass_emerald_mat.normal_texture = load("res://Assets/City/Realistic/facade_atlas_normal.png")
 	_glass_emerald_mat.normal_scale = 0.65
-	_glass_emerald_mat.metallic = 0.80
-	_glass_emerald_mat.roughness = 0.13
+	_glass_emerald_mat.metallic = 0.52
+	_glass_emerald_mat.roughness = 0.19
 	_glass_emerald_mat.emission_enabled = true
 	_glass_emerald_mat.emission_texture = load("res://Assets/City/Realistic/facade_atlas_emission.png")
-	_glass_emerald_mat.emission_energy_multiplier = 0.18
+	_glass_emerald_mat.emission_energy_multiplier = 0.09
 
 	_stone_travertine_tower_mat = StandardMaterial3D.new()
 	_stone_travertine_tower_mat.albedo_texture = load("res://Assets/City/Realistic/facade_atlas_albedo.png")
@@ -308,7 +309,7 @@ func _init_materials() -> void:
 	_stone_travertine_tower_mat.roughness = 0.56
 	_stone_travertine_tower_mat.emission_enabled = true
 	_stone_travertine_tower_mat.emission_texture = load("res://Assets/City/Realistic/facade_atlas_emission.png")
-	_stone_travertine_tower_mat.emission_energy_multiplier = 0.16
+	_stone_travertine_tower_mat.emission_energy_multiplier = 0.08
 
 	_platinum_silver_mat = StandardMaterial3D.new()
 	_platinum_silver_mat.albedo_texture = load("res://Assets/City/Realistic/facade_atlas_albedo.png")
@@ -316,11 +317,11 @@ func _init_materials() -> void:
 	_platinum_silver_mat.normal_enabled = true
 	_platinum_silver_mat.normal_texture = load("res://Assets/City/Realistic/facade_atlas_normal.png")
 	_platinum_silver_mat.normal_scale = 0.70
-	_platinum_silver_mat.metallic = 0.76
-	_platinum_silver_mat.roughness = 0.16
+	_platinum_silver_mat.metallic = 0.50
+	_platinum_silver_mat.roughness = 0.22
 	_platinum_silver_mat.emission_enabled = true
 	_platinum_silver_mat.emission_texture = load("res://Assets/City/Realistic/facade_atlas_emission.png")
-	_platinum_silver_mat.emission_energy_multiplier = 0.18
+	_platinum_silver_mat.emission_energy_multiplier = 0.09
 
 	_warm_terracotta_mat = StandardMaterial3D.new()
 	_warm_terracotta_mat.albedo_texture = load("res://Assets/City/Realistic/facade_atlas_albedo.png")
@@ -332,15 +333,15 @@ func _init_materials() -> void:
 	_warm_terracotta_mat.roughness = 0.66
 	_warm_terracotta_mat.emission_enabled = true
 	_warm_terracotta_mat.emission_texture = load("res://Assets/City/Realistic/facade_atlas_emission.png")
-	_warm_terracotta_mat.emission_energy_multiplier = 0.15
+	_warm_terracotta_mat.emission_energy_multiplier = 0.08
 
 	_luxury_crown_mat = StandardMaterial3D.new()
-	_luxury_crown_mat.albedo_color = Color(1.0, 0.92, 0.72)  # Warm gold
+	_luxury_crown_mat.albedo_color = Color(0.82, 0.72, 0.52) # P13 brushed bronze, not cartoon gold
 	_luxury_crown_mat.metallic = 0.65
 	_luxury_crown_mat.roughness = 0.25
 	_luxury_crown_mat.emission_enabled = true
 	_luxury_crown_mat.emission = Color(1.0, 0.88, 0.60)
-	_luxury_crown_mat.emission_energy_multiplier = 2.5
+	_luxury_crown_mat.emission_energy_multiplier = 0.85
 
 	_luxury_accent_mat = StandardMaterial3D.new()
 	_luxury_accent_mat.albedo_color = Color(0.90, 0.92, 0.95)  # Platinum silver
@@ -353,18 +354,20 @@ func _init_materials() -> void:
 	_luxury_spire_mat.roughness = 0.12
 	_luxury_spire_mat.emission_enabled = true
 	_luxury_spire_mat.emission = Color(0.95, 0.92, 0.85)
-	_luxury_spire_mat.emission_energy_multiplier = 1.8
+	_luxury_spire_mat.emission_energy_multiplier = 0.65
 
 	_concrete_mat = StandardMaterial3D.new()
-	_concrete_mat.albedo_texture = load("res://Assets/CityV2/Textures/city_sidewalk_albedo.png")
+	_concrete_mat.albedo_texture = load("res://Assets/City/Realistic/sidewalk_albedo.png")
 	_concrete_mat.vertex_color_use_as_albedo = true # P6-2/3 tinted planter soil/contact shade/string courses
-	_concrete_mat.albedo_color = Color(0.75, 0.86, 0.99) # P7-5 neutral concrete
+	_concrete_mat.albedo_color = Color(0.82, 0.84, 0.87) # P13 neutral concrete
 	_concrete_mat.normal_enabled = true
 	_concrete_mat.normal_texture = load("res://Assets/City/Realistic/sidewalk_normal.png")
 	_concrete_mat.normal_scale = 0.65
 	_concrete_mat.roughness = 0.88
 	_concrete_mat.metallic_specular = 0.18
-	_concrete_mat.uv1_scale = Vector3(6.0, 6.0, 1.0)
+	_concrete_mat.uv1_triplanar = true # P13 world-space grain on dummy-UV batch
+	_concrete_mat.uv1_world_triplanar = true
+	_concrete_mat.uv1_scale = Vector3(0.22, 0.22, 0.22)
 
 	_tunnel_dark_mat = StandardMaterial3D.new()
 	_tunnel_dark_mat.albedo_color = Color(0.18, 0.19, 0.21)
@@ -376,29 +379,29 @@ func _init_materials() -> void:
 	_facade_mat.normal_texture = load("res://Assets/City/Realistic/facade_atlas_normal.png")
 	_facade_mat.normal_scale = 0.9
 	_facade_mat.roughness_texture = load("res://Assets/City/Realistic/facade_atlas_roughness.png")
-	_facade_mat.metallic = 0.24
+	_facade_mat.metallic = 0.08
 	_facade_mat.emission_enabled = true
 	_facade_mat.emission_texture = load("res://Assets/City/Realistic/facade_atlas_emission.png")
-	_facade_mat.emission_energy_multiplier = 0.45
+	_facade_mat.emission_energy_multiplier = 0.22
 
 	_glass_tower_mat = StandardMaterial3D.new()
 	_glass_tower_mat.albedo_texture = load("res://Assets/City/Realistic/facade_atlas_albedo.png")
-	_glass_tower_mat.albedo_color = Color(0.90, 0.97, 1.02)
+	_glass_tower_mat.albedo_color = Color(0.90, 0.95, 0.99)
 	_glass_tower_mat.normal_enabled = true
 	_glass_tower_mat.normal_texture = load("res://Assets/City/Realistic/facade_atlas_normal.png")
 	_glass_tower_mat.normal_scale = 0.75
-	_glass_tower_mat.metallic = 0.76
-	_glass_tower_mat.roughness = 0.15
+	_glass_tower_mat.metallic = 0.55
+	_glass_tower_mat.roughness = 0.18
 	_glass_tower_mat.emission_enabled = true
 	_glass_tower_mat.emission_texture = load("res://Assets/City/Realistic/facade_atlas_emission.png")
-	_glass_tower_mat.emission_energy_multiplier = 0.20
+	_glass_tower_mat.emission_energy_multiplier = 0.10
 
 	_signage_mat = StandardMaterial3D.new()
 	_signage_mat.albedo_texture = load("res://Assets/CityV2/Textures/city_signage_albedo.png")
-	_signage_mat.roughness = 0.3
+	_signage_mat.roughness = 0.42
 	_signage_mat.emission_enabled = true
 	_signage_mat.emission_texture = load("res://Assets/CityV2/Textures/city_signage_emission.png")
-	_signage_mat.emission_energy_multiplier = 1.1
+	_signage_mat.emission_energy_multiplier = 0.55
 
 	# P8-2: avenue banners / bus-stop signs (English atlas, in-house).
 	_banner_mat = StandardMaterial3D.new()
@@ -411,24 +414,36 @@ func _init_materials() -> void:
 	# (wet road patches, green railings/bins). Uncoloured geometry is
 	# white by default, so existing furniture renders unchanged.
 	_metal_mat.vertex_color_use_as_albedo = true
-	_metal_mat.albedo_color = Color(0.16, 0.18, 0.20)
-	_metal_mat.metallic = 0.72
-	_metal_mat.roughness = 0.36
+	_metal_mat.albedo_texture = load("res://Assets/City/Realistic/wall_detail.png") # P13 grain
+	_metal_mat.uv1_triplanar = true
+	_metal_mat.uv1_world_triplanar = true
+	_metal_mat.uv1_scale = Vector3(0.55, 0.55, 0.55)
+	_metal_mat.albedo_color = Color(0.20, 0.22, 0.24)
+	_metal_mat.metallic = 0.62
+	_metal_mat.roughness = 0.44
 
 	_wood_mat = StandardMaterial3D.new()
-	_wood_mat.albedo_color = Color(0.45, 0.28, 0.15)
-	_wood_mat.roughness = 0.82
+	_wood_mat.albedo_texture = load("res://Assets/City/Realistic/wall_detail.png") # P13 grain
+	_wood_mat.uv1_triplanar = true
+	_wood_mat.uv1_world_triplanar = true
+	_wood_mat.uv1_scale = Vector3(0.8, 0.8, 0.8)
+	_wood_mat.albedo_color = Color(0.50, 0.37, 0.25) # P13 weathered timber
+	_wood_mat.roughness = 0.86
 
 	_yellow_line_mat = StandardMaterial3D.new()
-	_yellow_line_mat.albedo_color = Color(0.95, 0.74, 0.10)
+	_yellow_line_mat.albedo_color = Color(0.80, 0.62, 0.18) # P13 worn road paint
 	_yellow_line_mat.roughness = 0.65
 
 	_white_line_mat = StandardMaterial3D.new()
 	# Item 6: vertex colours tint flower carpets / plaza paving /
 	# banners in the shared white batch; markings stay white.
 	_white_line_mat.vertex_color_use_as_albedo = true
-	_white_line_mat.albedo_color = Color(0.90, 0.92, 0.94)
-	_white_line_mat.roughness = 0.65
+	_white_line_mat.albedo_texture = load("res://Assets/City/Realistic/wall_detail.png") # P13 worn-paint grain
+	_white_line_mat.uv1_triplanar = true
+	_white_line_mat.uv1_world_triplanar = true
+	_white_line_mat.uv1_scale = Vector3(0.7, 0.7, 0.7)
+	_white_line_mat.albedo_color = Color(0.93, 0.94, 0.95)
+	_white_line_mat.roughness = 0.72
 	# P11-WS4: markings get a wet sheen too (half strength: this
 	# batch also carries plaza paving / flower carpets).
 	register_wet_material(_yellow_line_mat, 0.55)
@@ -444,13 +459,13 @@ func _init_materials() -> void:
 	_sig_green_mat.albedo_color = Color(0.15, 0.95, 0.35)
 	_sig_green_mat.emission_enabled = true
 	_sig_green_mat.emission = Color(0.15, 0.95, 0.35)
-	_sig_green_mat.emission_energy_multiplier = 2.2
+	_sig_green_mat.emission_energy_multiplier = 1.35
 
 	_sig_red_mat = StandardMaterial3D.new()
 	_sig_red_mat.albedo_color = Color(0.98, 0.15, 0.12)
 	_sig_red_mat.emission_enabled = true
 	_sig_red_mat.emission = Color(0.98, 0.15, 0.12)
-	_sig_red_mat.emission_energy_multiplier = 2.2
+	_sig_red_mat.emission_energy_multiplier = 1.35
 
 	_bark_mat = StandardMaterial3D.new()
 	_bark_mat.albedo_texture = load("res://Assets/CityV2/Textures/city_bark_albedo.png")
@@ -489,7 +504,7 @@ void fragment() {
 	if (tex.a < 0.34) discard;
 	// P6-2: vertical AO gradient (dark canopy underside, lit crown) + desat
 	float ao_grad = mix(0.66, 1.14, 1.0 - UV.y);
-	ALBEDO = tex.rgb * COLOR.rgb * vec3(0.82, 0.94, 0.74) * ao_grad; // P8-11 natural canopy (was vivid 0.86,1.06,0.78)
+	ALBEDO = tex.rgb * COLOR.rgb * vec3(0.82, 0.94, 0.72) * ao_grad; // P13 dry photographic canopy
 	ROUGHNESS = 0.86;
 	SPECULAR = 0.22;
 }
@@ -506,47 +521,70 @@ void fragment() {
 
 	_grass_mat = StandardMaterial3D.new()
 	_grass_mat.albedo_texture = load("res://Assets/CityV2/Textures/city_grass_albedo.png")
-	_grass_mat.albedo_color = Color(0.63, 0.73, 0.53) # P8-11 natural desaturated (was 0.78,1.08,0.66 neon)
+	_grass_mat.albedo_color = Color(0.86, 0.89, 0.78) # P13 leafy_grass graded dry in texture
 	_grass_mat.normal_enabled = true
 	_grass_mat.normal_texture = load("res://Assets/CityV2/Textures/city_grass_normal.png")
-	_grass_mat.normal_scale = 0.70
-	_grass_mat.roughness = 0.94
-	_grass_mat.metallic_specular = 0.12
-	_grass_mat.uv1_scale = Vector3(7.0, 7.0, 1.0)
+	_grass_mat.normal_scale = 0.55
+	_grass_mat.roughness_texture = load("res://Assets/CityV2/Textures/city_grass_roughness.png")
+	_grass_mat.roughness = 0.96
+	_grass_mat.metallic_specular = 0.08
+	_grass_mat.uv1_scale = Vector3(9.0, 9.0, 1.0)
 
 	_water_mat = StandardMaterial3D.new()
-	_water_mat.albedo_color = Color(0.05, 0.30, 0.44)
-	_water_mat.metallic = 0.35
-	_water_mat.roughness = 0.12
+	_water_mat.albedo_color = Color(0.03, 0.15, 0.23) # P13 deep harbour water
+	_water_mat.metallic = 0.10
+	_water_mat.metallic_specular = 0.65
+	_water_mat.roughness = 0.09
 
 	_container_red_mat = StandardMaterial3D.new()
-	_container_red_mat.albedo_color = Color(0.62, 0.18, 0.14)
-	_container_red_mat.metallic = 0.38
-	_container_red_mat.roughness = 0.56
+	_container_red_mat.albedo_color = Color(0.52, 0.24, 0.20) # P13 muted freight
+	_container_red_mat.albedo_texture = load("res://Assets/City/Realistic/corrugated_albedo.png") # P13 corrugated skin
+	_container_red_mat.uv1_triplanar = true
+	_container_red_mat.uv1_world_triplanar = true
+	_container_red_mat.uv1_scale = Vector3(0.30, 0.30, 0.30)
+	_container_red_mat.normal_enabled = true
+	_container_red_mat.normal_texture = load("res://Assets/City/Realistic/corrugated_normal.png")
+	_container_red_mat.normal_scale = 0.8
+	_container_red_mat.metallic = 0.28
+	_container_red_mat.roughness = 0.62
 
 	_container_blue_mat = StandardMaterial3D.new()
-	_container_blue_mat.albedo_color = Color(0.14, 0.30, 0.52)
-	_container_blue_mat.metallic = 0.38
-	_container_blue_mat.roughness = 0.56
+	_container_blue_mat.albedo_color = Color(0.22, 0.34, 0.48) # P13 muted freight
+	_container_blue_mat.albedo_texture = load("res://Assets/City/Realistic/corrugated_albedo.png") # P13 corrugated skin
+	_container_blue_mat.uv1_triplanar = true
+	_container_blue_mat.uv1_world_triplanar = true
+	_container_blue_mat.uv1_scale = Vector3(0.30, 0.30, 0.30)
+	_container_blue_mat.normal_enabled = true
+	_container_blue_mat.normal_texture = load("res://Assets/City/Realistic/corrugated_normal.png")
+	_container_blue_mat.normal_scale = 0.8
+	_container_blue_mat.metallic = 0.28
+	_container_blue_mat.roughness = 0.62
 
 	_container_green_mat = StandardMaterial3D.new()
-	_container_green_mat.albedo_color = Color(0.16, 0.38, 0.24)
-	_container_green_mat.metallic = 0.38
-	_container_green_mat.roughness = 0.56
+	_container_green_mat.albedo_color = Color(0.24, 0.40, 0.30) # P13 muted freight
+	_container_green_mat.albedo_texture = load("res://Assets/City/Realistic/corrugated_albedo.png") # P13 corrugated skin
+	_container_green_mat.uv1_triplanar = true
+	_container_green_mat.uv1_world_triplanar = true
+	_container_green_mat.uv1_scale = Vector3(0.30, 0.30, 0.30)
+	_container_green_mat.normal_enabled = true
+	_container_green_mat.normal_texture = load("res://Assets/City/Realistic/corrugated_normal.png")
+	_container_green_mat.normal_scale = 0.8
+	_container_green_mat.metallic = 0.28
+	_container_green_mat.roughness = 0.62
 
 	# Phase A: register the emissive facade / signage / storefront
 	# materials for the night blend. Day energies are the values set
 	# above (day appearance unchanged by construction); night energies
 	# raise the EXISTING emission maps (facade-atlas lit windows,
 	# signage art, storefront interiors) to believable lit levels.
-	register_night_material(_facade_mat, 0.45, 1.70)
-	register_night_material(_glass_tower_mat, 0.20, 1.15)
-	register_night_material(_luxury_glass_mat, 0.22, 1.25)
-	register_night_material(_glass_emerald_mat, 0.18, 1.05)
-	register_night_material(_stone_travertine_tower_mat, 0.16, 0.95)
-	register_night_material(_platinum_silver_mat, 0.18, 1.05)
-	register_night_material(_warm_terracotta_mat, 0.15, 0.90)
-	register_night_material(_signage_mat, 1.10, 2.60)
+	register_night_material(_facade_mat, 0.22, 1.70)
+	register_night_material(_glass_tower_mat, 0.10, 1.15)
+	register_night_material(_luxury_glass_mat, 0.10, 1.25)
+	register_night_material(_glass_emerald_mat, 0.09, 1.05)
+	register_night_material(_stone_travertine_tower_mat, 0.08, 0.95)
+	register_night_material(_platinum_silver_mat, 0.09, 1.05)
+	register_night_material(_warm_terracotta_mat, 0.08, 0.90)
+	register_night_material(_signage_mat, 0.55, 2.60)
 	register_night_material(_storefront_mat, 0.22, 1.35)
 
 	# --- Program 7 item 5: district facade family ---
@@ -556,19 +594,19 @@ void fragment() {
 	var p7_defs := {
 		"brick": [Color(0.904, 0.779, 0.731), 0.82, 0.05],
 		"sandstone": [Color(0.971, 0.923, 0.846), 0.78, 0.05],
-		"sage": [Color(0.866, 0.914, 0.856), 0.80, 0.05],
+		"sage": [Color(0.87, 0.91, 0.87), 0.80, 0.05],
 		"dusty_blue": [Color(0.818, 0.866, 0.923), 0.62, 0.20],
-		"pastel_rose": [Color(0.981, 0.894, 0.875), 0.80, 0.04],
-		"pastel_mint": [Color(0.885, 0.962, 0.914), 0.80, 0.04],
-		"pastel_sky": [Color(0.875, 0.933, 0.99), 0.78, 0.04],
+		"pastel_rose": [Color(0.94, 0.89, 0.86), 0.80, 0.04],
+		"pastel_mint": [Color(0.88, 0.93, 0.89), 0.80, 0.04],
+		"pastel_sky": [Color(0.87, 0.91, 0.95), 0.78, 0.04],
 		"pastel_cream": [Color(0.99, 0.962, 0.894), 0.80, 0.04],
-		"pastel_lilac": [Color(0.933, 0.904, 0.981), 0.80, 0.04],
-		"pastel_peach": [Color(0.99, 0.923, 0.856), 0.80, 0.04],
+		"pastel_lilac": [Color(0.91, 0.90, 0.93), 0.80, 0.04],
+		"pastel_peach": [Color(0.95, 0.91, 0.86), 0.80, 0.04],
 		"industrial_grey": [Color(0.827, 0.837, 0.846), 0.86, 0.30],
 		"industrial_rust": [Color(0.875, 0.76, 0.702), 0.88, 0.22],
 		"industrial_slate": [Color(0.77, 0.798, 0.827), 0.84, 0.30],
 		"coastal_white": [Color(0.99, 0.995, 0.99), 0.62, 0.08],
-		"coastal_aqua": [Color(0.866, 0.971, 0.971), 0.58, 0.12],
+		"coastal_aqua": [Color(0.87, 0.93, 0.93), 0.58, 0.12],
 		"coastal_sand": [Color(0.971, 0.952, 0.904), 0.72, 0.05],
 		"highway_concrete": [Color(0.904, 0.909, 0.914), 0.88, 0.10],
 	}
@@ -584,9 +622,9 @@ void fragment() {
 		m.metallic = d[2]
 		m.emission_enabled = true
 		m.emission_texture = load("res://Assets/City/Realistic/facade_atlas_emission.png")
-		m.emission_energy_multiplier = 0.16
+		m.emission_energy_multiplier = 0.08 # P13 day emission halved
 		_p7_mats[mname] = m
-		register_night_material(m, 0.16, 0.95)
+		register_night_material(m, 0.08, 0.95)
 
 
 

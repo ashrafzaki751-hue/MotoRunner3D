@@ -196,7 +196,8 @@ func _spawn_faction_npc(faction: int, init_state: int, pos: Vector3) -> FactionN
 	hb.set_meta("faction_npc", npc)
 	var col := CollisionShape3D.new()
 	var cs := CapsuleShape3D.new()
-	cs.radius = 0.38; cs.height = 1.75
+	# P13 WS3: generous-but-fair touch hitbox (was r0.38/h1.75).
+	cs.radius = 0.46; cs.height = 1.85
 	col.shape = cs
 	col.position = Vector3(0.0, 0.92, 0.0)
 	hb.add_child(col)
