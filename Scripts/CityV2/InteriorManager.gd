@@ -884,12 +884,16 @@ func _process(delta: float) -> void:
 			var ph := float(hash(ov["id"]) % 10)
 			npc.position.y = sin(_time * 1.7 + ph) * 0.012
 			npc.rotation.x = maxf(sin(_time * 0.6 + ph), 0.0) * 0.09
+			# NPC yaw is local to the (rotated) interior node: the
+			# hero-facing world yaw must be converted, or staff stand
+			# in profile to the counter (visible with real models).
 			var want_yaw := PI + sin(_time * 0.45 + ph) * 0.10
 			if npc.global_position.distance_squared_to(hero_pos) < 144.0:
 				var d := hero_pos - npc.global_position
 				d.y = 0.0
 				if d.length() > 0.4:
-					want_yaw = atan2(-d.x, -d.z) + PI
+					want_yaw = atan2(-d.x, -d.z) + PI \
+						- (ov["interior"] as Node3D).global_rotation.y
 			npc.rotation.y = lerp_angle(npc.rotation.y, want_yaw, clampf(3.0 * delta, 0.0, 1.0))
 		var secret: MeshInstance3D = ov["secret"]
 		if secret and secret.visible and secret.is_visible_in_tree():

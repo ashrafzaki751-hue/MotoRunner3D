@@ -289,8 +289,8 @@ func _process(delta: float) -> void:
 		var phase := float(hash(str(def.get("id", ""))) % 17) * 0.37
 		var work := sin(_time * 0.32 + phase)
 		_npc.position.y = sin(_time * 1.7 + phase) * 0.012
-		_npc.position.x = _npc_local.x + work * 0.55
-		_npc.rotation.x = maxf(sin(_time * 0.64 + phase), 0.0) * 0.10
+		_npc.position.x = _npc_local.x + work * 0.35
+		_npc.rotation.x = maxf(sin(_time * 0.64 + phase), 0.0) * 0.06
 		var want_yaw := PI + sin(_time * 0.45 + phase) * 0.10
 		var director := get_tree().get_first_node_in_group("gameplay_director")
 		if director != null and director.has_method("player_pos"):
@@ -999,6 +999,37 @@ func _layout_hotel(main: Batch, dress: Batch, glass: Batch) -> void:
 	_secret_local = Vector3(hw - 1.15, 0.6, 1.4)
 
 ## ---------------------------------------------------------------- NPC/secret
+## Interior staff use the same realistic CHR pedestrian models as the
+## street crowd (CHR-M02 / CHR-C04, already resident via the ped pool,
+## so no new textures): outfit colours from npc_colors on the model's
+## own clothes, skin/hair tints, Idle clip, and a small bone-attached
+## cap for uniformed kinds. No procedural box-man, no apron panel.
+## This one builder serves both paths: EnterableInterior rooms and
+## InteriorManager's legacy cafe/restaurant/grocery/boutique overlays.
+const _NPC_MODEL_PATHS := [
+	"res://Character_Integration_Test/Models/CHR-M02.glb",
+	"res://Character_Integration_Test/Models/CHR-C04.glb",
+]
+static var _npc_scene_cache: Dictionary = {}
+static var _npc_fabric_tex: ImageTexture = null
+
+static func _npc_scene(path: String) -> PackedScene:
+	if not _npc_scene_cache.has(path):
+		_npc_scene_cache[path] = load(path)
+	return _npc_scene_cache[path]
+
+## Near-white weave so the outfit colour reads true (stock clothing
+## textures muddy tints — same approach as the pedestrian manager).
+static func _npc_fabric() -> ImageTexture:
+	if _npc_fabric_tex == null:
+		var img := Image.create(128, 128, false, Image.FORMAT_RGB8)
+		for y in 128:
+			for x in 128:
+				var v := 0.94 + 0.06 * float((x + y) % 2)
+				img.set_pixel(x, y, Color(v, v, v))
+		_npc_fabric_tex = ImageTexture.create_from_image(img)
+	return _npc_fabric_tex
+
 func _build_npc() -> void:
 	var cols: Array = def.get("npc_colors", [Color(0.3, 0.4, 0.6), Color(0.2, 0.2, 0.25),
 		Color(0.85, 0.62, 0.45), Color(0.12, 0.10, 0.09)])
@@ -1006,33 +1037,35 @@ func _build_npc() -> void:
 	var pants: Color = cols[1]
 	var skin: Color = cols[2]
 	var hair: Color = cols[3]
-	var b := Batch.new()
-	# Legs + shoes.
-	for sx in [-0.11, 0.11]:
-		b.box(Vector3(sx, 0.42, 0), Vector3(0.17, 0.84, 0.20), pants)
-		b.box(Vector3(sx, 0.05, -0.05), Vector3(0.18, 0.10, 0.30), Color(0.14, 0.13, 0.13))
-	# Torso + belt + accent panel (apron/badge/vest per kind colour).
-	b.box(Vector3(0, 1.16, 0), Vector3(0.46, 0.66, 0.27), shirt)
-	b.box(Vector3(0, 0.86, 0), Vector3(0.47, 0.09, 0.28), Color(0.16, 0.14, 0.13))
-	b.box(Vector3(0, 1.14, -0.15), Vector3(0.34, 0.52, 0.04), Color(def["accent"]))
-	# Arms: upper down, forearms forward (counter pose).
-	for sx in [-0.31, 0.31]:
-		b.box(Vector3(sx, 1.18, 0), Vector3(0.14, 0.58, 0.16), shirt.darkened(0.08))
-		b.box(Vector3(sx, 0.88, -0.16), Vector3(0.12, 0.13, 0.38), skin)
-	# Head + hair + cap brim for uniformed kinds.
-	b.box(Vector3(0, 1.66, 0), Vector3(0.27, 0.32, 0.26), skin)
-	b.box(Vector3(0, 1.845, 0.01), Vector3(0.29, 0.09, 0.28), hair)
-	b.box(Vector3(0, 1.76, 0.10), Vector3(0.29, 0.20, 0.10), hair)
-	if str(def["kind"]) in ["police", "hospital", "hotel"]:
-		b.box(Vector3(0, 1.86, -0.02), Vector3(0.31, 0.08, 0.30), Color(def["accent"]).darkened(0.2))
-		b.box(Vector3(0, 1.80, -0.20), Vector3(0.28, 0.04, 0.14), Color(def["accent"]).darkened(0.35))
 	_npc = Node3D.new()
 	_npc.name = "NPC_" + str(def["id"])
 	_npc.position = Vector3(_npc_local.x, 0.0, _npc_local.z)
 	_npc.rotation.y = PI
-	var mi := b.build(mat_lit(), "NPCBody")
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_npc.add_child(mi)
+	var h := absi(hash(str(def["id"])))
+	var packed := _npc_scene(_NPC_MODEL_PATHS[h % _NPC_MODEL_PATHS.size()])
+	if packed != null:
+		var inst := packed.instantiate() as Node3D
+		inst.name = "NPCModel"
+		# CHR native front is +Z; the NPC root yaw convention here
+		# (PI base, hero-facing in _process) then faces door/hero.
+		# Slight per-person height variety, ped-manager base scale.
+		var s := 0.88 + 0.02 * float(h % 4)
+		inst.scale = Vector3(s, s, s)
+		_npc.add_child(inst)
+		_dress_npc_model(inst, shirt, pants, skin, hair)
+		# Idle clip (breathing/weight shift) at a per-person tempo.
+		for n in inst.find_children("*", "AnimationPlayer", true, false):
+			var ap := n as AnimationPlayer
+			var clip := "Idle" if ap.has_animation("Idle") else (
+				ap.get_animation_list()[0]
+				if not ap.get_animation_list().is_empty() else "")
+			if clip != "":
+				ap.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
+				ap.speed_scale = 0.85 + 0.08 * float(h % 4)
+				ap.play(clip)
+			break
+		if str(def["kind"]) in ["police", "garage"]:
+			_add_npc_cap(inst, Color(def["accent"]).darkened(0.25))
 	var label := Label3D.new()
 	label.name = "NPCLabel"
 	label.text = Localization.t(str(def.get("npc_name_en", def.get("npc_name", ""))), str(def.get("npc_name", ""))) + "\n" + Localization.t(str(def.get("npc_role_en", def.get("npc_role", ""))), str(def.get("npc_role", ""))) # P8-1
@@ -1051,6 +1084,113 @@ func _build_npc() -> void:
 	_npc.set_meta("npc_name_ar", str(def.get("npc_name", "")))
 	_npc.set_meta("npc_role_ar", str(def.get("npc_role", "")))
 	_npc.set_meta("dialogue_lines", def.get("lines", []))
+
+## Outfit/skin/hair on the model's own materials (material-name keys
+## as in the pedestrian manager). Muted slightly so staff read as
+## cloth, never candy. No attached panels of any kind.
+func _dress_npc_model(inst: Node3D, shirt: Color, pants: Color,
+		skin: Color, hair: Color) -> void:
+	var top := shirt.lerp(Color(0.40, 0.41, 0.44), 0.32).darkened(0.08)
+	var bottom := pants.lerp(Color(0.36, 0.37, 0.40), 0.25).darkened(0.06)
+	for n in inst.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visibility_range_end = 60.0
+		if mi.mesh == null:
+			continue
+		for surf in range(mi.mesh.get_surface_count()):
+			var base := mi.mesh.surface_get_material(surf)
+			if not (base is StandardMaterial3D):
+				continue
+			var mname := base.resource_name.to_lower()
+			var dup := (base as StandardMaterial3D).duplicate() \
+				as StandardMaterial3D
+			if "shirt" in mname or "uniform" in mname or "resort" in mname \
+					or "fitted" in mname or "sleeve" in mname \
+					or "collar" in mname or "pocket" in mname:
+				dup.albedo_texture = _npc_fabric()
+				dup.albedo_color = top
+				dup.roughness = 0.88
+			elif "trousers" in mname or "shorts" in mname \
+					or "waistband" in mname or "stitching" in mname \
+					or "creases" in mname:
+				dup.albedo_texture = _npc_fabric()
+				dup.albedo_color = bottom
+				dup.roughness = 0.90
+			elif "loafer" in mname or "shoes" in mname or "boot" in mname \
+					or "sneaker" in mname or "horsebit" in mname:
+				dup.albedo_texture = _npc_fabric()
+				dup.albedo_color = Color(0.16, 0.15, 0.16)
+				dup.roughness = 0.55
+			elif "skin" in mname:
+				# Tint toward the def skin tone without painting the
+				# face a flat colour: multiply by a softened factor.
+				dup.albedo_color = dup.albedo_color * skin.lerp(
+					Color(1.15, 1.08, 1.0), 0.55)
+				dup.roughness = 0.58
+			elif "hair" in mname or "beard" in mname or "eyebrow" in mname:
+				dup.albedo_color = hair.lerp(Color(0.45, 0.42, 0.40), 0.35) \
+					if "hair" in mname else hair
+				dup.roughness = 0.48
+			else:
+				continue
+			dup.emission_enabled = false
+			mi.set_surface_override_material(surf, dup)
+
+## Small baseball cap on the head bone (CHR bone-space +Y up/+Z front,
+## same placement as pedestrian caps) for uniformed staff.
+func _add_npc_cap(inst: Node3D, col: Color) -> void:
+	var skeleton: Skeleton3D = null
+	for n in inst.find_children("*", "Skeleton3D", true, false):
+		skeleton = n as Skeleton3D
+		break
+	if skeleton == null:
+		return
+	var head_bone := ""
+	for i in range(skeleton.get_bone_count()):
+		var bn := skeleton.get_bone_name(i)
+		var low := bn.to_lower()
+		if "head" in low and "top" not in low and "end" not in low:
+			head_bone = bn
+			break
+	if head_bone == "":
+		return
+	var attach := BoneAttachment3D.new()
+	attach.name = "NPCHeadwear"
+	attach.bone_name = head_bone
+	skeleton.add_child(attach)
+	var cloth := StandardMaterial3D.new()
+	cloth.albedo_color = col.darkened(0.45)
+	cloth.roughness = 0.9
+	var dome := SphereMesh.new()
+	dome.radius = 0.118
+	dome.height = 0.236
+	dome.radial_segments = 16
+	dome.rings = 8
+	dome.is_hemisphere = true
+	var cap := MeshInstance3D.new()
+	cap.name = "NPCCap"
+	cap.mesh = dome
+	cap.material_override = cloth
+	cap.position = Vector3(0, 0.090, -0.008)
+	cap.scale = Vector3(0.98, 0.68, 1.04)
+	cap.rotation.x = -0.10
+	cap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	attach.add_child(cap)
+	var brim_m := CylinderMesh.new()
+	brim_m.top_radius = 0.095
+	brim_m.bottom_radius = 0.095
+	brim_m.height = 0.012
+	brim_m.radial_segments = 16
+	var brim := MeshInstance3D.new()
+	brim.name = "NPCCapBrim"
+	brim.mesh = brim_m
+	brim.material_override = cloth
+	brim.position = Vector3(0, 0.084, 0.128)
+	brim.scale = Vector3(1.0, 1.0, 1.45)
+	brim.rotation.x = 0.16
+	brim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	attach.add_child(brim)
 
 func _build_secret() -> void:
 	var b := Batch.new()
