@@ -92,7 +92,14 @@ func _mat(c: Color, rough: float, emission: float = 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = c
 	m.roughness = rough
-	m.metallic = 0.25 if rough < 0.5 else 0.0
+	# Program 13 WS1: glossy surfaces get automotive clearcoat +
+	# stronger specular so procedural dressing matches the fleet.
+	m.metallic = 0.30 if rough < 0.5 else 0.0
+	m.metallic_specular = 0.65 if rough < 0.5 else 0.35
+	if rough < 0.5:
+		m.clearcoat_enabled = true
+		m.clearcoat = 0.9
+		m.clearcoat_roughness = 0.08
 	if emission > 0.0:
 		m.emission_enabled = true
 		m.emission = c
@@ -197,6 +204,56 @@ func build_car() -> Dictionary:
 	for mi in _all_meshes(model):
 		(mi as MeshInstance3D).cast_shadow = \
 			GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# Program 13 WS1: the Quaternius car ships flat roughness
+		# .90 materials (the cartoon offender Ashraf sees in every
+		# pursuit). Refinish by material name: clearcoat paint,
+		# mirror glass, emissive lamps, matte tyres/trim.
+		var mesh := (mi as MeshInstance3D).mesh
+		if mesh != null:
+			for si in mesh.get_surface_count():
+				var src := mesh.surface_get_material(si)
+				if src is StandardMaterial3D:
+					var dup := (src as StandardMaterial3D).duplicate() as StandardMaterial3D
+					var mn := src.resource_name.to_lower()
+					dup.emission_enabled = false
+					if "window" in mn or "glass" in mn:
+						dup.albedo_color = Color(0.05, 0.08, 0.11)
+						dup.metallic = 0.85
+						dup.roughness = 0.06
+						dup.metallic_specular = 0.9
+					elif "headlight" in mn or "whitelight" in mn:
+						dup.albedo_color = Color(0.92, 0.94, 0.95)
+						dup.roughness = 0.14
+						dup.emission_enabled = true
+						dup.emission = Color(1.0, 0.95, 0.82)
+						dup.emission_energy_multiplier = 1.5
+					elif "taillight" in mn:
+						dup.albedo_color = Color(0.45, 0.04, 0.04)
+						dup.roughness = 0.18
+						dup.emission_enabled = true
+						dup.emission = Color(0.9, 0.05, 0.05)
+						dup.emission_energy_multiplier = 1.7
+					elif "bluelight" in mn:
+						dup.roughness = 0.18
+						dup.emission_enabled = true
+						dup.emission = Color(0.1, 0.3, 1.0)
+						dup.emission_energy_multiplier = 1.4
+					elif "white" in mn:
+						dup.albedo_color = Color(0.88, 0.89, 0.90)
+						dup.metallic = 0.28
+						dup.roughness = 0.32
+						dup.metallic_specular = 0.65
+						dup.clearcoat_enabled = true
+						dup.clearcoat = 1.0
+						dup.clearcoat_roughness = 0.07
+					elif "black" in mn:
+						dup.albedo_color = Color(0.06, 0.06, 0.07)
+						dup.metallic = 0.05
+						dup.roughness = 0.72
+					else: # Grey trim / wheels
+						dup.metallic = 0.45
+						dup.roughness = 0.45
+					(mi as MeshInstance3D).set_surface_override_material(si, dup)
 	# Markings over the downloaded livery.
 	for sx in [-1.0, 1.0]:
 		_label(node, "POLICE", Vector3(sx * 0.955, 0.74, 0.05),
@@ -552,6 +609,15 @@ func build_fire_truck() -> Dictionary:
 						var dup := (m as StandardMaterial3D).duplicate() \
 							as StandardMaterial3D
 						dup.albedo_color = Color(1.0, 0.52, 0.42)
+						# Program 13 WS1: painted-metal sheen +
+						# clearcoat over the Kenney colormap.
+						dup.metallic = 0.25
+						dup.roughness = 0.34
+						dup.metallic_specular = 0.65
+						dup.clearcoat_enabled = true
+						dup.clearcoat = 0.85
+						dup.clearcoat_roughness = 0.09
+						dup.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 						(mi as MeshInstance3D).set_surface_override_material(si, dup)
 	else:
 		# Procedural fallback: red box truck with ladder + cannon.

@@ -166,6 +166,13 @@ var _low_hp_active: bool = false
 var _heartbeat_t: float = 0.0
 var _hp_flash_t: float = 0.0
 var assist_hits: int = 0 # telemetry: shots snapped by aim assist
+# P13 WS3 touch-combat state.
+var _touch_controls: Node = null
+var _touches_down := {} # screen-touch index -> true
+var _lock_target: Node3D = null # person the crosshair would hit now
+var _lock_t: float = 0.0
+var _vel_track := {} # instance id -> [pos, vel, msec] measured velocity
+var _crosshair_parts: Array = [] # core rects (recoloured on lock)
 var _damage_rect: ColorRect = null
 var _overlay_lbl: Label = null
 var _overlay_sub: Label = null
@@ -424,6 +431,27 @@ func set_objective(text: String) -> void:
 		_objective_lbl.visible = false # Item 5: mission banner owns the objective line
 
 # ------------------------------------------------------------------ input
+## P13 WS3: track real screen touches. Touch->mouse emulation turns
+## every touch (drag-look swipe, AIM disc, FIRE disc) into a held
+## left mouse button, and the desktop LMB poll below then fired the
+## gun while the player was still dragging the camera / pressing AIM
+## — rounds left before the aim settled, which reads as "bullets
+## don't hit". While any touch is down, emulated LMB is ignored;
+## the FIRE disc is the only touch fire path. Desktop mouse (no
+## touches down) is unaffected.
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			_touches_down[event.index] = true
+		else:
+			_touches_down.erase(event.index)
+
+func _touch_aim_held() -> bool:
+	if _touch_controls == null or not is_instance_valid(_touch_controls):
+		_touch_controls = get_tree().get_first_node_in_group("touch_controls")
+	return _touch_controls != null \
+		and bool(_touch_controls.get("touch_aim_held"))
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
@@ -583,7 +611,9 @@ func _shoot(wid: int) -> bool:
 	last_gunshot_msec = Time.get_ticks_msec()
 	last_gunshot_pos = player_pos()
 	_aim_hold_t = 0.45
-	face_direction(camera_forward(), 0.9)
+	# P13 WS3: facing applied AFTER assist (below). Facing the camera
+	# first swung the muzzle and the assist occlusion ray then vetoed
+	# locked off-axis hip shots (measured 0/6, world hit at ~7 m).
 	rig.call("play_muzzle_flash", {W_PISTOL: 0.9, W_SMG: 0.8, W_SHOTGUN: 1.45, W_RIFLE: 1.15}.get(wid, 1.0))
 	snd_gunshot(wid)
 	# Per-weapon recoil: camera kick + arm kick + spread bloom.
@@ -616,11 +646,21 @@ func _shoot(wid: int) -> bool:
 	# Touch aim assist: if the crosshair is roughly on a person
 	# (generous cone, occlusion-checked), converge on their chest
 	# or head with movement lead — a thumb cannot pixel-aim.
-	if wid != W_SHOTGUN:
-		var assist := _aim_assist(cam_o, cam_d, max_range, speed, muzzle)
-		if not assist.is_empty():
-			aim_point = assist["point"]
-			assist_hits += 1
+	# P13 WS3: shotgun included (it had NO assist: hip pellets
+	# converged on the ground point short of the target = guaranteed
+	# miss); pellet spread still patterns around the chest.
+	var assist := _aim_assist(cam_o, cam_d, max_range, speed, muzzle)
+	if not assist.is_empty():
+		aim_point = assist["point"]
+		assist_hits += 1
+		_lock_target = assist["target"]
+		if wid != W_SHOTGUN:
+			spread *= 0.22 # locked round goes to the point shown
+		# Hero visibly turns to the person he is about to hit.
+		face_direction(aim_point - player_pos(), 1.0)
+	else:
+		face_direction(camera_forward(), 0.9)
+	muzzle = rig.call("muzzle_world")
 	var dmg := 11.0 if wid == W_SHOTGUN else float(w["dmg"])
 	for i in range(pellets):
 		var dir := (aim_point - muzzle).normalized()
@@ -700,9 +740,55 @@ func _projectile_segment(a: Vector3, b: Vector3, proj: Dictionary) -> bool:
 	_log("proj hit kind=%s dist=%.1f dmg=%.1f head=%s" % [kind, travelled, dmg, str(headshot)])
 	return true
 
-## P12 WS3 touch aim assist: nearest person whose chest/head is
-## within a generous cone of the camera ray, with movement lead.
-## Occlusion-checked against world geometry so cover still works.
+## P13 WS3 touch aim assist (rewritten after Ashraf's device verdict
+## "bullets don't hit" despite P12's perfect-aim harness):
+## - aimed cone sized for thumb error (perp cap grows with range);
+## - hip cone is HORIZONTAL (facing = intent, pitch = framing) and
+##   ALSO accepts a target the hero is facing even when the camera
+##   yaw is off-axis (player reads hero facing as aim);
+## - close range included (was t>=2.5: point-blank had no assist);
+## - lead uses MEASURED velocity (position tracking), so strafing
+##   gang / fleeing peds are led correctly, not just approachers;
+## - occlusion ray from the MUZZLE, not the camera (camera behind a
+##   corner must not veto a clear shot, and vice versa).
+func _tracked_vel(node: Node3D) -> Vector3:
+	var e = _vel_track.get(node.get_instance_id())
+	return e[1] if e != null else Vector3.ZERO
+
+func _update_vel_track(delta: float) -> void:
+	if delta <= 0.0:
+		return
+	var now := Time.get_ticks_msec()
+	var seen := {}
+	var pp := player_pos()
+	var nodes: Array = active_peds()
+	if crime != null:
+		nodes.append_array(crime.get("_npcs"))
+	for n in nodes:
+		if not is_instance_valid(n):
+			continue
+		var node := n as Node3D
+		if node.global_position.distance_squared_to(pp) > 4900.0:
+			continue
+		var id := node.get_instance_id()
+		seen[id] = true
+		var pos := node.global_position
+		var e = _vel_track.get(id)
+		if e == null:
+			_vel_track[id] = [pos, Vector3.ZERO, now]
+		else:
+			var dt := maxf((now - int(e[2])) / 1000.0, 0.001)
+			var v := (pos - (e[0] as Vector3)) / dt
+			v.y = 0.0
+			if v.length() > 9.0:
+				v = Vector3.ZERO # teleport/respawn, not movement
+			e[0] = pos
+			e[1] = (e[1] as Vector3).lerp(v, 0.55)
+			e[2] = now
+	for id in _vel_track.keys():
+		if not seen.has(id) and now - int(_vel_track[id][2]) > 4000:
+			_vel_track.erase(id)
+
 func _aim_assist(cam_o: Vector3, cam_d: Vector3, max_range: float,
 		speed: float, muzzle: Vector3) -> Dictionary:
 	var best := {}
@@ -711,75 +797,75 @@ func _aim_assist(cam_o: Vector3, cam_d: Vector3, max_range: float,
 	for ped in active_peds():
 		if int(_ped_entry(ped).get("mood", 0)) == 3:
 			continue
-		var vel := Vector3.ZERO
-		var pst := int(ped.get("state"))
-		if pst in [1, 5]:
-			vel = (ped.get("move_dir") as Vector3) \
-				* float(ped.get("walk_speed")) * (1.55 if pst == 5 else 1.0)
-		candidates.append([ped, vel])
+		candidates.append(ped)
 	if crime != null:
 		for npc in crime.get("_npcs"):
-			if not is_instance_valid(npc) or int(npc.get("ai_state")) == 3:
-				continue
-			var nvel := Vector3.ZERO
-			if int(npc.get("ai_state")) == 2:
-				var to_p := player_pos() - (npc as Node3D).global_position
-				to_p.y = 0.0
-				if to_p.length() > 0.1:
-					nvel = to_p.normalized() * float(npc.get("speed"))
-			candidates.append([npc, nvel])
+			if is_instance_valid(npc) and int(npc.get("ai_state")) != 3:
+				candidates.append(npc)
+	var fh := Vector3(cam_d.x, 0, cam_d.z)
+	fh = fh.normalized() if fh.length_squared() > 0.001 else hero_forward()
+	var hero_f := hero_forward()
 	for cand in candidates:
-		var node := cand[0] as Node3D
-		for h in [1.15, 1.62]:
+		var node := cand as Node3D
+		# Chest first; head only when aiming (hip = centre mass).
+		for h in ([1.18, 1.62] if _aiming else [1.18]):
 			var point := node.global_position + Vector3(0, h, 0)
 			var to_t := point - cam_o
 			var t := to_t.dot(cam_d)
-			if t < 2.5 or t > max_range:
+			if t < 0.7 or t > max_range:
 				continue
 			var perp: float
 			var thresh: float
 			if _aiming:
 				perp = (to_t - cam_d * t).length()
-				thresh = clampf(0.40 + t * 0.022, 0.48, 1.10)
+				thresh = clampf(0.70 + t * 0.060, 0.85, 2.60)
 			else:
-				# Hip/touch: HORIZONTAL cone. Measured root cause of
-				# "bullets don't hit people I aim at": at default
-				# camera pitch the ray hits the ground ~7 m short of
-				# a person 15 m away the player is clearly facing
-				# (0/6 in harness). Facing = horizontal alignment;
-				# pitch is camera framing, not aim, without AIM held.
-				if cam_d.angle_to(to_t.normalized()) > 0.42:
-					continue
-				var fh := Vector3(cam_d.x, 0, cam_d.z).normalized()
+				if cam_d.angle_to(to_t.normalized()) > 0.55:
+					continue # not even on screen
 				var th := Vector3(to_t.x, 0, to_t.z)
 				var t_h := th.dot(fh)
-				if t_h < 2.5:
-					continue
-				perp = (th - fh * t_h).length()
-				thresh = clampf(0.45 + t_h * 0.030, 0.55, 1.35)
+				perp = (th - fh * t_h).length() if t_h > 0.0 else 999.0
+				thresh = clampf(0.70 + maxf(t_h, 0.0) * 0.060, 0.85, 2.60)
+				# Hero-facing path: enemy in front of the hero counts
+				# even if camera yaw drifted off-axis (<= ~20 deg,
+				# <= 26 m) — that is what the player sees as "aimed".
+				var th2 := node.global_position - player_pos()
+				th2.y = 0.0
+				var d2 := th2.length()
+				if d2 > 0.7 and d2 < 26.0:
+					var hero_perp := (th2 - hero_f * th2.dot(hero_f)).length()
+					var hero_thresh := clampf(0.60 + d2 * 0.055, 0.75, 1.90)
+					if th2.dot(hero_f) > 0.0 \
+							and hero_perp / hero_thresh < perp / thresh:
+						perp = hero_perp
+						thresh = hero_thresh
 			var score := perp / thresh
 			if score < best_score:
 				best_score = score
-				var lead: Vector3 = (cand[1] as Vector3) \
-					* (muzzle.distance_to(point) / maxf(speed, 1.0)) * 0.9
+				var vel := _tracked_vel(node)
+				var lead: Vector3 = vel \
+					* (muzzle.distance_to(point) / maxf(speed, 1.0))
+				if lead.length() > 1.3:
+					lead = lead.normalized() * 1.3
 				best = {"point": point + lead, "target": node, "t": t}
 	if best.is_empty():
 		return {}
-	# Cover check: world geometry between camera and target blocks.
+	# Cover check from the muzzle: world geometry blocks the shot.
 	var space := hero.get_world_3d().direct_space_state
-	var q := PhysicsRayQueryParameters3D.create(cam_o,
-		best["point"] as Vector3, 1 | 2)
+	var target_point: Vector3 = best["point"]
+	var q := PhysicsRayQueryParameters3D.create(muzzle, target_point, 1 | 2)
 	q.exclude = [hero.get_rid()]
 	var res := space.intersect_ray(q)
-	if not res.is_empty() and cam_o.distance_to(res["position"]) \
-			< float(best["t"]) - 0.7:
+	if not res.is_empty() \
+			and (res["position"] as Vector3).distance_to(target_point) > 0.85:
 		return {}
 	return best
 
 ## P12 WS3: people hit volume as a sphere chain (legs/hips/chest/
 ## head). The old single sphere (centre 0.95, r 0.50) made heads
 ## and legs invulnerable — aiming at a head guaranteed a miss.
-const PEOPLE_SPHERES := [[0.42, 0.44], [0.92, 0.48], [1.38, 0.44], [1.64, 0.30]]
+# P13 WS3: +~0.05 m per sphere (generous-but-fair touch hitbox).
+const PEOPLE_SPHERES := [[0.42, 0.48], [0.92, 0.53], [1.38, 0.49], [1.64, 0.34]]
 func _ray_people(origin: Vector3, dir: Vector3, base: Vector3) -> float:
 	var best_t := -1.0
 	var head_t := -1.0
@@ -857,7 +943,10 @@ func _ray_sphere(origin: Vector3, dir: Vector3, centre: Vector3, radius: float) 
 	if disc < 0.0:
 		return -1.0
 	var t := -b - sqrt(disc)
-	return t if t > 0.0 else -1.0
+	if t > 0.0:
+		return t
+	# Origin inside the sphere (point-blank): counts as a hit.
+	return 0.05 if c < 0.0 else -1.0
 
 # ------------------------------------------------------------ ped overlay
 func active_peds() -> Array:
@@ -1315,6 +1404,10 @@ func damage_faction_npc(npc, dmg: float, source: String, dir: Vector3 = Vector3.
 		melee.call("foe_kb", npc, dir, kb_power,
 			clampf(0.28 + kb_power * 0.08, 0.32, 0.65))
 	var ko := int(npc.get("ai_state")) == 3 and not was_ko
+	if ko and faction not in [0, 3] and source in ["gun", "melee"]:
+		# P13 WS3 reward loop: gang KO pays out immediately + toast.
+		add_cash(30, "")
+		feedback("KO +30 CR")
 	if ko:
 		if melee:
 			melee.call("foe_forget", npc)
@@ -1855,19 +1948,30 @@ func _build_hud(hud: Node) -> void:
 	_crosshair.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(_crosshair)
-	for spec in [[-11, -1, 8, 2], [3, -1, 8, 2], [-1, -11, 2, 8], [-1, 3, 2, 8]]:
-		var r := ColorRect.new()
-		r.color = Color(1, 1, 1, 0.9)
-		r.anchor_left = 0.5
-		r.anchor_right = 0.5
-		r.anchor_top = 0.5
-		r.anchor_bottom = 0.5
-		r.offset_left = spec[0]
-		r.offset_top = spec[1]
-		r.offset_right = spec[0] + spec[2]
-		r.offset_bottom = spec[1] + spec[3]
-		r.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_crosshair.add_child(r)
+	# P13 WS3: phone-readable crosshair — dark outline under a bright
+	# core + centre dot (old 2px white ticks vanished on bright
+	# daytime roads). Core recolours orange-red on aim-assist lock,
+	# so the player SEES when the shot will hit.
+	_crosshair_parts.clear()
+	for spec in [[-19, -2, 13, 4], [6, -2, 13, 4], [-2, -19, 4, 13],
+			[-2, 6, 4, 13], [-2, -2, 4, 4]]:
+		for layer in range(2):
+			var r := ColorRect.new()
+			var grow := 2 if layer == 0 else 0
+			r.color = Color(0, 0, 0, 0.75) if layer == 0 \
+				else Color(1, 1, 1, 0.95)
+			r.anchor_left = 0.5
+			r.anchor_right = 0.5
+			r.anchor_top = 0.5
+			r.anchor_bottom = 0.5
+			r.offset_left = spec[0] - grow
+			r.offset_top = spec[1] - grow
+			r.offset_right = spec[0] + spec[2] + grow
+			r.offset_bottom = spec[1] + spec[3] + grow
+			r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_crosshair.add_child(r)
+			if layer == 1:
+				_crosshair_parts.append(r)
 	_crosshair.visible = false
 	_hitmarker = _hud_label(_hud_root, "✕", 20, Color(1.0, 0.35, 0.30))
 	_hitmarker.anchor_left = 0.5
@@ -1956,13 +2060,13 @@ func _update_damage_numbers(delta: float) -> void:
 
 ## Red X = flesh hit (bigger on headshot/KO), small white = world.
 func _show_hitmarker(flesh: bool = true, strong: bool = false) -> void:
-	_hitmarker_t = 0.30 if strong else (0.24 if flesh else 0.14)
+	_hitmarker_t = 0.42 if strong else (0.34 if flesh else 0.16)
 	if _hitmarker:
 		_hitmarker.visible = true
 		_hitmarker.add_theme_color_override("font_color",
 			Color(1.0, 0.22, 0.18) if flesh else Color(1, 1, 1, 0.85))
 		_hitmarker.add_theme_font_size_override("font_size",
-			32 if strong else (24 if flesh else 16))
+			46 if strong else (36 if flesh else 20))
 
 ## P12 WS3 prominent player health: big bar bottom-left with heart
 ## + number, low-health red edge pulse + flashing warning. Separate
@@ -2180,7 +2284,12 @@ func _update_hud(delta: float) -> void:
 	# separate aim hold) — faint hip, bright while aiming.
 	_crosshair.visible = can_act() and current_weapon() not in [W_FIST, W_BAT]
 	if _crosshair.visible:
-		_crosshair.modulate.a = 1.0 if _aiming else 0.55
+		_crosshair.modulate.a = 1.0 if _aiming else 0.85
+		var locked := _lock_target != null \
+			and is_instance_valid(_lock_target)
+		for r in _crosshair_parts:
+			(r as ColorRect).color = Color(1.0, 0.38, 0.16, 1.0) \
+				if locked else Color(1, 1, 1, 0.95)
 		_crosshair.pivot_offset = _crosshair.size * 0.5
 		var cs := 1.0 + _bloom * 18.0
 		_crosshair.scale = Vector2(cs, cs)
@@ -2229,7 +2338,22 @@ func _process(delta: float) -> void:
 	if rig and int(rig.call("current_weapon")) != current_weapon():
 		rig.call("set_weapon", current_weapon())
 	# Aim + attack polling (hold-to-fire for SMG / repeat melee).
-	_aiming = can_act() and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+	_aiming = can_act() and (Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+		or _touch_aim_held())
+	_update_vel_track(delta)
+	# Aim-assist lock indicator refresh (throttled): crosshair turns
+	# orange-red when a shot now would snap to a person.
+	_lock_t -= delta
+	if _lock_t <= 0.0:
+		_lock_t = 0.06
+		if can_act() and current_weapon() not in [W_FIST, W_BAT] and rig:
+			var w_now: Dictionary = (crime.get("weapons") as Array)[current_weapon()]
+			var lk := _aim_assist(camera_pos(), camera_forward(),
+				float(w_now["range"]) * 1.6, 95.0,
+				rig.call("muzzle_world"))
+			_lock_target = lk.get("target") if not lk.is_empty() else null
+		else:
+			_lock_target = null
 	if _aiming:
 		face_direction(camera_forward(), clampf(14.0 * delta, 0.0, 1.0))
 	_aim_hold_t = maxf(0.0, _aim_hold_t - delta)
@@ -2249,7 +2373,9 @@ func _process(delta: float) -> void:
 		var ap = hero.get("_anim_player")
 		if ap != null and is_instance_valid(ap) and not ap.is_playing():
 			hero.call("_play_anim", "Idle", true)
-	var lmb := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	# Emulated mouse from touches must not fire (see _input).
+	var lmb := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) \
+		and _touches_down.is_empty()
 	var jkey := Input.is_key_pressed(KEY_J)
 	if can_act():
 		var wid := current_weapon()

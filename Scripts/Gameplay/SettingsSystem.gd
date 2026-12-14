@@ -4,16 +4,14 @@ extends Node
 ## Group "settings" so the pause menu (GameFlowUI, not owned here) can
 ## call apply_quality(level) / cycle_quality() without a hard reference:
 ##   get_tree().get_first_node_in_group("settings").apply_quality(0)
-## Levels: 0=Low, 1=Medium (the shipped baseline: 0.85 render scale),
-## 2=High. Persisted to user://motorunner_quality.cfg. First run
-## auto-detects: Android/iOS -> Medium (safe on unknown GPUs; the
-## player can raise it), desktop -> Medium too, because the current
-## baseline was tuned for Ashraf's HD 620-class iGPU and silently
-## raising it would regress his machine. Auto-detect therefore never
-## picks High; it only distinguishes "known-weak baseline" (Medium)
-## from a future explicit choice. Glow stays OFF at every level
-## (hard constraint from the Vulkan incident) — quality here is
-## resolution scale + shadows + view distance + actor density caps.
+## Levels: 0=Low, 1=Medium (4 GB fallback), 2=High (modern-phone
+## baseline). P13 (Ashraf 2026-12-14): weak Android dropped — target
+## Android 10+ (API 29), 64-bit ARM, Vulkan GPU, 4 GB RAM minimum /
+## 6 GB+ recommended, Android 12+ optimal. First run on Android/iOS
+## therefore defaults to HIGH with auto-quality ON (sustained low FPS
+## steps down to Medium, the 4 GB fallback). Desktop first run stays
+## Medium (Ashraf's HD 620 test machine). Glow is High-tier only and
+## subtle (CityWorldAtmosphereSystem owns it); Medium/Low keep it OFF.
 
 signal quality_changed(level: int)
 
@@ -23,12 +21,12 @@ const LEVELS := [
 		"traffic": 6, "peds": 12, "dressing_range": 0.55, "dressing_density": 0.45,
 		"living": 0},
 	{"name": "", "name_en": "Medium", "scale": 0.85, "shadows": true,
-		"shadow_dist": 80.0, "shadow_atlas": 1024, "view_dist": 1000.0,
+		"shadow_dist": 100.0, "shadow_atlas": 1024, "view_dist": 1000.0,
 		"traffic": 12, "peds": 30, "dressing_range": 1.0, "dressing_density": 1.0,
 		"living": 1},
 	{"name": "", "name_en": "High", "scale": 1.0, "shadows": true,
-		"shadow_dist": 110.0, "shadow_atlas": 2048, "view_dist": 1400.0,
-		"traffic": 12, "peds": 30, "dressing_range": 1.15, "dressing_density": 1.0,
+		"shadow_dist": 165.0, "shadow_atlas": 2048, "view_dist": 1500.0,
+		"traffic": 14, "peds": 34, "dressing_range": 1.25, "dressing_density": 1.0,
 		"living": 2},
 ]
 const SAVE_PATH := "user://motorunner_quality.cfg"
@@ -137,6 +135,10 @@ func apply_quality(level: int, persist: bool = true) -> void:
 	if _peds and _peds.has_method("set_living_quality"):
 		_peds.call("set_living_quality", int(q.get("living", 1)))
 	CityCellBuilder.set_dressing_quality(float(q["dressing_range"]), float(q["dressing_density"]))
+	# P13 integration: fleet material finish follows the tier
+	# (High = clearcoat/anisotropic/long ranges; Medium = fallback).
+	# Newly built vehicles pick it up; material cache is keyed by tier.
+	VehicleFleetRegistry.quality_level = current_level
 	_rerange_dressing_batches()
 	if persist:
 		_save()
@@ -149,12 +151,11 @@ func _load_or_detect() -> int:
 	var cfg := ConfigFile.new()
 	if cfg.load(SAVE_PATH) == OK:
 		return clampi(int(cfg.get_value("quality", "level", 1)), 0, 2)
-	# First run: mobile OS or mobile renderer -> Medium baseline.
-	# (Desktop also runs the mobile renderer in this project, and the
-	# baseline was tuned for a weak iGPU, so Medium everywhere until
-	# the player chooses otherwise.)
+	# P13 first run: modern phones (Android 10+/Vulkan target) start
+	# High; auto-quality steps down if the GPU cannot hold it.
+	# Desktop stays Medium for the HD 620-class test machine.
 	if OS.has_feature("android") or OS.has_feature("ios"):
-		return 1
+		return 2
 	return 1
 
 func _save() -> void:

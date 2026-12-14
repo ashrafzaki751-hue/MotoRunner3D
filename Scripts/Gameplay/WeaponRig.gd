@@ -721,7 +721,9 @@ func spawn_projectile(from_pos: Vector3, dir: Vector3, speed: float,
 		var mi := slot["node"] as MeshInstance3D
 		mi.global_position = from_pos
 		mi.look_at(from_pos + dir, Vector3.UP)
-		mi.scale = Vector3(1, 1, 1.5 if wid == W_RIFLE else (0.55 if wid == W_SHOTGUN else 1.0))
+		# P13 WS3: longer tracer so the eye can follow the round
+		# exactly to the crosshair point / impact.
+		mi.scale = Vector3(1.25, 1.25, 2.1 if wid == W_RIFLE else (0.8 if wid == W_SHOTGUN else 1.6))
 		mi.visible = true
 		projectiles_fired += 1
 		return
