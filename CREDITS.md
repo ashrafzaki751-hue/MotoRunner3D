@@ -223,3 +223,28 @@ from the above CC0 maps; no other third-party content.
    UAL Standard subset lacks.
 3. Retargeting/baking tool: `Scripts/Animation/build_wsb_animation_library.gd`
    (in-house). No other third-party content.
+
+## Phase 2 WS-C — Realistic character bodies (CC0 downloads + in-house)
+
+1. **MakeHuman core assets** — MakeHuman Community — **CC0 1.0**
+   (https://makehumancommunity.org — asset license is CC0). Parametric
+   realistic human bodies, photo-based skins, hair and clothing.
+2. **kblood/CharacterCreator generated character files** — **CC0-1.0 for
+   generated files** (all 37 source assets CC0; repository code is
+   GPL-3.0 and was not used or copied) —
+   https://github.com/kblood/CharacterCreator. The shipped bodies
+   `CHR-F01_Emma.glb` (female, casual), `CHR-F02_Laura.glb` (female,
+   dress), `CHR-M03_Gang.glb` (male, jacket) and `CHR-M04_Mission.glb`
+   (male, shirt) are morph-baked variants of these generated files,
+   colour-passed and texture-capped in-house. Emma/Laura are the first
+   real female bodies in the game; no free photorealistic rigged human
+   library exists under CC0/CC-BY (verified 2026-12-15), and no
+   realistic CC0 police uniform body exists — officers use the existing
+   CHR uniform bodies with in-house cap/vest/POLICE patches.
+3. **Retargeted animation library** `Assets/Animations/mh_character_animations.res`:
+   the Phase 1 CC0 clips (Quaternius UAL + SWAT, credited above)
+   retargeted in-house onto the MakeHuman 53-joint skeleton. No new
+   third-party animation content.
+4. Retired from live spawners (files kept, no longer loaded): Nathan
+   (Renderpeople, CC-BY, credited above) and the Quaternius SWAT
+   officer body (CC0, credited above).
