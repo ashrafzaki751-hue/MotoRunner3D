@@ -89,6 +89,7 @@ const _LINE_EN := {
 	  
 }
 const _Localization := preload("res://Scripts/Gameplay/Localization.gd")
+const _AnimGraph := preload("res://Scripts/Animation/CharacterAnimGraph.gd")
 
 class RealisticPedAgent extends Node3D:
 	# Program 10 WS1 people variety. Root cause of the unchanged look:
@@ -187,6 +188,11 @@ class RealisticPedAgent extends Node3D:
 	var _is_crossing: bool = false
 	var anim_player: AnimationPlayer
 	var skeleton: Skeleton3D
+	## Phase 1 WS-B AnimationTree graph (Ara-rig peds only; Nathan's
+	## rig is incompatible and keeps the legacy Take 001 path).
+	var anim_graph = null # CharacterAnimGraph (preloaded)
+	var _lod_accum: float = 0.0
+	var _prev_behavior: int = 0
 	var _current_anim: String = ""
 	var _idle_snapshot: Array = [] # P8-5 Nathan passing-frame pose
 	var distance_walked: float = 0.0
@@ -301,6 +307,18 @@ class RealisticPedAgent extends Node3D:
 			for a in ["Idle", "Walk", "Run", "Take 001"]:
 				if anim_player.has_animation(a):
 					anim_player.get_animation(a).loop_mode = Animation.LOOP_LINEAR
+		if not is_nathan and anim_player != null:
+			if anim_graph == null:
+				anim_graph = _AnimGraph.new()
+				anim_graph.name = "PedAnimGraph"
+				add_child(anim_graph)
+			# Idle/walk variety per pool slot so the crowd does not
+			# share one gait: formal walk + UAL idle on some slots.
+			var idle_clip := "wsb/Idle_Loop" if ped_id % 3 == 0 else "Idle"
+			var walk_clip := "wsb/Walk_Formal_Loop" if ped_id % 4 == 1 \
+					else "wsb/Walk_Loop"
+			anim_graph.setup(inst, anim_player, 0.80, idle_clip, walk_clip)
+			anim_graph.set_active(false) # until activate()
 		_configure_meshes(inst, opt_tex)
 		width_scale = 0.90 + 0.24 * _hash01(ped_id * 37 + 11, 77)
 		_apply_outfit_tint(inst)
@@ -761,6 +779,11 @@ class RealisticPedAgent extends Node3D:
 		if _model_node:
 			_model_node.position.y = 0.0
 		_cur_speed = 0.0
+		if anim_graph:
+			anim_graph.speed_k = 0.80 * tempo
+			anim_graph.set_active(true)
+			anim_graph.set_action_loop("", 0.0)
+			anim_graph.set_locomotion(Vector2.ZERO)
 		_panic_age = 99.0
 		_prev_state = 0
 		_yaw_rate = 0.0
@@ -860,6 +883,8 @@ class RealisticPedAgent extends Node3D:
 		on_district_ground = false
 		visible = false
 		state = 0
+		if anim_graph:
+			anim_graph.set_active(false)
 		position = Vector3(0.0, -50.0, 0.0)
 		if anim_player and anim_player.is_playing():
 			anim_player.pause()
@@ -880,7 +905,7 @@ class RealisticPedAgent extends Node3D:
 		var want_sit := 1.0 if (behavior == 5 and state == 8) else 0.0
 		sit_blend = move_toward(sit_blend, want_sit, 1.8 * delta)
 		if _model_node:
-			_model_node.position.y = -0.44 * sit_blend
+			_model_node.position.y = 0.0 if anim_graph else -0.44 * sit_blend
 		_update_props()
 		# Item 7: gunfire/KO flee arrives from GameplayDirector as
 		# state 5 with walk_speed 3.4 — detect the transition and play
@@ -896,6 +921,7 @@ class RealisticPedAgent extends Node3D:
 		if state == 0 or state == 2 or state == 4 or state == 8 or state == 9:
 			_cur_speed = move_toward(_cur_speed, 0.0, 7.0 * delta)
 			_play("Idle")
+			_update_graph_action()
 			# Ease facing toward the anchor / reaction facing.
 			if state == 8 or state == 9:
 				var dyaw := angle_difference(rotation.y, anchor_yaw)
@@ -931,8 +957,11 @@ class RealisticPedAgent extends Node3D:
 			var step := clampf(_yaw_rate * delta, -absf(diff), absf(diff)) * signf(diff) if diff != 0.0 else 0.0
 			rotation.y += step
 			_play("Run" if (state == 3 or state == 5 or state == 6 or behavior == 10) else "Walk")
+			if anim_graph and anim_graph.is_active_graph():
+				anim_graph.set_action_loop("", 0.0)
+				anim_graph.set_locomotion(Vector2(0.0, _cur_speed), _yaw_rate)
 			# Cadence follows actual (smoothed) speed, not target speed.
-			if anim_player and spd > 0.01:
+			if anim_player and spd > 0.01 and anim_graph == null:
 				anim_player.speed_scale *= clampf(_cur_speed / spd, 0.35, 1.12)
 
 	## Item 7: panic flee from a threat (fast car, gunfire via manager
@@ -997,7 +1026,8 @@ class RealisticPedAgent extends Node3D:
 	func apply_overlay(delta: float) -> void:
 		if not is_active or skeleton == null:
 			return
-		if anim_player == null or not anim_player.is_playing():
+		if (anim_player == null or not anim_player.is_playing()) \
+				and not (anim_graph and anim_graph.is_active_graph()):
 			if not _idle_snapshot.is_empty():
 				# P8-5: restore Nathan's standing snapshot (reset put
 				# him in T-pose); overlay offsets then add on top.
@@ -1025,7 +1055,16 @@ class RealisticPedAgent extends Node3D:
 			_offset("RightShoulder", Vector3(0.0, 0.0, -0.30 * panic_w))
 			return
 		if state == 0 or state == 2 or state == 4 or state == 8 or state == 9:
-			if behavior != 0:
+			# WS-B: chat/sit/greet/cheer are real clips now; the
+			# procedural overlay only adds head tracking on top.
+			# Phone/film/hands-up keep their overlay poses (no
+			# licensed clip in the free library for those).
+			var clip_owned: bool = anim_graph != null \
+					and anim_graph.is_active_graph() \
+					and behavior in [1, 5, 6, 7, 13, 14, 15, 21]
+			if clip_owned:
+				pass
+			elif behavior != 0:
 				_apply_behavior_overlay(t)
 			else:
 				_apply_idle_overlay(t)
@@ -1034,7 +1073,7 @@ class RealisticPedAgent extends Node3D:
 		# Locomotion: forward lean by speed, shoulder counter-rotation,
 		# head looks toward travel; flee adds sprint pump + deeper lean.
 		var phase := 0.0
-		if anim_player and anim_player.current_animation_length > 0.0:
+		if anim_player and anim_player.current_animation != "" and anim_player.current_animation_length > 0.0:
 			phase = anim_player.current_animation_position / anim_player.current_animation_length
 		var stride := sin(phase * TAU + _phase * 0.0)
 		var k := clampf(_cur_speed / 3.6, 0.0, 1.0)
@@ -1527,8 +1566,58 @@ class RealisticPedAgent extends Node3D:
 				target_pos = _district_next_target(rng)
 				state = 1
 
+	## WS-B behavior -> real clip on the graph action layer.
+	func _update_graph_action() -> void:
+		if anim_graph == null or not anim_graph.is_active_graph():
+			return
+		if behavior == 19 and _prev_behavior != 19:
+			anim_graph.oneshot_full("wsb/Hit_Head", 1.4) # startle flinch
+		_prev_behavior = behavior
+		match behavior:
+			1, 13, 14, 6, 7: # chat / laugh / argue / vendor / customer
+				anim_graph.set_action_loop("wsb/Idle_Talking_Loop", 0.92)
+			5: # sit (talking variant on even slots)
+				anim_graph.set_action_loop(
+						"wsb/Sitting_Talking_Loop" if ped_id % 2 == 0
+						else "wsb/Sitting_Idle_Loop", sit_blend)
+			15: # greet
+				anim_graph.set_action_loop("wsb/Wave", 0.92)
+			21: # clap/cheer (dance loop reads as celebration)
+				anim_graph.set_action_loop("wsb/Dance_Loop", 0.85)
+			4, 18: # window-shop / watch: UAL idle variety
+				anim_graph.set_action_loop("wsb/Idle_Loop", 0.85)
+			_:
+				anim_graph.set_action_loop("", 0.0)
+
+	## WS-B animation LOD: near peds advance on physics callback;
+	## far peds manual-advance every 3rd frame (time-sliced by slot).
+	func update_anim_lod(dist: float, delta: float, frame: int) -> void:
+		if anim_graph == null or not anim_graph.is_active_graph():
+			return
+		if dist <= 38.0:
+			anim_graph.set_manual_lod(false)
+			_lod_accum = 0.0
+		else:
+			anim_graph.set_manual_lod(true)
+			_lod_accum += delta
+			if frame % 3 == ped_id % 3:
+				anim_graph.advance_lod(_lod_accum)
+				_lod_accum = 0.0
+
+	func anim_oneshot_full(clip: String, time_scale: float = 1.0) -> void:
+		if anim_graph and anim_graph.is_active_graph():
+			anim_graph.oneshot_full(clip, time_scale)
+
+	func graph_active() -> bool:
+		return anim_graph != null and anim_graph.is_active_graph()
+
 	func _play(anim_name: String) -> void:
 		if anim_player == null:
+			return
+		if anim_graph and anim_graph.is_active_graph():
+			_current_anim = anim_name
+			if anim_name == "Idle":
+				anim_graph.set_locomotion(Vector2.ZERO, _yaw_rate)
 			return
 		if anim_player.has_animation("Take 001") and not anim_player.has_animation("Walk"):
 			if anim_name == "Idle":
@@ -1986,6 +2075,8 @@ func _process(delta: float) -> void:
 					and along < clampf(player_spd * 1.1, 9.0, 22.0):
 				ped.trigger_panic(ppos, _player_vel)
 		ped.step_movement(delta)
+		ped.update_anim_lod(ped.global_position.distance_to(ppos),
+				delta, Engine.get_process_frames())
 		ped.apply_overlay(delta)
 
 	_slice_index = (_slice_index + 1) % AI_SLICE_GROUPS
