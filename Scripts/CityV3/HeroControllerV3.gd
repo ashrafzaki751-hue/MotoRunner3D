@@ -1,6 +1,8 @@
 class_name HeroControllerV3
 extends CharacterBody3D
 
+const _AnimGraph := preload("res://Scripts/Animation/CharacterAnimGraph.gd")
+
 ## Independent Third-Person Human Hero Controller (CharacterBody3D).
 ## Features natural velocity/gravity jump arc (anticipation -> airborne -> landing recovery),
 ## SpringArm3D camera anti-clipping, and real-bone seated motorcycle pose.
@@ -76,6 +78,12 @@ var camera: Camera3D
 var _col_shape: CollisionShape3D
 var _anim_player: AnimationPlayer
 var _skeleton: Skeleton3D
+## Phase 1 WS-B: AnimationTree graph (BlendSpace2D locomotion +
+## upper-body aim/shoot layer + full-body one-shots). Owns the pose
+## on foot; deactivated for seated/presentation pose blends and swim,
+## where the legacy AnimationPlayer/pose paths run unchanged.
+var anim_graph = null # CharacterAnimGraph (preloaded)
+var _graph_model_inst: Node3D = null
 var _current_anim: String = ""
 
 var control_enabled: bool = true
@@ -186,6 +194,7 @@ func set_swim_mode(on: bool) -> void:
 	_was_in_air = false
 	_peak_fall_speed = 0.0
 	if on:
+		if anim_graph: anim_graph.set_active(false)
 		floor_snap_length = 0.0
 		velocity.y = minf(velocity.y, 0.0)
 		_swim_t = 0.0
@@ -198,6 +207,7 @@ func set_swim_mode(on: bool) -> void:
 			model_root.position = Vector3.ZERO
 		if _skeleton:
 			_skeleton.reset_bone_poses()
+		if anim_graph: anim_graph.set_active(true)
 		_play_anim("Idle", true)
 
 # Telemetry
@@ -295,6 +305,14 @@ func _load_hero_model(path: String) -> void:
 		_make_stride_variant("Walk", "WalkFast", 1.34, 1.20, 1.18)
 		_make_stride_variant("Run", "Jog", 1.78, 2.15, 1.38)
 		_make_stride_variant("Run", "Sprint", 2.02, 2.55, 1.55)
+		_graph_model_inst = inst
+		if anim_graph == null:
+			anim_graph = _AnimGraph.new()
+			anim_graph.name = "HeroAnimGraph"
+			add_child(anim_graph)
+		# Hero gameplay speeds are superhuman (walk 3.2/jog 7/sprint
+		# 10.6); speed_k maps them onto measured clip native speeds.
+		anim_graph.setup(inst, _anim_player, 0.466)
 		_play_anim("Idle")
 
 ## Duplicate `base` amplifying limb-swing deviation from each track's
@@ -848,6 +866,17 @@ func _update_locomotion_and_jump_pose(delta: float) -> void:
 		model_root.rotation.z = lerpf(model_root.rotation.z, roll, clampf(7.0 * delta, 0.0, 1.0))
 
 	if jump_phase != JumpPhase.NONE:
+		# WS-B: airborne uses the real Jump_Loop clip on the graph
+		# action layer; anticipation/landing keep the tuned pose
+		# blends with the graph gated off so it cannot overwrite them.
+		if anim_graph:
+			if jump_phase == JumpPhase.AIRBORNE:
+				anim_graph.set_active(true)
+				anim_graph.set_action_loop("wsb/Jump_Loop", 1.0)
+				anim_graph.set_locomotion(Vector2.ZERO)
+			else:
+				anim_graph.set_action_loop("", 0.0)
+				anim_graph.set_active(false)
 		if jump_phase != _prev_jump_phase:
 			# Blend FROM the live pose (locomotion/crouch/air) — no snaps.
 			capture_pose_blend_start()
@@ -856,6 +885,12 @@ func _update_locomotion_and_jump_pose(delta: float) -> void:
 				_peak_fall_speed = 0.0
 		_prev_jump_phase = jump_phase
 		_pose_blend_t += delta
+		if jump_phase == JumpPhase.AIRBORNE and anim_graph \
+				and anim_graph.is_active_graph():
+			# Real Jump_Loop clip owns the airborne pose (WS-B).
+			if model_root:
+				model_root.position.y = 0.0
+			return
 		if _anim_player and _anim_player.is_playing():
 			_anim_player.pause()
 		if jump_phase == JumpPhase.ANTICIPATION:
@@ -886,6 +921,9 @@ func _update_locomotion_and_jump_pose(delta: float) -> void:
 		return
 
 	_prev_jump_phase = JumpPhase.NONE
+	if anim_graph and not is_seated and not swim_mode:
+		anim_graph.set_active(true)
+		anim_graph.set_action_loop("", 0.0)
 	if model_root:
 		# Stepping-turn bob: small weight shift while turning in place.
 		var bob := sin(float(Time.get_ticks_msec()) * 0.011) * 0.018 * _turn_amount
@@ -916,7 +954,18 @@ func _update_locomotion_and_jump_pose(delta: float) -> void:
 		target_anim = "WalkFast"
 		native = WALKFAST_NATIVE_SPEED
 		scale_cap = WALK_SCALE_MAX
-	if _anim_player:
+	if anim_graph and anim_graph.is_active_graph():
+		# WS-B BlendSpace2D: real local velocity (strafe/backpedal
+		# while aiming included), foot-synced by speed_k/TimeScale.
+		var yaw := model_root.rotation.y if model_root else 0.0
+		var fwd2 := Vector2(-sin(yaw), -cos(yaw))
+		var right2 := Vector2(cos(yaw), -sin(yaw))
+		var vel2 := Vector2(velocity.x, velocity.z)
+		anim_graph.set_locomotion(
+				Vector2(vel2.dot(right2), vel2.dot(fwd2)), _yaw_vel)
+		_current_anim = target_anim
+		anims_played[target_anim] = anims_played.get(target_anim, 0) + 1
+	elif _anim_player:
 		if target_anim == "Idle":
 			_anim_player.speed_scale = 1.0
 		elif horiz_spd <= 0.35 and target_anim == "WalkFast":
@@ -924,12 +973,10 @@ func _update_locomotion_and_jump_pose(delta: float) -> void:
 		else:
 			var want_scale := clampf(horiz_spd / native, WALK_SCALE_MIN, scale_cap)
 			if _current_anim == target_anim:
-				# Smooth cadence within a gait; set directly on switch
-				# (phase-synced crossfade in _play_anim hides the step).
 				_anim_player.speed_scale = lerpf(_anim_player.speed_scale, want_scale, clampf(11.0 * delta, 0.0, 1.0))
 			else:
 				_anim_player.speed_scale = want_scale
-	_play_anim(target_anim, true)
+		_play_anim(target_anim, true)
 
 ## Procedural overlay (Program 5 item 7), applied in _process AFTER the
 ## AnimationPlayer's physics-callback update so it adds to the clip pose.
@@ -1006,7 +1053,7 @@ func _update_hero_camera(delta: float) -> void:
 	var pivot_world := _cam_pivot_smooth
 	pivot_world.y -= _land_dip
 	if not swim_mode and is_on_floor() and hspd > 1.0 and _anim_player \
-			and _anim_player.current_animation_length > 0.0:
+			and _anim_player.current_animation != "" and _anim_player.current_animation_length > 0.0:
 		var phase := _anim_player.current_animation_position \
 			/ _anim_player.current_animation_length
 		pivot_world.y += sin(phase * TAU * 2.0) * 0.012 * \
@@ -1097,7 +1144,7 @@ func _process(delta: float) -> void:
 	# arm swing is already stride-amplified; this adds the torso twist
 	# that sells it), head leads toward travel/aim direction.
 	var phase := 0.0
-	if _anim_player and _anim_player.current_animation_length > 0.0:
+	if _anim_player and _anim_player.current_animation != "" and _anim_player.current_animation_length > 0.0:
 		phase = _anim_player.current_animation_position / _anim_player.current_animation_length
 	var stride := sin(phase * TAU)
 	var k := smoothstep(0.4, 6.5, horiz_spd)
@@ -1157,12 +1204,21 @@ func reset_on_foot_after_exit(facing_yaw: float) -> void:
 		model_root.rotation = Vector3(0.0, facing_yaw, 0.0)
 	if _skeleton:
 		_skeleton.reset_bone_poses()
+	if anim_graph:
+		anim_graph.set_active(true)
+		anim_graph.set_action_loop("", 0.0)
+		anim_graph.set_upper_loop("", 0.0)
+		anim_graph.set_locomotion(Vector2.ZERO)
 	_play_anim("Idle")
 
 func set_seated_mode(seated: bool, seat_anchor: Node3D = null) -> void:
 	if seated and swim_mode:
 		set_swim_mode(false)
 	is_seated = seated
+	if anim_graph:
+		anim_graph.set_action_loop("", 0.0)
+		anim_graph.set_upper_loop("", 0.0)
+		anim_graph.set_active(not seated)
 	jump_phase = JumpPhase.NONE
 	_was_in_air = false
 	if _col_shape:
@@ -1312,12 +1368,19 @@ func begin_scripted_presentation() -> void:
 	action_pose_timer = 0.0
 	if _col_shape:
 		_col_shape.disabled = true
-	if _anim_player and not _anim_player.is_playing():
+	if anim_graph:
+		anim_graph.set_active(true)
+		anim_graph.set_locomotion(Vector2.ZERO)
+	elif _anim_player and not _anim_player.is_playing():
 		_anim_player.play(_current_anim if _current_anim != "" else "Idle")
 
 func set_presentation_walk(speed_mps: float, model_yaw: float) -> void:
 	if model_root:
 		model_root.rotation.y = model_yaw
+	if anim_graph and anim_graph.is_active_graph():
+		anim_graph.set_locomotion(Vector2(0.0, speed_mps))
+		_current_anim = "WalkFast" if speed_mps > 0.4 else "Idle"
+		return
 	if _anim_player == null:
 		return
 	if speed_mps > 3.6:
@@ -1335,8 +1398,39 @@ func set_presentation_model_yaw(model_yaw: float) -> void:
 		model_root.rotation.y = model_yaw
 
 func pause_presentation_anim() -> void:
+	if anim_graph:
+		anim_graph.set_active(false)
 	if _anim_player and _anim_player.is_playing():
 		_anim_player.pause()
+
+## WS-B mount/enter swing: real Sitting_Enter/Exit clip on the graph
+## full-body one-shot, timed to the state controller's swing duration.
+## Returns false when the graph is unavailable (caller pose-blends).
+func play_mount_clip(entering: bool, swing_dur: float) -> bool:
+	if anim_graph == null:
+		return false
+	anim_graph.set_active(true)
+	anim_graph.set_locomotion(Vector2.ZERO)
+	var clip := "wsb/Sitting_Enter" if entering else "wsb/Sitting_Exit"
+	var clip_len := 1.30 if entering else 1.033
+	anim_graph.oneshot_full(clip, clip_len / maxf(swing_dur, 0.05))
+	return true
+
+## WS-B combat layer passthroughs (director / melee / weapon rig).
+func anim_oneshot_upper(clip: String, time_scale: float = 1.0) -> void:
+	if anim_graph and anim_graph.is_active_graph():
+		anim_graph.oneshot_upper(clip, time_scale)
+
+func anim_oneshot_full(clip: String, time_scale: float = 1.0) -> void:
+	if anim_graph and anim_graph.is_active_graph():
+		anim_graph.oneshot_full(clip, time_scale)
+
+func anim_set_upper_loop(clip: String, weight: float) -> void:
+	if anim_graph:
+		anim_graph.set_upper_loop(clip, weight)
+
+func anim_graph_active() -> bool:
+	return anim_graph != null and anim_graph.is_active_graph()
 
 func _apply_seated_pose(seated: bool) -> void:
 	if _skeleton == null:
@@ -1405,6 +1499,11 @@ func _apply_action_pose_overlay() -> void:
 func _play_anim(anim_name: String, force_resume: bool = false) -> void:
 	if _anim_player == null:
 		return
+	if anim_graph and anim_graph.is_active_graph():
+		# Graph owns the pose; keep telemetry name only. Playing the
+		# AnimationPlayer directly would fight the AnimationTree.
+		_current_anim = anim_name
+		return
 	if _current_anim == anim_name and not (force_resume and not _anim_player.is_playing()):
 		return
 	if _anim_player.has_animation(anim_name):
@@ -1413,7 +1512,7 @@ func _play_anim(anim_name: String, force_resume: bool = false) -> void:
 		var phase := -1.0
 		if _current_anim in ["Walk", "WalkFast", "Run", "Jog", "Sprint"] \
 				and anim_name in ["WalkFast", "Jog", "Sprint"] \
-				and _anim_player.current_animation_length > 0.0:
+				and _anim_player.current_animation != "" and _anim_player.current_animation_length > 0.0:
 			phase = _anim_player.current_animation_position / _anim_player.current_animation_length
 		var blend_time := 0.22
 		if _current_anim == "Idle" or anim_name == "Idle":

@@ -65,6 +65,7 @@ var _seq_path_len: float = 0.0
 var _seq_walk_dur: float = 0.3
 var _seq_model_yaw: float = 0.0
 var _seq_captured: bool = false
+var _wsb_clip_mode: bool = false # WS-B Sitting_Enter/Exit clip owns swing
 var _mount_veh: Node3D = null
 var _mount_is_scooter: bool = false
 var _mount_reverse: bool = false
@@ -713,7 +714,11 @@ func _step_mount_sequence(delta: float) -> void:
 		if not _seq_captured:
 			_seq_captured = true
 			hero.capture_pose_blend_start()
-			hero.pause_presentation_anim()
+			_wsb_clip_mode = hero.has_method("play_mount_clip") \
+					and bool(hero.call("play_mount_clip",
+							not _mount_reverse, SEQ_SWING_DUR))
+			if not _wsb_clip_mode:
+				hero.pause_presentation_anim()
 		var k := _smooth(swing_t)
 		var from_local := _mount_seat_local if _mount_reverse else _mount_stage_local
 		var to_local := _mount_stage_local if _mount_reverse else _mount_seat_local
@@ -723,7 +728,9 @@ func _step_mount_sequence(delta: float) -> void:
 		var yaw_from := 0.0 if _mount_reverse else _seq_model_yaw
 		var yaw_to := _local_yaw(Vector3.RIGHT) if _mount_reverse else 0.0
 		hero.set_presentation_model_yaw(lerp_angle(yaw_from, yaw_to, k))
-		if _mount_reverse:
+		if _wsb_clip_mode:
+			pass # Sitting_Enter/Exit clip owns the swing pose
+		elif _mount_reverse:
 			hero.apply_stand_pose_blend(k)
 		elif _mount_is_scooter:
 			hero.apply_scooter_seated_pose_blend(k)
@@ -895,6 +902,8 @@ func _step_hijack_sequence(delta: float) -> void:
 		if _seq_captured:
 			_seq_captured = false
 			hero.capture_pose_blend_start()
+			_wsb_clip_mode = hero.has_method("play_mount_clip") \
+					and bool(hero.call("play_mount_clip", true, ENTRY_SIT_DUR))
 		var k := _smooth(t3)
 		var local := _entry_stage_local.lerp(_entry_seat_local, k)
 		# Descend late so feet clear the sill instead of sinking
@@ -902,7 +911,8 @@ func _step_hijack_sequence(delta: float) -> void:
 		local.y = lerpf(_entry_stage_local.y, _entry_seat_local.y, _smooth(clampf((t3 - 0.25) / 0.75, 0.0, 1.0))) + sin(k * PI) * 0.05
 		hero.global_position = car.global_transform * local
 		hero.set_presentation_model_yaw(lerp_angle(_local_yaw(Vector3.RIGHT), 0.0, k))
-		hero.apply_car_seated_pose_blend(k)
+		if not _wsb_clip_mode:
+			hero.apply_car_seated_pose_blend(k)
 		if t3 < 0.35:
 			car.set_door_open_amount(lerpf(0.9, 1.0, t3 / 0.35))
 		elif t3 > 0.55:
@@ -982,13 +992,17 @@ func _step_exit_car_sequence(delta: float) -> void:
 		if not _seq_captured:
 			_seq_captured = true
 			hero.capture_pose_blend_start()
-			hero.pause_presentation_anim()
+			_wsb_clip_mode = hero.has_method("play_mount_clip") \
+					and bool(hero.call("play_mount_clip", false, 0.42))
+			if not _wsb_clip_mode:
+				hero.pause_presentation_anim()
 		var k := _smooth(t)
 		var local := _entry_seat_local.lerp(_entry_stage_local, k)
 		local.y = lerpf(_entry_seat_local.y, _entry_stage_local.y, _smooth(clampf(t / 0.75, 0.0, 1.0))) + sin(k * PI) * 0.05
 		hero.global_position = _exit_car_ref.global_transform * local
 		hero.set_presentation_model_yaw(lerp_angle(0.0, _local_yaw(Vector3.RIGHT), k))
-		hero.apply_stand_pose_blend(k)
+		if not _wsb_clip_mode:
+			hero.apply_stand_pose_blend(k)
 		if t > 0.55:
 			_exit_car_ref.set_door_open_amount(1.0 - _smooth((t - 0.55) / 0.45))
 		return
