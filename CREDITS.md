@@ -248,3 +248,33 @@ from the above CC0 maps; no other third-party content.
 4. Retired from live spawners (files kept, no longer loaded): Nathan
    (Renderpeople, CC-BY, credited above) and the Quaternius SWAT
    officer body (CC0, credited above).
+
+## Phase 3 WS-A — Cars: detail, interiors, damage, driving (2026-12-15)
+
+No downloads. The licensed-car search was repeated (CC0 GLB sources
+incl. 3DAssets.dev and Mint): the realistic unbranded offerings are
+single-mesh/single-material AI-generated cars with merged wheels and
+no interior — worse than the existing textured multi-part fleet
+(credited above), so nothing was replaced. All Phase 3 WS-A work is
+in-house procedural: `CarDetailKit.gd` (mirrors, grille, DRL/tail
+bars, trim, handles, generated licence-plate texture, brake
+discs/calipers), `CarDamageKit.gd` (dent/crumple patches, generated
+cracked-glass texture, hood smoke, tyre puncture/smoke), richer
+cockpit in `VehicleInteriorAndFX.gd`, driving curves/drift/body
+motion in `TrafficVehicleV4.gd`. No new licence obligations.
+
+## Phase 3 WS-B — Motorcycles, police, traffic variety, boats (2026-12-15)
+
+No downloads, nothing replaced. Search repeated 2026-12-15 (Mint CC0
+library, Kenney Car/Watercraft kits, Quaternius/Poly Pizza): the CC0
+realistic motorcycles/police cars found are single-mesh,
+single-material models (~19k tris, merged wheels — no spin/steer)
+and Kenney/Quaternius vehicles are low-poly stylised; all are worse
+than the existing licensed fleet (CC-BY motorcycles 37-94k tris and
+police cruiser credited in `Assets/Vehicles/VEHICLE_LICENSES.md`,
+Quaternius CC0 pursuit car and Kenney CC0 speedboat credited above).
+All Phase 3 WS-B work is in-house: physical bike lean + DRL/exhaust,
+emergency lightbars/labels, police driver/livery, traffic
+dead-category unlock (bus/truck/offroad/ambulance) + anti-twin +
+bike-type rotation, speedboat detail kit and boarding presentation.
+No new licence obligations.
