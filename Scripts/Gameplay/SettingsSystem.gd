@@ -26,7 +26,8 @@ const LEVELS := [
 		"living": 1},
 	{"name": "", "name_en": "High", "scale": 1.0, "shadows": true,
 		"shadow_dist": 165.0, "shadow_atlas": 2048, "view_dist": 1500.0,
-		"traffic": 14, "peds": 34, "dressing_range": 1.25, "dressing_density": 1.0,
+		"traffic": 14, "peds": 30, # Phase 2: pool MAX 30 (was 34, clamped)
+		 "dressing_range": 1.25, "dressing_density": 1.0,
 		"living": 2},
 ]
 const SAVE_PATH := "user://motorunner_quality.cfg"

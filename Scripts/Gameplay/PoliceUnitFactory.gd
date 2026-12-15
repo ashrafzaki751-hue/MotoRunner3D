@@ -22,35 +22,35 @@ var _car_scene: PackedScene = null
 var _officer_scene: PackedScene = null
 
 const CAR_PATH := "res://Assets/Police/police_car_quaternius.glb"
-const OFFICER_PATH := "res://Assets/Police/police_officer_swat_quaternius.glb"
+# Phase 2 WS-C: Quaternius SWAT retired from foot officers (stylized
+# next to the hero). No realistic CC0 police uniform body exists
+# (WS-A); officers are CHR uniform bodies + in-house cap/vest/POLICE
+# on the Ara rig. Paid realistic pack = Ashraf decision.
+const _Bodies := preload("res://Scripts/Animation/CharacterBodies.gd")
+var _officer_variant: int = 0
 
-## Drives a dressed officer's downloaded clips from its parent NPC's
-## ground speed (the NPC system moves the parent node directly).
+## Drives a dressed officer's AnimationTree graph from its parent
+## NPC's ground speed (the NPC system moves the parent node directly).
+## Phase 2 WS-C: CHR uniform body on the shared wsb graph — locomotion
+## blend by speed, pistol-aim upper layer while closing in.
 class OfficerDriver:
 	extends Node3D
-	var anim: AnimationPlayer = null
+	var graph = null
 	var _last := Vector3.ZERO
 	var _started := false
-	var _cur := ""
 	var _speed := 0.0
-	var _action_t := 0.0 # WS-B one-shot clip (shoot/hit/death) timer
-	## WS-B: play a downloaded SWAT action clip, then resume the
-	## speed-driven locomotion clips. Names: Gun_Shoot, HitRecieve,
-	## HitRecieve_2, Death, Wave, Interact, Kick_Left/Right, Roll.
+	## One-shot action clips (graph names): shoot/hit/death etc.
 	func play_action(clip: String) -> void:
-		if anim == null:
+		if graph == null:
 			return
-		var full := "CharacterArmature|" + clip
-		if anim.has_animation(full):
-			anim.play(full, 0.12)
-			_cur = full
-			_action_t = anim.get_animation(full).length
+		var map := {"Gun_Shoot": "wsb/Pistol_Shoot",
+			"HitRecieve": "wsb/Hit_Chest", "HitRecieve_2": "wsb/Hit_Head",
+			"Death": "wsb/Death01", "Wave": "wsb/Wave",
+			"Kick_Left": "wsb/Punch_Cross", "Kick_Right": "wsb/Punch_Jab",
+			"Roll": "wsb/Roll"}
+		graph.oneshot_full(map.get(clip, "wsb/" + clip))
 	func _process(delta: float) -> void:
-		if anim == null or delta <= 0.0:
-			return
-		if _action_t > 0.0:
-			_action_t -= delta
-			_last = global_position
+		if graph == null or delta <= 0.0:
 			return
 		var p := global_position
 		if _started:
@@ -58,22 +58,10 @@ class OfficerDriver:
 			_speed = lerpf(_speed, v, clampf(delta * 6.0, 0.0, 1.0))
 		_last = p
 		_started = true
-		var want := "CharacterArmature|Idle_Gun_Pointing"
-		if _speed > 4.2:
-			want = "CharacterArmature|Run_Shoot"
-		elif _speed > 3.1:
-			want = "CharacterArmature|Run"
-		elif _speed > 0.45:
-			want = "CharacterArmature|Walk"
-		if want != _cur and anim.has_animation(want):
-			_cur = want
-			anim.play(want, 0.25)
-		if _cur.ends_with("Walk"):
-			anim.speed_scale = clampf(_speed / 1.6, 0.7, 1.7)
-		elif _cur.ends_with("Run"):
-			anim.speed_scale = clampf(_speed / 4.4, 0.8, 1.4)
-		else:
-			anim.speed_scale = 1.0
+		graph.set_locomotion(Vector2(0.0, _speed))
+		# Aim upper body when slow/closing; free arms at full sprint.
+		graph.set_upper_loop("wsb/Pistol_Aim_Neutral",
+			0.85 if _speed < 3.2 else 0.35)
 
 func _init() -> void:
 	_box_mesh = BoxMesh.new()
@@ -332,61 +320,39 @@ func _all_meshes(n: Node) -> Array:
 		out.append_array(_all_meshes(c))
 	return out
 
-## Downloaded uniformed officer (Quaternius SWAT, CC0, 7,752 tris,
-## 62-bone rig, 24 clips incl. Idle_Gun_Pointing/Walk/Run/Gun_Shoot).
-## The foot-officer NPCs are spawned by CrimePoliceWeaponSystem with
-## the Nathan model, whose rig/clips are incompatible with this one,
-## so the officer ships as a self-animated replacement visual:
-## dress_officer() hides the NPC's meshes and attaches this model +
-## a speed-driven clip driver. One-line hook in PoliceSystem
-## _spawn_officer_at (replacing the cap/vest boxes) enables it live.
+## Uniformed officer on a realistic CHR body (alternating CHR-C04 /
+## CHR-M02 for skin/build variety, navy uniform tint variants, cap +
+## vest + POLICE patches in-house). Self-animated via OfficerDriver
+## graph; dress_officer swaps it over the faction NPC visual.
 func build_officer() -> Dictionary:
-	if _officer_scene == null and ResourceLoader.exists(OFFICER_PATH):
-		_officer_scene = load(OFFICER_PATH)
 	var node := Node3D.new()
 	node.name = "PoliceOfficer"
-	if _officer_scene == null:
-		return {"node": node, "anim": null, "downloaded": false}
-	var model := _officer_scene.instantiate() as Node3D
-	model.rotation.y = PI # model faces +Z; game forward is -Z
-	model.scale = Vector3.ONE * 0.97 # 1.85 m -> 1.80 m
-	node.add_child(model)
-	var anim: AnimationPlayer = null
-	var skel: Skeleton3D = null
-	var stack: Array = [model]
-	while not stack.is_empty():
-		var n: Node = stack.pop_back()
-		for c in n.get_children():
-			stack.append(c)
-		if n is AnimationPlayer:
-			anim = n
-		if n is Skeleton3D:
-			skel = n
-		if n is MeshInstance3D:
-			(n as MeshInstance3D).cast_shadow = \
-				GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# POLICE back patch +  chest patch (node-space: the armature
-	# carries a 100x scale, so bone-attached labels would inherit it).
-	_label(node, "POLICE", Vector3(0, 1.36, 0.19), 0.0,
-		Color(0.95, 0.96, 1.0), 0.0016)
-	_label(node, "", Vector3(0, 1.36, -0.19), PI,
-		Color(0.95, 0.96, 1.0), 0.0016)
-	if anim != null and anim.has_animation("CharacterArmature|Idle_Gun_Pointing"):
-		anim.play("CharacterArmature|Idle_Gun_Pointing")
-	return {"node": node, "anim": anim, "skeleton": skel,
+	_officer_variant += 1
+	var variant := _officer_variant
+	var kind := "chr_c04" if variant % 2 == 0 else "chr_m02"
+	var built: Dictionary = _Bodies.build(kind, node)
+	if built.is_empty():
+		return {"node": node, "anim": null, "graph": null,
+			"downloaded": false}
+	node.add_child(built["node"])
+	_Bodies.dress_officer(built, variant)
+	return {"node": node, "anim": built["anim_player"],
+		"graph": built["graph"], "skeleton": built["skeleton"],
 		"downloaded": true}
 
-## Swap an existing foot-officer NPC's visual for the downloaded
-## officer. Keeps the NPC node/AI/hitbox; hides its old meshes.
+## Swap an existing foot-officer NPC's visual for the uniform body.
+## Keeps the NPC node/AI/hitbox; hides capsule/head; marks the NPC
+## body_kind="officer" so crime skeletal LOD never double-builds.
 func dress_officer(officer: Node3D) -> bool:
 	var built := build_officer()
 	if not bool(built.get("downloaded", false)):
 		return false
 	for mi in _all_meshes(officer):
 		(mi as MeshInstance3D).visible = false
+	officer.set("body_kind", "officer")
 	var driver: Node3D = OfficerDriver.new()
 	driver.name = "OfficerAnimDriver"
-	driver.set("anim", built["anim"])
+	driver.set("graph", built["graph"])
 	driver.add_child(built["node"])
 	officer.add_child(driver)
 	return true

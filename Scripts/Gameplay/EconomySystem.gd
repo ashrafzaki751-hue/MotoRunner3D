@@ -58,6 +58,7 @@ signal garage_changed(home_id: String)
 signal weapon_room_changed(idx: int, stored: bool)
 signal physique_changed(amount: float, tier_name: String)
 
+const _Bodies := preload("res://Scripts/Animation/CharacterBodies.gd")
 const CFG_PATH := "user://motorunner_economy.cfg"
 const INCOME_PERIOD_S := 240.0
 const TURF_INCOME := 60
@@ -1060,27 +1061,26 @@ func _build_patient(pos: Vector3) -> void:
 	_patient = Node3D.new()
 	_patient.position = pos + Vector3(2.5, 0, 0)
 	add_child(_patient)
-	# Lying patient: simple capsule + head, white/red blanket colours.
-	var body := MeshInstance3D.new()
-	var cap := CapsuleMesh.new()
-	cap.radius = 0.32
-	cap.height = 1.7
-	body.mesh = cap
-	var bm := StandardMaterial3D.new()
-	bm.albedo_color = Color(0.92, 0.92, 0.94)
-	body.material_override = bm
-	body.rotation.z = PI * 0.5
-	body.position.y = 0.35
-	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_patient.add_child(body)
+	# Phase 2 WS-C: real body lying under a blanket (was capsule+box).
+	var built: Dictionary = _Bodies.build("mission", _patient)
+	if not built.is_empty():
+		var body: Node3D = built["node"]
+		body.rotation_degrees.x = -90.0 # lying on back, head toward -Z
+		body.position = Vector3(0, 0.32, 0.85)
+		_patient.add_child(body)
+		_Bodies.dress(body, Color(0.92, 0.92, 0.94),
+			Color(0.55, 0.65, 0.75), Color(1.05, 0.95, 0.88),
+			Color(0.35, 0.25, 0.18))
+		built["graph"].set_locomotion(Vector2.ZERO)
+		built["graph"].set_action_loop("wsb/Idle_Loop", 0.55)
 	var blanket := MeshInstance3D.new()
 	var bb := BoxMesh.new()
-	bb.size = Vector3(1.0, 0.18, 0.62)
+	bb.size = Vector3(0.62, 0.14, 1.05)
 	blanket.mesh = bb
 	var rm := StandardMaterial3D.new()
 	rm.albedo_color = Color(0.85, 0.2, 0.22)
 	blanket.material_override = rm
-	blanket.position = Vector3(-0.15, 0.52, 0)
+	blanket.position = Vector3(0, 0.42, 0.25)
 	blanket.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_patient.add_child(blanket)
 

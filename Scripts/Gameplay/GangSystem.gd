@@ -23,6 +23,7 @@ extends Node3D
 ## attack_phase + flashing colour, so map + minimap warn with no
 ## edits on their side).
 
+const _Bodies := preload("res://Scripts/Animation/CharacterBodies.gd")
 const FACTION_EASTSIDE := 1
 const FACTION_HARBOR := 2
 const FACTION_FINANCIAL := 4
@@ -886,113 +887,30 @@ func _ensure_caps() -> void:
 				_dress_member(skel_root, variant, accent)
 			_face_movement(npc)
 
-## Outfit tint on the model's own materials + bone-attached cap /
-## bandana in the muted gang colour.
+## Phase 2 WS-C: material-aware outfit on the gang-jacket body
+## (top/bottom/skin/hair by material-name keys — the old whole-atlas
+## tint would paint skin/hair the outfit colour on multi-material
+## bodies) + bone-attached cap/bandana in muted gang colour
+## (Ara/MH bone space +Y up/+Z front).
 func _dress_member(skel_root: Node, variant: int, accent: Color) -> void:
-	var tint: Color = _OUTFIT_TINTS[variant]
-	for n in skel_root.find_children("*", "MeshInstance3D", true, false):
-		var mi := n as MeshInstance3D
-		if mi.mesh == null:
-			continue
-		for surf in range(mi.mesh.get_surface_count()):
-			var base := mi.get_surface_override_material(surf)
-			if base == null:
-				base = mi.mesh.surface_get_material(surf)
-			if base is StandardMaterial3D:
-				var dup := (base as StandardMaterial3D).duplicate() \
-					as StandardMaterial3D
-				dup.albedo_color = tint
-				dup.emission_enabled = false
-				mi.set_surface_override_material(surf, dup)
-	var skeleton: Skeleton3D = null
-	for n in skel_root.find_children("*", "Skeleton3D", true, false):
-		skeleton = n as Skeleton3D
-		break
-	if skeleton == null:
-		return
-	var head_bone := ""
-	for i in range(skeleton.get_bone_count()):
-		var bn := skeleton.get_bone_name(i)
-		var low := bn.to_lower()
-		if "head" in low and "top" not in low and "end" not in low:
-			head_bone = bn
-			break
-	if head_bone == "":
-		return
-	# Bone unit factor (metre vs centimetre rigs), as in the
-	# pedestrian accessory code.
-	var f := 1.0
-	var bi := skeleton.find_bone(head_bone)
-	if bi >= 0:
-		var by := absf(skeleton.get_bone_global_rest(bi).origin.y)
-		if by > 20.0:
-			f = by / 1.55
-	var attach := BoneAttachment3D.new()
-	attach.name = "GangHeadwear"
-	attach.bone_name = head_bone
-	skeleton.add_child(attach)
-	var holder := Node3D.new()
-	holder.name = "GangHeadwearHolder"
-	# Bone axes (measured): X=up, Y=back, Z=left.
-	holder.transform = Transform3D(
-		Basis(Vector3(0, 0, -1), Vector3(1, 0, 0),
-			Vector3(0, -1, 0)).scaled(Vector3.ONE * f), Vector3.ZERO)
-	attach.add_child(holder)
-	var cloth := StandardMaterial3D.new()
-	cloth.albedo_color = accent.lerp(Color(0.24, 0.24, 0.27), 0.38) \
+	var tops: Array[Color] = [Color(0.32, 0.33, 0.38), Color(0.24, 0.32, 0.52),
+		Color(0.52, 0.26, 0.20), Color(0.30, 0.38, 0.22),
+		Color(0.16, 0.16, 0.19), Color(0.55, 0.45, 0.30)]
+	var skins: Array[Color] = [Color(1.15, 1.05, 0.95), Color(0.95, 0.82, 0.70),
+		Color(0.78, 0.62, 0.50), Color(1.30, 1.15, 1.0)]
+	var hairs: Array[Color] = [Color(0.14, 0.11, 0.09), Color(0.42, 0.26, 0.15),
+		Color(0.10, 0.09, 0.09), Color(0.70, 0.68, 0.66)]
+	_Bodies.dress(skel_root, tops[variant % tops.size()],
+		_CAPSULE_COLS[variant % _CAPSULE_COLS.size()].darkened(0.25),
+		skins[variant % skins.size()], hairs[variant % hairs.size()],
+		Color(0.12, 0.11, 0.12))
+	var skeleton := _Bodies.find_skeleton(skel_root)
+	var cloth: Color = accent.lerp(Color(0.24, 0.24, 0.27), 0.38) \
 		.darkened(0.10 + 0.06 * float(variant % 3))
-	cloth.roughness = 0.92
-	cloth.metallic_specular = 0.20
 	if variant % 2 == 0:
-		# Baseball cap: hemisphere dome + small front brim.
-		var dome := SphereMesh.new()
-		dome.radius = 0.100
-		dome.height = 0.200
-		dome.radial_segments = 16
-		dome.rings = 8
-		dome.is_hemisphere = true
-		var cap := MeshInstance3D.new()
-		cap.name = "GangCap"
-		cap.mesh = dome
-		cap.material_override = cloth
-		cap.position = Vector3(0, 0.104, -0.006)
-		cap.scale = Vector3(0.92, 0.55, 1.0)
-		cap.rotation.x = -0.10
-		cap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		cap.visibility_range_end = 70.0
-		holder.add_child(cap)
-		var brim_m := CylinderMesh.new()
-		brim_m.top_radius = 0.076
-		brim_m.bottom_radius = 0.076
-		brim_m.height = 0.012
-		brim_m.radial_segments = 16
-		var brim := MeshInstance3D.new()
-		brim.name = "GangCapBrim"
-		brim.mesh = brim_m
-		brim.material_override = cloth
-		brim.position = Vector3(0, 0.096, 0.104)
-		brim.scale = Vector3(1.0, 1.0, 1.50)
-		brim.rotation.x = 0.16
-		brim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		brim.visibility_range_end = 70.0
-		holder.add_child(brim)
+		_Bodies.add_cap(skeleton, cloth, "GangHeadwear")
 	else:
-		# Bandana: cloth band around the forehead.
-		var band_m := CylinderMesh.new()
-		band_m.top_radius = 0.100
-		band_m.bottom_radius = 0.103
-		band_m.height = 0.038
-		band_m.radial_segments = 16
-		var band := MeshInstance3D.new()
-		band.name = "GangBandana"
-		band.mesh = band_m
-		band.material_override = cloth
-		band.position = Vector3(0, 0.110, -0.004)
-		band.scale = Vector3(1.0, 1.0, 1.08)
-		band.rotation.x = -0.06
-		band.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		band.visibility_range_end = 70.0
-		holder.add_child(band)
+		_Bodies.add_bandana(skeleton, cloth)
 
 ## Patrol members face where they walk (the crime system never
 ## rotates them, so they slid sideways/backwards). Presentation

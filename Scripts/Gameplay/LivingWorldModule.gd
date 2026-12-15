@@ -19,6 +19,7 @@ signal event_resolved(kind: String, helped: bool)
 signal record_broken(kind: String, value: float)
 signal lore_found(id: String, title: String)
 
+const _Bodies := preload("res://Scripts/Animation/CharacterBodies.gd")
 const SAVE_PATH := "user://motorunner_living.cfg"
 const DISTRICTS := ["Financial District", "Downtown", "Coastal", "Harbor",
 	"Eastside", "Desert", "Port Umbra", "Harbor Island"]
@@ -989,18 +990,28 @@ func _capsule(parent: Node3D, r: float, h: float, pos: Vector3,
 	parent.add_child(mi)
 	return mi
 
-func _person(shirt: Color, pants: Color, skin := Color(0.72, 0.52, 0.38)) -> Node3D:
+## Phase 2 WS-C: event people are real bodies (was the last capsule-
+## man path). Kind rotates by call so driver/robbers/racer differ;
+## outfit colours dress the body by material-name keys; talk loop.
+var _person_seq: int = 0
+func _person(shirt: Color, pants: Color, skin := Color(0.72, 0.52, 0.38),
+		kind: String = "") -> Node3D:
+	_person_seq += 1
+	if kind == "":
+		kind = ["mission", "emma", "gang", "laura", "chr_m02"][
+			_person_seq % 5]
 	var n := Node3D.new()
-	_capsule(n, 0.21, 0.85, Vector3(0, 1.05, 0), shirt)
-	_ball(n, 0.17, Vector3(0, 1.68, 0), skin)
-	_ball(n, 0.175, Vector3(0, 1.74, 0.02), Color(0.12, 0.09, 0.07),
-		Vector3(1, 0.72, 1))
-	_capsule(n, 0.09, 0.75, Vector3(-0.13, 0.38, 0), pants)
-	_capsule(n, 0.09, 0.75, Vector3(0.13, 0.38, 0), pants)
-	_capsule(n, 0.07, 0.65, Vector3(-0.32, 1.05, 0), shirt,
-		Vector3(0, 0, 0.25))
-	_capsule(n, 0.07, 0.65, Vector3(0.32, 1.05, 0), shirt,
-		Vector3(0, 0, -0.25))
+	var built: Dictionary = _Bodies.build(kind, n)
+	if built.is_empty():
+		return n
+	n.add_child(built["node"])
+	var skin_mul := Color(minf(skin.r * 1.5, 1.3), minf(skin.g * 1.5, 1.25),
+		minf(skin.b * 1.5, 1.2))
+	_Bodies.dress(built["node"], shirt, pants, skin_mul,
+		Color(0.22, 0.15, 0.10))
+	built["graph"].set_locomotion(Vector2.ZERO)
+	built["graph"].set_action_loop("wsb/Idle_Talking_Loop", 0.9)
+	n.set_meta("body_graph", built["graph"])
 	return n
 
 func _marker(parent: Node3D, text: String, color: Color) -> Array:
@@ -1143,9 +1154,10 @@ func _build_robbery(node: Node3D) -> void:
 	node.add_child(sign)
 	_event["actors"] = []
 	for i in range(3):
-		var robber := _person(Color(0.08, 0.08, 0.1), Color(0.08, 0.08, 0.1))
+		var robber := _person(Color(0.08, 0.08, 0.1), Color(0.08, 0.08, 0.1),
+			Color(0.72, 0.52, 0.38), "gang")
 		robber.position = Vector3(-2.0 + i * 2.0, 0, -2.2)
-		_ball(robber, 0.18, Vector3(0, 1.68, -0.03), Color(0.05, 0.05, 0.05),
+		_ball(robber, 0.16, Vector3(0, 1.56, -0.02), Color(0.05, 0.05, 0.05),
 			Vector3(1, 1, 0.7)) # mask
 		_box(robber, Vector3(0.45, 0.55, 0.3), Vector3(0.45, 0.75, 0),
 			Color(0.25, 0.45, 0.25)) # money bag
@@ -1170,12 +1182,13 @@ func _build_racer(node: Node3D) -> void:
 	_say(driver, "Think you're fast? Prove it!", 2.2)
 
 func _build_swimmer(node: Node3D) -> void:
-	var swimmer := Node3D.new()
-	_ball(swimmer, 0.19, Vector3(0, 0.25, 0), Color(0.72, 0.52, 0.38))
-	_capsule(swimmer, 0.08, 0.7, Vector3(-0.35, 0.45, 0),
-		Color(0.72, 0.52, 0.38), Vector3(0, 0, 0.9))
-	_capsule(swimmer, 0.08, 0.7, Vector3(0.35, 0.45, 0),
-		Color(0.72, 0.52, 0.38), Vector3(0, 0, -0.9))
+	# Phase 2 WS-C: real body treading water (Swim_Idle_Loop).
+	var swimmer := _person(Color(0.85, 0.30, 0.35), Color(0.15, 0.25, 0.45),
+		Color(0.80, 0.58, 0.44), "laura")
+	swimmer.position = Vector3(0, -0.85, 0)
+	var graph = swimmer.get_meta("body_graph")
+	if graph:
+		graph.set_action_loop("wsb/Swim_Idle_Loop", 0.95)
 	node.add_child(swimmer)
 	_event["actor"] = swimmer
 	_marker(node, "🆘 HELP!", Color(0.3, 0.8, 1))

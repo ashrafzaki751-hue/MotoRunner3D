@@ -46,6 +46,7 @@ extends Node3D
 ## (same precedent as debug_grant_weapon / force_event) — no UI or
 ## key binds to it, so normal play never sees a cheat.
 
+const _Bodies := preload("res://Scripts/Animation/CharacterBodies.gd")
 const InteriorMgrScript := preload("res://Scripts/CityV2/InteriorManager.gd")
 const SAVE_PATH := "user://motorunner_story.json"
 
@@ -1404,100 +1405,29 @@ func _poll_dress() -> void:
 			_dress_pending.erase(npc)
 
 func _dress_skeletal(skel_root: Node, vest: Color) -> void:
-	# Outfit tint on the model's own clothes (muted identity colour).
+	# Phase 2 WS-C: material-aware outfit (identity colour top, dark
+	# bottom, skin/hair variety by instance) on the mission-shirt /
+	# gang body — never a whole-body tint over skin and hair.
 	var tint := vest.lerp(Color(0.42, 0.43, 0.46), 0.38).darkened(0.10)
-	for n in skel_root.find_children("*", "MeshInstance3D", true, false):
-		var mi := n as MeshInstance3D
-		if mi.mesh == null:
-			continue
-		for surf in range(mi.mesh.get_surface_count()):
-			var base := mi.get_surface_override_material(surf)
-			if base == null:
-				base = mi.mesh.surface_get_material(surf)
-			if base is StandardMaterial3D:
-				var dup := (base as StandardMaterial3D).duplicate() \
-					as StandardMaterial3D
-				dup.albedo_color = tint
-				dup.emission_enabled = false
-				mi.set_surface_override_material(surf, dup)
-	# GangSystem may already have dressed this NPC (faction-4 mission/
-	# story attackers are gang members too): never stack two caps.
+	var v := absi(skel_root.get_instance_id()) % 4
+	var skins: Array[Color] = [Color(1.0, 0.95, 0.88), Color(0.88, 0.74, 0.62),
+		Color(0.72, 0.56, 0.45), Color(1.12, 1.02, 0.92)]
+	var hairs: Array[Color] = [Color(0.20, 0.14, 0.10), Color(0.45, 0.28, 0.16),
+		Color(0.72, 0.70, 0.68), Color(0.12, 0.10, 0.09)]
+	_Bodies.dress(skel_root, tint, Color(0.20, 0.22, 0.30),
+		skins[v], hairs[v], Color(0.18, 0.14, 0.11))
+	# GangSystem may already have dressed this NPC: never stack caps.
 	for n in skel_root.find_children("*", "BoneAttachment3D", true, false):
-		if n.name in ["GangHeadwear", "ActorHeadwear"]:
+		if n.name in ["GangHeadwear", "ActorHeadwear", "BodyBandana"]:
 			return
-	var skeleton: Skeleton3D = null
-	for n in skel_root.find_children("*", "Skeleton3D", true, false):
-		skeleton = n as Skeleton3D
-		break
-	if skeleton == null:
-		return
-	var head_bone := ""
-	for i in range(skeleton.get_bone_count()):
-		var bn := skeleton.get_bone_name(i)
-		var low := bn.to_lower()
-		if "head" in low and "top" not in low and "end" not in low:
-			head_bone = bn
-			break
-	if head_bone == "":
-		return
-	var f := 1.0
-	var bi := skeleton.find_bone(head_bone)
-	if bi >= 0:
-		var by := absf(skeleton.get_bone_global_rest(bi).origin.y)
-		if by > 20.0:
-			f = by / 1.55 # centimetre rig
-	var attach := BoneAttachment3D.new()
-	attach.name = "ActorHeadwear"
-	attach.bone_name = head_bone
-	skeleton.add_child(attach)
-	var holder := Node3D.new()
-	holder.name = "ActorHeadwearHolder"
-	# Bone axes (measured, GangSystem): X=up, Y=back, Z=left.
-	holder.transform = Transform3D(
-		Basis(Vector3(0, 0, -1), Vector3(1, 0, 0),
-			Vector3(0, -1, 0)).scaled(Vector3.ONE * f), Vector3.ZERO)
-	attach.add_child(holder)
-	var cloth := StandardMaterial3D.new()
-	cloth.albedo_color = _muted(vest).darkened(0.34)
-	cloth.roughness = 0.92
-	cloth.metallic_specular = 0.20
-	# Baseball cap: hemisphere dome + small front brim, on the head.
-	var dome := SphereMesh.new()
-	dome.radius = 0.100
-	dome.height = 0.200
-	dome.radial_segments = 16
-	dome.rings = 8
-	dome.is_hemisphere = true
-	var cap := MeshInstance3D.new()
-	cap.name = "ActorCap"
-	cap.mesh = dome
-	cap.material_override = cloth
-	cap.position = Vector3(0, 0.104, -0.006)
-	cap.scale = Vector3(0.92, 0.55, 1.0)
-	cap.rotation.x = -0.10
-	cap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	cap.visibility_range_end = 70.0
-	holder.add_child(cap)
-	var brim_m := CylinderMesh.new()
-	brim_m.top_radius = 0.076
-	brim_m.bottom_radius = 0.076
-	brim_m.height = 0.012
-	brim_m.radial_segments = 16
-	var brim := MeshInstance3D.new()
-	brim.name = "ActorCapBrim"
-	brim.mesh = brim_m
-	brim.material_override = cloth
-	brim.position = Vector3(0, 0.096, 0.104)
-	brim.scale = Vector3(1.0, 1.0, 1.50)
-	brim.rotation.x = 0.16
-	brim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	brim.visibility_range_end = 70.0
-	holder.add_child(brim)
+	_Bodies.add_cap(_Bodies.find_skeleton(skel_root),
+		_muted(vest).darkened(0.34), "ActorHeadwear")
 
 func _spawn_actor(faction: int, pos: Vector3, vest: Color, name_ar: String,
 		standing: bool = true):
 	var crime: Node = _d.get("crime")
-	var npc = crime.call("_spawn_faction_npc", faction, 0, pos)
+	var body_kind := "mission" if faction == 0 else ("gang" if faction == 4 else "")
+	var npc = crime.call("_spawn_faction_npc", faction, 0, pos, body_kind, standing)
 	npc.set("home_pos", pos)
 	npc.set("patrol_target", pos)
 	if standing:
