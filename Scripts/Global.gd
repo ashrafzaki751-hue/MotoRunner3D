@@ -262,7 +262,13 @@ const _STARTUP_PRELOADS: Array[String] = [
 	"res://Assets/Vehicles/Bikes/street_z1000.glb",
 	"res://Character_Integration_Test/Models/CHR-M02.glb",
 	"res://Character_Integration_Test/Models/CHR-C04.glb",
-	"res://Assets/CityV2_Rehab/Optimized/nathan_animated_003_opt.scn",
+	# Phase 2 WS-C bodies (Nathan preload retired): female + gang +
+	# mission bodies are resident via the ped prebuild at spawn.
+	"res://Character_Integration_Test/Models/CHR-F01_Emma.glb",
+	"res://Character_Integration_Test/Models/CHR-F02_Laura.glb",
+	"res://Character_Integration_Test/Models/CHR-M03_Gang.glb",
+	"res://Character_Integration_Test/Models/CHR-M04_Mission.glb",
+	"res://Assets/Animations/mh_character_animations.res",
 ]
 
 var _preloads_pending: Array[String] = []
