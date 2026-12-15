@@ -514,7 +514,7 @@ func get_interactive_hud_text() -> String:
 	var sig := "--" if blinker_mode == 0 else ("LEFT" if blinker_mode == -1 else "RIGHT")
 	var rad := "OFF" if radio_mode == 0 else ("SynthFM" if radio_mode == 1 else "CoastFM")
 	var hrn := " [HORN!]" if horn_active_timer > 0.0 else ""
-	return "Eng:%s | Lights:%s | Sig:%s | Radio:%s%s\n[V] Cam [K] Eng [L] Lights [Z/X] Sig [H] Horn [R] Radio" % [eng, lgt, sig, rad, hrn]
+	return "Eng:%s | Lights:%s | Sig:%s | Radio:%s%s" % [eng, lgt, sig, rad, hrn]
 
 func enter_player_control() -> void:
 	is_player_controlled = true
