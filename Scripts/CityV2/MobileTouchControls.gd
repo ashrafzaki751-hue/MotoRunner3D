@@ -78,6 +78,7 @@ func setup(p_hero: Node3D, p_bike: Node3D, p_state: Node, p_crime: Node, p_ui: N
 	refresh()
 	resized.connect(_layout)
 	_layout()
+	_install_gui_touch_bridge()
 
 func _disc_style(alpha: float) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
@@ -108,6 +109,14 @@ func _add_disc(name: String, text_en: String, radius: float, font_sz: int,
 	b.add_theme_stylebox_override("pressed", _disc_style(0.68))
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	b.focus_mode = Control.FOCUS_NONE
+	# Discs are activated by the direct ScreenTouch hit-test in
+	# _input (true multitouch). They must NOT also receive the
+	# emulated mouse event touch->mouse emulation generates for the
+	# first finger, or every disc press fires twice (measured:
+	# INTERACT/WEAPON/ENTER pressed_delta=2 per tap, which toggles
+	# doors/mounts twice and cycles weapons two steps). Discs are
+	# hidden where no touchscreen exists, so no mouse path is lost.
+	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(b)
 	if vehicle:
 		_veh_btns.append(b)
@@ -516,6 +525,70 @@ func is_touch_button_at(pos: Vector2) -> bool:
 		if b.visible and b.get_global_rect().has_point(pos):
 			return true
 	return false
+
+## GUI touch bridge (START JOB check, 2026-12-15): regular GUI
+## Buttons only respond to touch through touch->mouse emulation,
+## and Godot emulation is a SINGLE stream — only the first finger
+## down generates a mouse event. So any GUI tap made while another
+## finger is held (joystick walking, AIM/FIRE held, GAS held) was
+## dead: START JOB, Map, Pause, briefing and every sibling button
+## ignored the second finger (measured in harness). Fix: listen to
+## each Button's gui_input (the viewport still delivers the raw
+## ScreenTouch there, respecting layers/covering panels) and, on
+## release, emit pressed ourselves ONLY when no emulated-mouse
+## press cycle handled this tap — single-finger taps keep the
+## native path exactly once, second-finger taps now work too.
+## Discs are excluded (direct hit-test above); shop-bar buttons
+## are included (they are plain GUI buttons).
+const _DISC_NAMES := ["TouchFire", "TouchRun", "TouchJump", "TouchAim",
+	"TouchEnter", "TouchInteract", "TouchWeapon", "TouchReload",
+	"TouchPhoto", "TouchEnterDoor", "TouchSteerLeft", "TouchSteerRight",
+	"TouchGas", "TouchBrake", "TouchExit"]
+
+func _install_gui_touch_bridge() -> void:
+	if not _touch_enabled:
+		return
+	get_tree().node_added.connect(_on_bridge_node_added)
+	for b in get_tree().root.find_children("*", "BaseButton", true, false):
+		_bridge_button(b as BaseButton)
+
+func _on_bridge_node_added(node: Node) -> void:
+	if node is BaseButton:
+		_bridge_button(node as BaseButton)
+
+func _bridge_button(b: BaseButton) -> void:
+	if b == null or b.has_meta("touch_bridge") or b.name in _DISC_NAMES:
+		return
+	b.set_meta("touch_bridge", true)
+	b.gui_input.connect(_on_bridged_gui_input.bind(b))
+
+func _on_bridged_gui_input(event: InputEvent, b: BaseButton) -> void:
+	if b.disabled:
+		return
+	if event is InputEventMouseButton and event.pressed \
+			and event.button_index == MOUSE_BUTTON_LEFT:
+		# Native emulation is handling this tap; remember when, so
+		# the matching ScreenTouch release does not fire it again.
+		b.set_meta("touch_bridge_mouse_ms", Time.get_ticks_msec())
+	elif event is InputEventScreenTouch:
+		if event.pressed:
+			b.set_meta("touch_bridge_touch_idx", event.index)
+		else:
+			var idx := int(b.get_meta("touch_bridge_touch_idx", -999))
+			b.set_meta("touch_bridge_touch_idx", -999)
+			var mouse_ms := int(b.get_meta("touch_bridge_mouse_ms", -100000))
+			b.set_meta("touch_bridge_mouse_ms", -100000)
+			if idx != event.index:
+				return
+			if Time.get_ticks_msec() - mouse_ms < 2000:
+				return # emulated mouse already pressed this button
+			# gui_input event positions are LOCAL to the control.
+			if not Rect2(Vector2.ZERO, b.size).has_point(event.position):
+				return
+			b.accept_event()
+			b.button_down.emit()
+			b.pressed.emit()
+			b.button_up.emit()
 
 func _input(event: InputEvent) -> void:
 	if not _touch_enabled:

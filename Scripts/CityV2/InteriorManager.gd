@@ -757,8 +757,12 @@ func _create_hud_ui() -> void:
 	_prompt_btn.custom_minimum_size = Vector2(240, 56)
 	_prompt_btn.anchor_left = 0.5
 	_prompt_btn.anchor_right = 0.5
-	_prompt_btn.anchor_top = 0.82
-	_prompt_btn.anchor_bottom = 0.82
+	# START JOB check (2026-12-15): at 0.82 the prompt sat under the
+	# gun-shop buy bar and under the START JOB button (both bottom-
+	# centre) — visible at a door but untappable. 0.60 clears the
+	# buy bar, START JOB, the economy context button and event card.
+	_prompt_btn.anchor_top = 0.60
+	_prompt_btn.anchor_bottom = 0.60
 	_prompt_btn.offset_left = -120
 	_prompt_btn.offset_right = 120
 	_prompt_btn.offset_top = -28
