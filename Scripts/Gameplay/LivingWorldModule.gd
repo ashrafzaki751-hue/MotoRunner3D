@@ -558,6 +558,22 @@ func _mission_card_open() -> bool:
 		return true
 	return str(missions.get("_briefing_id")) != ""
 
+## START JOB check (2026-12-15): the random-event card sits bottom-
+## centre on layer 35, exactly over the START JOB button (layer 32)
+## and the briefing buttons — at a giver the mission button was
+## visible but untappable until the event was answered. Like calls,
+## the event card now yields while mission UI owns that spot.
+func _mission_ui_open() -> bool:
+	if _mission_card_open():
+		return true
+	if _d == null:
+		return false
+	var missions: Node = _d.get("missions")
+	if missions == null or not is_instance_valid(missions):
+		return false
+	var start_btn := missions.get("_start_btn") as Control
+	return start_btn != null and start_btn.visible
+
 func _start_call() -> void:
 	if not _call.is_empty():
 		return
@@ -1231,6 +1247,11 @@ func _event_helped(cash: int, rep: int, news: String, msg: String) -> void:
 	_resolve_event(true, msg + " +" + str(cash) + " CR")
 
 func _update_events(delta: float, pos: Vector3) -> void:
+	# Event card yields to START JOB / briefing / travel cards.
+	if _event_card:
+		_event_card.visible = not _event.is_empty() \
+			and str(_event.get("stage", "")) == "choice" \
+			and not _mission_ui_open()
 	if _event.is_empty():
 		_event_cd -= delta
 		if _event_cd <= 0.0 and int(_d.call("wanted")) == 0:

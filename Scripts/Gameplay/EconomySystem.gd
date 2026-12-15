@@ -1310,6 +1310,18 @@ func _build_ui() -> void:
 	_panel_info.add_theme_font_size_override("font_size", 19)
 	_panel_info.add_theme_color_override("font_color", Color(1, 0.92, 0.6))
 	vbox.add_child(_panel_info)
+	# START JOB check (2026-12-15): the only CLOSE sat below the
+	# scroll fold and the context button that toggles this panel is
+	# covered by the panel itself, so on touch the panel could trap
+	# the screen (covering shop bar / START JOB) with no visible
+	# way out. A CLOSE at the top is always reachable.
+	var close_top := Button.new()
+	close_top.name = "EconomyCloseTop"
+	close_top.text = "✕ CLOSE"
+	close_top.custom_minimum_size = Vector2(0, 54)
+	close_top.add_theme_font_size_override("font_size", 19)
+	close_top.pressed.connect(func() -> void: _panel.visible = false)
+	vbox.add_child(close_top)
 	for id in ["taxi", "delivery", "race", "ambulance", "fire"]:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
