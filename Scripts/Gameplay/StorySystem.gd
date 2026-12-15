@@ -917,7 +917,7 @@ func objective_text() -> String:
 		"ch2_talk":
 			txt = ("Go to Victor Hale — he needs to talk to you about something important (%d m)" % dist) if en else ("(%d)" % dist)
 		"ch2_gunshop":
-			txt = (("Enter the gun shop and talk to Jack Mercer at the counter - tap ENTER (%d m)" % dist) if inside != "gunshop" else "Talk to Jack Mercer at the counter - tap ENTER") if en else (("[E] (%d)" % dist) if inside != "gunshop" else "")
+			txt = (("Enter the gun shop and talk to Jack Mercer at the counter - tap ENTER (%d m)" % dist) if inside != "gunshop" else "Talk to Jack Mercer at the counter - tap ENTER") if en else (("(%d m)" % dist) if inside != "gunshop" else "")
 		"ch2_garage":
 			txt = (("Drive to Danny's downtown workshop and talk to Walter Brooks (%d m)" % dist) if inside != "garage" else "Talk to Walter Brooks at the counter — tap INTERACT") if en else (("(%d)" % dist) if inside != "garage" else "")
 		"ch2_ambush":
@@ -1974,7 +1974,7 @@ func _finish_chapter2() -> void:
 				weapons[2]["unlocked"] = true
 				weapons[2]["reserve"] = int(weapons[2]["reserve"]) + 120
 		unlocks["smg_gift"] = true
-		_show_banner("A Gift from Jack Mercer", "The Compact SMG is yours [3] + ammo", "weapon")
+		_show_banner("A Gift from Jack Mercer", "The Compact SMG is yours — tap WEAPON + ammo", "weapon")
 	_chapter_complete(2, "Vane knows your name now. Go to Henry Ward")
 	_set_objective("ch3_talk")
 

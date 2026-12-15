@@ -192,8 +192,7 @@ func _step_text() -> String:
 		nav = "  %s %d m" % [_bearing_arrow(target), _dist_m(target)]
 	match step:
 		0:
-			return ("1/5  Drag the left stick to move — follow the gold ★" if _touch_ui \
-				else "1/5  Move with WASD — follow the gold ★") + nav
+			return "1/5  Drag the left stick to move — follow the gold ★" + nav
 		1:
 			# P12-WS1: who Victor Hale is + touch START, always.
 			if _dist_m(GIVER_POS) <= 4:
@@ -209,8 +208,7 @@ func _step_text() -> String:
 			return "3/5  ★ Go back to Victor Hale — tap RETRY JOB" + nav
 		3:
 			if _current_weapon() == 0:
-				return ("4/5  🔫 Tap WEAPON for your Pistol — Gun Shop sells more" if _touch_ui \
-					else "4/5  🔫 Press [2] for your Pistol — Gun Shop sells more") + nav
+				return "4/5  🔫 Tap WEAPON for your Pistol — Gun Shop sells more" + nav
 			return "4/5  🔫 Gun Shop — buy a stronger weapon (Bat 100 CR)" + nav
 		4:
 			return "5/5  ⚠ Coloured zones = gang turf · crime brings police ★"

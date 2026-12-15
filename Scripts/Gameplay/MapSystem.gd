@@ -919,15 +919,15 @@ func start_tutorial(force: bool = false) -> void:
 	var near_dist := int(near.get("dist", 0))
 	_tut_steps = [
 		Localization.t("⌂ ENTERABLE PLACES — Gold beams mark doors you can enter. Nearest: %s, %d m away (house icon on the minimap). Walk to the gold ring and tap ENTER.",
-			"⌂ — . : %s %d ( ). [E].") % [near_name, near_dist],
+			"") % [near_name, near_dist],
 		Localization.t("★ MISSIONS — The gold star on your minimap is the next mission giver, Walk to him and tap START JOB. Locked givers are grey stars.",
 			""),
 		Localization.t("🗺 MAP — Tap MAP for the full city map: house icons = enterable places, ★ = mission givers, coloured zones = gang turf. The legend explains every marker.",
-			"🗺 — [M] : = ★ = = . ."),
+			""),
 		Localization.t("⚠ GANGS — Muted red, violet and teal zones (small flags + pavement tags in the street) are gang turf. They warn you first, then attack if you linger or walk in armed.",
 			""),
 		Localization.t("THE IDEA - Take jobs at the gold stars, earn cash, buy weapons at the red GUN SHOP, and own the city. Touch: left stick moves, INTERACT talks, WEAPON swaps your gun, ENTER opens doors.",
-			"🎮 — WASD [E] / [G] [M] [R] . . !"),
+			""),
 	]
 	_tut_step = 0
 	_tut_t = 7.5
@@ -943,7 +943,7 @@ func _show_tutorial_step() -> void:
 	_tut_lbl.text = "%s  %d/%d   %s\n%s\n%s" % [
 		Localization.t("HOW TO PLAY", "HOW TO PLAY"), _tut_step + 1,
 		_tut_steps.size(), dots, _tut_steps[_tut_step],
-		Localization.t("[H] skip hints", "[H] skip hints")]
+		Localization.t("", "")]
 
 func _end_tutorial() -> void:
 	_tut_step = 99

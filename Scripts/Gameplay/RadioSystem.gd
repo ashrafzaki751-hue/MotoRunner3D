@@ -185,7 +185,7 @@ func _build_ui() -> void:
 	# (top-right is the minimap; bottom-right is the speed card).
 	_button = Button.new()
 	_button.name = "RadioButton"
-	_button.text = Localization.t("Sounds [R]", "Sounds [R]")
+	_button.text = Localization.t("Sounds", "Sounds")
 	add_to_group("localization_changed")
 	_button.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	_button.offset_left = 14.0
@@ -259,7 +259,7 @@ func _save_station() -> void:
 
 func refresh() -> void:
 	if _button:
-		_button.text = Localization.t("Sounds [R]", "Sounds [R]")
+		_button.text = Localization.t("Sounds", "Sounds")
 
 func set_station(idx: int, show_banner: bool = true) -> void:
 	_station = clampi(idx, -1, STATIONS.size() - 1)

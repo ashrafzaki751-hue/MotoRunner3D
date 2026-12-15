@@ -448,7 +448,7 @@ func _update_ticker(delta: float) -> void:
 	if _ticker_text != "":
 		_ticker_x -= delta * 130.0
 		_ticker_lbl.position.x = _ticker_x
-		if _ticker_x < -_ticker_lbl.size.x - 40.0:
+		if _ticker_x < -_ticker_lbl.get_minimum_size().x - 40.0:
 			_ticker_text = ""
 			_ticker_bar.visible = false
 
@@ -664,17 +664,25 @@ func _build_ui() -> void:
 	_phone_btn.position = Vector2(-76, -110)
 	_phone_btn.pressed.connect(func() -> void: toggle_phone())
 	_ui.add_child(_phone_btn)
-	# Breaking-news ticker, bottom strip.
+	# Breaking-news ticker, bottom strip. 38 px bar with 4 px
+	# vertical margins + font 18: the old 34 px bar with _style's
+	# 8 px margins clipped the font-20 text at the bottom edge and
+	# touched the HEALTH bar (now ending 50 px above the bottom).
+	var ticker_style := _style(Color(0.55, 0.05, 0.05, 0.92), 0)
+	ticker_style.content_margin_top = 4
+	ticker_style.content_margin_bottom = 4
 	_ticker_bar = PanelContainer.new()
-	_ticker_bar.add_theme_stylebox_override("panel",
-		_style(Color(0.55, 0.05, 0.05, 0.92), 0))
+	_ticker_bar.add_theme_stylebox_override("panel", ticker_style)
 	_ticker_bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_ticker_bar.offset_top = -34
+	_ticker_bar.offset_top = -38
 	_ticker_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ticker_bar.visible = false
 	_ticker_lbl = Label.new()
-	_ticker_lbl.add_theme_font_size_override("font_size", 20)
+	_ticker_lbl.add_theme_font_size_override("font_size", 18)
 	_ticker_lbl.add_theme_color_override("font_color", Color.WHITE)
+	_ticker_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_ticker_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_ticker_lbl.clip_text = false
 	_ticker_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ticker_bar.add_child(_ticker_lbl)
 	_ui.add_child(_ticker_bar)

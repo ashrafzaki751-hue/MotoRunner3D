@@ -194,15 +194,15 @@ func _ring(pos: Vector3, radius: float, col: Color,
 func _build_markers() -> void:
 	# Race start ring (gate GLB streams in near the start).
 	_ring(RACE_START + Vector3(0, 0.2, 0), 6.5, Color(0.30, 0.75, 1.0),
-		_t("🏁 Harbor Sprint — in a vehicle press [R]",
-			"🏁 — [R]"), 340.0)
+		_t("🏁 Harbor Sprint — tap JOBS to race",
+			"🏁 Harbor Sprint"), 340.0)
 	# Photo spots: magenta frame rings.
 	var photo_done := _done_list("photo_done")
 	for i in range(PHOTO_SPOTS.size()):
 		var spot: Array = PHOTO_SPOTS[i]
 		var node := _ring(spot[2], 2.1, Color(0.95, 0.45, 0.90),
-			_t("📸 Photo Spot: " + str(spot[0]) + " [E]",
-				"" + str(spot[1]) + " [E]"), 260.0)
+			_t("📸 Photo Spot: " + str(spot[0]),
+				"📸 Photo Spot"), 260.0)
 		node.visible = true
 		_photo_nodes.append(node)
 		if photo_done.has(i):
@@ -250,8 +250,8 @@ func _update_courier_marker() -> void:
 	var pos: Vector3 = job[5] if _courier_state == "carrying" else job[2]
 	var text := _t("📦 Deliver: " + str(job[3]),
 		"" + str(job[4])) if _courier_state == "carrying" \
-		else _t("📦 Courier Job [E]: " + str(job[0]) + " → " + str(job[3]),
-			"📦 [E]:" + str(job[1]) + " ← " + str(job[4]))
+		else _t("📦 Courier Job: " + str(job[0]) + " → " + str(job[3]),
+			"📦 Courier Job")
 	_courier_marker = _ring(pos, 3.0, Color(1.0, 0.62, 0.20), text, 420.0)
 
 func _focus_pos() -> Vector3:
@@ -522,8 +522,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_director.call("add_cash", 150,
 					_t("Photo spot: " + str(spot[0]),
 						"" + str(spot[1])))
-			_feedback(_t("📸 %s — photo spots %d/%d. Press [P] for a clean shot!",
-				"📸 %s — %d/%d. [P] !") % [
+			_feedback(_t("📸 %s — photo spots %d/%d. Tap PHOTO for a clean shot!",
+				"📸 %s — photo spots %d/%d.") % [
 				_t(str(spot[0]), str(spot[1])), count, PHOTO_SPOTS.size()])
 			if count >= PHOTO_SPOTS.size() and first and _director:
 				_director.call("add_cash", 1000,
@@ -633,7 +633,7 @@ func _process(delta: float) -> void:
 		if _in_vehicle() and focus.distance_to(RACE_START) < 42.0:
 			var best := float(_cfg.get_value("pro", "race_best", 0.0))
 			_label.text = _t("🏁 Harbor Sprint vs Rival — tap JOBS > START to race%s",
-				"🏁 — [R]%s") % (
+				"🏁 Harbor Sprint%s") % (
 				_t("  (best %.1fs)", "( %.1f )") % best
 				if best > 0.0 else "")
 			_label.visible = true

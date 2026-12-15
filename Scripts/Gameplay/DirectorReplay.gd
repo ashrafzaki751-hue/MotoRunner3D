@@ -864,10 +864,10 @@ func _build_ui() -> void:
 	# REPLAY prompt pill (bottom centre, above touch pedals).
 	_prompt_btn = _btn("🎬 REPLAY", 300)
 	_prompt_btn.name = "ReplayPrompt"
-	_prompt_btn.custom_minimum_size = Vector2(300, 68)
+	_prompt_btn.custom_minimum_size = Vector2(300, 56)
 	_prompt_btn.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_prompt_btn.position = Vector2(-150, -196)
-	_prompt_btn.size = Vector2(300, 68)
+	_prompt_btn.position = Vector2(-150, -188)
+	_prompt_btn.size = Vector2(300, 56)
 	_prompt_btn.visible = false
 	_prompt_btn.pressed.connect(func() -> void: start_replay())
 	_ui.add_child(_prompt_btn)

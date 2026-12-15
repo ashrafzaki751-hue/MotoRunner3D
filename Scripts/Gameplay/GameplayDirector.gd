@@ -522,7 +522,7 @@ func try_interact() -> void:
 	if missions and bool(missions.call("try_interact")):
 		return
 	if player_pos().distance_to(SHOP_POS) < 4.0:
-		feedback(_t("Gun shop: [6] Bat 100 · [7] SMG 450 · [8] Shotgun 600 · [0] Assault Rifle 900 · [9] Ammo 150", ""))
+		feedback(_t("Gun shop: tap a weapon in the buy bar to buy", ""))
 		return
 	var ped = nearest_ped(3.2)
 	if ped != null:
@@ -603,7 +603,7 @@ func _shoot(wid: int) -> bool:
 	var w: Dictionary = weapons[wid]
 	if int(w["mag"]) <= 0:
 		try_reload()
-		feedback(_t("Magazine empty! Press [R] to reload", "! [R]"))
+		feedback(_t("Magazine empty! Tap RELOAD", "Magazine empty!"))
 		return false
 	w["mag"] = int(w["mag"]) - 1
 	_fire_cd = float(w["rate"])
@@ -1938,7 +1938,7 @@ func _build_hud(hud: Node) -> void:
 	sb.content_margin_bottom = 14
 	_shop_panel.add_theme_stylebox_override("panel", sb)
 	var shop_lbl := _hud_label(_shop_panel,
-		_t("GUN SHOP\n[6] Bat — 100 CR\n[7] Compact SMG — 450 CR\n[8] Shotgun — 600 CR\n[9] Full ammo — 150 CR", "[6] — 100 CR\n[7] — 450 CR\n[8] — 600 CR\n[9] — 150 CR"),
+		_t("GUN SHOP\nBat — 100 CR\nCompact SMG — 450 CR\nShotgun — 600 CR\nFull ammo — 150 CR", "GUN SHOP"),
 		20, Color(1.0, 0.92, 0.80))
 	shop_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_shop_panel.visible = false
@@ -2014,7 +2014,7 @@ func _build_hud(hud: Node) -> void:
 	_overlay_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_overlay_sub.visible = false
 	_hint_lbl = _hud_label(_hud_root,
-		Localization.t("[G] Talk • [1-6] Weapons • LMB Attack • [K] Block • [L] Dodge • [R] Reload", "[G] Talk • [1-6] Weapons • LMB Attack • [K] Block • [L] Dodge • [R] Reload"),
+		Localization.t("INTERACT Talk • WEAPON Swap gun • FIRE Attack • RELOAD Reload", "INTERACT Talk • WEAPON Swap gun • FIRE Attack • RELOAD Reload"),
 		20, Color(0.85, 0.90, 1.0, 0.9))
 	_hint_lbl.anchor_top = 1.0
 	_hint_lbl.anchor_bottom = 1.0
@@ -2089,8 +2089,8 @@ func _build_health_overlay() -> void:
 	_health_bg.anchor_bottom = 1.0
 	_health_bg.offset_left = 14
 	_health_bg.offset_right = 258
-	_health_bg.offset_top = -58
-	_health_bg.offset_bottom = -34
+	_health_bg.offset_top = -74
+	_health_bg.offset_bottom = -50
 	_health_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(_health_bg)
 	_health_fg = ColorRect.new()
@@ -2099,8 +2099,8 @@ func _build_health_overlay() -> void:
 	_health_fg.anchor_bottom = 1.0
 	_health_fg.offset_left = 17
 	_health_fg.offset_right = 255
-	_health_fg.offset_top = -55
-	_health_fg.offset_bottom = -37
+	_health_fg.offset_top = -71
+	_health_fg.offset_bottom = -53
 	_health_fg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(_health_fg)
 	_health_lbl = _hud_label(_hud_root, "HEALTH 100", 19,
@@ -2109,8 +2109,8 @@ func _build_health_overlay() -> void:
 	_health_lbl.anchor_bottom = 1.0
 	_health_lbl.offset_left = 16
 	_health_lbl.offset_right = 280
-	_health_lbl.offset_top = -86
-	_health_lbl.offset_bottom = -60
+	_health_lbl.offset_top = -102
+	_health_lbl.offset_bottom = -76
 	_low_hp_lbl = _hud_label(_hud_root, "LOW HEALTH - FIND A HEART!",
 		26, Color(1.0, 0.25, 0.20))
 	_low_hp_lbl.anchor_left = 0.5
@@ -2322,11 +2322,11 @@ func _update_hud(delta: float) -> void:
 	if missions:
 		prompt = str(missions.call("prompt_text"))
 	if prompt == "" and _at_gun_shop() and on_foot():
-		prompt = _t("[G] Gun shop — [6] Bat [7] SMG [8] Shotgun [0] Rifle [9] Ammo", "[G] — 6-9 0")
+		prompt = _t("Gun shop — tap a weapon below to buy", "Gun shop")
 	if prompt == "" and can_act():
 		var ped = nearest_ped(3.2)
 		if ped != null and int(_ped_entry(ped)["mood"]) != 3:
-			prompt = _t("[G] Talk", "[G]")
+			prompt = _t("Talk", "Talk")
 	_prompt_lbl.text = prompt
 
 # ------------------------------------------------------------------ frame
