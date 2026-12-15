@@ -384,7 +384,7 @@ static func enterable_defs() -> Array:
 			"npc_name": "Jack Mercer", "npc_name_en": "Jack Mercer", "npc_role": "", "npc_role_en": "Gun dealer",
 			"npc_colors": [Color(0.28, 0.30, 0.22), Color(0.20, 0.20, 0.22),
 				Color(0.82, 0.58, 0.42), Color(0.10, 0.09, 0.08)],
-			"counter_prompt_en": "Buy weapons & ammo [E]", "counter_prompt": "[E]", "secret_reward": 300,
+			"counter_prompt_en": "Buy weapons & ammo", "counter_prompt": "Buy weapons & ammo", "secret_reward": 300,
 			"lines_en": ["Jack Mercer: Welcome to the shop. Guns on the wall, ammo on the shelves.", "Jack Mercer: Tap WEAPON to swap guns while standing here. Prices are up top.", "Jack Mercer: Watch out for the police outside — they do not joke around."], "lines": ["",
 				"",
 				""]},
@@ -396,7 +396,7 @@ static func enterable_defs() -> Array:
 			"npc_name": "Walter Brooks", "npc_name_en": "Walter Brooks", "npc_role": "", "npc_role_en": "Workshop mechanic",
 			"npc_colors": [Color(0.16, 0.36, 0.66), Color(0.22, 0.26, 0.34),
 				Color(0.80, 0.56, 0.40), Color(0.14, 0.12, 0.10)],
-			"counter_prompt_en": "Repair & refuel [E]", "counter_prompt": "[E]", "secret_reward": 250,
+			"counter_prompt_en": "Repair & refuel", "counter_prompt": "Repair & refuel", "secret_reward": 250,
 			"lines_en": ["Walter: That red car has been on the lift since yesterday. Owner vanished.", "Walter: Flat tire? I will fix you up while you wait.", "Walter: Old tires stacked out back — nobody ever looks there."], "lines": ["",
 				"",
 				""]},
@@ -408,7 +408,7 @@ static func enterable_defs() -> Array:
 			"npc_name": "Captain Marcus Reed", "npc_name_en": "Capt. Reed", "npc_role": "", "npc_role_en": "Desk officer",
 			"npc_colors": [Color(0.14, 0.26, 0.58), Color(0.12, 0.18, 0.38),
 				Color(0.84, 0.60, 0.44), Color(0.10, 0.09, 0.08)],
-			"counter_prompt_en": "Talk to the officer [E]", "counter_prompt": "[E]", "secret_reward": 350,
+			"counter_prompt_en": "Talk to the officer", "counter_prompt": "Talk to the officer", "secret_reward": 350,
 			"lines_en": ["Capt. Reed: Got stars on you? Pay the fine here and we are done.", "Capt. Reed: The cells behind me are not for visiting. Stay put.", "Capt. Reed: Reports on the board — this city never sleeps."], "lines": ["",
 				"",
 				""]},
@@ -420,7 +420,7 @@ static func enterable_defs() -> Array:
 			"npc_name": "", "npc_name_en": "Nurse Emma", "npc_role": "", "npc_role_en": "Hospital reception",
 			"npc_colors": [Color(0.92, 0.95, 0.96), Color(0.30, 0.62, 0.68),
 				Color(0.88, 0.66, 0.50), Color(0.25, 0.16, 0.12)],
-			"counter_prompt_en": "Full treatment [E]", "counter_prompt": "[E]", "secret_reward": 250,
+			"counter_prompt_en": "Full treatment", "counter_prompt": "Full treatment", "secret_reward": 250,
 			"lines_en": ["Nurse Emma: Get well soon! Treatment is 50, emergencies are free.", "Nurse Emma: Beds on the left, curtains for privacy.", "Nurse Emma: Try not to come here every day, deal?"], "lines": ["",
 				"",
 				""]},
@@ -432,7 +432,7 @@ static func enterable_defs() -> Array:
 			"npc_name": "Mrs. Russo", "npc_name_en": "Mrs. Russo", "npc_role": "", "npc_role_en": "Landlady",
 			"npc_colors": [Color(0.55, 0.30, 0.42), Color(0.35, 0.25, 0.30),
 				Color(0.86, 0.64, 0.48), Color(0.75, 0.73, 0.70)],
-			"counter_prompt_en": "Rest & home food [E]", "counter_prompt": "[E]", "secret_reward": 200,
+			"counter_prompt_en": "Rest & home food", "counter_prompt": "Rest & home food", "secret_reward": 200,
 			"lines_en": ["Mrs. Russo: Welcome. Sit and rest a while.", "Mrs. Russo: The TV is on the news all day long.", "Mrs. Russo: Tony left something behind the TV — look if you like."], "lines": ["",
 				"",
 				""]},
@@ -444,7 +444,7 @@ static func enterable_defs() -> Array:
 			"npc_name": "Mr. Parker", "npc_name_en": "Mr. Parker", "npc_role": "", "npc_role_en": "Receptionist",
 			"npc_colors": [Color(0.18, 0.18, 0.24), Color(0.14, 0.14, 0.18),
 				Color(0.84, 0.60, 0.44), Color(0.12, 0.10, 0.09)],
-			"counter_prompt_en": "Book a room & rest [E]", "counter_prompt": "[E]", "secret_reward": 400,
+			"counter_prompt_en": "Book a room & rest", "counter_prompt": "Book a room & rest", "secret_reward": 400,
 			"lines_en": ["Mr. Parker: Welcome to the Corniche Hotel. Rooms are 100 a night.", "Mr. Parker: Elevators at both ends, the lobby is at your service.", "Mr. Parker: A guest forgot a bag by the plant near the door..."], "lines": ["",
 				"",
 				""]},
@@ -458,7 +458,7 @@ static func enterable_defs() -> Array:
 			"npc_name": "", "npc_name_en": "Mr. Sterling", "npc_role": "", "npc_role_en": "Villa owner",
 			"npc_colors": [Color(0.92, 0.90, 0.84), Color(0.40, 0.36, 0.30),
 				Color(0.82, 0.58, 0.42), Color(0.72, 0.70, 0.68)],
-			"counter_prompt_en": "Tea & rest [E]", "counter_prompt": "[E]", "secret_reward": 220,
+			"counter_prompt_en": "Tea & rest", "counter_prompt": "Tea & rest", "secret_reward": 220,
 			"lines_en": ["Mr. Sterling: Welcome to Palm Villa. The garden is my pride.", "Mr. Sterling: My grandson hid something behind the sofa again...", "Mr. Sterling: Suburb life is quiet — until the gangs drive through."], "lines": ["",
 				"",
 				""]},
@@ -470,7 +470,7 @@ static func enterable_defs() -> Array:
 			"npc_name": "", "npc_name_en": "Laura", "npc_role": "", "npc_role_en": "Painter",
 			"npc_colors": [Color(0.30, 0.55, 0.70), Color(0.25, 0.28, 0.40),
 				Color(0.88, 0.66, 0.50), Color(0.20, 0.14, 0.10)],
-			"counter_prompt_en": "Rest & juice [E]", "counter_prompt": "[E]", "secret_reward": 240,
+			"counter_prompt_en": "Rest & juice", "counter_prompt": "Rest & juice", "secret_reward": 240,
 			"lines_en": ["Laura: I paint the corniche from that window every morning.", "Laura: Careful with the canvases — one hides a little surprise.", "Laura: The sea breeze here beats any air conditioner."], "lines": ["",
 				"",
 				""]},
@@ -482,7 +482,7 @@ static func enterable_defs() -> Array:
 			"npc_name": "", "npc_name_en": "Uncle George", "npc_role": "", "npc_role_en": "Retired gardener",
 			"npc_colors": [Color(0.42, 0.52, 0.34), Color(0.36, 0.32, 0.26),
 				Color(0.80, 0.56, 0.40), Color(0.68, 0.66, 0.64)],
-			"counter_prompt_en": "Rest & dates [E]", "counter_prompt": "[E]", "secret_reward": 200,
+			"counter_prompt_en": "Rest & dates", "counter_prompt": "Rest & dates", "secret_reward": 200,
 			"lines_en": ["Uncle George: Forty years I kept the city gardens green.", "Uncle George: Something glints under the plant pots, if you look.", "Uncle George: Sit a while. The shade here is free."], "lines": ["",
 				"",
 				""]},
@@ -494,7 +494,7 @@ static func enterable_defs() -> Array:
 			"npc_name": "", "npc_name_en": "Peter", "npc_role": "", "npc_role_en": "Building porter",
 			"npc_colors": [Color(0.30, 0.34, 0.48), Color(0.22, 0.24, 0.32),
 				Color(0.84, 0.60, 0.44), Color(0.14, 0.12, 0.10)],
-			"counter_prompt_en": "Rest in the lobby [E]", "counter_prompt": "[E]", "secret_reward": 260,
+			"counter_prompt_en": "Rest in the lobby", "counter_prompt": "Rest in the lobby", "secret_reward": 260,
 			"lines_en": ["Peter: Sunrise Apartments — best balconies in the suburbs.", "Peter: A tenant left a package behind the lobby plant...", "Peter: Mind the stairs, the elevator is moody."], "lines": ["",
 				"",
 				""]},
@@ -657,7 +657,7 @@ func use_counter(e: Node3D) -> void:
 		and bool(story.call("counter_service_free", id))
 	match id:
 		"gunshop":
-			_display_feedback(Localization.t("Gun Shop: [6] Bat • [7] Pistol • [8] SMG • [9] Shotgun • [0] Rifle — or tap INTERACT to talk to Jack Mercer", "Gun Shop: [6] Bat • [7] Pistol • [8] SMG • [9] Shotgun • [0] Rifle — or tap INTERACT to talk to Jack Mercer"))
+			_display_feedback(Localization.t("Gun Shop: tap a weapon in the buy bar — or tap INTERACT to talk to Jack Mercer", "Gun Shop: tap a weapon in the buy bar"))
 			_line_idx[id] = int(_line_idx.get(id, 0)) # keep cursor; line on next press cycle
 			if int(_line_idx.get(id + "_hint", 0)) > 0:
 				_display_feedback(_next_line(e))
@@ -753,7 +753,7 @@ func _create_hud_ui() -> void:
 	# 1. Sleek rounded Interaction Button / Pill (Center-Bottom)
 	_prompt_btn = Button.new()
 	_prompt_btn.name = "InteriorInteractButton"
-	_prompt_btn.text = Localization.t("Interact [E]", "Interact [E]")
+	_prompt_btn.text = Localization.t("Interact", "Interact")
 	_prompt_btn.custom_minimum_size = Vector2(240, 56)
 	_prompt_btn.anchor_left = 0.5
 	_prompt_btn.anchor_right = 0.5
@@ -911,13 +911,13 @@ func _process(delta: float) -> void:
 			if not secret_found(inside_id) \
 					and hero_pos.distance_to(e.secret_world_pos()) <= 2.3:
 				_phase8_prompt = {"kind": "secret", "building": e,
-					"text": Localization.t("Collect the hidden secret [E]", "Collect the hidden secret [E]")}
+					"text": Localization.t("Collect the hidden secret", "Collect the hidden secret")}
 			elif _xz_dist(hero_pos, e.counter_world_pos()) <= 2.7:
 				_phase8_prompt = {"kind": "counter", "building": e,
 					"text": Localization.t(str(e.def.get("counter_prompt_en", e.def["counter_prompt"])), str(e.def["counter_prompt"]))}
 			elif _xz_dist(hero_pos, e.entry_spawn_world()) <= 2.9:
 				_phase8_prompt = {"kind": "exit", "building": e,
-					"text": Localization.t("Exit to the street [E]", "Exit to the street [E]")}
+					"text": Localization.t("Exit to the street", "Exit to the street")}
 	else:
 		# Legacy secrets (walk-in interiors).
 		for ov in _legacy_overlays:
@@ -929,7 +929,7 @@ func _process(delta: float) -> void:
 			var spos: Vector3 = interior.to_global(ov["secret_local"])
 			if hero_pos.distance_to(spos) <= 2.3:
 				_phase8_prompt = {"kind": "legacy_secret", "overlay": ov,
-					"text": Localization.t("Collect the hidden secret [E]", "Collect the hidden secret [E]")}
+					"text": Localization.t("Collect the hidden secret", "Collect the hidden secret")}
 				break
 		if _phase8_prompt.is_empty():
 			var best: Node3D = null
@@ -941,7 +941,7 @@ func _process(delta: float) -> void:
 					best = e
 			if best:
 				_phase8_prompt = {"kind": "door", "building": best,
-					"text": Localization.t("[E] ENTER — " + str(best.def.get("name_en", best.def["name_ar"])), "[E]" + str(best.def["name_ar"]))}
+					"text": Localization.t("ENTER — " + str(best.def.get("name_en", best.def["name_ar"])), "ENTER — " + str(best.def["name_ar"]))}
 
 	# 3. Registered interactables, distance-capped (Phase 8 fix: the old
 	# selection had no cap, so distant service spots owned the prompt).

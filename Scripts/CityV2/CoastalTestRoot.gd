@@ -1016,7 +1016,7 @@ func _process(_delta: float) -> void:
 		var car_cnt: int = traffic_mgr._pool.size() if (traffic_mgr and "_pool" in traffic_mgr) else 0
 		var ped_cnt: int = ped_mgr.get_active_count() if (ped_mgr and ped_mgr.has_method("get_active_count")) else 0
 		var atm_tag := "%s %s" % [_atmosphere.get_time_string(), _atmosphere.get_weather_name()] if _atmosphere else ""
-		var msn_tag := _services_missions.get_mission_hud_text().replace("[M] Mission", "[M] Map") if _services_missions else ""
+		var msn_tag := _services_missions.get_mission_hud_text() if _services_missions else ""
 		hud_label.text = "%s | (%d,%d) | %d km/h%s | Cars:%d Peds:%d | %s | FPS:%d\n%s" % [
 			hero_state.get_state_name(),
 			gx_gz.x, gx_gz.y,

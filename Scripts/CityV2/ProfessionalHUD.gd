@@ -177,9 +177,9 @@ func _process(delta: float) -> void:
 	if _touch_ui:
 		var prompt := _dc.get("director_prompt") as Label
 		if prompt != null and is_instance_valid(prompt):
-			if prompt.text.begins_with("[G] Gun shop"):
+			if prompt.text.begins_with("Gun shop"):
 				prompt.text = "GUN SHOP - tap a weapon below to buy"
-			elif prompt.text == "[G] Talk":
+			elif prompt.text == "Talk":
 				prompt.text = "INTERACT - Talk"
 		else:
 			_prompt_search_t -= delta
@@ -187,7 +187,7 @@ func _process(delta: float) -> void:
 				_prompt_search_t = 1.0
 				for l in get_tree().root.find_children("*", "Label", true, false):
 					var lt := (l as Label).text
-					if lt.begins_with("[G] Gun shop") or lt == "[G] Talk":
+					if lt.begins_with("Gun shop") or lt == "Talk":
 						_dc["director_prompt"] = l
 						break
 	# Pulse animations only (stars flash while escaping, low-HP
@@ -606,7 +606,7 @@ func _declutter_tick() -> void:
 	else:
 		for l in get_tree().root.find_children("*", "Label", true, false):
 			var t := (l as Label).text
-			if "[K] Block" in t or ("[1-6]" in t and "[G]" in t):
+			if "FIRE Attack" in t and "INTERACT Talk" in t:
 				_dc["hint_strip"] = l
 				(l as Label).visible = false
 				break
@@ -616,7 +616,7 @@ func _declutter_tick() -> void:
 			shop_panel.modulate.a = 0.0
 		else:
 			for l in get_tree().root.find_children("*", "Label", true, false):
-				if "[6] Bat" in (l as Label).text:
+				if "Bat — 100 CR" in (l as Label).text:
 					_dc["shop_panel"] = (l as Label).get_parent()
 					((l as Label).get_parent() as Control).modulate.a = 0.0
 					break
@@ -663,7 +663,7 @@ func _declutter_tutorial() -> void:
 		var lines := lbl.text.split("\n")
 		if lines.size() >= 3:
 			_tut_raw = lbl.text
-			lbl.text = lines[1].strip_edges() + "  [H]"
+			lbl.text = lines[1].strip_edges()
 			_tut_show_t = 6.0
 			panel.visible = true
 	if _tut_show_t > 0.0:
@@ -694,7 +694,8 @@ func _label3d_sweep() -> void:
 		elif "WEAPON:" in t:
 			range_cap = 45.0
 			pixel_cap = 0.004
-		if "[E]" in t or "Walk in" in t or "ENTER" in t or t.begins_with("★") \
+		if "Walk in" in t or "ENTER" in t or t.begins_with("★") \
+				or "Call the boat" in t \
 				or "Photo Spot" in t or "Courier" in t or "Secret" in t \
 				or "Harbor Sprint" in t or t == "TAXI" or "Boat" in t \
 				or t in ["Health", "Ammo", "Bat", "Bribe ★", "Armor", "Cash",

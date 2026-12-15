@@ -112,8 +112,8 @@ func _build_visual_hull() -> void:
 	var label := Label3D.new()
 	label.name = "BoatLabel"
 	_boat_label = label
-	label.text = Localization.t("⛵ [E] Boat — Port Umbra Ferry",
-		"⛵ [E]")
+	label.text = Localization.t("⛵ Boat — Port Umbra Ferry",
+		"⛵ Boat")
 	label.font_size = 64
 	label.pixel_size = 0.006
 	label.modulate = Color(0.75, 0.95, 1.0)

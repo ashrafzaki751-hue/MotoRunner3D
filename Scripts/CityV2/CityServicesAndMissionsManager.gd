@@ -77,7 +77,7 @@ func start_next_mission() -> void:
 
 func get_mission_hud_text() -> String:
 	if _active_mission_idx < 0 or _active_mission_idx >= _missions.size():
-		return "Fuel:%d%% | [M] Mission (%d done)" % [int(_fuel_pct), _completed_missions]
+		return "Fuel:%d%% | Mission (%d done)" % [int(_fuel_pct), _completed_missions]
 	var m: Dictionary = _missions[_active_mission_idx]
 	var wp: Vector3 = m["waypoints"][_mission_step]
 	var ref_pos := _bike.global_position if _bike else Vector3.ZERO
@@ -162,7 +162,7 @@ func _build_service_stations() -> void:
 		interact.is_fuel = true
 		interact.mgr = self
 		node.add_child(interact)
-		InteriorMgrScript.register_interactable(interact, "[E] Refuel & Repair Bike (%s)" % st_def["name"], 16.0)
+		InteriorMgrScript.register_interactable(interact, "Refuel & Repair Bike (%s)" % st_def["name"], 16.0)
 	_update_pending_stations()
 
 func _build_station_model(node: Node3D) -> void:
@@ -271,9 +271,9 @@ func _calc_local_aabb(root: Node3D) -> AABB:
 
 func _build_beach_marina_activities() -> void:
 	var activities := [
-		{"name": "North Beach Lounge", "pos": Vector3(50.0, 0.2, -965.0), "prompt": "[E] Relax at Beach Lounge"},
-		{"name": "Coastal Marina Pier", "pos": Vector3(-350.0, 0.2, -975.0), "prompt": "[E] Charter Marina Yacht"},
-		{"name": "Grand Marina Ferry Dock", "pos": Vector3(920.0, 0.3, -150.0), "prompt": "[E] Board Harbor Ferry Tour"}
+		{"name": "North Beach Lounge", "pos": Vector3(50.0, 0.2, -965.0), "prompt": "Relax at Beach Lounge"},
+		{"name": "Coastal Marina Pier", "pos": Vector3(-350.0, 0.2, -975.0), "prompt": "Charter Marina Yacht"},
+		{"name": "Grand Marina Ferry Dock", "pos": Vector3(920.0, 0.3, -150.0), "prompt": "Board Harbor Ferry Tour"}
 	]
 	var marker_mat := StandardMaterial3D.new()
 	marker_mat.albedo_color = Color(0.15, 0.85, 0.65)

@@ -258,7 +258,7 @@ func _build_buoys() -> void:
 	sign.visibility_range_end = 260.0
 	_buoys.add_child(sign)
 	var bell_label := Label3D.new()
-	bell_label.text = _t("🔔 [G] Call the boat", "🔔 [G]")
+	bell_label.text = _t("🔔 Call the boat — INTERACT", "🔔 Call the boat")
 	bell_label.font_size = 56
 	bell_label.pixel_size = 0.006
 	bell_label.modulate = Color(1.0, 0.92, 0.65)
@@ -329,8 +329,8 @@ func _enter_swim(fall_speed: float) -> void:
 	_play_splash(fall_speed > 4.0)
 	if not _swim_taught:
 		_swim_taught = true
-		_feedback(_t("🏊 Swimming! WASD swim, Shift sprint stroke, reach shore or a ladder to climb out.",
-			"🏊 ! WASD Shift ."))
+		_feedback(_t("🏊 Swimming! Left stick to swim, RUN for a sprint stroke, reach shore or a ladder to climb out.",
+			"🏊 Swimming!"))
 
 func _exit_swim(place: Vector3) -> void:
 	_hero.call("set_swim_mode", false)
@@ -413,7 +413,7 @@ func _swim_tick(delta: float) -> void:
 		var prompt := ""
 		for ladder in LADDERS:
 			if hp.distance_to(ladder[0]) < 4.2:
-				prompt = _t("[E] Climb out", "[E]")
+				prompt = _t("Tap ENTER to climb out", "Climb out")
 				break
 		if _prompt_label:
 			_prompt_label.text = prompt

@@ -154,8 +154,8 @@ func _build_room_structure() -> void:
 	_door.position = Vector3(0.0, 0.0, 0.0)
 	_door.door_width = door_width * 0.5
 	_door.door_height = door_height
-	_door.prompt_text_open = "[E]"
-	_door.prompt_text_close = "[E]"
+	_door.prompt_text_open = "Open door"
+	_door.prompt_text_close = "Close door"
 	add_child(_door)
 
 ## -----------------------------------------------------------------------------
@@ -278,7 +278,7 @@ func _build_cafe_interior(wood_mat: Material, metal_mat: Material, atlas_mat: Ma
 	_counter = InteractiveCounterScript.new()
 	_counter.name = "CafeCounter"
 	_counter.counter_name = ""
-	_counter.prompt_text = "[E]"
+	_counter.prompt_text = "Interact"
 	_counter.feedback_message = ""
 	_counter.position = Vector3(0.0, 0.0, 7.5)
 	_furniture_root.add_child(_counter)
@@ -316,7 +316,7 @@ func _build_restaurant_interior(wood_mat: Material, metal_mat: Material, atlas_m
 	_counter = InteractiveCounterScript.new()
 	_counter.name = "RestaurantCounter"
 	_counter.counter_name = ""
-	_counter.prompt_text = "[E]"
+	_counter.prompt_text = "Interact"
 	_counter.feedback_message = ""
 	_counter.position = Vector3(0.0, 0.0, 7.5)
 	_furniture_root.add_child(_counter)
@@ -354,7 +354,7 @@ func _build_grocery_interior(wood_mat: Material, metal_mat: Material, atlas_mat:
 	_counter = InteractiveCounterScript.new()
 	_counter.name = "GroceryCounter"
 	_counter.counter_name = ""
-	_counter.prompt_text = "[E]"
+	_counter.prompt_text = "Interact"
 	_counter.feedback_message = ""
 	_counter.position = Vector3(2.5, 0.0, 2.5)
 	_furniture_root.add_child(_counter)
@@ -399,7 +399,7 @@ func _build_boutique_interior(wood_mat: Material, metal_mat: Material, atlas_mat
 	_counter = InteractiveCounterScript.new()
 	_counter.name = "BoutiqueCounter"
 	_counter.counter_name = ""
-	_counter.prompt_text = "[E]"
+	_counter.prompt_text = "Interact"
 	_counter.feedback_message = ""
 	_counter.position = Vector3(3.8, 0.0, 7.2)
 	_furniture_root.add_child(_counter)

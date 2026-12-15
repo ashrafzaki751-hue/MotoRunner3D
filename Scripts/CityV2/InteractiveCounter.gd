@@ -7,7 +7,7 @@ extends Node3D
 signal counter_used(counter_name: String, feedback_text: String)
 
 @export var counter_name: String = "Service Counter"
-@export var prompt_text: String = "Interact [E]"
+@export var prompt_text: String = "Interact"
 @export var feedback_message: String = ""
 @export var trigger_radius: float = 2.2
 

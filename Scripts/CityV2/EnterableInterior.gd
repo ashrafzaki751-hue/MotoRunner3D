@@ -469,7 +469,7 @@ func refresh() -> void:
 		_sign_label.pixel_size = 0.0042 * minf(1.0, 20.0 / maxf(float(nm.length()), 1.0))
 	if _float_label:
 		_float_label.text = "⌂ %s\n%s" % [nm,
-			Localization.t("[E] ENTER", "[E] ENTER")]
+			Localization.t("ENTER", "ENTER")]
 
 func _make_door_wing(side: float) -> Node3D:
 	var pivot := Node3D.new()
