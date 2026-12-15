@@ -265,7 +265,25 @@ const _STARTUP_PRELOADS: Array[String] = [
 	"res://Assets/CityV2_Rehab/Optimized/nathan_animated_003_opt.scn",
 ]
 
+var _preloads_pending: Array[String] = []
+
 func _request_startup_preloads() -> void:
 	for path in _STARTUP_PRELOADS:
 		if ResourceLoader.exists(path):
 			ResourceLoader.load_threaded_request(path)
+			_preloads_pending.append(path)
+	set_process(not _preloads_pending.is_empty())
+
+## Phase 1 WS-A: retrieve-and-drop finished threaded preloads; an
+## unretrieved threaded load stays pinned in the loader cache for
+## the whole session even after every live reference is freed.
+func _process(_delta: float) -> void:
+	var still: Array[String] = []
+	for path in _preloads_pending:
+		if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			still.append(path)
+		else:
+			ResourceLoader.load_threaded_get(path)
+	_preloads_pending = still
+	if _preloads_pending.is_empty():
+		set_process(false)
