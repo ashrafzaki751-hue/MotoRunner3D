@@ -68,6 +68,7 @@ var _seq_captured: bool = false
 var _wsb_clip_mode: bool = false # WS-B Sitting_Enter/Exit clip owns swing
 var _mount_veh: Node3D = null
 var _mount_is_scooter: bool = false
+var _mount_is_boat: bool = false # Phase 3 WS-B boat boarding
 var _mount_reverse: bool = false
 var _mount_timer: float = 0.0
 var _mount_seat_local: Vector3 = Vector3.ZERO
@@ -599,6 +600,12 @@ func try_mount_curb_bike() -> bool:
 	return true
 
 func try_toggle_mount() -> bool:
+	# Phase 3 integration: touch discs stay live behind pause/game-over
+	# dialogs; starting an enter/exit sequence while the tree is paused
+	# strands it in ENTERING/EXITING_CAR (physics step frozen) until
+	# unpause. Refuse the toggle while paused instead.
+	if get_tree().paused:
+		return false
 	if state == HeroState.ON_FOOT:
 		# Nearest mountable vehicle wins (bike / scooter / curb bike).
 		var best_d := 1e9
@@ -655,13 +662,26 @@ func try_mount_scooter() -> bool:
 ## over into the seat with a pose blend — instead of an instant
 ## teleport-flip into a frozen pose (read as mounting backwards).
 ## Dismount runs the same sequence in reverse.
-func _begin_mount(veh: Node3D, is_scooter: bool, reverse: bool) -> void:
+func _begin_mount(veh: Node3D, is_scooter: bool, reverse: bool,
+		is_boat: bool = false) -> void:
 	_mount_veh = veh
 	_mount_is_scooter = is_scooter
+	_mount_is_boat = is_boat
 	_mount_reverse = reverse
 	_mount_timer = 0.0
-	_mount_stage_local = Vector3(-0.95, 0.0, 0.30) if is_scooter else Vector3(-1.05, 0.0, 0.35)
-	_mount_seat_local = SCOOTER_SEAT_LOCAL if is_scooter else Vector3(0.0, -0.16, 0.18)
+	if is_boat:
+		# Phase 3 WS-B: step aboard from the side nearest the hero
+		# (dock side at a berth), swing over the gunwale into the
+		# helm seat. Seat local matches DriveableBoatV2 seat_anchor
+		# (hull pivot at boat origin).
+		var inv := veh.global_transform.affine_inverse()
+		var hero_local: Vector3 = inv * hero.global_position
+		var side := -1.0 if hero_local.x < 0.0 else 1.0
+		_mount_stage_local = Vector3(side * 1.85, 0.55, 0.55)
+		_mount_seat_local = Vector3(0.0, 1.04, 0.55)
+	else:
+		_mount_stage_local = Vector3(-0.95, 0.0, 0.30) if is_scooter else Vector3(-1.05, 0.0, 0.35)
+		_mount_seat_local = SCOOTER_SEAT_LOCAL if is_scooter else Vector3(0.0, -0.16, 0.18)
 	if reverse:
 		veh.set_physics_process(false)
 		if "current_speed" in veh:
@@ -677,7 +697,7 @@ func _begin_mount(veh: Node3D, is_scooter: bool, reverse: bool) -> void:
 	else:
 		_begin_presentation(veh)
 		_mount_settle_started = false
-		_plan_walk_path(veh, _mount_stage_local, 0.45, 1.10, true)
+		_plan_walk_path(veh, _mount_stage_local, 1.55 if is_boat else 0.45, 3.40 if is_boat else 1.10, not is_boat)
 	state = HeroState.MOUNTING
 	# Frame the mount from the vehicle's chase camera.
 	if hero.camera:
@@ -739,13 +759,29 @@ func _step_mount_sequence(delta: float) -> void:
 		return
 	# Sequence complete.
 	var was_scooter := _mount_is_scooter
+	var was_boat := _mount_is_boat
 	var was_reverse := _mount_reverse
 	_mount_veh = null
-	if was_reverse:
+	_mount_is_boat = false
+	if was_reverse and was_boat:
+		# Step ashore: land on the dock when the safe exit is the
+		# staging side, else the open-water safe point (swim).
+		var safe_pos: Vector3 = veh.get_safe_exit_pos() \
+			if veh.has_method("get_safe_exit_pos") \
+			else veh.global_transform * _mount_stage_local
+		_apply_state(HeroState.ON_FOOT)
+		hero.global_position = safe_pos
+		hero.velocity = Vector3.ZERO
+		hero.reset_on_foot_after_exit(veh.rotation.y)
+		dismount_count += 1
+	elif was_reverse:
 		_apply_state(HeroState.ON_FOOT)
 		hero.global_position = veh.global_transform * _mount_stage_local
 		hero.reset_on_foot_after_exit(veh.rotation.y)
 		dismount_count += 1
+	elif was_boat:
+		_apply_state(HeroState.ON_BOAT)
+		mount_count += 1
 	elif was_scooter:
 		_apply_state(HeroState.ON_SCOOTER)
 		mount_count += 1
@@ -785,7 +821,9 @@ func try_dismount_scooter() -> bool:
 func try_enter_boat() -> bool:
 	if state != HeroState.ON_FOOT or not is_hero_near_boat():
 		return false
-	_apply_state(HeroState.ON_BOAT)
+	# Phase 3 WS-B: boarding presentation (walk to gunwale, step
+	# aboard, sit) instead of instant teleport into the helm seat.
+	_begin_mount(boat, false, false, true)
 	return true
 
 func try_exit_boat() -> bool:
@@ -793,10 +831,9 @@ func try_exit_boat() -> bool:
 		return false
 	if boat.get_speed_kmh() > MAX_DISMOUNT_SPEED_KMH + 4.0:
 		return false
-	var safe_pos: Vector3 = boat.get_safe_exit_pos() if boat.has_method("get_safe_exit_pos") else (boat.global_position + Vector3(-2.0, 1.0, 0.0))
-	_apply_state(HeroState.ON_FOOT)
-	hero.global_position = safe_pos
-	hero.velocity = Vector3.ZERO
+	# Phase 3 WS-B: stand up and step ashore (reverse boarding);
+	# completion lands on get_safe_exit_pos().
+	_begin_mount(boat, false, true, true)
 	return true
 
 func try_begin_car_enter() -> bool:
