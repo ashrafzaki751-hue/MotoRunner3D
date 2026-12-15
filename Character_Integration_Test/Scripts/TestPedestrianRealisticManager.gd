@@ -15,7 +15,9 @@ const MAX_REALISTIC_PEDS: int = 30
 
 @export var active_ped_target: int = 30
 @export var optimize_textures: bool = false
-@export var enable_nathan_pedestrian: bool = true
+# Phase 2 WS-C: Nathan retired (incompatible rig). Export kept for
+# scene compatibility; ignored — pool is CHR + MakeHuman bodies.
+@export var enable_nathan_pedestrian: bool = false
 @export var streamer_path: NodePath = NodePath("../CityStreamerV2")
 @export var bike_path: NodePath = NodePath("../BikeV2")
 @export var traffic_path: NodePath = NodePath("../TrafficManagerV4")
@@ -90,6 +92,7 @@ const _LINE_EN := {
 }
 const _Localization := preload("res://Scripts/Gameplay/Localization.gd")
 const _AnimGraph := preload("res://Scripts/Animation/CharacterAnimGraph.gd")
+const _Bodies := preload("res://Scripts/Animation/CharacterBodies.gd")
 
 class RealisticPedAgent extends Node3D:
 	# Program 10 WS1 people variety. Root cause of the unchanged look:
@@ -243,7 +246,9 @@ class RealisticPedAgent extends Node3D:
 	# 30 at startup held ~36 MB of buffers for invisible people.
 	var _pending_model_path: String = ""
 	var _pending_opt_tex: bool = false
-	var _pending_is_nathan: bool = false
+	var _pending_kind: String = ""
+	var body_kind: String = "" # Phase 2 WS-C CharacterBodies kind
+	var gender: String = "male"
 
 	# Polish item 1 (slow start): per-model caches shared by all agents.
 	# _measure_local_aabb iterates EVERY vertex of the skinned model and
@@ -258,10 +263,10 @@ class RealisticPedAgent extends Node3D:
 	static var _tex_done: Dictionary = {} # "rid:max_dim" -> true
 	var _model_path: String = ""
 
-	func defer_model(path: String, opt_tex: bool, is_nathan: bool = false) -> void:
+	func defer_model(path: String, opt_tex: bool, kind: String = "") -> void:
 		_pending_model_path = path
 		_pending_opt_tex = opt_tex
-		_pending_is_nathan = is_nathan
+		_pending_kind = kind
 
 	func has_pending_model() -> bool:
 		return _pending_model_path != ""
@@ -275,49 +280,54 @@ class RealisticPedAgent extends Node3D:
 		_model_path = _pending_model_path
 		var packed: PackedScene = load(_pending_model_path)
 		var opt := _pending_opt_tex
-		var nathan := _pending_is_nathan
+		var kind := _pending_kind
 		_pending_model_path = ""
-		setup_model(packed, opt, nathan)
+		setup_model(packed, opt, kind)
 
-	func setup_model(packed: PackedScene, opt_tex: bool, is_nathan: bool = false) -> void:
+	func setup_model(packed: PackedScene, opt_tex: bool, kind: String = "") -> void:
 		if packed == null:
 			return
+		if kind == "":
+			kind = _Bodies.kind_for_path(_model_path)
+		body_kind = kind
+		var sp: Dictionary = _Bodies.spec(kind)
+		gender = str(sp.get("gender", "male"))
 		var inst := packed.instantiate()
-		if is_nathan:
-			var ab := _cached_aabb(inst)
-			var s := 1.80 / maxf(ab.size.y, 0.001)
-			inst.scale = Vector3.ONE * s
-			inst.rotation_degrees.y = 180.0
-			var c := ab.get_center() * s
-			inst.position = Vector3(-c.x, -ab.position.y * s, -c.z)
-		else:
-			var ab2 := _cached_aabb(inst)
-			if ab2.size.y > 2.4 or (ab2.size.y > 0.05 and ab2.size.y < 1.2):
-				var s2 := 1.80 / maxf(ab2.size.y, 0.001)
-				inst.scale = Vector3.ONE * s2
-			else:
-				inst.scale = Vector3(0.90, 0.90, 0.90)
-			inst.rotation_degrees.y = 180.0
+		# Rendered height per body (female 1.60-1.63 m, male 1.59-1.68 m);
+		# per-agent height_scale variety multiplies at the agent node.
+		var ab2 := _cached_aabb(inst)
+		var s2 := float(sp.get("height", 1.64)) / maxf(ab2.size.y, 0.001)
+		inst.scale = Vector3.ONE * s2
+		inst.rotation_degrees.y = 180.0
+		inst.position.y = -ab2.position.y * s2
 		add_child(inst)
 		_model_node = inst
 		_build_props()
 		skeleton = _find_cls(inst, "Skeleton3D")
 		anim_player = _find_cls(inst, "AnimationPlayer")
+		if anim_player == null:
+			# MakeHuman GLBs ship no clips; graph drives retarget lib.
+			anim_player = AnimationPlayer.new()
+			anim_player.name = "AnimationPlayer"
+			inst.add_child(anim_player)
+			anim_player.root_node = anim_player.get_path_to(inst)
 		if anim_player:
 			for a in ["Idle", "Walk", "Run", "Take 001"]:
 				if anim_player.has_animation(a):
 					anim_player.get_animation(a).loop_mode = Animation.LOOP_LINEAR
-		if not is_nathan and anim_player != null:
+		if anim_player != null:
 			if anim_graph == null:
 				anim_graph = _AnimGraph.new()
 				anim_graph.name = "PedAnimGraph"
 				add_child(anim_graph)
 			# Idle/walk variety per pool slot so the crowd does not
 			# share one gait: formal walk + UAL idle on some slots.
-			var idle_clip := "wsb/Idle_Loop" if ped_id % 3 == 0 else "Idle"
+			var own_idle := bool(sp.get("own_idle", true))
+			var idle_clip := "wsb/Idle_Loop" if (ped_id % 3 == 0 or not own_idle) else "Idle"
 			var walk_clip := "wsb/Walk_Formal_Loop" if ped_id % 4 == 1 \
 					else "wsb/Walk_Loop"
-			anim_graph.setup(inst, anim_player, 0.80, idle_clip, walk_clip)
+			anim_graph.setup(inst, anim_player, 0.80, idle_clip, walk_clip,
+				str(sp.get("lib", "")))
 			anim_graph.set_active(false) # until activate()
 		_configure_meshes(inst, opt_tex)
 		width_scale = 0.90 + 0.24 * _hash01(ped_id * 37 + 11, 77)
@@ -402,9 +412,14 @@ class RealisticPedAgent extends Node3D:
 	## accessories/proportions, so his skin never turns a clothing colour.
 	func _apply_outfit_tint(root_node: Node) -> void:
 		var outfit: Array = OUTFITS[ped_id % OUTFITS.size()]
-		var dark_base := "C04" in _model_path
+		var dark_base := "C04" in _model_path or body_kind == "gang"
 		var skin: Color = (SKIN_TINTS_DARK if dark_base else SKIN_TINTS)[(ped_id * 7 + 2) % 6]
 		var hair: Color = HAIR_TINTS[(ped_id * 5 + 1) % HAIR_TINTS.size()]
+		if body_kind in ["emma", "laura", "gang", "mission"]:
+			# MH hair albedo is mid-grey detail (CHR hair is near-black):
+			# lift the palette so brown/blond/grey read at distance.
+			hair = Color(minf(hair.r * 1.3, 1.35), minf(hair.g * 1.3, 1.35),
+				minf(hair.b * 1.3, 1.35))
 		var stack: Array[Node] = [root_node]
 		while not stack.is_empty():
 			var n: Node = stack.pop_back()
@@ -598,6 +613,8 @@ class RealisticPedAgent extends Node3D:
 		var head_bone := _bone_like(["head"])
 		var chest_bone := _bone_like(["spine2", "spine_02", "chest", "spine1"])
 		var hat_kind: int = [0, 1, 0, 2, 0, 3, 1, 0][ped_id % 8] # 0 none 1 cap 2 bucket 3 beanie
+		if gender == "female":
+			hat_kind = 0 # caps clip through bob/long hair
 		if head_bone != "" and hat_kind != 0:
 			var f := _bone_unit(head_bone)
 			var attach := _head_parent(head_bone, "P10Hat")
@@ -1682,9 +1699,12 @@ func _ready() -> void:
 
 	# VRAM round 3: model paths only — each agent loads/builds on first
 	# activation (see defer_model), so unspawned agents cost nothing.
-	var m02_path := "res://Character_Integration_Test/Models/CHR-M02.glb"
-	var c04_path := "res://Character_Integration_Test/Models/CHR-C04.glb"
-	var nathan_path := "res://Assets/CityV2_Rehab/Optimized/nathan_animated_003_opt.scn" if enable_nathan_pedestrian else ""
+	# Phase 2 WS-C crowd: male + female variety, no Nathan. Pattern of
+	# 10 (x3 = pool 30): 12 female (Emma bob/casual, Laura dress),
+	# 12 CHR male, 3 gang-jacket male, 3 mission-shirt male. Adjacent
+	# slots never share a body; outfit/skin/hair vary per slot on top.
+	const POOL_KINDS := ["chr_m02", "chr_c04", "emma", "chr_m02", "laura",
+		"gang", "chr_c04", "emma", "mission", "laura"]
 
 	# Phase 6: heights come from a dedicated rng so the shared spawn
 	# stream (_rng) is bit-identical to the pre-Phase-6 sequence.
@@ -1696,10 +1716,8 @@ func _ready() -> void:
 		ped.ped_id = i
 		ped.height_scale = 0.94 + 0.11 * hs_rng.randf() # 0.94–1.05
 		add_child(ped)
-		if nathan_path != "" and (i % 3 == 2):
-			ped.defer_model(nathan_path, optimize_textures, true)
-		else:
-			ped.defer_model(m02_path if (i % 2 == 0) else c04_path, optimize_textures, false)
+		var kind: String = POOL_KINDS[i % POOL_KINDS.size()]
+		ped.defer_model(_Bodies.path_of(kind), optimize_textures, kind)
 		ped.deactivate()
 		_pool.items.append(ped)
 
