@@ -200,3 +200,26 @@ Rectangular Facade Tiles — Charlotte Baglioni; Concrete Panels —
 Amal Kumar; Gravel — Dimitrios Savva.
 Facade atlas (2048) and signage atlas composited/drawn in-house
 from the above CC0 maps; no other third-party content.
+
+## Phase 1 WS-B — Professional animation system (CC0 downloads)
+
+1. **Universal Animation Library [Standard]** — Quaternius — **CC0 1.0**
+   (verified 2026-12-15 on https://quaternius.com/packs/universalanimationlibrary.html:
+   "Free to use in personal, educational and commercial projects. (CC0 License)",
+   and in the pack's `License.txt`: "CC0 1.0 Universal (CC0 1.0) Public Domain
+   Dedication"). Downloaded free Standard edition (46 clips, Godot GLB) from the
+   Godot Asset Store (https://store.godotengine.org/asset/quaternius/universal-animation-library/).
+   The full 120+ clip kit is paid/source; the Standard subset is what ships.
+   Clips were retargeted offline onto the hero/pedestrian rig and baked into
+   `Assets/Animations/wsb_character_animations.res` (43 clips used; A_TPose and
+   root-motion duplicates excluded). The 7 MB mannequin GLB itself is NOT shipped.
+   Mixamo was evaluated and not used: its clips are royalty-free for games under
+   Adobe's terms, but downloading requires a personal Adobe ID sign-in, which was
+   not available to the build agent; no Mixamo files were downloaded.
+2. **SWAT officer clips** — Quaternius — **CC0** (already credited above under
+   Program 7; `Assets/Police/police_officer_swat_quaternius.glb`). Eleven of its
+   clips (strafe/backpedal run, kicks, wave, hit reaction, rifle aim/run-shoot,
+   death, interact) were retargeted into the same library to cover actions the
+   UAL Standard subset lacks.
+3. Retargeting/baking tool: `Scripts/Animation/build_wsb_animation_library.gd`
+   (in-house). No other third-party content.
