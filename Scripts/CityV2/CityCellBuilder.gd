@@ -156,19 +156,33 @@ const POOL_MARKER_COLOR := Color(0.25, 0.25, 0.25)
 static var _night_mats: Array = []
 static var _shared_led_mat: ShaderMaterial = null
 
+## Phase 1 WS-A: registries hold WEAK refs. Strong refs pinned every
+## material ever registered -- incl. coastal-district glass materials
+## and their textures -- for the whole session after the owning
+## module was freed. Shared city materials are held by the builder
+## instance / live meshes, so weak refs change no visuals; dead
+## entries are pruned on register/apply and re-register on rebuild.
 static func register_night_material(mat: Material, day_e: float, night_e: float) -> void:
 	if mat == null:
 		return
+	var alive: Array = []
 	for e in _night_mats:
-		if e["mat"] == mat:
+		var m: Material = (e["mat"] as WeakRef).get_ref()
+		if m == mat:
 			return
-	_night_mats.append({"mat": mat, "day": day_e, "night": night_e})
+		if m != null:
+			alive.append(e)
+	_night_mats = alive
+	_night_mats.append({"mat": weakref(mat), "day": day_e, "night": night_e})
 
 static func apply_night_factor(f: float) -> void:
+	var alive: Array = []
 	for e in _night_mats:
-		var m := e["mat"] as StandardMaterial3D
-		if m != null and is_instance_valid(m):
+		var m := (e["mat"] as WeakRef).get_ref() as StandardMaterial3D
+		if m != null:
+			alive.append(e)
 			m.emission_energy_multiplier = lerpf(float(e["day"]), float(e["night"]), f)
+	_night_mats = alive
 
 static func get_shared_led_material() -> ShaderMaterial:
 	if _shared_led_mat != null:
@@ -204,10 +218,15 @@ static func register_wet_material(mat: StandardMaterial3D,
 		strength: float = 1.0) -> void:
 	if mat == null:
 		return
+	var alive: Array = []
 	for e in _wet_mats:
-		if e["mat"] == mat:
+		var m: Material = (e["mat"] as WeakRef).get_ref()
+		if m == mat:
 			return
-	_wet_mats.append({"mat": mat, "dry_color": mat.albedo_color,
+		if m != null:
+			alive.append(e)
+	_wet_mats = alive
+	_wet_mats.append({"mat": weakref(mat), "dry_color": mat.albedo_color,
 		"dry_rough": mat.roughness, "dry_spec": mat.metallic_specular,
 		"dry_metal": mat.metallic, "strength": strength})
 	if wetness > 0.001:
@@ -215,10 +234,12 @@ static func register_wet_material(mat: StandardMaterial3D,
 
 static func apply_wetness(w: float) -> void:
 	wetness = clampf(w, 0.0, 1.0)
+	var alive: Array = []
 	for e in _wet_mats:
-		var m := e["mat"] as StandardMaterial3D
-		if m == null or not is_instance_valid(m):
+		var m := (e["mat"] as WeakRef).get_ref() as StandardMaterial3D
+		if m == null:
 			continue
+		alive.append(e)
 		var k := wetness * float(e["strength"])
 		var dry: Color = e["dry_color"]
 		# Wet asphalt reads ~55% darker with a cool sky tint.
@@ -229,6 +250,7 @@ static func apply_wetness(w: float) -> void:
 		m.roughness = lerpf(float(e["dry_rough"]), 0.12, k)
 		m.metallic_specular = lerpf(float(e["dry_spec"]), 0.92, k)
 		m.metallic = lerpf(float(e["dry_metal"]), 0.18, k)
+	_wet_mats = alive
 
 ## Legacy binary hook (CoastalTestRoot weather flip). Atmosphere's
 ## blended wetness overrides it within a frame, so roads still

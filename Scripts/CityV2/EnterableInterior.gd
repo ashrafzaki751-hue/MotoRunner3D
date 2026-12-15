@@ -1,6 +1,7 @@
 class_name EnterableInterior
 extends Node3D
 const Localization := preload("res://Scripts/Gameplay/Localization.gd") # P8-1
+const _AnimGraph := preload("res://Scripts/Animation/CharacterAnimGraph.gd")
 
 ## Program 6 Phase 8 — enterable key buildings (gun shop, garage, police,
 ## hospital, house/apartment, hotel lobby; the existing cafe/restaurant/
@@ -1053,16 +1054,25 @@ func _build_npc() -> void:
 		inst.scale = Vector3(s, s, s)
 		_npc.add_child(inst)
 		_dress_npc_model(inst, shirt, pants, skin, hair)
-		# Idle clip (breathing/weight shift) at a per-person tempo.
+		# WS-B: AnimationTree graph — staff talk/idle with real clips
+		# (variety by kind/hash), locomotion blend ready if they move.
 		for n in inst.find_children("*", "AnimationPlayer", true, false):
 			var ap := n as AnimationPlayer
-			var clip := "Idle" if ap.has_animation("Idle") else (
-				ap.get_animation_list()[0]
-				if not ap.get_animation_list().is_empty() else "")
-			if clip != "":
-				ap.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
-				ap.speed_scale = 0.85 + 0.08 * float(h % 4)
-				ap.play(clip)
+			var graph = _AnimGraph.new()
+			graph.name = "InteriorNPCAnimGraph"
+			_npc.add_child(graph)
+			if graph.setup(inst, ap, 0.80):
+				graph.set_locomotion(Vector2.ZERO)
+				var kind := str(def["kind"])
+				if kind in ["police", "garage"]:
+					graph.set_action_loop("wsb/Pistol_Idle_Loop", 0.85)
+				elif h % 3 == 0:
+					graph.set_action_loop("wsb/Idle_Loop", 0.9)
+				else:
+					graph.set_action_loop("wsb/Idle_Talking_Loop", 0.92)
+			elif ap.has_animation("Idle"):
+				ap.get_animation("Idle").loop_mode = Animation.LOOP_LINEAR
+				ap.play("Idle")
 			break
 		if str(def["kind"]) in ["police", "garage"]:
 			_add_npc_cap(inst, Color(def["accent"]).darkened(0.25))

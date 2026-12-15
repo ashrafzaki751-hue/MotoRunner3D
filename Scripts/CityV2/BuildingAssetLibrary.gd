@@ -176,7 +176,13 @@ const HEIGHT_SCALE: Dictionary = {
 # Lazily-built reverse index: category -> Array[String] of model keys.
 static var _category_keys: Dictionary = {}
 # Cache: key -> { "meshes": Array[{mesh, xform}], "size": Vector3 }
+# Phase 1 WS-A: LRU-bounded. Unbounded, every district ever visited
+# kept its models resident for the session (19 at spawn -> 54 after
+# a 4-region tour). Live cells hold their own mesh refs, so evicting
+# the cache entry changes no visuals; a revisited model re-loads.
+const MAX_CACHED_MODELS: int = 26
 static var _cache: Dictionary = {}
+static var _cache_order: Array[String] = []
 
 static func _cat_keys() -> Dictionary:
 	if _category_keys.is_empty():
@@ -293,6 +299,8 @@ static func pick_key_for_financial(gx: int, gz: int, quadrant: int) -> String:
 
 static func _ensure_cached(key: String) -> Dictionary:
 	if _cache.has(key):
+		_cache_order.erase(key)
+		_cache_order.append(key)
 		return _cache[key]
 	if not MODEL_SPECS.has(key):
 		return {}
@@ -349,7 +357,10 @@ static func _ensure_cached(key: String) -> Dictionary:
 
 	var norm_size := Vector3(combined_aabb.size.x * s, combined_aabb.size.y * s * hs, combined_aabb.size.z * s)
 	var entry := {"meshes": norm_items, "size": norm_size}
+	while _cache_order.size() >= MAX_CACHED_MODELS:
+		_cache.erase(_cache_order.pop_front())
 	_cache[key] = entry
+	_cache_order.append(key)
 	return entry
 
 static func _collect_meshes(node: Node, parent_xf: Transform3D, out: Array) -> void:

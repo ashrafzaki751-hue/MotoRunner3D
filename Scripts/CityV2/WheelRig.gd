@@ -45,7 +45,12 @@ var model_report: String = "none"
 ## the ArrayMeshes. First sedan/taxi/scooter/Evoque build pays ~50-160 ms
 ## (traffic pool builds behind the loading screen); every later build of
 ## that model is ~0 ms and adds no VRAM.
+# Phase 1 WS-A: FIFO-bounded (split meshes retain source materials/
+# textures after the vehicle model is evicted). Live wheels hold
+# their meshes; evicted entries re-split on next build.
+const MAX_SPLIT_CACHED: int = 8
 static var _split_cache: Dictionary = {}
+static var _split_cache_order: Array[String] = []
 
 const MAX_STEER_RAD := 0.56 # ~32 deg at parking speed
 const STEER_RATE := 9.0 # 1/s approach to target (smooth in + return)
@@ -423,7 +428,10 @@ static func _split_merged(holder: Node3D, is_bike: bool, existing: Array) -> Arr
 		holder.add_child(mi)
 		groups.append({"center": centers[k], "radius": radii[k],
 			"items": [{"mi": mi, "xf": Transform3D.IDENTITY}]})
+	while _split_cache_order.size() >= MAX_SPLIT_CACHED:
+		_split_cache.erase(_split_cache_order.pop_front())
 	_split_cache[cache_key] = cache_entry
+	_split_cache_order.append(cache_key)
 	if target.get_parent():
 		target.get_parent().remove_child(target)
 	target.queue_free()

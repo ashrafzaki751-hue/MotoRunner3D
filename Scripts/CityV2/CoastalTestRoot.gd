@@ -519,6 +519,7 @@ func _update_coastal_streaming(focus_pos: Vector3) -> void:
 		_coastal_district.queue_free()
 		_coastal_district = null
 		_district_preload_requested = false
+		_drain_threaded(_DISTRICT_PATHS)
 
 	var d_villa := fp.distance_to(_VILLA_CENTRE)
 	if _resort_villas == null:
@@ -546,16 +547,31 @@ func _update_coastal_streaming(focus_pos: Vector3) -> void:
 		_resort_villas.queue_free()
 		_resort_villas = null
 		_villa_preload_requested = false
+		_drain_threaded([_VILLA_PATH])
 
 ## True when every threaded load finished, or when the player is so close
 ## that waiting is worse than a synchronous finish (teleport/fast approach).
+## Phase 1 WS-A: a threaded load that is never retrieved with
+## load_threaded_get() stays pinned in the ResourceLoader cache
+## forever -- the coastal district / villa scenes (and their
+## textures) survived module free and were the largest single
+## long-session accumulation source. Retrieve-and-drop once loaded:
+## the built module holds its own references while alive, and after
+## free the resources can actually release.
+func _drain_threaded(paths: Array) -> void:
+	for p in paths:
+		if ResourceLoader.load_threaded_get_status(p) == ResourceLoader.THREAD_LOAD_LOADED:
+			ResourceLoader.load_threaded_get(p) # drop ref on purpose
+
 func _threaded_ready(paths: Array, dist: float, force_dist: float) -> bool:
 	if dist <= force_dist:
+		_drain_threaded(paths)
 		return true
 	for p in paths:
 		var st := ResourceLoader.load_threaded_get_status(p)
 		if st == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 			return false
+	_drain_threaded(paths)
 	return true
 
 ## P8-B2: expansion module lifecycle. Load when the focus nears

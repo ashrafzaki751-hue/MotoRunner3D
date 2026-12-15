@@ -192,6 +192,10 @@ func _build_station_model(node: Node3D) -> void:
 	node.add_child(canopy_light)
 
 func _update_pending_stations() -> void:
+	# Phase 1 WS-A: retrieve-and-drop the finished threaded preload
+	# so the loader cache does not pin it for the whole session.
+	if _station_preload_requested and ResourceLoader.load_threaded_get_status(GAS_STATION_PATH) == ResourceLoader.THREAD_LOAD_LOADED:
+		ResourceLoader.load_threaded_get(GAS_STATION_PATH)
 	if _pending_stations.is_empty():
 		return
 	var ref_pos := _hero.global_position if is_instance_valid(_hero) else (_bike.global_position if is_instance_valid(_bike) else Vector3.ZERO)

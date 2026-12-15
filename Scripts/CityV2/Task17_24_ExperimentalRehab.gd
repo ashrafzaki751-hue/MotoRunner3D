@@ -46,6 +46,11 @@ func _gate(focus: Vector2, centre: Vector2, preload_dist: float, build_dist: flo
 	return d <= build_dist and not _built.has(key)
 
 func _update_build_gates(focus_pos: Vector3) -> void:
+	# Phase 1 WS-A: retrieve-and-drop finished threaded preloads so
+	# the loader cache does not pin them for the whole session.
+	for p in [ATLANTA_PATH, PALM_PATH, CYBERTRUCK_PATH, YACHT_PATH, STREET_LIGHT_PATH]:
+		if ResourceLoader.load_threaded_get_status(p) == ResourceLoader.THREAD_LOAD_LOADED:
+			ResourceLoader.load_threaded_get(p)
 	var f := Vector2(focus_pos.x, focus_pos.z)
 	# Downtown Atlanta + plaza: visible <= 460 m, build at 500 m.
 	if _gate(f, Vector2(DOWNTOWN_PLAZA_POS.x, DOWNTOWN_PLAZA_POS.z), 800.0, 500.0, "downtown", ATLANTA_PATH):

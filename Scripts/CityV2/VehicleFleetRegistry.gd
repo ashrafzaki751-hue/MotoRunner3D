@@ -187,8 +187,13 @@ static var _lightbar_mats_cache: Dictionary = {}
 ## their own look; only the physics/AI spec family is shared.
 const MAX_CACHED_GLBS: int = 8
 const MAX_CACHED_PAINT_MATS: int = 48
-const MAX_CACHED_UPGRADED_MATS: int = 384
+# Phase 1 WS-A: was 384 with clear-all; duplicated mats retain their
+# source vehicle textures after the packed GLB is LRU-evicted, so an
+# oversized cache defeats fleet eviction. FIFO cap instead: live
+# vehicles hold their mats; evicted entries just re-duplicate.
+const MAX_CACHED_UPGRADED_MATS: int = 256
 static var _upgraded_mat_cache: Dictionary = {}
+static var _upgraded_mat_order: Array[String] = []
 static var _rough_noise_tex: NoiseTexture2D = null
 ## Program 13 (Ashraf 2026-12-14): modern phones are the target
 ## (Android 10+/API 29, arm64, Vulkan, 4 GB min / 6 GB+ recommended).
@@ -463,8 +468,8 @@ static func _upgrade_material(src: StandardMaterial3D, node_name: String, tint: 
 	var cached: StandardMaterial3D = _upgraded_mat_cache.get(key, null)
 	if cached != null:
 		return cached
-	if _upgraded_mat_cache.size() >= MAX_CACHED_UPGRADED_MATS:
-		_upgraded_mat_cache.clear()
+	while _upgraded_mat_order.size() >= MAX_CACHED_UPGRADED_MATS:
+		_upgraded_mat_cache.erase(_upgraded_mat_order.pop_front())
 	var m: StandardMaterial3D = src.duplicate()
 	var high: bool = quality_level >= 2
 	var s := (node_name + " " + src.resource_name).to_lower()
@@ -604,6 +609,7 @@ static func _upgrade_material(src: StandardMaterial3D, node_name: String, tint: 
 		m.metallic = clampf(m.metallic, 0.0, 0.45)
 		m.roughness = clampf(m.roughness, 0.35, 0.68)
 	_upgraded_mat_cache[key] = m
+	_upgraded_mat_order.append(key)
 	return m
 
 static func _attach_license_plate(holder: Node3D, target_len: float, rng: RandomNumberGenerator) -> void:
