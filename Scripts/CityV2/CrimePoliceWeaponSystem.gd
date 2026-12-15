@@ -5,7 +5,8 @@ extends Node3D
 ## Connects HeroV3, HeroStateController, TrafficManagerV4, CityServicesAndMissionsManager, and HUD.
 
 const InteriorMgrScript = preload("res://Scripts/CityV2/InteriorManager.gd")
-const NATHAN_PATH := "res://Assets/CityV2_Rehab/Optimized/nathan_animated_003_opt.scn"
+# Phase 2 WS-C: Nathan retired; faction bodies from CharacterBodies.
+const _Bodies := preload("res://Scripts/Animation/CharacterBodies.gd")
 
 enum WeaponId { FIST, PISTOL, SMG, SHOTGUN, BAT, RIFLE } # RIFLE=5 appended P7 (director adds bat+rifle rows)
 # GANG_FINANCIAL appended (Program 3 Phase B third territory); existing
@@ -48,6 +49,14 @@ class FactionNPC extends Node3D:
 	var skel_root: Node3D = null
 	var anim_player: AnimationPlayer = null
 	var cur_anim: String = ""
+	# Phase 2 WS-C body selection: kind in CharacterBodies.BODIES,
+	# priority NPCs (mission/story givers) always win a skeletal
+	# slot over nearer gang/police — never capsule beside the hero.
+	var body_kind: String = ""
+	var body_variant: int = 0
+	var priority_body: bool = false
+	var anim_graph = null
+	var skeleton: Skeleton3D = null
 
 var _hero: Node3D = null
 var _hero_state: Node = null
@@ -99,7 +108,6 @@ var _npcs: Array[FactionNPC] = []
 var _rng := RandomNumberGenerator.new()
 var _muzzle_flash: OmniLight3D = null
 var _flash_timer: float = 0.0
-var _nathan_ps: PackedScene = null
 var last_fire_result: Dictionary = {"fired": false, "hit": false, "weapon": "Fists", "target_hp_after": -1.0}
 
 # Telemetry
@@ -114,7 +122,6 @@ func setup(p_hero: Node3D, p_hero_state: Node, p_traffic: Node, p_svc: Node, p_g
 	_svc_mgr = p_svc
 	_game_ui = p_game_ui
 	_rng.seed = 20261202
-	_nathan_ps = load(NATHAN_PATH)
 	_muzzle_flash = OmniLight3D.new()
 	_muzzle_flash.light_color = Color(1.0, 0.78, 0.35)
 	_muzzle_flash.light_energy = 3.0
@@ -144,7 +151,8 @@ func _spawn_gang_territories() -> void:
 		var pos := Vector3(840.0 + float(i % 2) * 14.0, 0.25, -340.0 + float(i / 2) * 18.0)
 		_spawn_faction_npc(NpcFaction.GANG_HARBOR, NpcState.PATROL, pos)
 
-func _spawn_faction_npc(faction: int, init_state: int, pos: Vector3) -> FactionNPC:
+func _spawn_faction_npc(faction: int, init_state: int, pos: Vector3,
+		body_kind: String = "", priority_body: bool = false) -> FactionNPC:
 	if _npcs.size() >= 18:
 		for n in _npcs:
 			if is_instance_valid(n) and n.ai_state == NpcState.KNOCKDOWN:
@@ -153,6 +161,16 @@ func _spawn_faction_npc(faction: int, init_state: int, pos: Vector3) -> FactionN
 				break
 	var npc := FactionNPC.new()
 	npc.faction = faction
+	npc.priority_body = priority_body
+	npc.body_variant = _npcs.size()
+	if body_kind != "":
+		npc.body_kind = body_kind
+	elif faction == NpcFaction.POLICE:
+		npc.body_kind = "chr_c04" # uniform body (+cap/vest on build)
+	elif faction == NpcFaction.CIVILIAN:
+		npc.body_kind = "mission"
+	else:
+		npc.body_kind = "gang"
 	npc.ai_state = init_state
 	npc.home_pos = pos
 	npc.patrol_target = pos + Vector3(_rng.randf_range(-12.0, 12.0), 0.0, _rng.randf_range(-12.0, 12.0))
@@ -388,35 +406,50 @@ func _damage_npc(npc: FactionNPC, dmg: float) -> void:
 	npc_damaged.emit(npc, dmg, npc.ai_state == NpcState.KNOCKDOWN)
 
 func _ensure_npc_skeletal_lod(npc: FactionNPC, use_skel: bool) -> void:
+	# Phase 2 WS-C: real body (gang jacket / mission shirt / CHR
+	# variety / police uniform) on the Phase 1 AnimationTree graph,
+	# replacing the incompatible-rig Nathan LOD. Far LOD stays the
+	# 2-draw capsule+head. Dressers (gang/mission/story) poll
+	# skel_root and dress once, as before.
+	if npc.body_kind == "officer":
+		return # visual owned by PoliceUnitFactory.dress_officer
 	if use_skel:
-		if npc.skel_root == null and _nathan_ps != null:
-			var inst := _nathan_ps.instantiate() as Node3D
-			if inst:
-				inst.name = "NathanLOD0"
-				var ab := _measure_local_aabb(inst)
-				var s := 1.80 / maxf(ab.size.y, 0.001)
-				inst.scale = Vector3.ONE * s
-				inst.rotation_degrees.y = 180.0
-				var c := ab.get_center() * s
-				inst.position = Vector3(-c.x, -ab.position.y * s, -c.z)
+		if npc.skel_root == null:
+			var built: Dictionary = _Bodies.build(
+				npc.body_kind if npc.body_kind != "" else "mission", npc)
+			if not built.is_empty():
+				var inst: Node3D = built["node"]
+				inst.name = "SkeletalLOD0"
 				npc.add_child(inst)
 				npc.skel_root = inst
-				npc.anim_player = _find_anim_player(inst)
+				npc.anim_player = built["anim_player"]
+				npc.anim_graph = built["graph"]
+				npc.skeleton = built["skeleton"]
+				if npc.faction == NpcFaction.POLICE:
+					_Bodies.dress_officer(built, npc.body_variant)
 		if npc.skel_root:
 			npc.skel_root.visible = true
 		if npc.visual_mesh: npc.visual_mesh.visible = false
 		if npc.head_mesh: npc.head_mesh.visible = false
-		if npc.anim_player:
-			var target_anim := "Run" if (npc.ai_state == NpcState.ATTACK or npc.ai_state == NpcState.FLEE) else "Walk"
-			if not npc.anim_player.has_animation(target_anim):
-				var list := npc.anim_player.get_animation_list()
-				if not list.is_empty(): target_anim = list[0]
-			if npc.cur_anim != target_anim and npc.anim_player.has_animation(target_anim):
-				npc.anim_player.play(target_anim, 0.2)
-				npc.cur_anim = target_anim
+		if npc.anim_graph:
+			npc.anim_graph.set_active(true)
+			var spd := 0.0
+			if npc.ai_state == NpcState.ATTACK or npc.ai_state == NpcState.FLEE:
+				spd = npc.speed
+			elif npc.speed > 0.1:
+				spd = npc.speed * 0.65
+			npc.anim_graph.set_locomotion(Vector2(0.0, spd))
+			if spd < 0.1:
+				npc.anim_graph.set_action_loop("wsb/Idle_Talking_Loop", 0.9)
+				npc.cur_anim = "Idle"
+			else:
+				npc.anim_graph.set_action_loop("", 0.0)
+				npc.cur_anim = "Run" if spd > 3.0 else "Walk"
 	else:
 		if npc.skel_root:
 			npc.skel_root.visible = false
+		if npc.anim_graph:
+			npc.anim_graph.set_active(false)
 		if npc.visual_mesh: npc.visual_mesh.visible = true
 		if npc.head_mesh: npc.head_mesh.visible = true
 
@@ -494,17 +527,21 @@ func _update_npcs(delta: float) -> void:
 	# stayed capsule men while distant gang members held real bodies;
 	# Ashraf's "why are people like this"). Same cap/budget.
 	var skel_ids := {}
-	if _nathan_ps != null:
+	if true:
 		var cand: Array = []
 		for n0 in _npcs:
 			if is_instance_valid(n0) \
-					and n0.ai_state != NpcState.KNOCKDOWN:
+					and n0.ai_state != NpcState.KNOCKDOWN \
+					and n0.body_kind != "officer":
 				var dd := n0.global_position.distance_squared_to(ppos)
 				if dd <= 1444.0:
-					cand.append([dd, n0.get_instance_id()])
-		cand.sort_custom(func(a, b): return a[0] < b[0])
+					# Priority (mission/story giver) first, then nearest.
+					cand.append([0 if n0.priority_body else 1, dd,
+						n0.get_instance_id()])
+		cand.sort_custom(func(a, b):
+			return a[0] < b[0] or (a[0] == b[0] and a[1] < b[1]))
 		for i in range(mini(4, cand.size())):
-			skel_ids[cand[i][1]] = true
+			skel_ids[cand[i][2]] = true
 	for npc in _npcs:
 		if not is_instance_valid(npc):
 			continue
@@ -539,7 +576,7 @@ func _update_npcs(delta: float) -> void:
 		if d2 > 6400.0: # > 80m scalable mobile pause
 			continue
 
-		# Distance-scaled skeletal Nathan hybrid (4 nearest within 38m)
+		# Distance-scaled skeletal LOD (4 slots within 38m, giver priority)
 		_ensure_npc_skeletal_lod(npc,
 			skel_ids.has(npc.get_instance_id()))
 

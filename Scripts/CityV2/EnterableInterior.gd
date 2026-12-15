@@ -2,6 +2,7 @@ class_name EnterableInterior
 extends Node3D
 const Localization := preload("res://Scripts/Gameplay/Localization.gd") # P8-1
 const _AnimGraph := preload("res://Scripts/Animation/CharacterAnimGraph.gd")
+const _Bodies := preload("res://Scripts/Animation/CharacterBodies.gd")
 
 ## Program 6 Phase 8 — enterable key buildings (gun shop, garage, police,
 ## hospital, house/apartment, hotel lobby; the existing cafe/restaurant/
@@ -1043,39 +1044,32 @@ func _build_npc() -> void:
 	_npc.position = Vector3(_npc_local.x, 0.0, _npc_local.z)
 	_npc.rotation.y = PI
 	var h := absi(hash(str(def["id"])))
-	var packed := _npc_scene(_NPC_MODEL_PATHS[h % _NPC_MODEL_PATHS.size()])
-	if packed != null:
-		var inst := packed.instantiate() as Node3D
+	# Phase 2 WS-C: real female bodies for female staff (Emma/Laura/
+	# Mrs. Russo/Madame Claire via def npc_body+gender); male staff
+	# keep CHR variety. Body native front +Z, NPC root yaw PI faces
+	# door/hero, so no extra model rotation here.
+	var body_kind := str(def.get("npc_body", ""))
+	if body_kind == "":
+		body_kind = "chr_m02" if h % 2 == 0 else "chr_c04"
+	var built: Dictionary = _Bodies.build(body_kind, _npc, 0.80, 0.0)
+	if not built.is_empty():
+		var inst: Node3D = built["node"]
 		inst.name = "NPCModel"
-		# CHR native front is +Z; the NPC root yaw convention here
-		# (PI base, hero-facing in _process) then faces door/hero.
-		# Slight per-person height variety, ped-manager base scale.
-		var s := 0.88 + 0.02 * float(h % 4)
-		inst.scale = Vector3(s, s, s)
+		inst.scale *= 0.97 + 0.02 * float(h % 4) # height variety
 		_npc.add_child(inst)
 		_dress_npc_model(inst, shirt, pants, skin, hair)
-		# WS-B: AnimationTree graph — staff talk/idle with real clips
-		# (variety by kind/hash), locomotion blend ready if they move.
-		for n in inst.find_children("*", "AnimationPlayer", true, false):
-			var ap := n as AnimationPlayer
-			var graph = _AnimGraph.new()
-			graph.name = "InteriorNPCAnimGraph"
-			_npc.add_child(graph)
-			if graph.setup(inst, ap, 0.80):
-				graph.set_locomotion(Vector2.ZERO)
-				var kind := str(def["kind"])
-				if kind in ["police", "garage"]:
-					graph.set_action_loop("wsb/Pistol_Idle_Loop", 0.85)
-				elif h % 3 == 0:
-					graph.set_action_loop("wsb/Idle_Loop", 0.9)
-				else:
-					graph.set_action_loop("wsb/Idle_Talking_Loop", 0.92)
-			elif ap.has_animation("Idle"):
-				ap.get_animation("Idle").loop_mode = Animation.LOOP_LINEAR
-				ap.play("Idle")
-			break
-		if str(def["kind"]) in ["police", "garage"]:
-			_add_npc_cap(inst, Color(def["accent"]).darkened(0.25))
+		var graph = built["graph"]
+		graph.set_locomotion(Vector2.ZERO)
+		var kind := str(def["kind"])
+		if kind in ["police", "garage"]:
+			graph.set_action_loop("wsb/Pistol_Idle_Loop", 0.85)
+		elif h % 3 == 0:
+			graph.set_action_loop("wsb/Idle_Loop", 0.9)
+		else:
+			graph.set_action_loop("wsb/Idle_Talking_Loop", 0.92)
+		if kind in ["police", "garage"]:
+			_Bodies.add_cap(built["skeleton"],
+				Color(def["accent"]).darkened(0.25), "NPCHeadwear")
 	var label := Label3D.new()
 	label.name = "NPCLabel"
 	label.text = Localization.t(str(def.get("npc_name_en", def.get("npc_name", ""))), str(def.get("npc_name", ""))) + "\n" + Localization.t(str(def.get("npc_role_en", def.get("npc_role", ""))), str(def.get("npc_role", ""))) # P8-1
@@ -1139,8 +1133,12 @@ func _dress_npc_model(inst: Node3D, shirt: Color, pants: Color,
 					Color(1.15, 1.08, 1.0), 0.55)
 				dup.roughness = 0.58
 			elif "hair" in mname or "beard" in mname or "eyebrow" in mname:
-				dup.albedo_color = hair.lerp(Color(0.45, 0.42, 0.40), 0.35) \
+				var hc: Color = hair.lerp(Color(0.45, 0.42, 0.40), 0.35) \
 					if "hair" in mname else hair
+				if "hair" in mname and str(def.get("gender", "")) == "female":
+					hc = Color(minf(hc.r * 1.15, 1.2), minf(hc.g * 1.15, 1.2),
+						minf(hc.b * 1.15, 1.2)) # MH grey-detail hair lift
+				dup.albedo_color = hc
 				dup.roughness = 0.48
 			else:
 				continue

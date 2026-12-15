@@ -293,7 +293,8 @@ func _build_legacy_overlay(interior: Node3D, d: Dictionary) -> void:
 		"grocery": {"npc": "", "npc_en": "Mr. Grant", "role": "", "role_en": "Fresh Market", "accent": Color(0.20, 0.62, 0.30),
 			"shirt": Color(0.30, 0.55, 0.35), "secret": Vector3(-6.0, 0.55, 1.6), "reward": 180},
 		"boutique": {"npc": "", "npc_en": "Madame Claire", "role": "", "role_en": "Fashion Boutique", "accent": Color(0.72, 0.30, 0.55),
-			"shirt": Color(0.55, 0.25, 0.45), "secret": Vector3(6.0, 0.55, 1.6), "reward": 220},
+			"shirt": Color(0.55, 0.25, 0.45), "secret": Vector3(6.0, 0.55, 1.6), "reward": 220,
+			"gender": "female", "npc_body": "laura"},
 	}
 	var m: Dictionary = meta.get(str(d["id"]), meta["cafe"])
 	var root := Node3D.new()
@@ -344,6 +345,7 @@ func _build_legacy_overlay(interior: Node3D, d: Dictionary) -> void:
 	# Staff NPC behind the counter (counter front at z=8.5, staff z=9.7).
 	var npc_def := {
 		"id": str(d["id"]), "kind": str(d["id"]), "accent": m["accent"],
+		"gender": m.get("gender", "male"), "npc_body": m.get("npc_body", ""),
 		"npc_name": m["npc"], "npc_name_en": m.get("npc_en", m["npc"]), "npc_role": m["role"], "npc_role_en": m.get("role_en", m["role"]),
 		"npc_colors": [m["shirt"], Color(0.22, 0.22, 0.26), Color(0.85, 0.62, 0.45),
 			Color(0.12, 0.10, 0.09)],
@@ -417,7 +419,7 @@ static func enterable_defs() -> Array:
 			"floor": "marble", "floor_tint": Color(1.02, 1.06, 1.08),
 			"wall": Color(0.90, 0.94, 0.94), "accent": Color(0.16, 0.62, 0.55),
 			"sign": Color(0.10, 0.55, 0.42), "shell_wall": Color(0.90, 0.92, 0.92),
-			"npc_name": "", "npc_name_en": "Nurse Emma", "npc_role": "", "npc_role_en": "Hospital reception",
+			"gender": "female", "npc_body": "emma", "npc_name": "", "npc_name_en": "Nurse Emma", "npc_role": "", "npc_role_en": "Hospital reception",
 			"npc_colors": [Color(0.92, 0.95, 0.96), Color(0.30, 0.62, 0.68),
 				Color(0.88, 0.66, 0.50), Color(0.25, 0.16, 0.12)],
 			"counter_prompt_en": "Full treatment", "counter_prompt": "Full treatment", "secret_reward": 250,
@@ -429,7 +431,7 @@ static func enterable_defs() -> Array:
 			"floor": "wood", "floor_tint": Color(1.02, 0.96, 0.90),
 			"wall": Color(0.88, 0.80, 0.70), "accent": Color(0.62, 0.34, 0.24),
 			"sign": Color(0.45, 0.26, 0.18), "shell_wall": Color(0.84, 0.74, 0.62),
-			"npc_name": "Mrs. Russo", "npc_name_en": "Mrs. Russo", "npc_role": "", "npc_role_en": "Landlady",
+			"gender": "female", "npc_body": "emma", "npc_name": "Mrs. Russo", "npc_name_en": "Mrs. Russo", "npc_role": "", "npc_role_en": "Landlady",
 			"npc_colors": [Color(0.55, 0.30, 0.42), Color(0.35, 0.25, 0.30),
 				Color(0.86, 0.64, 0.48), Color(0.75, 0.73, 0.70)],
 			"counter_prompt_en": "Rest & home food", "counter_prompt": "Rest & home food", "secret_reward": 200,
@@ -467,7 +469,7 @@ static func enterable_defs() -> Array:
 			"floor": "tiles", "floor_tint": Color(0.92, 1.0, 1.04),
 			"wall": Color(0.86, 0.90, 0.90), "accent": Color(0.18, 0.48, 0.68),
 			"sign": Color(0.10, 0.34, 0.55), "shell_wall": Color(0.84, 0.88, 0.88),
-			"npc_name": "", "npc_name_en": "Laura", "npc_role": "", "npc_role_en": "Painter",
+			"gender": "female", "npc_body": "laura", "npc_name": "", "npc_name_en": "Laura", "npc_role": "", "npc_role_en": "Painter",
 			"npc_colors": [Color(0.30, 0.55, 0.70), Color(0.25, 0.28, 0.40),
 				Color(0.88, 0.66, 0.50), Color(0.20, 0.14, 0.10)],
 			"counter_prompt_en": "Rest & juice", "counter_prompt": "Rest & juice", "secret_reward": 240,
