@@ -123,7 +123,7 @@ static func make_instance(mesh: ArrayMesh, node_name: String) -> MeshInstance3D:
 	mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	# Through-glass detail is unreadable past this; also keeps the
 	# spawn-pin draw-call delta near zero (traffic spawns 65-175 m).
-	mi.visibility_range_end = 85.0
+	mi.visibility_range_end = 110.0 # Phase 3 WS-B: drivers visible before pop-in range
 	mi.visibility_range_end_margin = 6.0
 	return mi
 

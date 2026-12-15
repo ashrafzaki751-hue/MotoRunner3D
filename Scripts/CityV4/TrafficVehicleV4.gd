@@ -72,10 +72,24 @@ var _seat_local_offset: Vector3 = Vector3(-0.34, 0.52, 0.05)
 var touch_throttle: float = 0.0
 var touch_steer: float = 0.0
 var touch_brake: bool = false
+var touch_handbrake: bool = false # Phase 3 WS-A DRIFT disc
 var use_auto_input: bool = false
 var auto_throttle: float = 0.0
 var auto_steer: float = 0.0
 var auto_brake: bool = false
+var auto_handbrake: bool = false
+# Phase 3 WS-A driving feel + damage (cars; bikes keep WS-B behaviour
+# because every use below is guarded by `not is_motorcycle`).
+var drift_amount: float = 0.0 # 0 grip .. 1 full slide (public: HUD/tests)
+var damage_level: int = 0 # 0 clean .. 3 heavy (smoke; fire = CrashSystem)
+var _damage_points: float = 0.0
+var _punctured: bool = false
+var _steer_smooth: float = 0.0
+var _drift_vel := Vector3.ZERO
+var _body_roll: float = 0.0
+var _body_pitch: float = 0.0
+var _prev_player_speed: float = 0.0
+var _tyre_smoke: CPUParticles3D = null
 
 # Round 5 (bike-identical grounding): pre-hijack ground state, saved on
 # enter_player_control() and restored on exit_player_control().
@@ -244,6 +258,10 @@ func apply_fleet_category(cat: String, rng: RandomNumberGenerator, adopt_visual:
 	# the door assembly — force a rebuild against the current visual.
 	_cockpit = {}
 	_cockpit_cat = ""
+	damage_level = 0
+	_damage_points = 0.0
+	_punctured = false
+	drift_amount = 0.0
 	_attach_driver_car(spec)
 
 ## Polish item 7: seat the NPC driver (+ cabin kit) for this category.
@@ -401,10 +419,12 @@ func set_door_open_amount(t: float) -> void:
 		dp.rotation_degrees.y = lerpf(0.0, -62.0, clampf(t, 0.0, 1.0))
 
 func get_cockpit_cam_world_transform() -> Transform3D:
-	var eye_local := _seat_local_offset + Vector3(0.0, 0.56, -0.22)
+	# Phase 3 WS-A: eye at the driver's head, not 12 cm behind the
+	# wheel (the old -0.22 z put the gauge cluster across the screen).
+	var eye_local := _seat_local_offset + Vector3(0.0, 0.60, 0.06)
 	var eye_world := global_transform * eye_local
 	var fwd := -global_transform.basis.z
-	var look_pt := eye_world + fwd * 8.0 + Vector3(0.0, -0.08, 0.0)
+	var look_pt := eye_world + fwd * 8.0 + Vector3(0.0, -0.55, 0.0)
 	return Transform3D(Basis.looking_at(look_pt - eye_world, Vector3.UP), eye_world)
 
 func set_interior_cam_active(active: bool) -> void:
@@ -1004,8 +1024,8 @@ func _physics_process(delta: float) -> void:
 		rotation.y = lerp_angle(rotation.y, target_yaw, clampf(8.5 * delta, 0.0, 1.0))
 		if model_root:
 			# Natural motorcycle lean vs subtle car body roll into turns
-			var max_roll := 0.26 if is_motorcycle else 0.05
-			var roll_gain := 0.34 if is_motorcycle else 0.12
+			var max_roll := 0.42 if is_motorcycle else 0.05 # Phase 3 WS-B: 24deg bike lean (was 15)
+			var roll_gain := 0.58 if is_motorcycle else 0.12
 			var target_roll := clampf(-yaw_diff * roll_gain * clampf(current_speed / 10.0, 0.0, 1.0), -max_roll, max_roll)
 			model_root.rotation.z = lerpf(model_root.rotation.z, target_roll, clampf(7.5 * delta, 0.0, 1.0))
 
@@ -1093,10 +1113,12 @@ func _physics_process_player(delta: float) -> void:
 	var throttle := 0.0
 	var steer := 0.0
 	var braking := false
+	var handbrake := false
 	if use_auto_input:
 		throttle = auto_throttle
 		steer = auto_steer
 		braking = auto_brake
+		handbrake = auto_handbrake
 	else:
 		if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
 			throttle += 1.0
@@ -1107,6 +1129,7 @@ func _physics_process_player(delta: float) -> void:
 		if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
 			steer -= 1.0
 		braking = Input.is_key_pressed(KEY_SPACE) or touch_brake
+		handbrake = touch_handbrake or Input.is_key_pressed(KEY_CTRL)
 		if absf(touch_throttle) > 0.01:
 			throttle = clampf(throttle + touch_throttle, -1.0, 1.0)
 		if absf(touch_steer) > 0.01:
@@ -1125,23 +1148,46 @@ func _physics_process_player(delta: float) -> void:
 	if not engine_on:
 		throttle = 0.0
 
-	# Longitudinal acceleration / braking / reverse (bike formulas)
+	# Longitudinal acceleration / braking / reverse. Phase 3 WS-A
+	# (cars): per-class curves instead of linear ramps — strong launch
+	# tapering to top speed (cap unchanged: sedan ~123, sports ~161
+	# km/h), brake bite strongest at speed. Damage level 3 costs
+	# power/top speed; a puncture pulls the steering (below).
+	var spd_ratio := clampf(absf(current_speed) / maxf(player_max_speed, 1.0), 0.0, 1.0)
+	var dmg_power := 0.72 if (damage_level >= 3 and not is_motorcycle) else 1.0
+	var top_speed := player_max_speed * (0.85 if (damage_level >= 3 and not is_motorcycle) else 1.0)
+	var accel_curve := player_accel * dmg_power * (1.0 - 0.52 * spd_ratio * spd_ratio)
+	var brake_curve := player_brake * (1.14 - 0.28 * spd_ratio)
 	if braking:
-		current_speed = move_toward(current_speed, 0.0, player_brake * lerpf(0.62, 1.0, _grip) * delta)
+		current_speed = move_toward(current_speed, 0.0, brake_curve * lerpf(0.62, 1.0, _grip) * delta)
 	elif throttle > 0.0:
 		if current_speed < 0.0:
-			current_speed = move_toward(current_speed, 0.0, player_brake * lerpf(0.62, 1.0, _grip) * delta)
+			current_speed = move_toward(current_speed, 0.0, brake_curve * lerpf(0.62, 1.0, _grip) * delta)
 		else:
-			current_speed = move_toward(current_speed, player_max_speed, player_accel * delta)
+			current_speed = move_toward(current_speed, top_speed, accel_curve * maxf(throttle, 0.35) * delta)
 	elif throttle < 0.0:
 		if current_speed > 0.5:
-			current_speed = move_toward(current_speed, 0.0, player_brake * delta)
+			current_speed = move_toward(current_speed, 0.0, brake_curve * delta)
 		else:
 			current_speed = move_toward(current_speed, -player_reverse_speed, player_accel * 0.7 * delta)
 	else:
 		current_speed = move_toward(current_speed, 0.0, player_coast_decel * delta)
+	# Handbrake / drift (cars): rear grip breaks, yaw authority rises,
+	# speed scrubs. drift_amount is the slide state the velocity
+	# composition and tyre smoke read.
+	if not is_motorcycle:
+		var want_drift := 1.0 if (handbrake and absf(current_speed) > 6.0 and absf(steer) > 0.22) else 0.0
+		drift_amount = move_toward(drift_amount, want_drift, delta * (2.6 if want_drift > drift_amount else 1.8))
+		if handbrake and absf(current_speed) > 1.0:
+			current_speed = move_toward(current_speed, 0.0, (5.0 + 4.0 * drift_amount) * delta)
+	else:
+		drift_amount = 0.0
 
-	# Speed-dependent steering (bike formula: / 4.0 ramp)
+	# Speed-dependent steering (bike formula: / 4.0 ramp).
+	# Phase 3 WS-A: smoothed steer input (fast attack for touch,
+	# gentler return), drift yaw boost, puncture pull.
+	var steer_rate := 11.0 if absf(steer) > absf(_steer_smooth) else 7.0
+	_steer_smooth = lerpf(_steer_smooth, steer, clampf(steer_rate * delta, 0.0, 1.0))
 	var speed_abs := absf(current_speed)
 	var steer_factor := clampf(speed_abs / 4.0, 0.0, 1.0)
 	var dir_sign := 1.0 if current_speed >= 0.0 else -1.0
@@ -1149,13 +1195,39 @@ func _physics_process_player(delta: float) -> void:
 		# P10 WS2: steering authority eases with speed so holding GAS
 		# through a street does not twitch the car into the kerb.
 		var speed_turn := clampf(1.12 - speed_abs / maxf(player_max_speed, 1.0) * 0.55, 0.45, 1.0)
-		rotation.y += steer * player_turn_rate * steer_factor * speed_turn * lerpf(0.78, 1.0, _grip) * dir_sign * delta
+		var eff_steer := _steer_smooth * (1.0 + 0.55 * drift_amount)
+		if _punctured and not is_motorcycle:
+			eff_steer += 0.07 # flat front tyre pulls right
+		rotation.y += eff_steer * player_turn_rate * steer_factor * speed_turn * lerpf(0.78, 1.0, _grip) * dir_sign * delta
 
 	# Horizontal velocity along the car's forward (-Z), composed
-	# AFTER the steering rotation — same order as the bike.
+	# AFTER the steering rotation — same order as the bike. While
+	# drifting the velocity vector lags the heading (real slide).
 	var forward_dir := -global_transform.basis.z
-	velocity.x = forward_dir.x * current_speed
-	velocity.z = forward_dir.z * current_speed
+	var grip_vel := Vector3(forward_dir.x, 0.0, forward_dir.z) * current_speed
+	if drift_amount > 0.02 and not is_motorcycle:
+		if _drift_vel.length() < 0.1:
+			_drift_vel = grip_vel
+		_drift_vel = _drift_vel.lerp(grip_vel, clampf(delta * lerpf(6.0, 1.6, drift_amount), 0.0, 1.0))
+		velocity.x = _drift_vel.x
+		velocity.z = _drift_vel.z
+	else:
+		_drift_vel = grip_vel
+		velocity.x = grip_vel.x
+		velocity.z = grip_vel.z
+	# Suspension body roll/pitch (cars): roll out of the turn, pitch
+	# under braking/acceleration; sports/supercar stiffer.
+	if model_root and not is_motorcycle:
+		var stiff := 0.45 if vehicle_category in ["sports", "supercar", "luxury"] else (1.25 if vehicle_category in ["suv", "pickup", "offroad", "bus", "truck"] else 0.85)
+		var accel_dt := (current_speed - _prev_player_speed) / maxf(delta, 0.001)
+		var roll_t := clampf(_steer_smooth * clampf(speed_abs / 14.0, 0.0, 1.0) * 0.055 * stiff, -0.075, 0.075)
+		var pitch_t := clampf(-accel_dt * 0.0042 * stiff, -0.045, 0.035)
+		_body_roll = lerpf(_body_roll, roll_t, clampf(6.5 * delta, 0.0, 1.0))
+		_body_pitch = lerpf(_body_pitch, pitch_t, clampf(6.5 * delta, 0.0, 1.0))
+		model_root.rotation.z = _body_roll
+		model_root.rotation.x = _body_pitch
+	_prev_player_speed = current_speed
+	_update_tyre_smoke()
 
 	# Gravity / floor — the bike's ground model (round 5): gravity
 	# while airborne, a small constant -0.1 while on the floor, with
@@ -1205,6 +1277,9 @@ func _physics_process_player(delta: float) -> void:
 				into = maxf(into, -move_dir.dot(n.normalized()))
 		if into > 0.45:
 			last_wall_impact_speed = absf(current_speed)
+			# Phase 3 WS-A: progressive visual damage from real impacts.
+			if not is_motorcycle:
+				_apply_impact_damage(last_wall_impact_speed * into, move_dir)
 			current_speed *= clampf(1.0 - 0.65 * into, 0.30, 0.72)
 			_impact_damp_cd = 0.5
 
@@ -1260,3 +1335,44 @@ func _animate_cockpit(steer: float, throttle: float, delta: float) -> void:
 	if sh and is_instance_valid(sh):
 		var target_x := -18.0 if current_speed < -0.3 else 14.0
 		sh.rotation_degrees.x = lerpf(sh.rotation_degrees.x, target_x, clampf(10.0 * delta, 0.0, 1.0))
+	# Phase 3 WS-A: pedals depress with GAS/BRAKE input.
+	var pg: Node3D = _cockpit.get("pedal_gas", null)
+	if pg and is_instance_valid(pg):
+		pg.rotation_degrees.x = lerpf(pg.rotation_degrees.x, -28.0 - clampf(throttle, 0.0, 1.0) * 16.0, clampf(12.0 * delta, 0.0, 1.0))
+	var pb: Node3D = _cockpit.get("pedal_brake", null)
+	if pb and is_instance_valid(pb):
+		var brake_in := 1.0 if (touch_brake or auto_brake) else clampf(-throttle, 0.0, 1.0)
+		pb.rotation_degrees.x = lerpf(pb.rotation_degrees.x, -25.0 - brake_in * 14.0, clampf(12.0 * delta, 0.0, 1.0))
+
+## Phase 3 WS-A: accumulate impact damage; dress the car at level
+## thresholds (1 dent, 2 crumple+cracked glass+puncture, 3 smoke).
+## Fire/explosion remain CrashSystem's pooled system.
+func _apply_impact_damage(severity: float, move_dir: Vector3) -> void:
+	_damage_points += severity
+	var new_level := 0
+	if _damage_points >= 34.0:
+		new_level = 3
+	elif _damage_points >= 17.0:
+		new_level = 2
+	elif _damage_points >= 7.0:
+		new_level = 1
+	if new_level <= damage_level:
+		return
+	damage_level = new_level
+	var local_dir := global_transform.basis.inverse() * move_dir
+	var spec: Dictionary = FleetRegistry.get_car_spec(vehicle_category)
+	load("res://Scripts/CityV2/CarDamageKit.gd").apply_damage_visual(self, damage_level, local_dir, spec)
+	if damage_level >= 2 and not _punctured and _wheel_rig != null:
+		for w in _wheel_rig.wheels:
+			if bool(w["front"]) and (w["center"] as Vector3).x > 0.0:
+				load("res://Scripts/CityV2/CarDamageKit.gd").apply_puncture(w["steer"])
+				_punctured = true
+				break
+
+func _update_tyre_smoke() -> void:
+	var want := drift_amount > 0.35 and absf(current_speed) > 7.0
+	if want and _tyre_smoke == null:
+		load("res://Scripts/CityV2/CarDamageKit.gd").spawn_tyre_smoke(self, 1.0)
+		_tyre_smoke = get_node_or_null("TyreSmoke")
+	if _tyre_smoke and is_instance_valid(_tyre_smoke):
+		_tyre_smoke.emitting = want

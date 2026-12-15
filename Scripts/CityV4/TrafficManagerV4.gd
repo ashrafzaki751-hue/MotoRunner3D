@@ -76,6 +76,20 @@ var _boot_done: bool = false
 # measured over the 450 MB residency cap; queued activation spreads
 # the remaining first builds one per frame, far from the player.)
 var _place_queue: Array = [] # [{v, ref, activate}]
+# Phase 3 WS-B: dead-category unlock + anti-twin rotation. District
+# swaps used to require an already-cached GLB, so bus/truck/offroad/
+# ambulance (never in the initial pool or parked pools) could never
+# enter the cache and never spawn; the pool collapsed to the cached
+# luxury/sports/suv/sedan set with visible twins. Placements already
+# run one-per-frame through _place_queue at 65-175 m, so an uncached
+# build is allowed there at most once per UNLOCK_INTERVAL (LRU cache
+# in VehicleFleetRegistry still bounds residency at 8 GLBs).
+const UNLOCK_INTERVAL := 9.0
+const BIKE_ROTATION: Array[String] = ["sport", "street", "touring",
+	"cruiser", "dirt", "scooter", "police_bike"]
+var _unlock_cd: float = 45.0 # keep spawn residency clean; unlocks start in play
+var _bike_rotate_idx: int = 0
+var unlock_count: int = 0 # telemetry: uncached category builds allowed
 var route_advances: int = 0
 var density_scale_events: int = 0
 # P10 Phase 2A traffic feel (manager-level, vehicle AI untouched):
@@ -130,7 +144,12 @@ func _ready() -> void:
 
 func _init_pool() -> void:
 	# Pool mixes realistic cars + 3 AI motorcycles (i % 4 == 3) for authentic urban traffic
-	var initial_cats: Array[String] = ["sedan", "suv", "taxi", "police", "delivery", "economy", "luxury", "sports"]
+	# Phase 3 WS-B: slots 8/9/10 are deferred (built one-per-frame by
+	# the density scaler far from the player), so they seed the dead
+	# categories bus/offroad/ambulance into the GLB cache; truck
+	# (heaviest model) enters via the timed unlock, High only. The first
+	# eight slots (spawn residency) are unchanged.
+	var initial_cats: Array[String] = ["sedan", "suv", "taxi", "police", "delivery", "economy", "luxury", "sports", "bus", "offroad", "ambulance", "truck"]
 	# Phase C: police_bike moved into the first three — only 3 bike slots
 	# exist (i % 4 == 3) and bikes are never re-categorised on placement,
 	# so the third slot is the only way its new BMW RT variant can ever
@@ -251,6 +270,7 @@ func _physics_process(delta: float) -> void:
 	if _streamer and "grid_data" in _streamer and _streamer.grid_data and _grid != _streamer.grid_data:
 		_grid = _streamer.grid_data
 
+	_unlock_cd = maxf(_unlock_cd - delta, 0.0)
 	_signals.update(delta)
 	if _signal_visuals:
 		_signal_visuals.sync_signals(_signals, _streamer)
@@ -551,17 +571,75 @@ func _place_vehicle_near(v: CharacterBody3D, ref_pos: Vector3) -> void:
 			continue
 		if _is_heading_into_player(wps):
 			continue
-		if v is TrafficVehicleV4 and not v.is_player_controlled and not v.is_parked_empty and not v.is_motorcycle:
-			var dist_cat: String = FleetRegistry.pick_category_for_district(chosen.district, _rng)
-			# Only swap visual model from already-cached GLBs to avoid main-thread frame spikes during driving.
-			# Phase C: any cached model of the category (primary or variant) unlocks the swap.
-			if v.vehicle_category != dist_cat and FleetRegistry.category_has_cached_model(dist_cat, false):
-				v.apply_fleet_category(dist_cat, _rng)
+		if v is TrafficVehicleV4 and not v.is_player_controlled and not v.is_parked_empty:
+			if v.is_motorcycle:
+				_maybe_rotate_bike(v)
+			else:
+				_maybe_swap_car_category(v, chosen.district)
 		v.assign_route(Vector2i(chosen.gx, chosen.gz), entry_dir, exit_dir, wps)
 		return
 
 	# All spawn attempts occupied; keep parked safely until next tick
 	v.position = Vector3(0.0, -60.0, 0.0)
+
+## Phase 3 WS-B: district category swap with anti-twin + unlock.
+## A category already worn by 2+ other pool cars is re-rolled (no
+## adjacent twins / luxury convoys); an uncached category may build
+## once per UNLOCK_INTERVAL because this placement is queued
+## one-per-frame and spawns 65-175 m away. Truck (258k tris, 71
+## meshes) unlocks on High only; Medium keeps it cached-only.
+func _maybe_swap_car_category(v: TrafficVehicleV4, district: int) -> void:
+	var dist_cat := ""
+	for attempt in 5:
+		dist_cat = FleetRegistry.pick_category_for_district(district, _rng)
+		if dist_cat == v.vehicle_category:
+			return
+		var twins := 0
+		for other in _pool:
+			if other != v and is_instance_valid(other) \
+					and not other.is_motorcycle \
+					and other.vehicle_category == dist_cat:
+				twins += 1
+		if twins < 2:
+			break
+		if attempt == 4:
+			return # pool already saturated with every roll; keep current
+	if FleetRegistry.category_has_cached_model(dist_cat, false):
+		v.apply_fleet_category(dist_cat, _rng)
+	elif _unlock_cd <= 0.0 and not (dist_cat == "truck" \
+			and FleetRegistry.quality_level < 2):
+		_unlock_cd = UNLOCK_INTERVAL
+		unlock_count += 1
+		v.apply_fleet_category(dist_cat, _rng)
+
+## Phase 3 WS-B: traffic bikes were frozen to sport/street/police_bike
+## (the only 3 bike slots, never re-categorised), so touring/cruiser/
+## dirt/scooter never appeared in traffic. Rotate on placement,
+## skipping categories another bike already wears.
+func _maybe_rotate_bike(v: TrafficVehicleV4) -> void:
+	if _rng.randf() > 0.45:
+		return
+	for step in BIKE_ROTATION.size():
+		_bike_rotate_idx = (_bike_rotate_idx + 1) % BIKE_ROTATION.size()
+		var cat: String = BIKE_ROTATION[_bike_rotate_idx]
+		if cat == v.vehicle_category:
+			continue
+		var worn := false
+		for other in _pool:
+			if other != v and is_instance_valid(other) \
+					and other.is_motorcycle \
+					and other.vehicle_category == cat:
+				worn = true
+				break
+		if worn:
+			continue
+		if FleetRegistry.category_has_cached_model(cat, true) \
+				or _unlock_cd <= 0.0:
+			if not FleetRegistry.category_has_cached_model(cat, true):
+				_unlock_cd = UNLOCK_INTERVAL
+				unlock_count += 1
+			v.apply_bike_category(cat, _rng)
+		return
 
 func _is_spawn_occupied(pos: Vector3, self_v) -> bool:
 	var safe_sq := SAFE_PLAYER_SPAWN_RADIUS * SAFE_PLAYER_SPAWN_RADIUS
