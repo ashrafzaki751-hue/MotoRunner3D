@@ -1035,38 +1035,38 @@ func get_nearest_interact_prompt() -> String:
 	var prompt := ""
 	if is_hero_near_bike():
 		prompt_d = hero.global_position.distance_to(bike.global_position)
-		prompt = "[E] Mount Bike"
+		prompt = "Mount Bike"
 	if is_hero_near_scooter():
 		var d := hero.global_position.distance_to(scooter.global_position)
 		if d < prompt_d:
 			prompt_d = d
-			prompt = "[E] Mount Scooter"
+			prompt = "Mount Scooter"
 	var cb := _nearest_curb_bike(MOUNT_INTERACT_RADIUS + 0.6)
 	if cb != null and hero.global_position.distance_to(cb.global_position) < prompt_d:
-		prompt = "[E] Mount Motorcycle"
+		prompt = "Mount Motorcycle"
 	if prompt != "":
 		# A nearer car door still wins over a farther bike.
 		if traffic_mgr and traffic_mgr.has_method("get_nearest_interactable_vehicle"):
 			var near_car: TrafficVehicleV4 = traffic_mgr.get_nearest_interactable_vehicle(hero.global_position, CAR_INTERACT_RADIUS)
 			if near_car != null and _prompt_target_visible(near_car.global_position) and hero.global_position.distance_to(near_car.global_position) < prompt_d - 0.5:
 				if near_car.is_occupied_by_npc():
-					return "[E] Hijack %s" % near_car.vehicle_display_name
-				return "[E] Enter %s" % near_car.vehicle_display_name
+					return "Hijack %s" % near_car.vehicle_display_name
+				return "Enter %s" % near_car.vehicle_display_name
 		return prompt
 	if is_hero_near_boat():
-		return Localization.t("[E] Board Boat — sail to Port Umbra",
-			"[E]")
+		return Localization.t("Board Boat — sail to Port Umbra",
+			"Board Boat")
 	if traffic_mgr == null:
 		traffic_mgr = get_node_or_null(traffic_path)
 	if traffic_mgr and traffic_mgr.has_method("get_nearest_interactable_vehicle"):
 		var car: TrafficVehicleV4 = traffic_mgr.get_nearest_interactable_vehicle(hero.global_position, CAR_PROMPT_RADIUS)
 		if car != null and _prompt_target_visible(car.global_position):
 			if car.is_occupied_by_npc():
-				return "[E] Hijack %s" % car.vehicle_display_name
-			return "[E] Enter %s" % car.vehicle_display_name
+				return "Hijack %s" % car.vehicle_display_name
+			return "Enter %s" % car.vehicle_display_name
 	var static_car: StaticBody3D = _find_nearest_static_car(hero.global_position, CAR_PROMPT_RADIUS)
 	if static_car != null and _prompt_target_visible(static_car.global_position):
-		return "[E] Enter %s" % str(static_car.get_meta("car_name", "Vehicle"))
+		return "Enter %s" % str(static_car.get_meta("car_name", "Vehicle"))
 	return ""
 
 func _find_nearest_static_car(world_pos: Vector3, max_dist: float) -> StaticBody3D:
