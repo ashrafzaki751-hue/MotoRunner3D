@@ -471,13 +471,13 @@ func _update_strobes() -> void:
 		var red_on := t < 0.14 or (t > 0.22 and t < 0.36)
 		var blue_on := (t > 0.5 and t < 0.64) or (t > 0.72 and t < 0.86)
 		(c["red"] as StandardMaterial3D).emission_energy_multiplier = \
-			3.6 if red_on else 0.25
+			4.6 if red_on else 0.25 # daytime-visible strobe
 		(c["blue"] as StandardMaterial3D).emission_energy_multiplier = \
-			3.6 if blue_on else 0.25
+			4.6 if blue_on else 0.25
 		var rg := c["red_glow"] as StandardMaterial3D
 		var bg := c["blue_glow"] as StandardMaterial3D
-		rg.albedo_color.a = 0.24 if red_on else 0.03
-		bg.albedo_color.a = 0.24 if blue_on else 0.03
+		rg.albedo_color.a = 0.13 if red_on else 0.02 # daytime-subtle
+		bg.albedo_color.a = 0.13 if blue_on else 0.02
 
 func _role_target(c: Dictionary, player_pos: Vector3, in_vehicle: bool) -> Vector3:
 	if _unseen_t >= 1.0:
@@ -590,6 +590,11 @@ func _drive_unit(c: Dictionary, delta: float, yaw_rate: float) -> void:
 	if fwd.length_squared() > 0.001:
 		node.global_position += fwd.normalized() * float(c["speed"]) * delta
 	node.global_position.y = 0.05
+	# Phase 3 WS-B: body roll into steering + pitch under accel so
+	# pursuit cars lean like cars, not sliding boxes. Yaw is owned
+	# above; roll/pitch ease on the node (origin at ground plane).
+	var roll_t := clampf(-yaw_rate * float(c["speed"]) * 0.006, -0.055, 0.055)
+	node.rotation.z = lerpf(node.rotation.z, roll_t, clampf(delta * 6.0, 0, 1))
 	for spin in c["spins"]:
 		(spin as Node3D).rotation.x += float(c["speed"]) / 0.35 * delta
 	var steer := clampf(yaw_rate * 0.22, -0.5, 0.5)

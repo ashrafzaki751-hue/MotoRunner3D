@@ -27,6 +27,8 @@ const CAR_PATH := "res://Assets/Police/police_car_quaternius.glb"
 # (WS-A); officers are CHR uniform bodies + in-house cap/vest/POLICE
 # on the Ara rig. Paid realistic pack = Ashraf decision.
 const _Bodies := preload("res://Scripts/Animation/CharacterBodies.gd")
+const _DriverBuilder := preload("res://Scripts/CityV4/TrafficDriver.gd")
+var _unit_counter: int = 0 # Phase 3 WS-B: unit numbers / driver variety
 var _officer_variant: int = 0
 
 ## Drives a dressed officer's AnimationTree graph from its parent
@@ -260,16 +262,26 @@ func build_car() -> Dictionary:
 						dup.metallic = 0.45
 						dup.roughness = 0.45
 					(mi as MeshInstance3D).set_surface_override_material(si, dup)
-	# Markings over the downloaded livery.
+	# Markings over the downloaded livery. Phase 3 WS-B: blue side
+	# stripe, unit number, mirrors and a visible uniformed driver
+	# (the pursuit car used to drive itself with empty seats).
+	_unit_counter += 1
 	for sx in [-1.0, 1.0]:
-		_label(node, "POLICE", Vector3(sx * 0.955, 0.74, 0.05),
+		_box(node, Vector3(0.03, 0.13, 3.30), Vector3(sx * 0.945, 0.52, 0.05), "blue")
+		_label(node, "POLICE", Vector3(sx * 0.965, 0.78, 0.05),
 			sx * PI * 0.5, Color(0.10, 0.25, 0.85))
-		_cyl(node, 0.07, 0.03, Vector3(sx * 0.95, 0.74, -0.80), "amber",
+		_cyl(node, 0.07, 0.03, Vector3(sx * 0.95, 0.78, -0.80), "amber",
 			Vector3(0, 0, PI * 0.5))
-	_label(node, "", Vector3(0, 0.78, 2.26), 0.0,
-		Color(0.15, 0.35, 0.95), 0.005)
-	_label(node, "POLICE", Vector3(0, 0.74, -2.30), PI,
+		_box(node, Vector3(0.05, 0.13, 0.24), Vector3(sx * 0.99, 1.04, -0.62), "black")
+	_label(node, "UNIT %d" % (100 + _unit_counter), Vector3(0, 0.82, 2.26), 0.0,
+		Color(0.15, 0.35, 0.95), 0.0042)
+	_label(node, "POLICE", Vector3(0, 0.78, -2.30), PI,
 		Color(0.10, 0.25, 0.85), 0.0028)
+	var driver := _DriverBuilder.make_instance(
+		_DriverBuilder.car_driver_mesh(_unit_counter % 24), "PoliceDriver")
+	driver.position = Vector3(-0.34, 0.52, 0.32)
+	driver.scale = Vector3(1.0, 0.82, 1.0)
+	node.add_child(driver)
 	# Push bumper + antenna (pursuit dressing).
 	_box(node, Vector3(1.20, 0.26, 0.09), Vector3(0, 0.42, -2.29), "black")
 	_box(node, Vector3(1.20, 0.08, 0.12), Vector3(0, 0.60, -2.29), "black")
@@ -295,7 +307,7 @@ func build_car() -> Dictionary:
 		var q := MeshInstance3D.new()
 		q.mesh = _quad_mesh
 		q.material_override = spec3[1]
-		q.scale = Vector3(3.4, 1.0, 5.6)
+		q.scale = Vector3(2.6, 1.0, 4.6) # Phase 3 WS-B: subtler daytime pool
 		q.position = Vector3(float(spec3[0]), 0.06, 0)
 		q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(q)
@@ -395,7 +407,7 @@ func _build_car_procedural() -> Dictionary:
 			"tail")
 		_box(node, Vector3(0.16, 0.10, 0.07), Vector3(sx * 0.90, 0.64, -2.26),
 			"amber")
-	_label(node, "", Vector3(0, 0.68, 2.30), 0.0,
+	_label(node, "POLICE", Vector3(0, 0.68, 2.30), 0.0,
 		Color(0.35, 0.60, 1.0), 0.0042)
 	# Light bar: black base, red/blue emissive segments, clear centre.
 	_box(node, Vector3(1.45, 0.08, 0.42), Vector3(0, 1.49, 0.18), "black")
@@ -424,7 +436,7 @@ func _build_car_procedural() -> Dictionary:
 		var q := MeshInstance3D.new()
 		q.mesh = _quad_mesh
 		q.material_override = spec[1]
-		q.scale = Vector3(3.4, 1.0, 5.6)
+		q.scale = Vector3(2.6, 1.0, 4.6) # Phase 3 WS-B: subtler daytime pool
 		q.position = Vector3(float(spec[0]), 0.06, 0)
 		q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(q)
