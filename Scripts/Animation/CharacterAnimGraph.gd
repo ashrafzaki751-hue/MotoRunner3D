@@ -48,6 +48,7 @@ const UPPER_BONES := ["Spine", "Spine1", "Spine2", "Neck", "Head",
 	"RightHandPinky1", "RightHandPinky2", "RightHandPinky3"]
 
 static var _shared_lib: AnimationLibrary = null
+static var _lib_cache: Dictionary = {} # Phase 2 WS-C: per-body libraries
 
 var tree: AnimationTree = null
 var speed_k: float = 0.80
@@ -68,11 +69,23 @@ static func shared_library() -> AnimationLibrary:
 		_shared_lib = load(LIB_PATH)
 	return _shared_lib
 
-static func ensure_library(player: AnimationPlayer) -> bool:
+## Phase 2 WS-C: bodies on a different skeleton (MakeHuman 53-joint
+## female/gang/mission) ship a retargeted copy of the same 54 clips;
+## it is added under the same "wsb" name so every clip path, blend
+## point and oneshot caller works unchanged.
+static func library_for(path: String) -> AnimationLibrary:
+	if path == "" or path == LIB_PATH:
+		return shared_library()
+	if not _lib_cache.has(path):
+		_lib_cache[path] = load(path)
+	return _lib_cache[path]
+
+static func ensure_library(player: AnimationPlayer,
+		lib_path: String = "") -> bool:
 	if player == null:
 		return false
 	if not player.has_animation_library("wsb"):
-		var lib := shared_library()
+		var lib := library_for(lib_path)
 		if lib == null:
 			return false
 		player.add_animation_library("wsb", lib)
@@ -82,8 +95,9 @@ static func ensure_library(player: AnimationPlayer) -> bool:
 ## target); track paths in every clip are "Armature/Skeleton3D:<bone>".
 func setup(model_root: Node3D, player: AnimationPlayer,
 		p_speed_k: float = 0.80, idle_clip: String = "Idle",
-		walk_clip: String = "wsb/Walk_Loop") -> bool:
-	if model_root == null or not ensure_library(player):
+		walk_clip: String = "wsb/Walk_Loop",
+		lib_path: String = "") -> bool:
+	if model_root == null or not ensure_library(player, lib_path):
 		return false
 	speed_k = p_speed_k
 	_ts_target = 1.0 / maxf(speed_k, 0.05)
