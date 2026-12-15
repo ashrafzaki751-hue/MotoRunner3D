@@ -362,9 +362,33 @@ static func build_normalized_vehicle(cat: String, is_bike: bool, rng: RandomNumb
 	# Apply LOD visibility range & Forward Mobile PBR tuning
 	_optimize_meshes_for_mobile(inst, cat, spec, rng, apply_livery)
 
+	# Phase 3 WS-B: emergency dressing + bike road lights. The
+	# lightbar builder existed but was never called, so traffic
+	# police/ambulance read as plain cars in daylight.
+	if cat == "police":
+		_attach_emergency_lightbar(holder, target_len,
+			Color(1.0, 0.12, 0.12), Color(0.15, 0.35, 1.0), 1.66, -0.10)
+		_attach_side_label(holder, "POLICE", 1.02, 0.78,
+			Color(0.10, 0.25, 0.85))
+	elif cat == "ambulance":
+		_attach_emergency_lightbar(holder, target_len,
+			Color(1.0, 0.12, 0.12), Color(1.0, 0.55, 0.08), 2.92, -1.55)
+		_attach_side_label(holder, "AMBULANCE", 1.30, 1.75,
+			Color(0.85, 0.12, 0.12))
+	elif cat == "police_bike":
+		_attach_emergency_lightbar(holder, target_len,
+			Color(1.0, 0.12, 0.12), Color(0.15, 0.35, 1.0), 1.18, 0.72)
+		_attach_side_label(holder, "POLICE", 0.34, 0.72,
+			Color(0.10, 0.25, 0.85), 0.0032)
+	# NOTE: generic bike head/tail lenses were tried and removed —
+	# screenshot-verified floating off the fairing on sport models;
+	# the GLBs' own lamps get emissive upgrade in _upgrade_material.
 	# Add non-trademarked procedural license plate on rear & front for cars
 	if not is_bike:
 		_attach_license_plate(holder, target_len, rng)
+		# Phase 3 WS-A: mirrors/grille/DRL/tail-bar/trim/handles/front
+		# plate (shared meshes+mats, 55 m detail range).
+		load("res://Scripts/CityV2/CarDetailKit.gd").attach_detail(holder, cat, spec)
 
 	return holder
 
@@ -612,15 +636,82 @@ static func _upgrade_material(src: StandardMaterial3D, node_name: String, tint: 
 	_upgraded_mat_order.append(key)
 	return m
 
+## Phase 3 WS-B: side lettering for emergency vehicles (English
+## only). Two Label3D draws, 90 m range, shared nothing per build
+## beyond the label itself.
+static func _attach_side_label(holder: Node3D, text: String,
+		half_width: float, y_pos: float, color: Color,
+		pixel: float = 0.0052) -> void:
+	for sx in [-1.0, 1.0]:
+		var l := Label3D.new()
+		l.name = "EmergencyLabel"
+		l.text = text
+		l.font_size = 96
+		l.pixel_size = pixel
+		l.modulate = color
+		l.outline_size = 10
+		l.outline_modulate = Color(1, 1, 1, 0.9)
+		l.position = Vector3(sx * half_width, y_pos, 0.05)
+		l.rotation.y = sx * PI * 0.5
+		l.double_sided = false
+		l.visibility_range_end = 90.0
+		holder.add_child(l)
+
+static var _bike_light_mesh: SphereMesh = null
+static var _bike_light_mats: Dictionary = {}
+
+## Phase 3 WS-B: daytime-running headlight lens + tail/brake lens +
+## rear plate for every motorcycle type. The GLBs carry the detailed
+## wheels/chain/exhaust; what they lack in traffic is a lit lens
+## readable in permanent daytime. Shared mesh/materials, 70 m range:
+## 3 draws per bike, zero new textures.
+static func _attach_bike_road_lights(holder: Node3D, target_len: float) -> void:
+	if _bike_light_mesh == null:
+		_bike_light_mesh = SphereMesh.new()
+		_bike_light_mesh.radius = 0.075
+		_bike_light_mesh.height = 0.15
+		_bike_light_mesh.radial_segments = 10
+		_bike_light_mesh.rings = 5
+		for key in ["head", "tail"]:
+			var m := StandardMaterial3D.new()
+			var c := Color(1.0, 0.96, 0.85) if key == "head" \
+				else Color(0.95, 0.10, 0.08)
+			m.albedo_color = c
+			m.emission_enabled = true
+			m.emission = c
+			m.emission_energy_multiplier = 2.2 if key == "head" else 1.8
+			m.roughness = 0.15
+			_bike_light_mats[key] = m
+	var head := MeshInstance3D.new()
+	head.name = "BikeDayHeadlight"
+	head.mesh = _bike_light_mesh
+	head.material_override = _bike_light_mats["head"]
+	head.scale = Vector3(1.25, 0.9, 0.55)
+	head.position = Vector3(0.0, 0.88, -target_len * 0.47)
+	head.visibility_range_end = 70.0
+	head.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	holder.add_child(head)
+	var tail := MeshInstance3D.new()
+	tail.name = "BikeTailLight"
+	tail.mesh = _bike_light_mesh
+	tail.material_override = _bike_light_mats["tail"]
+	tail.scale = Vector3(1.5, 0.55, 0.45)
+	tail.position = Vector3(0.0, 0.82, target_len * 0.48)
+	tail.visibility_range_end = 70.0
+	tail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	holder.add_child(tail)
+
 static func _attach_license_plate(holder: Node3D, target_len: float, rng: RandomNumberGenerator) -> void:
 	if _plate_mesh_cache == null:
 		_plate_mesh_cache = BoxMesh.new()
 		_plate_mesh_cache.size = Vector3(0.42, 0.12, 0.02)
 	if _plate_mats_cache.is_empty():
-		for tcol in [Color(0.92, 0.90, 0.82), Color(0.85, 0.91, 0.98), Color(0.96, 0.85, 0.38)]:
+		for tcol in [Color(1, 1, 1), Color(0.92, 0.95, 1.0), Color(1.0, 0.94, 0.78)]:
 			var pm_mat := StandardMaterial3D.new()
+			# Phase 3 WS-A: generated digit plate texture, tinted per car.
+			pm_mat.albedo_texture = load("res://Scripts/CityV2/CarDetailKit.gd").plate_texture()
 			pm_mat.albedo_color = tcol
-			pm_mat.roughness = 0.55
+			pm_mat.roughness = 0.5
 			_plate_mats_cache.append(pm_mat)
 
 	var rear := MeshInstance3D.new()
@@ -651,7 +742,7 @@ static func _attach_emergency_lightbar(holder: Node3D, target_len: float, col_a:
 			mat.albedo_color = c
 			mat.emission_enabled = true
 			mat.emission = c
-			mat.emission_energy_multiplier = 2.4
+			mat.emission_energy_multiplier = 3.6
 			_lightbar_mats_cache[ckey] = mat
 		m.mesh = _lightbar_mesh_cache
 		m.material_override = mat

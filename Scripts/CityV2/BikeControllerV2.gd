@@ -24,7 +24,7 @@ var current_speed: float = 0.0
 var _lean_angle: float = 0.0
 var _base_fov: float = 64.0
 var fuel_speed_scale: float = 1.0
-var headlight_on: bool = false
+var headlight_on: bool = true # Phase 3 WS-B: daytime running light (permanent daytime)
 var _headlight: SpotLight3D = null
 var _taillight_mat: StandardMaterial3D = null
 var last_wall_impact_speed: float = 0.0
@@ -32,6 +32,7 @@ var _impact_damp_cd: float = 0.0 # P10-2A scrape-proof impact damping
 var _grip: float = 1.0 # P10-2A weather grip (1 dry, ~0.72 rain)
 var _atm: Node = null
 var _grip_tick: int = 0
+var _exhaust: CPUParticles3D = null
 var _wheel_rig: RefCounted = null # Program 3 A2: spin + fork steer (visual only)
 
 # Optional scripted/touch input overrides
@@ -89,7 +90,7 @@ func _setup_bike_lights() -> void:
 	_headlight.position = Vector3(0.0, 0.92, -0.85)
 	_headlight.rotation_degrees = Vector3(-6.0, 0.0, 0.0)
 	_headlight.light_color = Color(1.0, 0.96, 0.85)
-	_headlight.light_energy = 2.4
+	_headlight.light_energy = 1.6 # DRL level in daylight; lens emissive carries the read
 	_headlight.spot_range = 36.0
 	_headlight.spot_angle = 32.0
 	_headlight.shadow_enabled = false
@@ -109,6 +110,34 @@ func _setup_bike_lights() -> void:
 	tail.material_override = _taillight_mat
 	tail.position = Vector3(0.0, 0.78, 0.92)
 	host.add_child(tail)
+	# Phase 3 WS-B: exhaust vapour puffs (SFX-only game, visual cue
+	# for throttle). CPU particles, 18 quads, one draw, no texture.
+	_exhaust = CPUParticles3D.new()
+	_exhaust.name = "BikeExhaust"
+	_exhaust.amount = 18
+	_exhaust.lifetime = 0.55
+	_exhaust.local_coords = false
+	_exhaust.emitting = false
+	_exhaust.position = Vector3(0.16, 0.34, 0.92)
+	_exhaust.direction = Vector3(0.15, 0.35, 1.0)
+	_exhaust.spread = 14.0
+	_exhaust.initial_velocity_min = 1.4
+	_exhaust.initial_velocity_max = 2.6
+	_exhaust.gravity = Vector3(0, 0.7, 0)
+	_exhaust.scale_amount_min = 0.05
+	_exhaust.scale_amount_max = 0.13
+	_exhaust.color = Color(0.82, 0.85, 0.88, 0.32)
+	var eq := QuadMesh.new()
+	eq.size = Vector2(0.16, 0.16)
+	var em := StandardMaterial3D.new()
+	em.albedo_color = Color(0.82, 0.85, 0.88, 0.30)
+	em.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	em.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	em.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	eq.material = em
+	_exhaust.mesh = eq
+	_exhaust.visibility_range_end = 45.0
+	host.add_child(_exhaust)
 
 func set_headlight_enabled(enabled: bool) -> void:
 	headlight_on = enabled
@@ -215,9 +244,20 @@ func _physics_process(delta: float) -> void:
 		var is_braking_vis := braking or (throttle < -0.1 and current_speed > 0.5)
 		_taillight_mat.emission_energy_multiplier = 4.5 if is_braking_vis else (1.2 if headlight_on else 0.4)
 
-	# Visual bike lean when turning + subtle suspension pitch on accel/brake
-	var target_lean := steer * max_lean_deg * steer_factor * dir_sign
-	_lean_angle = lerpf(_lean_angle, target_lean, clampf(10.0 * delta, 0.0, 1.0))
+	# Phase 3 WS-B: physical lean — lean angle from speed x yaw rate
+	# (atan(v*w/g)), capped per bike type, instead of a fixed steer
+	# fraction that leaned fully at walking pace and no more at speed.
+	# Rider sits on SeatAnchor inside BikePivot, so bike+rider lean
+	# together; the anchor adds a small extra body roll into the turn.
+	var yaw_rate := steer * turn_speed * steer_factor * dir_sign \
+		* lerpf(0.78, 1.0, _grip)
+	var phys_lean := rad_to_deg(atan2(absf(current_speed) * absf(yaw_rate), 9.8))
+	var target_lean := clampf(phys_lean, 0.0, max_lean_deg) \
+		* (1.0 if steer * dir_sign >= 0.0 else -1.0)
+	# Low-speed balance wobble while rolling slowly with steer input.
+	if speed_abs > 0.4 and speed_abs < 3.0 and absf(steer) > 0.1:
+		target_lean += sin(Time.get_ticks_msec() * 0.006) * 1.6
+	_lean_angle = lerpf(_lean_angle, target_lean, clampf(7.5 * delta, 0.0, 1.0))
 	var target_pitch := 0.0
 	if braking and speed_abs > 1.0:
 		target_pitch = -3.2 # Front fork dive on braking
@@ -226,6 +266,12 @@ func _physics_process(delta: float) -> void:
 	if bike_pivot:
 		bike_pivot.rotation_degrees.z = _lean_angle
 		bike_pivot.rotation_degrees.x = lerpf(bike_pivot.rotation_degrees.x, target_pitch, clampf(8.0 * delta, 0.0, 1.0))
+		var anchor := bike_pivot.get_node_or_null("SeatAnchor") as Node3D
+		if anchor:
+			anchor.rotation_degrees.z = _lean_angle * 0.16
+	if _exhaust:
+		_exhaust.emitting = throttle > 0.15 and speed_abs > 0.5
+		_exhaust.amount_ratio = clampf(0.35 + absf(throttle) * 0.65, 0.0, 1.0)
 
 	# Wheel roll = ground speed / radius; front wheel + fork yaw with
 	# steering and return smoothly (visual only, physics untouched).

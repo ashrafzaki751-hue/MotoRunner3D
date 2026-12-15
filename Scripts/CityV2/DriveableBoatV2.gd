@@ -109,6 +109,7 @@ func _build_visual_hull() -> void:
 		lamp.position = Vector3(sx, 1.06, -2.35)
 		lamp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_hull_pivot.add_child(lamp)
+	_build_detail_kit()
 	var label := Label3D.new()
 	label.name = "BoatLabel"
 	_boat_label = label
@@ -124,10 +125,119 @@ func _build_visual_hull() -> void:
 	label.visibility_range_end = 190.0
 	add_child(label)
 
+
+## Phase 3 WS-B: in-house speedboat detail over the Kenney hull
+## (CC0 hull kept; no licensed realistic speedboat found that beats
+## it without merged-geometry regressions). Windshield, console +
+## wheel, seat cushions, hull stripe, bow rail, outboard motor.
+## Shared materials, ~14 draws, 120 m detail range.
+func _build_detail_kit() -> void:
+	var mats := {}
+	for key in ["navy", "white", "cushion", "chrome", "glass", "black"]:
+		var m := StandardMaterial3D.new()
+		match key:
+			"navy": m.albedo_color = Color(0.05, 0.14, 0.34)
+			"white": m.albedo_color = Color(0.93, 0.94, 0.95)
+			"cushion": m.albedo_color = Color(0.62, 0.16, 0.18)
+			"chrome":
+				m.albedo_color = Color(0.72, 0.75, 0.78)
+				m.metallic = 0.95
+				m.roughness = 0.18
+			"glass":
+				m.albedo_color = Color(0.10, 0.22, 0.32, 0.55)
+				m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				m.metallic = 0.7
+				m.roughness = 0.08
+			"black": m.albedo_color = Color(0.06, 0.06, 0.08)
+		if key in ["navy", "white", "cushion"]:
+			m.roughness = 0.38
+			m.clearcoat_enabled = true
+			m.clearcoat = 0.7
+			m.clearcoat_roughness = 0.12
+		mats[key] = m
+	var box := BoxMesh.new()
+	box.size = Vector3.ONE
+	var add_box := func(size: Vector3, pos: Vector3, mat: String,
+			rot := Vector3.ZERO) -> MeshInstance3D:
+		var mi := MeshInstance3D.new()
+		mi.mesh = box
+		mi.material_override = mats[mat]
+		mi.scale = size
+		mi.position = pos
+		mi.rotation_degrees = rot
+		mi.visibility_range_end = 120.0
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_hull_pivot.add_child(mi)
+		return mi
+	# Hull side stripes + rub rail
+	for sx in [-1.0, 1.0]:
+		add_box.call(Vector3(0.04, 0.16, 5.6), Vector3(sx * 1.44, 0.52, 0.15), "navy")
+		add_box.call(Vector3(0.06, 0.07, 5.9), Vector3(sx * 1.46, 0.90, 0.10), "black")
+	# Windshield (raked, tinted) + frame top
+	add_box.call(Vector3(2.05, 0.62, 0.05), Vector3(0, 1.48, -0.85), "glass",
+		Vector3(-24, 0, 0))
+	add_box.call(Vector3(2.10, 0.06, 0.08), Vector3(0, 1.76, -0.72), "chrome")
+	# Console + wheel + throttle
+	add_box.call(Vector3(0.85, 0.55, 0.45), Vector3(-0.42, 0.95, -0.45), "white")
+	add_box.call(Vector3(0.80, 0.10, 0.40), Vector3(-0.42, 1.24, -0.45), "black")
+	var wheel := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.16
+	torus.outer_radius = 0.20
+	wheel.mesh = torus
+	wheel.material_override = mats["black"]
+	wheel.position = Vector3(-0.42, 1.18, -0.18)
+	wheel.rotation_degrees = Vector3(65, 0, 0)
+	wheel.visibility_range_end = 60.0
+	_hull_pivot.add_child(wheel)
+	# Seat cushions: helm pair + stern bench
+	for sx in [-0.45, 0.45]:
+		add_box.call(Vector3(0.62, 0.14, 0.58), Vector3(sx, 1.02, 0.55), "cushion")
+		add_box.call(Vector3(0.62, 0.55, 0.13), Vector3(sx, 1.28, 0.86), "cushion",
+			Vector3(-10, 0, 0))
+	add_box.call(Vector3(1.95, 0.14, 0.55), Vector3(0, 1.00, 2.15), "cushion")
+	add_box.call(Vector3(1.95, 0.50, 0.13), Vector3(0, 1.24, 2.44), "cushion",
+		Vector3(-10, 0, 0))
+	# Bow rail posts + top rail segments
+	for sx in [-1.0, 1.0]:
+		for rz in [-2.75, -2.05, -1.35]:
+			add_box.call(Vector3(0.045, 0.42, 0.045),
+				Vector3(sx * (0.55 + (rz + 2.75) * 0.28), 1.05, rz), "chrome")
+		add_box.call(Vector3(0.04, 0.04, 1.55), Vector3(sx * 0.82, 1.27, -2.05),
+			"chrome", Vector3(0, sx * -16, 0))
+	# Outboard motor: cowling, shaft, fin, prop disc
+	add_box.call(Vector3(0.52, 0.72, 0.78), Vector3(0, 0.92, 3.42), "navy")
+	add_box.call(Vector3(0.54, 0.12, 0.80), Vector3(0, 1.30, 3.42), "white")
+	add_box.call(Vector3(0.16, 0.85, 0.30), Vector3(0, 0.18, 3.55), "black")
+	add_box.call(Vector3(0.05, 0.30, 0.55), Vector3(0, -0.28, 3.62), "black")
+	var prop := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.26
+	cyl.bottom_radius = 0.26
+	cyl.height = 0.05
+	cyl.radial_segments = 12
+	prop.mesh = cyl
+	prop.material_override = mats["chrome"]
+	prop.position = Vector3(0, -0.18, 3.78)
+	prop.rotation_degrees = Vector3(90, 0, 0)
+	prop.visibility_range_end = 80.0
+	_hull_pivot.add_child(prop)
+	# Stern name board
+	var name_l := Label3D.new()
+	name_l.text = "SEA RUNNER"
+	name_l.font_size = 72
+	name_l.pixel_size = 0.004
+	name_l.modulate = Color(0.95, 0.96, 0.97)
+	name_l.outline_size = 8
+	name_l.outline_modulate = Color(0.05, 0.14, 0.34, 0.9)
+	name_l.position = Vector3(0, 0.72, 3.28)
+	name_l.visibility_range_end = 90.0
+	_hull_pivot.add_child(name_l)
+
 func _build_wake() -> void:
 	_wake = GPUParticles3D.new()
 	_wake.name = "BoatWake"
-	_wake.amount = 110
+	_wake.amount = 170
 	_wake.lifetime = 1.7
 	_wake.local_coords = false
 	_wake.emitting = false
@@ -142,14 +252,14 @@ func _build_wake() -> void:
 	pm.initial_velocity_max = 3.2
 	pm.gravity = Vector3(0, -1.6, 0)
 	pm.scale_min = 0.55
-	pm.scale_max = 1.5
-	pm.color = Color(0.92, 0.97, 1.0, 0.55)
+	pm.scale_max = 1.05
+	pm.color = Color(0.94, 0.98, 1.0, 0.72)
 	_wake.process_material = pm
 	var quad := QuadMesh.new()
-	quad.size = Vector2(0.85, 0.85)
+	quad.size = Vector2(0.55, 0.55)
 	quad.orientation = QuadMesh.FACE_Y
 	var qmat := StandardMaterial3D.new()
-	qmat.albedo_color = Color(0.92, 0.97, 1.0, 0.50)
+	qmat.albedo_color = Color(0.94, 0.98, 1.0, 0.34)
 	qmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	qmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	quad.material = qmat

@@ -36,22 +36,22 @@ static func _ensure_mats() -> void:
 	_mat_metal.roughness = 0.30
 
 	_mat_screen = StandardMaterial3D.new()
-	_mat_screen.albedo_color = Color(0.08, 0.24, 0.42)
+	_mat_screen.albedo_color = Color(0.05, 0.12, 0.20)
 	_mat_screen.emission_enabled = true
-	_mat_screen.emission = Color(0.14, 0.55, 0.92)
-	_mat_screen.emission_energy_multiplier = 1.35
+	_mat_screen.emission = Color(0.10, 0.32, 0.55)
+	_mat_screen.emission_energy_multiplier = 0.35
 
 	_mat_gauge_face = StandardMaterial3D.new()
-	_mat_gauge_face.albedo_color = Color(0.05, 0.06, 0.08)
+	_mat_gauge_face.albedo_color = Color(0.04, 0.05, 0.07)
 	_mat_gauge_face.emission_enabled = true
-	_mat_gauge_face.emission = Color(0.25, 0.72, 0.95)
-	_mat_gauge_face.emission_energy_multiplier = 0.95
+	_mat_gauge_face.emission = Color(0.12, 0.30, 0.42)
+	_mat_gauge_face.emission_energy_multiplier = 0.45
 
 	_mat_needle = StandardMaterial3D.new()
 	_mat_needle.albedo_color = Color(0.95, 0.22, 0.14)
 	_mat_needle.emission_enabled = true
 	_mat_needle.emission = Color(1.0, 0.25, 0.12)
-	_mat_needle.emission_energy_multiplier = 1.6
+	_mat_needle.emission_energy_multiplier = 0.9
 
 	_mat_headlight_off = StandardMaterial3D.new()
 	_mat_headlight_off.albedo_color = Color(0.75, 0.78, 0.82)
@@ -229,12 +229,45 @@ static func build_car_cockpit(car: Node3D, spec: Dictionary) -> Dictionary:
 
 	# 4. Instrument Cluster (Speedometer & RPM Needles)
 	_add_box(rig, "GaugeCluster", Vector3(0.32, 0.12, 0.03), Vector3(seat.x, dash_y + 0.10, dash_z + 0.16), _mat_gauge_face)
-	var spd_needle := _add_box(rig, "SpeedNeedle", Vector3(0.012, 0.065, 0.01), Vector3(seat.x - 0.07, dash_y + 0.10, dash_z + 0.18), _mat_needle)
-	var rpm_needle := _add_box(rig, "RPMNeedle", Vector3(0.012, 0.065, 0.01), Vector3(seat.x + 0.07, dash_y + 0.10, dash_z + 0.18), _mat_needle)
+	var spd_needle := _add_box(rig, "SpeedNeedle", Vector3(0.008, 0.06, 0.01), Vector3(seat.x - 0.07, dash_y + 0.10, dash_z + 0.18), _mat_needle)
+	var rpm_needle := _add_box(rig, "RPMNeedle", Vector3(0.008, 0.06, 0.01), Vector3(seat.x + 0.07, dash_y + 0.10, dash_z + 0.18), _mat_needle)
 
-	# 5. Pedals in footwell
-	_add_box(rig, "PedalBrake", Vector3(0.08, 0.09, 0.02), Vector3(seat.x - 0.03, seat.y - 0.18, dash_z + 0.08), _mat_metal, Vector3(-25.0, 0.0, 0.0))
-	_add_box(rig, "PedalGas", Vector3(0.06, 0.11, 0.02), Vector3(seat.x + 0.09, seat.y - 0.19, dash_z + 0.08), _mat_metal, Vector3(-28.0, 0.0, 0.0))
+	# 5. Pedals in footwell (refs returned: they depress with input)
+	var pedal_brake := _add_box(rig, "PedalBrake", Vector3(0.09, 0.10, 0.02), Vector3(seat.x - 0.04, seat.y - 0.18, dash_z + 0.08), _mat_metal, Vector3(-25.0, 0.0, 0.0))
+	var pedal_gas := _add_box(rig, "PedalGas", Vector3(0.06, 0.13, 0.02), Vector3(seat.x + 0.10, seat.y - 0.19, dash_z + 0.08), _mat_metal, Vector3(-28.0, 0.0, 0.0))
+
+	# 5b. Phase 3 WS-A cabin completeness (player car only, so the
+	# extra ~18 draws exist once): rear bench, door cards both sides,
+	# headliner + rear-view mirror + visors, carpet, seat bolsters,
+	# dash vents + centre-stack buttons, steering hub, gauge rings.
+	_add_box(rig, "RearBenchBase", Vector3(dash_w * 0.92, 0.12, 0.48), Vector3(0.0, seat.y + 0.02, seat.z + 0.78), _mat_leather)
+	seat_backs.append(_add_box(rig, "RearBenchBack", Vector3(dash_w * 0.92, 0.52, 0.12), Vector3(0.0, seat.y + 0.30, seat.z + 1.02), _mat_leather, Vector3(-10.0, 0.0, 0.0)))
+	_add_box(rig, "Carpet", Vector3(dash_w, 0.03, 1.9), Vector3(0.0, seat.y - 0.34, seat.z + 0.15), _mat_dash)
+	_add_box(rig, "Headliner", Vector3(dash_w * 0.98, 0.04, 1.7), Vector3(0.0, seat.y + 0.86, seat.z + 0.22), _mat_dash)
+	_add_box(rig, "RearViewMirror", Vector3(0.26, 0.08, 0.02), Vector3(0.0, seat.y + 0.74, dash_z + 0.30), _mat_metal)
+	for vx in [seat.x, -seat.x]:
+		_add_box(rig, "SunVisor", Vector3(0.34, 0.02, 0.16), Vector3(vx, seat.y + 0.82, dash_z + 0.34), _mat_leather, Vector3(18.0, 0.0, 0.0))
+		_add_box(rig, "SeatBolsterL", Vector3(0.07, 0.34, 0.09), Vector3(vx - 0.20, seat.y + 0.28, seat.z + 0.20), _mat_leather, Vector3(-12.0, 0.0, 8.0))
+		_add_box(rig, "SeatBolsterR", Vector3(0.07, 0.34, 0.09), Vector3(vx + 0.20, seat.y + 0.28, seat.z + 0.20), _mat_leather, Vector3(-12.0, 0.0, -8.0))
+	for side in [-1.0, 1.0]:
+		_add_box(rig, "DoorCard", Vector3(0.04, 0.42, 1.55), Vector3(side * (half_w - 0.10), seat.y + 0.16, seat.z + 0.28), _mat_dash)
+		_add_box(rig, "DoorCardStrip", Vector3(0.02, 0.05, 1.45), Vector3(side * (half_w - 0.13), seat.y + 0.30, seat.z + 0.28), _mat_metal)
+	for vent_x in [-dash_w * 0.38, -0.16, 0.16, dash_w * 0.38]:
+		_add_box(rig, "DashVent", Vector3(0.09, 0.028, 0.02), Vector3(vent_x, dash_y + 0.07, dash_z + 0.175), _mat_dash)
+	_add_box(rig, "CenterStack", Vector3(0.24, 0.16, 0.02), Vector3(0.0, dash_y - 0.10, dash_z + 0.175), _mat_dash)
+	_add_box(sw_pivot, "SteeringHub", Vector3(0.10, 0.075, 0.045), Vector3(0.0, 0.0, 0.01), _mat_dash)
+	for ring_x in [seat.x - 0.07, seat.x + 0.07]:
+		var ring := MeshInstance3D.new()
+		ring.name = "GaugeRing"
+		var tm := TorusMesh.new()
+		tm.inner_radius = 0.036
+		tm.outer_radius = 0.044
+		ring.mesh = tm
+		ring.material_override = _mat_metal
+		ring.position = Vector3(ring_x, dash_y + 0.10, dash_z + 0.182)
+		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ring.visibility_range_end = 30.0
+		rig.add_child(ring)
 
 	# 6. Animated Driver Door Pivot (hinged at front A-pillar)
 	# Round-10 Fix 2: a real door assembly instead of one black box — body-
@@ -315,7 +348,9 @@ static func build_car_cockpit(car: Node3D, spec: Dictionary) -> Dictionary:
 		"dome_light": dome,
 		"left_blinkers": left_blinkers,
 		"right_blinkers": right_blinkers,
-		"seat_backs": seat_backs
+		"seat_backs": seat_backs,
+		"pedal_gas": pedal_gas,
+		"pedal_brake": pedal_brake
 	}
 
 static func get_horn_stream() -> AudioStreamWAV:

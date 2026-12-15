@@ -38,6 +38,7 @@ var _disc_touches := {} # touch index -> Button (multitouch discs)
 var _steer_held: float = 0.0
 var _gas_held: bool = false
 var _brake_held: bool = false
+var _drift_held: bool = false # Phase 3 WS-A handbrake/drift disc
 var _i18n: Dictionary = {} # button name -> [en, ar, font_en, font_ar]
 # WS2 declutter: touch discs/joystick only where touch exists (or
 # MOTO_FORCE_TOUCH=1 for verification). Desktop keeps a clean screen;
@@ -187,6 +188,9 @@ func _build_buttons() -> void:
 	var brake := _add_disc("TouchBrake", "BRAKE", 44, 15, true, "")
 	brake.button_down.connect(func() -> void: _brake_held = true)
 	brake.button_up.connect(func() -> void: _brake_held = false)
+	var drift := _add_disc("TouchDrift", "DRIFT", 40, 14, true, "")
+	drift.button_down.connect(func() -> void: _drift_held = true)
+	drift.button_up.connect(func() -> void: _drift_held = false)
 	var exit_b := _add_disc("TouchExit", "EXIT", 40, 15, true, "")
 	exit_b.pressed.connect(func() -> void:
 		if _hero_state: _hero_state.try_toggle_mount())
@@ -354,6 +358,7 @@ func _layout() -> void:
 		"TouchSteerRight": Vector2(240, h - 104),
 		"TouchGas": Vector2(w - 84, h - 118),
 		"TouchBrake": Vector2(w - 196, h - 96),
+		"TouchDrift": Vector2(w - 214, h - 240),
 		"TouchExit": Vector2(w - 92, h - 272),
 	}
 	var gas := get_node("TouchGas") as Button
@@ -471,6 +476,7 @@ func _process(delta: float) -> void:
 		_steer_held = 0.0
 		_gas_held = false
 		_brake_held = false
+		_drift_held = false
 		if _in_vehicle:
 			_reset_joy()
 		_apply_visibility()
@@ -514,6 +520,8 @@ func _push_vehicle_input() -> void:
 			1.0 if _gas_held else (-1.0 if _brake_held else 0.0))
 	if "touch_brake" in v:
 		v.set("touch_brake", _brake_held)
+	if "touch_handbrake" in v:
+		v.set("touch_handbrake", _drift_held)
 
 ## P13 WS3: true when a screen position is on a touch disc. The
 ## hero's drag-look must not claim button touches as camera touches
@@ -543,7 +551,7 @@ func is_touch_button_at(pos: Vector2) -> bool:
 const _DISC_NAMES := ["TouchFire", "TouchRun", "TouchJump", "TouchAim",
 	"TouchEnter", "TouchInteract", "TouchWeapon", "TouchReload",
 	"TouchPhoto", "TouchEnterDoor", "TouchSteerLeft", "TouchSteerRight",
-	"TouchGas", "TouchBrake", "TouchExit"]
+	"TouchGas", "TouchBrake", "TouchDrift", "TouchExit"]
 
 func _install_gui_touch_bridge() -> void:
 	if not _touch_enabled:

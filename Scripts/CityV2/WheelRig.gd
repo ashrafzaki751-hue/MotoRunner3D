@@ -101,6 +101,10 @@ static func attach(holder: Node3D, is_bike: bool) -> RefCounted:
 		rig.wheels.append({
 			"steer": steer, "spin": spin, "radius": radius,
 			"front": center.z <= front_z + 0.35, "center": center})
+		# Phase 3 WS-A: brake disc (spins) + caliper (steers) per car
+		# wheel; 45 m range, shared meshes. Bikes untouched (WS-B).
+		if not is_bike:
+			load("res://Scripts/CityV2/CarDetailKit.gd").add_brake_disc(spin, steer, center, radius)
 		r_sum += radius
 	rig.radius_avg = r_sum / float(groups.size())
 	# Bike fork (vinish sport/police): steers with the front wheel but
@@ -255,6 +259,8 @@ static func _split_merged(holder: Node3D, is_bike: bool, existing: Array) -> Arr
 			stack.append(ch)
 		if n is MeshInstance3D:
 			var lname := n.name.to_lower()
+			if holder.get_node_or_null("CarDetailKit") != null and holder.get_node("CarDetailKit").is_ancestor_of(n):
+				continue
 			if ("wheel" in lname or "tyre" in lname or "tire" in lname or "rim" in lname) \
 					and not ("steering" in lname or "fender" in lname or "spare" in lname):
 				target = n as MeshInstance3D
