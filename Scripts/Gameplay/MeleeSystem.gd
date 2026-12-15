@@ -221,6 +221,17 @@ func _start_swing(wid: int) -> void:
 		_lunge_dir = _dir.call("hero_forward")
 		_dir.call("face_direction",
 			_dir.call("camera_forward") if bool(_dir.get("_aiming")) else _lunge_dir, 0.85)
+	# WS-B: real punch/bat clip on the graph full-body one-shot,
+	# timed to this strike's total duration; the procedural pose
+	# overlay below becomes a 0.35 accent instead of the whole pose.
+	if _hero.has_method("anim_oneshot_full"):
+		var clip: String = ["wsb/Punch_Jab", "wsb/Punch_Cross",
+				"wsb/Punch_Cross", "wsb/Sword_Attack"][_swing_kind]
+		var clip_len: float = [0.867, 1.0, 1.0, 1.533][_swing_kind]
+		var st: Dictionary = STRIKES[_swing_kind]
+		var total := float(st["wind"]) + float(st["strike"]) \
+				+ float(st["hold"]) + float(st["recover"])
+		_hero.call("anim_oneshot_full", clip, clip_len / total)
 	_dir.call("_log", "melee swing %s combo_step=%d lunge=%.2f" % [
 		last_strike_name, _combo_step, _lunge_left])
 
@@ -245,6 +256,8 @@ func try_dodge() -> bool:
 	_dodge_dir = dir.normalized()
 	_dodge_t = DODGE_TIME
 	_dodge_cd = DODGE_CD
+	if _hero.has_method("anim_oneshot_full"):
+		_hero.call("anim_oneshot_full", "wsb/Roll", 1.467 / DODGE_TIME)
 	_guard_hold = GUARD_HOLD
 	dodges += 1
 	_dir.call("_log", "melee dodge dir=%s" % str(_dodge_dir))
@@ -650,6 +663,10 @@ func _apply_pose(_delta: float) -> void:
 		weight = maxf(weight, h)
 	if weight <= 0.01:
 		return
+	# WS-B: clip owns the swing/dodge pose; overlay accents at 0.35.
+	if (_swing_kind >= 0 or _dodge_t > 0.0) and _hero.has_method("anim_graph_active") \
+			and bool(_hero.call("anim_graph_active")):
+		weight *= 0.35
 	# Crouch dip: guard/swing lowers the hips a touch (weight sits in
 	# the legs). Bone-pose offset, rewritten by the clip each frame,
 	# so it can never accumulate between physics frames.

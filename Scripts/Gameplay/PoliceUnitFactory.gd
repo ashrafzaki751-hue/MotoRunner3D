@@ -33,8 +33,24 @@ class OfficerDriver:
 	var _started := false
 	var _cur := ""
 	var _speed := 0.0
+	var _action_t := 0.0 # WS-B one-shot clip (shoot/hit/death) timer
+	## WS-B: play a downloaded SWAT action clip, then resume the
+	## speed-driven locomotion clips. Names: Gun_Shoot, HitRecieve,
+	## HitRecieve_2, Death, Wave, Interact, Kick_Left/Right, Roll.
+	func play_action(clip: String) -> void:
+		if anim == null:
+			return
+		var full := "CharacterArmature|" + clip
+		if anim.has_animation(full):
+			anim.play(full, 0.12)
+			_cur = full
+			_action_t = anim.get_animation(full).length
 	func _process(delta: float) -> void:
 		if anim == null or delta <= 0.0:
+			return
+		if _action_t > 0.0:
+			_action_t -= delta
+			_last = global_position
 			return
 		var p := global_position
 		if _started:
@@ -43,7 +59,9 @@ class OfficerDriver:
 		_last = p
 		_started = true
 		var want := "CharacterArmature|Idle_Gun_Pointing"
-		if _speed > 3.1:
+		if _speed > 4.2:
+			want = "CharacterArmature|Run_Shoot"
+		elif _speed > 3.1:
 			want = "CharacterArmature|Run"
 		elif _speed > 0.45:
 			want = "CharacterArmature|Walk"

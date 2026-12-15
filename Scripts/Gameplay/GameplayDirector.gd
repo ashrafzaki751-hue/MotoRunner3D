@@ -106,6 +106,8 @@ var _skeleton: Skeleton3D = null
 var _fire_cd: float = 0.0
 var _npc_falls: Dictionary = {} # instance id -> KO fall animation state
 var _aiming: bool = false
+var _death_t: float = -1.0 # WS-B: Death01 clip plays before knockout warp
+var _hit_alt: bool = false
 var _lmb_prev: bool = false
 var _j_prev: bool = false
 var _dodge_prev: bool = false
@@ -515,6 +517,9 @@ func try_reload() -> void:
 		{0: [], 1: ["pistol" if current_weapon() == W_PISTOL else "clip"],
 		2: ["pistol" if current_weapon() == W_PISTOL else "clip", player_pos()]})
 	feedback(_t("Reloading %s...", "%s...") % weapon_name(current_weapon()))
+	if hero and hero.has_method("anim_oneshot_upper"):
+		hero.call("anim_oneshot_upper", "wsb/Pistol_Reload",
+				1.667 / maxf(float(w.get("reload_s", 1.05)), 0.2))
 
 func try_interact() -> void:
 	if not can_act():
@@ -621,6 +626,12 @@ func _shoot(wid: int) -> bool:
 	if "_cam_pitch" in hero:
 		hero.set("_cam_pitch", float(hero.get("_cam_pitch")) + kick)
 	rig.call("add_recoil", kick * 38.0)
+	# WS-B: real shoot clip on the upper-body layer (legs keep the
+	# locomotion blend; WeaponRig still owns exact barrel alignment).
+	if hero and hero.has_method("anim_oneshot_upper"):
+		var ts: float = {W_PISTOL: 1.15, W_SMG: 2.1, W_SHOTGUN: 0.85,
+				W_RIFLE: 1.35}.get(wid, 1.15)
+		hero.call("anim_oneshot_upper", "wsb/Pistol_Shoot", ts)
 	# P12 WS3 ROOT-CAUSE FIX (aimed shots missing people): the old
 	# spread was a random CUBE vector (magnitude up to sqrt(3)x) with
 	# bloom added BEFORE the shot and capped at 0.045 rad — after a
@@ -1037,6 +1048,14 @@ func damage_ped(ped, dmg: float, dir: Vector3, source: String, heavy: bool, kb_p
 	st["foe_t"] = 0.0
 	_face_node(node, player_pos())
 	var witnessed := _witness_near(node.global_position, ped)
+	if ped.has_method("anim_oneshot_full"):
+		if float(st["hp"]) <= 0.0:
+			ped.call("anim_oneshot_full", "wsb/Death01", 1.9)
+			st["wsb_ko"] = true
+		else:
+			_hit_alt = not _hit_alt
+			ped.call("anim_oneshot_full",
+					"wsb/Hit_Head" if _hit_alt else "wsb/Hit_Chest", 1.5)
 	if float(st["hp"]) <= 0.0:
 		st["mood"] = 3
 		st["timer"] = 12.0
@@ -1185,6 +1204,8 @@ func _ped_bone(ped, st: Dictionary, bone_name: String) -> int:
 	return idx
 
 func _ped_pose_frame(ped, st: Dictionary) -> void:
+	if ped.has_method("graph_active") and bool(ped.call("graph_active")):
+		return # WS-B graph owns the pose; never reset to rest
 	var ap = ped.get("anim_player")
 	var skel = ped.get("skeleton")
 	if ap != null and is_instance_valid(ap) and not ap.is_playing() \
@@ -1331,6 +1352,30 @@ func _update_ko_ped(ped, st: Dictionary, delta: float) -> void:
 	_ped_pose_frame(ped, st)
 	var node := ped as Node3D
 	st["timer"] = float(st["timer"]) - delta
+	if bool(st.get("wsb_ko", false)):
+		# WS-B: Death01 clip fall + kneeling get-up; node stays upright.
+		if float(st["fall_t"]) >= 0.0:
+			st["fall_t"] = float(st["fall_t"]) + delta
+			if float(st["fall_t"]) >= 1.26:
+				st["fall_t"] = -1.0
+				audio_call(["play_impact"],
+						{0: [], 1: ["soft"], 2: ["soft", node.global_position],
+						3: ["soft", node.global_position, 0.8]})
+				_log("ped KO landed (clip) id=%d" % int(ped.get("ped_id")))
+			return
+		if float(st["timer"]) <= 0.85 and float(st["getup_t"]) < 0.0:
+			st["getup_t"] = 0.0
+			if ped.has_method("anim_oneshot_full"):
+				ped.call("anim_oneshot_full", "wsb/Fixing_Kneeling", 4.5)
+		if float(st["getup_t"]) >= 0.0:
+			st["getup_t"] = float(st["getup_t"]) + delta
+			if float(st["getup_t"]) >= 0.85:
+				st["getup_t"] = -1.0
+				st["wsb_ko"] = false
+				st["hp"] = 40.0
+				_start_flee(ped, st)
+				feedback(_t("The citizen woke up and ran!", ""))
+		return
 	if float(st["fall_t"]) >= 0.0:
 		st["fall_t"] = float(st["fall_t"]) + delta
 		var k := clampf(float(st["fall_t"]) / 0.52, 0.0, 1.0)
@@ -1449,7 +1494,21 @@ func damage_player(amount: float, source: String) -> void:
 			player_pos() + Vector3(0, 1.15, 0), -hero_forward(), hero,
 			player_pos().y, dmg >= 12.0)
 	if float(crime.get("player_hp")) <= 0.0:
-		crime.call("_handle_player_knockout") # teleports + resets + signal
+		# WS-B: play the real Death01 clip first, then the knockout
+		# warp (countdown in _process). Gameplay outcome unchanged.
+		if _death_t < 0.0 and on_foot() and hero != null \
+				and hero.has_method("anim_oneshot_full"):
+			_death_t = 1.55
+			hero.call("anim_oneshot_full", "wsb/Death01", 1.55)
+			if "control_enabled" in hero:
+				hero.set("control_enabled", false)
+		elif _death_t < 0.0:
+			crime.call("_handle_player_knockout")
+	elif dmg >= 2.0 and on_foot() and hero != null \
+			and hero.has_method("anim_oneshot_full"):
+		_hit_alt = not _hit_alt
+		hero.call("anim_oneshot_full",
+				"wsb/Hit_Head" if _hit_alt else "wsb/Hit_Chest", 1.6)
 	_log("player damaged %.0f from %s hp=%.0f" % [dmg, source, float(crime.get("player_hp"))])
 
 func heal_player(amount: float) -> void:
@@ -2366,10 +2425,31 @@ func _process(delta: float) -> void:
 		rig.set("aiming", (_aiming or _aim_hold_t > 0.0) and current_weapon() not in [W_FIST, W_BAT])
 		rig.set("swing_active", melee != null and bool(melee.call("is_active")))
 		rig.call("set_weapon_visible", on_foot())
+	# WS-B upper-body aim/carry layer over the locomotion blend.
+	# WeaponRig (priority 60) still solves exact arm/barrel alignment
+	# on top; the clip supplies spine/shoulder life while moving.
+	if hero.has_method("anim_set_upper_loop"):
+		var wid_now := current_weapon()
+		if on_foot() and wid_now not in [W_FIST, W_BAT] \
+				and (_aiming or _aim_hold_t > 0.0):
+			hero.call("anim_set_upper_loop",
+					"wsb/Pistol_Aim_Neutral" if wid_now == W_PISTOL
+					else "wsb/Rifle_Aim", 0.85)
+		elif on_foot() and wid_now not in [W_FIST, W_BAT]:
+			hero.call("anim_set_upper_loop", "wsb/Pistol_Idle_Loop", 0.55)
+		else:
+			hero.call("anim_set_upper_loop", "", 0.0)
+	# WS-B death clip countdown -> knockout warp.
+	if _death_t >= 0.0:
+		_death_t -= delta
+		if _death_t < 0.0:
+			crime.call("_handle_player_knockout")
 	# T-pose guard: a paused AnimationPlayer on foot = rest pose.
-	# Resume locomotion if anything (jail, vehicle exit, teleport)
-	# left it paused while grounded and unseated.
-	if on_foot() and not bool(hero.get("is_seated")) and int(hero.get("jump_phase")) == 0:
+	# (WS-B: the AnimationTree drives the player, so is_playing()
+	# is false while the graph is active — do not fight it.)
+	if on_foot() and not bool(hero.get("is_seated")) and int(hero.get("jump_phase")) == 0 \
+			and not (hero.has_method("anim_graph_active")
+				and bool(hero.call("anim_graph_active"))):
 		var ap = hero.get("_anim_player")
 		if ap != null and is_instance_valid(ap) and not ap.is_playing():
 			hero.call("_play_anim", "Idle", true)
