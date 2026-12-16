@@ -11,21 +11,28 @@ extends Node
 ## therefore defaults to HIGH with auto-quality ON (sustained low FPS
 ## steps down to Medium, the 4 GB fallback). Desktop first run stays
 ## Medium (Ashraf's HD 620 test machine). Glow is High-tier only and
-## subtle (CityWorldAtmosphereSystem owns it); Medium/Low keep it OFF.
+## subtle (CityWorldAtmosphereSystem owns glow/cascades/vignette);
+## Medium/Low keep glow OFF. Phase 6 WS-A final tiers: Low keeps
+## cheap shadows (70 m/512 atlas, single cascade) instead of none --
+## unshadowed daylight read as flat/cartoon; High gets MSAA 2x,
+## Medium FXAA at 0.85 scale, Low no AA at 0.65 scale.
 
 signal quality_changed(level: int)
 
 const LEVELS := [
-	{"name": "", "name_en": "Low", "scale": 0.65, "shadows": false,
-		"shadow_dist": 0.0, "shadow_atlas": 512, "view_dist": 700.0,
+	{"name": "", "name_en": "Low", "scale": 0.65, "shadows": true,
+		"shadow_dist": 70.0, "shadow_atlas": 512, "view_dist": 700.0,
+		"msaa": 0, "fxaa": false,
 		"traffic": 6, "peds": 12, "dressing_range": 0.55, "dressing_density": 0.45,
 		"living": 0},
 	{"name": "", "name_en": "Medium", "scale": 0.85, "shadows": true,
-		"shadow_dist": 100.0, "shadow_atlas": 1024, "view_dist": 1000.0,
+		"shadow_dist": 120.0, "shadow_atlas": 1024, "view_dist": 1000.0,
+		"msaa": 0, "fxaa": true,
 		"traffic": 12, "peds": 30, "dressing_range": 1.0, "dressing_density": 1.0,
 		"living": 1},
 	{"name": "", "name_en": "High", "scale": 1.0, "shadows": true,
-		"shadow_dist": 165.0, "shadow_atlas": 2048, "view_dist": 1500.0,
+		"shadow_dist": 190.0, "shadow_atlas": 2048, "view_dist": 1500.0,
+		"msaa": 1, "fxaa": false,
 		"traffic": 14, "peds": 30, # Phase 2: pool MAX 30 (was 34, clamped)
 		 "dressing_range": 1.25, "dressing_density": 1.0,
 		"living": 2},
@@ -44,8 +51,8 @@ var _auto_frame_ms_ema: float = 16.7
 var _auto_low_evals: int = 0
 var _auto_high_evals: int = 0
 var _auto_cooldown_t: float = 0.0
-const AUTO_DOWN_FPS := 20.0  # sustained below -> step down
-const AUTO_UP_FPS := 50.0    # sustained above -> step up (hysteresis gap)
+const AUTO_DOWN_FPS := 24.0  # sustained below -> step down (Phase 6: 20 left players suffering)
+const AUTO_UP_FPS := 52.0    # sustained above -> step up (hysteresis gap)
 const AUTO_EVAL_S := 2.0
 const AUTO_DOWN_EVALS := 3   # 6 s of low FPS before dropping
 const AUTO_UP_EVALS := 6     # 12 s of headroom before raising
@@ -104,6 +111,11 @@ func apply_quality(level: int, persist: bool = true) -> void:
 	if vp:
 		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		vp.scaling_3d_scale = float(q["scale"])
+		# Phase 6 WS-A AA per tier (Forward Mobile: MSAA 2x High,
+		# FXAA Medium; Compatibility desktop ignores FXAA).
+		vp.msaa_3d = int(q.get("msaa", 0)) as Viewport.MSAA
+		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA \
+			if bool(q.get("fxaa", false)) else Viewport.SCREEN_SPACE_AA_DISABLED
 	if _sun:
 		_sun.shadow_enabled = bool(q["shadows"])
 		if bool(q["shadows"]):
@@ -145,7 +157,9 @@ func apply_quality(level: int, persist: bool = true) -> void:
 		_save()
 	quality_changed.emit(current_level)
 	print("[Settings] applied ", quality_name_en(), " scale=", q["scale"],
-		" shadows=", q["shadows"], " view=", q["view_dist"],
+		" shadows=", q["shadows"], " shadow_dist=", q["shadow_dist"],
+		" atlas=", q["shadow_atlas"], " msaa=", q.get("msaa", 0),
+		" fxaa=", q.get("fxaa", false), " view=", q["view_dist"],
 		" traffic<=", q["traffic"], " peds<=", q["peds"])
 
 func _load_or_detect() -> int:
@@ -221,8 +235,8 @@ func _apply_auto(level: int, fps: float) -> void:
 		" at ", snappedf(fps, 0.1), " fps")
 
 func _process(delta: float) -> void:
-	# CityWorldAtmosphereSystem rewrites sun.shadow_enabled every
-	# frame (day/night arc); Low must win over it.
+	# Guard: if a tier ever disables shadows, it must win over any
+	# atmosphere write. (Phase 6: all tiers keep shadows.)
 	if _sun and not bool(LEVELS[current_level]["shadows"]) and _sun.shadow_enabled:
 		_sun.shadow_enabled = false
 	if not auto_enabled or delta <= 0.0:

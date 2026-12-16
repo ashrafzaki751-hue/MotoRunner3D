@@ -118,6 +118,14 @@ var _wounds: Array = []
 var _wound_idx: int = 0
 var blood_bursts: int = 0
 var blood_decals_placed: int = 0
+# Phase 6 WS-B VFX: quality-tier particle scaling. Emitters are built
+# once at High counts; amount_ratio scales live particle counts per
+# tier (Low/Medium/High = 0.32/0.58/1.0) with no reallocations.
+var _vfx_tier: int = 2
+var _vfx_ratio: float = 1.0
+var _vfx_emitters: Array = []
+var _vfx_hooked: bool = false
+var _flash_strength: float = 1.0
 var _segment_cb: Callable # director: (a, b, proj) -> bool consumed
 var projectiles_fired: int = 0
 var projectiles_hit: int = 0
@@ -155,6 +163,7 @@ func setup(p_hero: Node3D, segment_cb: Callable = Callable()) -> void:
 	_skel = _find_skeleton(_hero)
 	_build_attach()
 	_build_fx_pools()
+	_vfx_hook_tier()
 	set_weapon(W_FIST)
 
 func _mat(c: Color, rough: float, metal: float) -> StandardMaterial3D:
@@ -404,38 +413,41 @@ func _fill_models(parent: Node3D) -> void:
 	_muzzle = Marker3D.new()
 	_muzzle.name = "Muzzle"
 	parent.add_child(_muzzle)
-	# Muzzle flash: crossed emissive star quads + core + light.
+	# Phase 6 WS-B muzzle flash: procedural star-flash texture on two
+	# crossed additive quads + soft core glow + light. Daytime-readable
+	# (additive over bright sky/asphalt), decays over ~70 ms.
 	_flash = Node3D.new()
 	_flash.name = "MuzzleFlash"
 	var fm := StandardMaterial3D.new()
-	fm.albedo_color = Color(1.0, 0.78, 0.34, 0.95)
+	fm.albedo_texture = _flash_texture()
+	fm.albedo_color = Color(1.0, 0.72, 0.30, 1.0)
 	fm.emission_enabled = true
-	fm.emission = Color(1.0, 0.60, 0.16)
-	fm.emission_energy_multiplier = 5.0
+	fm.emission = Color(1.0, 0.58, 0.14)
+	fm.emission_energy_multiplier = 6.0
 	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	fm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	fm.cull_mode = BaseMaterial3D.CULL_DISABLED
-	for i in range(3):
+	fm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	for i in range(2):
 		var mi := MeshInstance3D.new()
 		var q := QuadMesh.new()
-		q.size = Vector2(0.42, 0.13)
+		q.size = Vector2(0.52, 0.52)
 		mi.mesh = q
 		mi.material_override = fm
-		mi.rotation_degrees = Vector3(0, 0, float(i) * 60.0)
-		mi.position = Vector3(0, 0, -0.10)
+		mi.rotation_degrees = Vector3(0, float(i) * 90.0, 0)
+		mi.position = Vector3(0, 0, -0.16)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_flash.add_child(mi)
 	var core := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = 0.055
-	sm.height = 0.11
-	sm.radial_segments = 8
-	sm.rings = 4
-	core.mesh = sm
-	core.material_override = fm
-	core.scale = Vector3(1, 1, 2.4)
-	core.position = Vector3(0, 0, -0.06)
+	var cq := QuadMesh.new()
+	cq.size = Vector2(0.30, 0.30)
+	core.mesh = cq
+	var cm := fm.duplicate() as StandardMaterial3D
+	cm.albedo_texture = _soft_texture()
+	cm.albedo_color = Color(1.0, 0.85, 0.50, 0.95)
+	core.material_override = cm
+	core.position = Vector3(0, 0, -0.10)
 	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_flash.add_child(core)
 	_flash.visible = false
@@ -448,51 +460,235 @@ func _fill_models(parent: Node3D) -> void:
 	_flash_light.visible = false
 	parent.add_child(_flash_light)
 
-func _particles(amount: int, lifetime: float, color: Color, size: float,
-		vel_min: float, vel_max: float, gravity: float, spread: float) -> GPUParticles3D:
-	var p := GPUParticles3D.new()
-	p.amount = amount
-	p.lifetime = lifetime
-	p.one_shot = true
-	p.explosiveness = 0.92
-	p.emitting = false
+# ============================================================ Phase 6 WS-B VFX
+## Professional pooled particle VFX: one shared soft-sprite texture,
+## per-kind shared process materials with colour ramps (fade in/out,
+## no pop), scale curves (dust/smoke billow, sparks/blood shrink),
+## damping and rotation. Emitters are fixed pools built once at High
+## counts; the quality tier only moves amount_ratio, and no spawn
+## path allocates or resizes a particle buffer per shot.
+
+static var _soft_tex: ImageTexture = null
+static var _splat_tex: ImageTexture = null
+static var _hole_tex: ImageTexture = null
+static var _flash_tex: ImageTexture = null
+
+static func _gen_texture(kind: String) -> ImageTexture:
+	var s := 96
+	var img := Image.create(s, s, false, Image.FORMAT_RGBA8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261216
+	var blobs: Array = []
+	for i in range(10):
+		blobs.append(Vector3(rng.randf_range(0.28, 0.72),
+			rng.randf_range(0.28, 0.72), rng.randf_range(0.14, 0.30)))
+	for y in range(s):
+		for x in range(s):
+			var u := float(x) / float(s - 1) - 0.5
+			var v := float(y) / float(s - 1) - 0.5
+			var d := Vector2(u, v).length() * 2.0
+			var ang := atan2(v, u)
+			var a := 0.0
+			match kind:
+				"soft":
+					a = clampf(1.0 - d, 0.0, 1.0)
+					a = a * a * (3.0 - 2.0 * a)
+					var n := 0.0
+					for b in blobs:
+						var bv := b as Vector3
+						n = maxf(n, clampf(1.0 - Vector2(u + 0.5 - bv.x,
+							v + 0.5 - bv.y).length() / bv.z, 0.0, 1.0))
+					a *= 0.45 + 0.55 * n
+				"splat":
+					var edge := 0.62 + 0.20 * sin(ang * 3.0 + 1.7) \
+						+ 0.13 * sin(ang * 7.0 + 0.4) \
+						+ 0.08 * sin(ang * 13.0)
+					a = clampf((edge - d) * 4.5, 0.0, 1.0)
+					for b in blobs:
+						var bv := b as Vector3
+						var bd := Vector2(u + 0.5 - bv.x, v + 0.5 - bv.y).length()
+						a = maxf(a, clampf(1.0 - bd / (bv.z * 0.35), 0.0, 1.0) * 0.9)
+					a *= 0.82 + 0.18 * sin(ang * 21.0 + d * 9.0)
+				"hole":
+					a = clampf((0.30 - d) * 6.0, 0.0, 1.0)
+					var crack := pow(absf(cos(ang * 4.0 + 0.6)), 24.0) \
+						+ 0.7 * pow(absf(cos(ang * 3.0 - 1.1)), 30.0)
+					a = maxf(a, crack * clampf(1.0 - d, 0.0, 1.0) * 0.75)
+					a = maxf(a, clampf((0.62 - d) * 2.2, 0.0, 1.0) * 0.35)
+				"flash":
+					var core := clampf(1.0 - d * 1.6, 0.0, 1.0)
+					var spikes := pow(absf(cos(ang * 2.0)), 6.0) * 0.85 \
+						+ pow(absf(sin(ang * 3.0 + 0.5)), 10.0) * 0.55
+					a = clampf(core * core + spikes * clampf(1.0 - d, 0.0, 1.0),
+						0.0, 1.0)
+			img.set_pixel(x, y, Color(1.0, 1.0, 1.0, clampf(a, 0.0, 1.0)))
+	return ImageTexture.create_from_image(img)
+
+static func _soft_texture() -> ImageTexture:
+	if _soft_tex == null: _soft_tex = _gen_texture("soft")
+	return _soft_tex
+
+static func _splat_texture() -> ImageTexture:
+	if _splat_tex == null: _splat_tex = _gen_texture("splat")
+	return _splat_tex
+
+static func _hole_texture() -> ImageTexture:
+	if _hole_tex == null: _hole_tex = _gen_texture("hole")
+	return _hole_tex
+
+static func _flash_texture() -> ImageTexture:
+	if _flash_tex == null: _flash_tex = _gen_texture("flash")
+	return _flash_tex
+
+func _ramp(points: Array) -> GradientTexture1D:
+	var g := Gradient.new()
+	var offs := PackedFloat32Array()
+	var cols := PackedColorArray()
+	for pt in points:
+		offs.append(float(pt[0])); cols.append(pt[1] as Color)
+	g.offsets = offs
+	g.colors = cols
+	var t := GradientTexture1D.new()
+	t.gradient = g
+	t.width = 64
+	return t
+
+func _scale_curve(points: Array) -> CurveTexture:
+	var c := Curve.new()
+	for pt in points:
+		c.add_point(Vector2(float(pt[0]), float(pt[1])))
+	var t := CurveTexture.new()
+	t.curve = c
+	t.width = 64
+	return t
+
+## One shared process material per effect kind (emitters in a pool
+## share it; direction comes from each emitter node's orientation,
+## local +Y = emission axis). Ramp alpha fades particles in/out.
+func _fx_process(ramp: Array, curve: Array, vel_min: float, vel_max: float,
+		gravity: float, spread: float, damping: float,
+		spin: float = 0.0, hue: float = 0.0) -> ParticleProcessMaterial:
 	var pm := ParticleProcessMaterial.new()
 	pm.direction = Vector3(0, 1, 0)
 	pm.spread = spread
 	pm.initial_velocity_min = vel_min
 	pm.initial_velocity_max = vel_max
 	pm.gravity = Vector3(0, gravity, 0)
-	pm.scale_min = 0.6
-	pm.scale_max = 1.4
-	pm.color = color
-	p.process_material = pm
+	pm.damping_min = damping * 0.7
+	pm.damping_max = damping * 1.3
+	pm.scale_min = 0.65
+	pm.scale_max = 1.35
+	pm.color_ramp = _ramp(ramp)
+	pm.scale_curve = _scale_curve(curve)
+	pm.angle_min = -180.0
+	pm.angle_max = 180.0
+	pm.angular_velocity_min = -spin
+	pm.angular_velocity_max = spin
+	pm.hue_variation_min = -hue
+	pm.hue_variation_max = hue
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	pm.emission_sphere_radius = 0.03
+	return pm
+
+func _fx_quad(size: Vector2, additive: bool, tex: Texture2D,
+		streak: bool = false) -> QuadMesh:
 	var quad := QuadMesh.new()
-	quad.size = Vector2(size, size)
+	quad.size = size
 	var qm := StandardMaterial3D.new()
-	qm.albedo_color = color
+	qm.albedo_texture = tex
+	qm.albedo_color = Color(1, 1, 1, 1)
+	qm.vertex_color_use_as_albedo = true # particle ramp colour
 	qm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	qm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	qm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	qm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES if streak \
+		else BaseMaterial3D.BILLBOARD_ENABLED
 	qm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	qm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	if additive:
+		qm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	quad.material = qm
+	return quad
+
+func _fx_emitter(amount: int, lifetime: float, pm: ParticleProcessMaterial,
+		quad: QuadMesh, explosiveness: float = 0.92) -> GPUParticles3D:
+	var p := GPUParticles3D.new()
+	p.amount = amount
+	p.lifetime = lifetime
+	p.one_shot = true
+	p.explosiveness = explosiveness
+	p.emitting = false
+	p.local_coords = false
+	p.process_material = pm
 	p.draw_pass_1 = quad
+	# Generous AABB: default particle AABB frustum-culls bursts whose
+	# emitter origin leaves the screen while particles are visible.
+	p.visibility_aabb = AABB(Vector3(-7, -7, -7), Vector3(14, 14, 14))
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.amount_ratio = _vfx_ratio
 	p.top_level = true
 	add_child(p)
+	_vfx_emitters.append(p)
 	return p
 
+func _vfx_hook_tier() -> void:
+	if not is_inside_tree():
+		return
+	var settings := get_tree().get_first_node_in_group("settings")
+	if settings == null:
+		return # settings not up yet; retried from the process loop
+	_vfx_hooked = true
+	if "current_level" in settings:
+		_apply_vfx_tier(int(settings.get("current_level")))
+	if settings.has_signal("quality_changed") \
+			and not settings.quality_changed.is_connected(_apply_vfx_tier):
+		settings.quality_changed.connect(_apply_vfx_tier)
+
+func _apply_vfx_tier(level: int) -> void:
+	_vfx_tier = clampi(level, 0, 2)
+	_vfx_ratio = [0.32, 0.58, 1.0][_vfx_tier]
+	for p in _vfx_emitters:
+		if is_instance_valid(p):
+			(p as GPUParticles3D).amount_ratio = _vfx_ratio
+
+## Harness/report introspection: tier, live-count scale, pool sizes.
+func vfx_debug() -> Dictionary:
+	var max_particles := 0
+	for p in _vfx_emitters:
+		if is_instance_valid(p):
+			max_particles += int(round(float((p as GPUParticles3D).amount) \
+				* (p as GPUParticles3D).amount_ratio))
+	return {"tier": _vfx_tier, "ratio": _vfx_ratio,
+		"emitters": _vfx_emitters.size(),
+		"max_live_particles": max_particles,
+		"projectiles": _projectiles.size(), "decals": _decals.size()}
+
+## Orthonormal basis whose +Y axis points along d (particle axis).
+func _basis_y_along(d: Vector3) -> Basis:
+	var y := d.normalized()
+	if y.length_squared() < 0.01:
+		y = Vector3.UP
+	var ref := Vector3.RIGHT if absf(y.dot(Vector3.RIGHT)) < 0.9 \
+		else Vector3.FORWARD
+	var x := ref.cross(y).normalized()
+	var z := x.cross(y).normalized()
+	return Basis(x, y, z)
+
 func _build_fx_pools() -> void:
-	# Travelling projectiles: bright tracer body, pooled.
+	# Travelling projectiles: bright additive tracer body, pooled.
 	var tmat := StandardMaterial3D.new()
-	tmat.albedo_color = Color(1.0, 0.86, 0.46)
+	tmat.albedo_color = Color(1.0, 0.84, 0.42)
 	tmat.emission_enabled = true
-	tmat.emission = Color(1.0, 0.76, 0.32)
-	tmat.emission_energy_multiplier = 5.5
+	tmat.emission = Color(1.0, 0.72, 0.26)
+	tmat.emission_energy_multiplier = 7.0
 	tmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	tmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	tmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	tmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	var tracer_mesh := BoxMesh.new()
+	tracer_mesh.size = Vector3(0.012, 0.012, 0.85)
 	for i in range(28):
 		var mi := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(0.013, 0.013, 0.62)
-		mi.mesh = bm
+		mi.mesh = tracer_mesh
 		mi.material_override = tmat
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.visible = false
@@ -502,23 +698,56 @@ func _build_fx_pools() -> void:
 			"pos": Vector3.ZERO, "dmg": 0.0, "wid": 0, "travelled": 0.0,
 			"max_range": 60.0, "speed": 90.0})
 	# Impacts: dust (world), sparks (metal/vehicle), puff (flesh).
+	# Shared process material + quad per kind across the whole pool.
+	var dust_pm := _fx_process(
+		[[0.0, Color(0.78, 0.70, 0.57, 0.0)],
+		 [0.18, Color(0.76, 0.68, 0.55, 0.80)],
+		 [0.65, Color(0.70, 0.63, 0.52, 0.45)],
+		 [1.0, Color(0.66, 0.60, 0.50, 0.0)]],
+		[[0.0, 0.45], [0.5, 1.25], [1.0, 2.0]],
+		1.3, 3.6, -2.4, 62.0, 2.6, 55.0, 0.02)
+	var spark_pm := _fx_process(
+		[[0.0, Color(1.0, 0.96, 0.82, 1.0)],
+		 [0.35, Color(1.0, 0.76, 0.32, 1.0)],
+		 [0.75, Color(0.95, 0.42, 0.10, 0.85)],
+		 [1.0, Color(0.60, 0.16, 0.04, 0.0)]],
+		[[0.0, 1.0], [1.0, 0.25]],
+		2.6, 6.8, -11.0, 58.0, 0.5, 0.0, 0.015)
+	spark_pm.particle_flag_align_y = true
+	var flesh_pm := _fx_process(
+		[[0.0, Color(0.62, 0.08, 0.07, 0.95)],
+		 [0.6, Color(0.50, 0.05, 0.05, 0.80)],
+		 [1.0, Color(0.38, 0.03, 0.03, 0.0)]],
+		[[0.0, 0.9], [1.0, 0.4]],
+		1.3, 3.6, -7.5, 55.0, 0.6, 40.0, 0.01)
+	var dust_quad := _fx_quad(Vector2(0.20, 0.20), false, _soft_texture())
+	var spark_quad := _fx_quad(Vector2(0.022, 0.17), true, _soft_texture(), true)
+	var flesh_quad := _fx_quad(Vector2(0.14, 0.14), false, _soft_texture())
 	for i in range(8):
 		_impacts.append({
-			"dust": _particles(16, 0.55, Color(0.72, 0.64, 0.52, 0.85), 0.11, 1.2, 3.2, -3.5, 65.0),
-			"spark": _particles(18, 0.38, Color(1.0, 0.80, 0.40, 1.0), 0.055, 2.2, 5.5, -9.0, 55.0),
-			"flesh": _particles(18, 0.50, Color(0.58, 0.06, 0.06, 0.95), 0.10, 1.2, 3.2, -7.0, 55.0)})
-	# Muzzle smoke.
+			"dust": _fx_emitter(26, 0.70, dust_pm, dust_quad),
+			"spark": _fx_emitter(30, 0.42, spark_pm, spark_quad),
+			"flesh": _fx_emitter(24, 0.52, flesh_pm, flesh_quad)})
+	# Muzzle smoke: pale, billows and drifts up, fades out.
+	var smoke_pm := _fx_process(
+		[[0.0, Color(0.82, 0.84, 0.88, 0.0)],
+		 [0.22, Color(0.80, 0.82, 0.86, 0.36)],
+		 [0.7, Color(0.76, 0.78, 0.82, 0.20)],
+		 [1.0, Color(0.74, 0.76, 0.80, 0.0)]],
+		[[0.0, 0.4], [0.55, 1.5], [1.0, 2.6]],
+		0.7, 1.7, 0.9, 34.0, 1.9, 70.0, 0.01)
+	var smoke_quad := _fx_quad(Vector2(0.20, 0.20), false, _soft_texture())
 	for i in range(4):
-		_smokes.append(_particles(7, 0.85, Color(0.78, 0.80, 0.84, 0.38), 0.16, 0.5, 1.3, 1.6, 40.0))
-	# Shell casings.
+		_smokes.append(_fx_emitter(11, 1.15, smoke_pm, smoke_quad, 0.85))
+	# Shell casings (shared mesh).
+	var casing_mesh := CylinderMesh.new()
+	casing_mesh.top_radius = 0.008
+	casing_mesh.bottom_radius = 0.009
+	casing_mesh.height = 0.032
+	casing_mesh.radial_segments = 6
 	for i in range(16):
 		var mi2 := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = 0.008
-		cm.bottom_radius = 0.009
-		cm.height = 0.032
-		cm.radial_segments = 6
-		mi2.mesh = cm
+		mi2.mesh = casing_mesh
 		mi2.material_override = _mat_brass
 		mi2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi2.visible = false
@@ -526,17 +755,20 @@ func _build_fx_pools() -> void:
 		add_child(mi2)
 		_casings.append({"node": mi2, "active": false, "vel": Vector3.ZERO,
 			"spin": Vector3.ZERO, "t": 0.0, "floor_y": 0.0})
-	# Bullet-hole decals: dark pooled quads hugging the surface.
+	# Bullet-hole decals: cracked-hole texture hugging the surface.
 	var dmat := StandardMaterial3D.new()
-	dmat.albedo_color = Color(0.05, 0.05, 0.06, 0.92)
+	dmat.albedo_texture = _hole_texture()
+	dmat.albedo_color = Color(0.10, 0.09, 0.09, 0.95)
 	dmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	dmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	dmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	dmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	dmat.render_priority = 2
+	var decal_quad := QuadMesh.new()
+	decal_quad.size = Vector2(0.13, 0.13)
 	for i in range(40):
 		var mi3 := MeshInstance3D.new()
-		var q := QuadMesh.new()
-		q.size = Vector2(0.09, 0.09)
-		mi3.mesh = q
+		mi3.mesh = decal_quad
 		mi3.material_override = dmat
 		mi3.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi3.visible = false
@@ -545,24 +777,33 @@ func _build_fx_pools() -> void:
 		_decals.append({"node": mi3, "t": 0.0})
 	_build_blood_pools()
 
-## P12 WS3: blood splatter pools (fixed, shared materials, no
-## textures): directional spray bursts, flat ground pools that
-## linger, and wound decals that follow the victim's body.
+## Blood splatter pools (fixed, shared materials/textures): directional
+## spray bursts, flat ground splats that linger, wound splats that
+## follow the victim's body. Phase 6: irregular splat texture instead
+## of solid squares; spray count scales via amount_ratio only.
 func _build_blood_pools() -> void:
+	var blood_pm := _fx_process(
+		[[0.0, Color(0.66, 0.07, 0.06, 0.97)],
+		 [0.55, Color(0.54, 0.05, 0.05, 0.88)],
+		 [1.0, Color(0.40, 0.03, 0.03, 0.0)]],
+		[[0.0, 0.95], [1.0, 0.38]],
+		1.8, 4.9, -8.5, 36.0, 0.45, 30.0, 0.012)
+	var blood_quad := _fx_quad(Vector2(0.105, 0.105), false, _soft_texture())
 	for i in range(8):
-		var p := _particles(30, 0.55, Color(0.62, 0.05, 0.05, 0.95),
-			0.075, 1.7, 4.4, -7.5, 34.0)
-		_blood.append(p)
+		_blood.append(_fx_emitter(46, 0.60, blood_pm, blood_quad))
 	var gmat := StandardMaterial3D.new()
-	gmat.albedo_color = Color(0.34, 0.02, 0.02, 0.55)
+	gmat.albedo_texture = _splat_texture()
+	gmat.albedo_color = Color(0.36, 0.02, 0.02, 0.72)
 	gmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	gmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	gmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	gmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	gmat.render_priority = 1
+	var ground_quad := QuadMesh.new()
+	ground_quad.size = Vector2(0.85, 0.85)
 	for i in range(28):
 		var mi := MeshInstance3D.new()
-		var q := QuadMesh.new()
-		q.size = Vector2(0.62, 0.62)
-		mi.mesh = q
+		mi.mesh = ground_quad
 		mi.material_override = gmat
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.visible = false
@@ -570,16 +811,19 @@ func _build_blood_pools() -> void:
 		add_child(mi)
 		_blood_ground.append({"node": mi, "t": 0.0, "s": 1.0})
 	var wmat := StandardMaterial3D.new()
-	wmat.albedo_color = Color(0.46, 0.03, 0.03, 0.80)
+	wmat.albedo_texture = _splat_texture()
+	wmat.albedo_color = Color(0.48, 0.03, 0.03, 0.88)
 	wmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	wmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	wmat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	wmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	wmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	wmat.render_priority = 2
+	var wound_quad := QuadMesh.new()
+	wound_quad.size = Vector2(0.26, 0.30)
 	for i in range(20):
 		var mi2 := MeshInstance3D.new()
-		var q2 := QuadMesh.new()
-		q2.size = Vector2(0.20, 0.25)
-		mi2.mesh = q2
+		mi2.mesh = wound_quad
 		mi2.material_override = wmat
 		mi2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi2.visible = false
@@ -596,14 +840,12 @@ func spawn_blood(pos: Vector3, dir: Vector3, target: Node3D = null,
 	var d := dir.normalized() if dir.length_squared() > 0.01 else Vector3.FORWARD
 	var p := _blood[_blood_idx % _blood.size()] as GPUParticles3D
 	_blood_idx += 1
-	p.global_position = pos
-	p.global_transform = Transform3D(Basis.IDENTITY, pos)
-	var pm := p.process_material as ParticleProcessMaterial
-	pm.direction = (d + Vector3(0, 0.28, 0)).normalized()
-	pm.spread = 30.0 if heavy else 38.0
-	pm.initial_velocity_min = 2.0 if heavy else 1.5
-	pm.initial_velocity_max = 5.2 if heavy else 4.0
-	p.amount = 42 if heavy else 30
+	# Phase 6: shared process material; spray axis = emitter +Y along
+	# the bullet's travel. Heavy hits use the full tier count, normal
+	# hits 62% -- amount_ratio only, never a buffer-resizing amount=.
+	p.global_transform = Transform3D(
+		_basis_y_along(d + Vector3(0, 0.28, 0)), pos)
+	p.amount_ratio = _vfx_ratio * (1.0 if heavy else 0.62)
 	p.restart()
 	p.emitting = true
 	blood_bursts += 1
@@ -674,10 +916,13 @@ func play_muzzle_flash(strength: float = 1.0) -> void:
 	_flash.visible = true
 	_flash_light.position = _muzzle.position
 	_flash_light.visible = true
-	_flash_t = 0.055
+	_flash_t = 0.07
+	_flash_strength = strength
 	var smoke := _smokes[_smoke_idx % _smokes.size()] as GPUParticles3D
 	_smoke_idx += 1
-	smoke.global_position = muzzle_world() + barrel_dir_world() * 0.15
+	smoke.global_transform = Transform3D(
+		_basis_y_along(barrel_dir_world() * 0.85 + Vector3.UP * 0.45),
+		muzzle_world() + barrel_dir_world() * 0.18)
 	smoke.restart()
 	smoke.emitting = true
 
@@ -723,7 +968,7 @@ func spawn_projectile(from_pos: Vector3, dir: Vector3, speed: float,
 		mi.look_at(from_pos + dir, Vector3.UP)
 		# P13 WS3: longer tracer so the eye can follow the round
 		# exactly to the crosshair point / impact.
-		mi.scale = Vector3(1.25, 1.25, 2.1 if wid == W_RIFLE else (0.8 if wid == W_SHOTGUN else 1.6))
+		mi.scale = Vector3(1.3, 1.3, 1.5 if wid == W_RIFLE else (0.65 if wid == W_SHOTGUN else 1.15))
 		mi.visible = true
 		projectiles_fired += 1
 		return
@@ -756,14 +1001,13 @@ func spawn_impact(pos: Vector3, normal: Vector3, kind: String = "dust") -> void:
 	var set_: Dictionary = _impacts[_impact_idx % _impacts.size()]
 	_impact_idx += 1
 	var p := set_.get(kind, set_["dust"]) as GPUParticles3D
-	p.global_position = pos + normal * 0.04
-	# Orient particle cone along the surface normal.
-	var up := normal.normalized()
-	if up.length_squared() < 0.01:
-		up = Vector3.UP
-	var basis := Basis.looking_at(-up, Vector3.UP) if absf(up.dot(Vector3.UP)) < 0.95 \
-		else Basis.looking_at(-up, Vector3.RIGHT)
-	p.global_transform = Transform3D(basis, p.global_position)
+	# Phase 6: emitter +Y IS the cone axis, so wall impacts spray out
+	# of the wall (the old looking_at basis kept the cone near world
+	# up regardless of the surface normal).
+	var n := normal.normalized()
+	if n.length_squared() < 0.01:
+		n = Vector3.UP
+	p.global_transform = Transform3D(_basis_y_along(n), pos + n * 0.04)
 	p.restart()
 	p.emitting = true
 	if kind != "flesh":
@@ -806,8 +1050,14 @@ func _physics_process(delta: float) -> void:
 			mi.visible = false
 
 func _process(delta: float) -> void:
+	if not _vfx_hooked:
+		_vfx_hook_tier()
 	if _flash_t > 0.0:
 		_flash_t -= delta
+		# Decay instead of a hard cut: light and star shrink together.
+		var fk := clampf(_flash_t / 0.07, 0.0, 1.0)
+		if _flash_light:
+			_flash_light.light_energy = 2.6 * _flash_strength * fk
 		if _flash_t <= 0.0:
 			if _flash: _flash.visible = false
 			if _flash_light: _flash_light.visible = false

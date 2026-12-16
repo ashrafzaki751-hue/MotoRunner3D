@@ -22,10 +22,11 @@ extends Node3D
 ##   func fire_intensity() -> float 0..1
 ##   func force_crash_at(pos, other) — harness/debug entry
 ##
-## Android-light: one pooled fire at a time, CPUParticles with capped
-## counts (burst 56+36, flame 34, smoke 18, water 90), shared meshes
-## and materials, one brief omni flash, no textures loaded (the fire
-## truck GLB is already in the project, Kenney Car Kit CC0).
+## Android-light: one pooled fire at a time. Phase 6 WS-B: pooled
+## GPUParticles soft sprites (burst 90 + sparks 60 + dust 44, flame
+## 56, smoke 32, water 140 at High; amount_ratio scales per tier),
+## shared procedural textures/materials, one brief omni flash, no
+## textures loaded (fire truck GLB already in project, Kenney CC0).
 
 signal crash_detected(pos: Vector3, severity: float, other_name: String)
 signal fire_started(pos: Vector3)
@@ -59,12 +60,20 @@ var _crash_cd := 0.0
 
 # --- fire state (single pooled fire)
 var _fire_root: Node3D = null
-var _flame: CPUParticles3D = null
-var _smoke: CPUParticles3D = null
-var _burst_fire: CPUParticles3D = null
-var _burst_sparks: CPUParticles3D = null
+var _flame: GPUParticles3D = null
+var _smoke: GPUParticles3D = null
+var _burst_fire: GPUParticles3D = null
+var _burst_sparks: GPUParticles3D = null
+var _burst_dust: GPUParticles3D = null
+var _ring: MeshInstance3D = null
+var _ring_mat: StandardMaterial3D = null
 var _fireball: MeshInstance3D = null
 var _fireball_mat: StandardMaterial3D = null
+# Phase 6 WS-B tier scaling (amount_ratio only, no reallocations).
+var _vfx_tier: int = 2
+var _vfx_ratio: float = 1.0
+var _vfx_emitters: Array = []
+var _vfx_hooked: bool = false
 var _flash: OmniLight3D = null
 var _scorch: MeshInstance3D = null
 var _fire_pos := Vector3.INF
@@ -78,7 +87,7 @@ var _truck: Dictionary = {}
 var _truck_state := "" # "" | "respond" | "spray" | "depart"
 var _truck_speed := 0.0
 var _truck_target := Vector3.ZERO
-var _spray: CPUParticles3D = null
+var _spray: GPUParticles3D = null
 var _spray_t := 0.0
 var _depart_t := 0.0
 var _truck_arrived_fired := false
@@ -88,14 +97,12 @@ var _wedge_t := 0.0
 var _wedge_anchor := Vector3.INF
 var _unstuck_cd := 0.0
 
-var _shared_sphere: SphereMesh = null
-var _mats: Dictionary = {}
-
 func setup(director: Node3D) -> void:
 	_d = director
 	_factory = FactoryScript.new()
 	_rng.seed = 101010
 	_build_fire_pool()
+	_vfx_hook_tier()
 	_d.call("_log", "crash system ready (explosion/fire/fire-truck + unstuck)")
 
 func active_fire_pos() -> Vector3:
@@ -128,102 +135,277 @@ func extinguish_by_player(dt: float) -> bool:
 	return false
 
 # ================================================================ pool
-func _mat(name: String, c: Color, emission: float = 0.0,
-		alpha: bool = false) -> StandardMaterial3D:
-	if _mats.has(name):
-		return _mats[name]
-	var m := StandardMaterial3D.new()
-	m.albedo_color = c
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	if emission > 0.0:
-		m.emission_enabled = true
-		m.emission = Color(c.r, c.g, c.b)
-		m.emission_energy_multiplier = emission
-	if alpha:
-		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-		m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_mats[name] = m
-	return m
+# ============================================================ Phase 6 WS-B VFX
+## Explosion/fire upgraded from hard CPUParticles spheres to pooled
+## GPUParticles soft sprites: colour ramps (white-hot core -> orange
+## -> dark red -> transparent), scale curves, damping, rotation.
+## Built once at High counts; tier + fire intensity only move
+## amount_ratio (no per-frame/per-event buffer resizing). One fire
+## at a time as before: burst + sparks + dust ring + flame + smoke
+## + spray = at most 6 particle draws, plus fireball/ring/scorch.
 
-func _particles(amount: int, lifetime: float, mat: Material,
-		scale_min: float, scale_max: float) -> CPUParticles3D:
-	var p := CPUParticles3D.new()
+static var _soft_tex: ImageTexture = null
+static var _splat_tex: ImageTexture = null
+
+static func _gen_texture(splat: bool) -> ImageTexture:
+	var s := 96
+	var img := Image.create(s, s, false, Image.FORMAT_RGBA8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261217
+	var blobs: Array = []
+	for i in range(10):
+		blobs.append(Vector3(rng.randf_range(0.28, 0.72),
+			rng.randf_range(0.28, 0.72), rng.randf_range(0.14, 0.30)))
+	for y in range(s):
+		for x in range(s):
+			var u := float(x) / float(s - 1) - 0.5
+			var v := float(y) / float(s - 1) - 0.5
+			var d := Vector2(u, v).length() * 2.0
+			var ang := atan2(v, u)
+			var a := 0.0
+			if splat:
+				var edge := 0.66 + 0.18 * sin(ang * 3.0 + 0.9) \
+					+ 0.12 * sin(ang * 8.0) + 0.07 * sin(ang * 15.0 + 2.0)
+				a = clampf((edge - d) * 4.0, 0.0, 1.0)
+				for b in blobs:
+					var bv := b as Vector3
+					var bd := Vector2(u + 0.5 - bv.x, v + 0.5 - bv.y).length()
+					a = maxf(a, clampf(1.0 - bd / (bv.z * 0.4), 0.0, 1.0) * 0.85)
+			else:
+				a = clampf(1.0 - d, 0.0, 1.0)
+				a = a * a * (3.0 - 2.0 * a)
+				var n := 0.0
+				for b in blobs:
+					var bv := b as Vector3
+					n = maxf(n, clampf(1.0 - Vector2(u + 0.5 - bv.x,
+						v + 0.5 - bv.y).length() / bv.z, 0.0, 1.0))
+				a *= 0.45 + 0.55 * n
+			img.set_pixel(x, y, Color(1.0, 1.0, 1.0, clampf(a, 0.0, 1.0)))
+	return ImageTexture.create_from_image(img)
+
+static func _soft_texture() -> ImageTexture:
+	if _soft_tex == null: _soft_tex = _gen_texture(false)
+	return _soft_tex
+
+static func _splat_texture() -> ImageTexture:
+	if _splat_tex == null: _splat_tex = _gen_texture(true)
+	return _splat_tex
+
+func _ramp(points: Array) -> GradientTexture1D:
+	var g := Gradient.new()
+	var offs := PackedFloat32Array()
+	var cols := PackedColorArray()
+	for pt in points:
+		offs.append(float(pt[0])); cols.append(pt[1] as Color)
+	g.offsets = offs
+	g.colors = cols
+	var t := GradientTexture1D.new()
+	t.gradient = g
+	t.width = 64
+	return t
+
+func _scale_curve(points: Array) -> CurveTexture:
+	var c := Curve.new()
+	for pt in points:
+		c.add_point(Vector2(float(pt[0]), float(pt[1])))
+	var t := CurveTexture.new()
+	t.curve = c
+	t.width = 64
+	return t
+
+func _fx_process(ramp: Array, curve: Array, vel_min: float, vel_max: float,
+		gravity: Vector3, spread: float, damping: float,
+		spin: float = 0.0, emit_radius: float = 0.4) -> ParticleProcessMaterial:
+	var pm := ParticleProcessMaterial.new()
+	pm.direction = Vector3(0, 1, 0)
+	pm.spread = spread
+	pm.initial_velocity_min = vel_min
+	pm.initial_velocity_max = vel_max
+	pm.gravity = gravity
+	pm.damping_min = damping * 0.7
+	pm.damping_max = damping * 1.3
+	pm.scale_min = 0.65
+	pm.scale_max = 1.35
+	pm.color_ramp = _ramp(ramp)
+	pm.scale_curve = _scale_curve(curve)
+	pm.angle_min = -180.0
+	pm.angle_max = 180.0
+	pm.angular_velocity_min = -spin
+	pm.angular_velocity_max = spin
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	pm.emission_sphere_radius = emit_radius
+	return pm
+
+func _fx_quad(size: float, additive: bool) -> QuadMesh:
+	var quad := QuadMesh.new()
+	quad.size = Vector2(size, size)
+	var qm := StandardMaterial3D.new()
+	qm.albedo_texture = _soft_texture()
+	qm.vertex_color_use_as_albedo = true # particle ramp colour
+	qm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	qm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	qm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	qm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	qm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	if additive:
+		qm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	quad.material = qm
+	return quad
+
+func _fx_emitter(amount: int, lifetime: float, pm: ParticleProcessMaterial,
+		quad: QuadMesh, one_shot: bool) -> GPUParticles3D:
+	var p := GPUParticles3D.new()
 	p.amount = amount
 	p.lifetime = lifetime
-	p.local_coords = false
+	p.one_shot = one_shot
+	p.explosiveness = 0.92 if one_shot else 0.0
 	p.emitting = false
-	p.mesh = _shared_sphere # CPUParticles3D draw mesh
-	p.material_override = mat
-	p.scale_amount_min = scale_min
-	p.scale_amount_max = scale_max
-	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-	p.emission_sphere_radius = 0.55
+	p.local_coords = false
+	p.process_material = pm
+	p.draw_pass_1 = quad
+	p.visibility_aabb = AABB(Vector3(-16, -8, -16), Vector3(32, 24, 32))
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.amount_ratio = _vfx_ratio
+	_vfx_emitters.append(p)
 	return p
 
+func _vfx_hook_tier() -> void:
+	if not is_inside_tree():
+		return
+	var settings := get_tree().get_first_node_in_group("settings")
+	if settings == null:
+		return # settings not up yet; retried from the process loop
+	_vfx_hooked = true
+	if "current_level" in settings:
+		_apply_vfx_tier(int(settings.get("current_level")))
+	if settings.has_signal("quality_changed") \
+			and not settings.quality_changed.is_connected(_apply_vfx_tier):
+		settings.quality_changed.connect(_apply_vfx_tier)
+
+func _apply_vfx_tier(level: int) -> void:
+	_vfx_tier = clampi(level, 0, 2)
+	_vfx_ratio = [0.32, 0.58, 1.0][_vfx_tier]
+	for p in _vfx_emitters:
+		if is_instance_valid(p):
+			(p as GPUParticles3D).amount_ratio = _vfx_ratio
+
+func vfx_debug() -> Dictionary:
+	var max_particles := 0
+	for p in _vfx_emitters:
+		if is_instance_valid(p):
+			max_particles += int(round(float((p as GPUParticles3D).amount) \
+				* (p as GPUParticles3D).amount_ratio))
+	return {"tier": _vfx_tier, "ratio": _vfx_ratio,
+		"emitters": _vfx_emitters.size(),
+		"max_live_particles": max_particles,
+		"fire_intensity": _fire_intensity}
+
 func _build_fire_pool() -> void:
-	_shared_sphere = SphereMesh.new()
-	_shared_sphere.radius = 0.5
-	_shared_sphere.height = 1.0
-	_shared_sphere.radial_segments = 8
-	_shared_sphere.rings = 5
 	_fire_root = Node3D.new()
 	_fire_root.name = "CrashFirePool"
 	_fire_root.visible = false
 	add_child(_fire_root)
 
-	_burst_fire = _particles(56, 0.85,
-		_mat("burst", Color(1.0, 0.45, 0.08), 2.6), 0.45, 1.15)
-	_burst_fire.one_shot = true
-	_burst_fire.explosiveness = 0.92
-	_burst_fire.direction = Vector3(0, 1, 0)
-	_burst_fire.spread = 62.0
-	_burst_fire.gravity = Vector3(0, 2.5, 0)
-	_burst_fire.initial_velocity_min = 4.0
-	_burst_fire.initial_velocity_max = 10.5
-	_burst_fire.damping_min = 2.0
-	_burst_fire.damping_max = 3.5
+	# Explosion burst: white-hot core cooling through orange to smoke.
+	_burst_fire = _fx_emitter(90, 0.90, _fx_process(
+		[[0.0, Color(1.0, 0.92, 0.70, 1.0)],
+		 [0.25, Color(1.0, 0.62, 0.16, 0.98)],
+		 [0.6, Color(0.92, 0.34, 0.06, 0.80)],
+		 [1.0, Color(0.35, 0.12, 0.05, 0.0)]],
+		[[0.0, 0.55], [0.45, 1.35], [1.0, 1.9]],
+		4.0, 10.5, Vector3(0, 2.6, 0), 62.0, 2.8, 90.0, 0.55),
+		_fx_quad(1.15, true), true)
 	_fire_root.add_child(_burst_fire)
 
-	_burst_sparks = _particles(36, 1.1,
-		_mat("spark", Color(1.0, 0.80, 0.25), 3.2), 0.08, 0.20)
-	_burst_sparks.one_shot = true
-	_burst_sparks.explosiveness = 0.95
-	_burst_sparks.direction = Vector3(0, 1, 0)
-	_burst_sparks.spread = 78.0
-	_burst_sparks.gravity = Vector3(0, -12.0, 0)
-	_burst_sparks.initial_velocity_min = 6.0
-	_burst_sparks.initial_velocity_max = 14.0
+	# Sparks / embers: small, fast, gravity-pulled, additive.
+	var spark_pm := _fx_process(
+		[[0.0, Color(1.0, 0.95, 0.78, 1.0)],
+		 [0.4, Color(1.0, 0.72, 0.26, 1.0)],
+		 [1.0, Color(0.85, 0.30, 0.05, 0.0)]],
+		[[0.0, 1.0], [1.0, 0.3]],
+		6.0, 14.0, Vector3(0, -12.0, 0), 78.0, 0.4, 0.0, 0.35)
+	spark_pm.particle_flag_align_y = true
+	var spark_quad := _fx_quad(0.16, true)
+	spark_quad.size = Vector2(0.035, 0.20)
+	(spark_quad.material as StandardMaterial3D).billboard_mode = \
+		BaseMaterial3D.BILLBOARD_PARTICLES
+	_burst_sparks = _fx_emitter(60, 1.15, spark_pm, spark_quad, true)
 	_fire_root.add_child(_burst_sparks)
 
-	_flame = _particles(34, 0.75,
-		_mat("flame", Color(1.0, 0.38, 0.05), 2.4), 0.34, 0.78)
-	_flame.direction = Vector3(0, 1, 0)
-	_flame.spread = 17.0
-	_flame.gravity = Vector3(0, 3.2, 0)
-	_flame.initial_velocity_min = 1.6
-	_flame.initial_velocity_max = 3.4
-	_flame.emission_sphere_radius = 0.85
+	# Ground dust ring kicked out by the blast (daytime-readable).
+	_burst_dust = _fx_emitter(44, 1.5, _fx_process(
+		[[0.0, Color(0.72, 0.65, 0.54, 0.0)],
+		 [0.2, Color(0.70, 0.63, 0.52, 0.55)],
+		 [1.0, Color(0.64, 0.58, 0.49, 0.0)]],
+		[[0.0, 0.5], [0.6, 1.6], [1.0, 2.4]],
+		3.2, 7.5, Vector3(0, -0.6, 0), 84.0, 3.2, 60.0, 0.9),
+		_fx_quad(1.0, false), true)
+	_burst_dust.position = Vector3(0, -0.35, 0)
+	_fire_root.add_child(_burst_dust)
+
+	# Sustained flame: layered ramp, billows up, shrinks as it cools.
+	_flame = _fx_emitter(56, 0.80, _fx_process(
+		[[0.0, Color(1.0, 0.88, 0.55, 0.98)],
+		 [0.3, Color(1.0, 0.58, 0.14, 0.95)],
+		 [0.65, Color(0.94, 0.32, 0.05, 0.75)],
+		 [1.0, Color(0.45, 0.14, 0.04, 0.0)]],
+		[[0.0, 0.6], [0.4, 1.25], [1.0, 0.55]],
+		1.7, 3.6, Vector3(0, 3.4, 0), 17.0, 0.8, 120.0, 0.85),
+		_fx_quad(0.95, true), false)
 	_fire_root.add_child(_flame)
 
-	_smoke = _particles(18, 2.6,
-		_mat("smoke", Color(0.16, 0.16, 0.18, 0.30), 0.0, true), 0.55, 1.25)
-	_smoke.direction = Vector3(0, 1, 0)
-	_smoke.spread = 13.0
-	_smoke.gravity = Vector3(0.35, 1.5, 0)
-	_smoke.initial_velocity_min = 1.2
-	_smoke.initial_velocity_max = 2.4
-	_smoke.emission_sphere_radius = 0.7
+	# Smoke column: dark, slow, grows and thins (reads against sky).
+	_smoke = _fx_emitter(32, 3.0, _fx_process(
+		[[0.0, Color(0.14, 0.14, 0.16, 0.0)],
+		 [0.18, Color(0.15, 0.15, 0.17, 0.42)],
+		 [0.7, Color(0.20, 0.20, 0.22, 0.26)],
+		 [1.0, Color(0.26, 0.26, 0.28, 0.0)]],
+		[[0.0, 0.5], [0.6, 1.5], [1.0, 2.3]],
+		1.3, 2.6, Vector3(0.35, 1.6, 0), 13.0, 0.5, 45.0, 0.7),
+		_fx_quad(1.25, false), false)
 	_smoke.position = Vector3(0, 1.1, 0)
 	_fire_root.add_child(_smoke)
 
-	_fireball_mat = _mat("fireball", Color(1.0, 0.52, 0.10, 0.85), 3.0, true)
+	# Fireball core: soft additive billboard (was a hard sphere).
+	_fireball_mat = StandardMaterial3D.new()
+	_fireball_mat.albedo_texture = _soft_texture()
+	_fireball_mat.albedo_color = Color(1.0, 0.52, 0.12, 0.78)
+	_fireball_mat.emission_enabled = true
+	_fireball_mat.emission = Color(1.0, 0.50, 0.10)
+	_fireball_mat.emission_energy_multiplier = 2.2
+	_fireball_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_fireball_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_fireball_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_fireball_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	_fireball_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	_fireball = MeshInstance3D.new()
-	_fireball.mesh = _shared_sphere
+	var fb_quad := QuadMesh.new()
+	fb_quad.size = Vector2(2.4, 2.4)
+	_fireball.mesh = fb_quad
 	_fireball.material_override = _fireball_mat
 	_fireball.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_fireball.visible = false
 	_fire_root.add_child(_fireball)
+
+	# Shockwave dust ring: flat expanding splat ring on the ground.
+	_ring_mat = StandardMaterial3D.new()
+	_ring_mat.albedo_texture = _splat_texture()
+	_ring_mat.albedo_color = Color(0.78, 0.70, 0.57, 0.5)
+	_ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_ring_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_ring_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_ring_mat.render_priority = 1
+	_ring = MeshInstance3D.new()
+	var ring_quad := QuadMesh.new()
+	ring_quad.size = Vector2(3.0, 3.0)
+	ring_quad.orientation = PlaneMesh.FACE_Y
+	_ring.mesh = ring_quad
+	_ring.material_override = _ring_mat
+	_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_ring.visible = false
+	_ring.position = Vector3(0, -0.42, 0)
+	_fire_root.add_child(_ring)
 
 	_flash = OmniLight3D.new()
 	_flash.light_color = Color(1.0, 0.55, 0.18)
@@ -235,11 +417,18 @@ func _build_fire_pool() -> void:
 
 	_scorch = MeshInstance3D.new()
 	var quad := QuadMesh.new()
-	quad.size = Vector2(5.2, 5.2)
+	quad.size = Vector2(6.0, 6.0)
 	quad.orientation = PlaneMesh.FACE_Y
 	_scorch.mesh = quad
-	_scorch.material_override = _mat("scorch",
-		Color(0.05, 0.045, 0.04, 0.62), 0.0, true)
+	var scorch_mat := StandardMaterial3D.new()
+	scorch_mat.albedo_texture = _splat_texture()
+	scorch_mat.albedo_color = Color(0.06, 0.05, 0.045, 0.78)
+	scorch_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	scorch_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	scorch_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	scorch_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	scorch_mat.render_priority = 1
+	_scorch.material_override = scorch_mat
 	_scorch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_scorch.visible = false
 	add_child(_scorch)
@@ -280,6 +469,8 @@ func _is_vehicle_collider(col: Object) -> bool:
 
 # ================================================================ main loop
 func _physics_process(delta: float) -> void:
+	if not _vfx_hooked:
+		_vfx_hook_tier()
 	if _d == null:
 		return
 	_time += delta
@@ -387,10 +578,14 @@ func _start_fire(pos: Vector3, severity: float) -> void:
 	_fire_root.visible = true
 	_burst_fire.restart()
 	_burst_sparks.restart()
+	_burst_dust.restart()
 	_flame.emitting = true
 	_smoke.emitting = true
 	_fireball.visible = true
 	_fireball.scale = Vector3.ONE * 1.2
+	_ring.visible = true
+	_ring.scale = Vector3.ONE * 0.6
+	_ring_mat.albedo_color.a = 0.5
 	_flash.light_energy = 5.5
 	_scorch.global_position = Vector3(pos.x, _fire_pos.y + 0.04, pos.z)
 	_scorch.visible = true
@@ -400,24 +595,32 @@ func _update_fire(delta: float) -> void:
 	if _fireball_t < 1.2:
 		_fireball_t += delta
 		var k := clampf(_fireball_t / 0.85, 0.0, 1.0)
-		var s := lerpf(1.2, 6.4, sqrt(k))
-		_fireball.scale = Vector3(s, s * 0.82, s)
+		var s := lerpf(1.2, 3.4, sqrt(k))
+		_fireball.scale = Vector3(s, s * 0.92, s)
 		_fireball.position.y = k * 1.7
-		_fireball_mat.albedo_color.a = 0.85 * (1.0 - k)
+		_fireball_mat.albedo_color.a = 0.78 * (1.0 - k)
 		_flash.light_energy = 5.5 * (1.0 - k) + _fire_intensity * 1.1
+		var rk := clampf(_fireball_t / 0.65, 0.0, 1.0)
+		var rs := lerpf(0.6, 3.6, sqrt(rk))
+		_ring.scale = Vector3(rs, 1.0, rs)
+		_ring_mat.albedo_color.a = 0.5 * (1.0 - rk)
 		if k >= 1.0:
 			_fireball.visible = false
+			_ring.visible = false
 	if _fire_intensity <= 0.0:
 		return
 	_fire_age += delta
 	# Flickering fire light (single omni, no shadow).
 	_flash.light_energy = _fire_intensity * (1.15
 		+ 0.35 * sin(_time * 23.0) * sin(_time * 7.3))
-	# CPUParticles3D has no amount_ratio (GPU-only): shrink the
-	# flame/smoke emitters as intensity falls instead.
-	var fs := clampf(_fire_intensity, 0.15, 1.0)
-	_flame.scale = Vector3.ONE * fs
-	_smoke.scale = Vector3.ONE * clampf(_fire_intensity * 0.9, 0.15, 1.0)
+	# Phase 6: flame/smoke density follows intensity via amount_ratio
+	# (tier-scaled), and the whole fire shrinks as it dies down.
+	var fs := clampf(_fire_intensity, 0.12, 1.0)
+	_flame.amount_ratio = _vfx_ratio * fs
+	_smoke.amount_ratio = _vfx_ratio * clampf(_fire_intensity, 0.25, 1.0)
+	var shrink := lerpf(0.55, 1.0, fs)
+	_flame.scale = Vector3.ONE * shrink
+	_smoke.scale = Vector3.ONE * lerpf(0.7, 1.0, fs)
 	if _truck_state == "spray":
 		_fire_intensity -= delta / SPRAY_EXTINGUISH_S
 		if _fire_intensity <= 0.0:
@@ -484,14 +687,18 @@ func _dispatch_truck(fire_pos: Vector3) -> void:
 		str(spawn), str(fire_pos)])
 
 func _build_spray() -> void:
-	_spray = _particles(90, 0.95,
-		_mat("water", Color(0.55, 0.78, 1.0, 0.55), 0.0, true), 0.14, 0.34)
-	_spray.direction = Vector3(0, 0, -1)
-	_spray.spread = 5.5
-	_spray.gravity = Vector3(0, -10.5, 0)
-	_spray.initial_velocity_min = 13.0
-	_spray.initial_velocity_max = 16.0
-	_spray.emission_sphere_radius = 0.12
+	# Phase 6: soft-sprite water jet + mist tail (one emitter; ramp
+	# fades droplets, scale curve grows them into mist as they fall).
+	# Emitter +Y is the jet axis; _update_truck aims it with look_at
+	# (-Z toward the fire), so rotate the emitter to map +Y onto -Z.
+	_spray = _fx_emitter(140, 0.95, _fx_process(
+		[[0.0, Color(0.78, 0.90, 1.0, 0.75)],
+		 [0.55, Color(0.62, 0.80, 1.0, 0.55)],
+		 [1.0, Color(0.85, 0.92, 1.0, 0.0)]],
+		[[0.0, 0.55], [0.6, 1.1], [1.0, 1.9]],
+		13.0, 16.0, Vector3(0, -10.5, 0), 5.5, 0.25, 0.0, 0.12),
+		_fx_quad(0.30, false), false)
+	_spray.rotation_degrees.x = -90.0
 	add_child(_spray)
 
 func _update_truck(delta: float) -> void:
@@ -556,6 +763,8 @@ func _update_truck(delta: float) -> void:
 				var dir := (land - cannon)
 				dir.y += dir.length() * 0.16 # arc compensation
 				_spray.look_at(cannon + dir.normalized(), Vector3.UP)
+				# Jet axis is emitter +Y: fold it onto the aim -Z.
+				_spray.rotate_object_local(Vector3.RIGHT, -PI * 0.5)
 				_spray.emitting = _fire_intensity > 0.0
 			if _fire_intensity <= 0.0:
 				_truck_state = "depart"
