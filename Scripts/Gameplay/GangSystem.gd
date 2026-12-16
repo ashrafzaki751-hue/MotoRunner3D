@@ -60,6 +60,11 @@ var _linger: Dictionary = {} # faction -> seconds inside
 var _warned: Dictionary = {}
 var _entered: Dictionary = {} # P8-B1 territory entry toast shown
 var _shoot_cd: Dictionary = {} # npc instance id -> seconds
+# Phase 5 WS-A shooter state: id -> {mag, burst, cd, reload_until}
+var _gun_state: Dictionary = {}
+var shots_fired: int = 0
+var reloads: int = 0
+var suppressed_events: int = 0
 var _gun_props: Dictionary = {} # npc instance id -> MeshInstance3D
 var _tick: float = 0.0
 var _markers: Dictionary = {}
@@ -798,11 +803,35 @@ func on_member_attacked(npc) -> void:
 	var faction := int(npc.get("faction"))
 	if faction in [FACTION_EASTSIDE, FACTION_HARBOR, FACTION_FINANCIAL]:
 		make_hostile(faction, _t("The gang attacks to defend its own!", ""))
+		# Phase 5 WS-A: being hit suppresses the victim + nearby
+		# allies — they dive for cover (MeleeSystem ranged brain)
+		# and shoot worse for a moment.
+		var until := Time.get_ticks_msec() + 1300
+		(npc as Node).set_meta("combat_suppressed_until", until)
+		for ally in members(faction):
+			if is_instance_valid(ally) and ally != npc \
+					and (ally as Node3D).global_position.distance_to(
+						(npc as Node3D).global_position) < 22.0:
+				(ally as Node).set_meta("combat_suppressed_until",
+					Time.get_ticks_msec() + 900)
+		suppressed_events += 1
 
 func on_gunshot(pos: Vector3) -> void:
 	var t := territory_at(pos)
 	if not t.is_empty():
 		make_hostile(int(t["faction"]), _t("You fired in gang turf!", ""))
+	# Phase 5 WS-A suppression: hostile members near the shot take
+	# cover instead of standing in the open trading fire.
+	for terr in TERRITORIES:
+		var faction := int(terr["faction"])
+		if not is_hostile(faction) and faction != _attack_fighting_faction():
+			continue
+		for npc in members(faction):
+			if is_instance_valid(npc) and int(npc.get("ai_state")) == 2 \
+					and (npc as Node3D).global_position.distance_to(pos) < 34.0:
+				(npc as Node).set_meta("combat_suppressed_until",
+					Time.get_ticks_msec() + 1200)
+				suppressed_events += 1
 
 ## Mission support: count living members of a faction near a centre.
 func alive_members(faction: int) -> int:
@@ -969,6 +998,18 @@ func _process(delta: float) -> void:
 				_linger[faction] = 0.0
 				_warned[faction] = false
 				_entered[faction] = false
+		# Phase 5 WS-A: members who revived from knockdown while
+		# their gang is still hostile rejoin the fight (they used
+		# to revive into PATROL and wander off mid-battle).
+		for terr_r in TERRITORIES:
+			var fr := int(terr_r["faction"])
+			if is_hostile(fr) or fr == _attack_fighting_faction():
+				for npc_r in members(fr):
+					if is_instance_valid(npc_r) \
+							and int(npc_r.get("ai_state")) == 0 \
+							and (npc_r as Node3D).global_position.distance_to(player_pos) < 55.0:
+						npc_r.set("ai_state", 2)
+						npc_r.set("speed", 3.9)
 		# Cool-down: hostile gang far from the player stands down.
 		for terr in TERRITORIES:
 			var faction2 := int(terr["faction"])
@@ -986,33 +1027,84 @@ func _process(delta: float) -> void:
 ## Hostile gang members shoot at mid range (capped shooters, low
 ## accuracy, tracer through the weapon rig pools). Melee range is
 ## handled by the crime system's ATTACK state.
+## Phase 5 WS-A squad roles + fire discipline. Per hostile faction
+## the first MAX_SHOOTERS living members are ranged (meta
+## combat_ranged: MeleeSystem holds them at range, flanks and
+## seeks cover); the rest are melee flankers. Shooters fire in
+## bursts from a magazine, reload behind cover, and NEVER fire
+## without line-of-sight (the old roll hit through walls).
 func _update_shooters(delta: float, player_pos: Vector3) -> void:
-	var shooters := 0
+	var now := Time.get_ticks_msec()
 	for terr in TERRITORIES:
 		var faction := int(terr["faction"])
 		# P11-WS2: retake attackers shoot too (owned turf is never
 		# "hostile", so the fight phase needs its own gate).
-		if not is_hostile(faction) and faction != _attack_fighting_faction():
-			continue
+		var active := is_hostile(faction) \
+			or faction == _attack_fighting_faction()
+		var ranged_count := 0
 		for npc in members(faction):
-			if shooters >= MAX_SHOOTERS:
-				return
-			if int(npc.get("ai_state")) != 2:
+			if not is_instance_valid(npc):
 				continue
-			var node := npc as Node3D
-			var dist := node.global_position.distance_to(player_pos)
-			# Program 9 WS1 (no fighting): shooters engaged from 4 m,
-			# so a hostile gang mostly shot and rarely brawled. Inside
-			# 9 m they close and fight hand-to-hand instead.
-			if dist < 9.0 or dist > 34.0:
-				continue
-			shooters += 1
-			var id: int = npc.get_instance_id()
-			_ensure_gun_prop(npc)
-			_shoot_cd[id] = float(_shoot_cd.get(id, _rng.randf_range(0.4, 1.2))) - delta
-			if float(_shoot_cd[id]) <= 0.0:
-				_shoot_cd[id] = _rng.randf_range(1.1, 1.9)
-				_fire_at_player(node, player_pos)
+			var is_ranged := active and int(npc.get("ai_state")) == 2 \
+				and ranged_count < MAX_SHOOTERS
+			if is_ranged:
+				ranged_count += 1
+			(npc as Node).set_meta("combat_ranged", is_ranged)
+			if is_ranged:
+				(npc as Node).set_meta("combat_flank_sign",
+					1.0 if ranged_count % 2 == 1 else -1.0)
+				_ensure_gun_prop(npc)
+				_tick_shooter(npc, delta, player_pos, now)
+			elif _gun_props.has(npc.get_instance_id()) \
+					and is_instance_valid(_gun_props[npc.get_instance_id()]):
+				(_gun_props[npc.get_instance_id()] as MeshInstance3D).visible = false
+
+func _tick_shooter(npc, delta: float, player_pos: Vector3, now: int) -> void:
+	var node := npc as Node3D
+	var id: int = npc.get_instance_id()
+	var g: Dictionary = _gun_state.get(id, {})
+	if g.is_empty():
+		g = {"mag": 9, "burst": 0, "cd": _rng.randf_range(0.4, 1.1),
+			"reload_until": 0}
+		_gun_state[id] = g
+	if now < int(g["reload_until"]):
+		return # reloading behind cover (meta set at reload start)
+	if int(g["mag"]) <= 0:
+		g["mag"] = 9
+		g["burst"] = 0
+		g["reload_until"] = now + 1700
+		g["cd"] = 0.25
+		(npc as Node).set_meta("combat_reload_until", int(g["reload_until"]))
+		reloads += 1
+		_d.call("_log", "gang shooter reloading")
+		return
+	g["cd"] = float(g["cd"]) - delta
+	if float(g["cd"]) > 0.0:
+		return
+	var dist := node.global_position.distance_to(player_pos)
+	if dist < 4.5 or dist > 34.0 or not bool(_d.call("on_foot")):
+		g["cd"] = 0.22
+		return
+	if not _los_clear(node.global_position, player_pos):
+		g["cd"] = 0.30 # hold fire: no shooting through cover
+		return
+	_fire_at_player(node, player_pos, dist, now)
+	g["mag"] = int(g["mag"]) - 1
+	g["burst"] = int(g["burst"]) + 1
+	if int(g["burst"]) >= 3:
+		g["burst"] = 0
+		g["cd"] = _rng.randf_range(0.95, 1.65) # burst pause: move/peek
+	else:
+		g["cd"] = _rng.randf_range(0.17, 0.24)
+
+## Chest-height line-of-sight vs world geometry (layer 1).
+func _los_clear(from_pos: Vector3, to_pos: Vector3) -> bool:
+	var hero: Node3D = _d.get("hero")
+	var space := hero.get_world_3d().direct_space_state
+	var q := PhysicsRayQueryParameters3D.create(
+		from_pos + Vector3(0, 1.35, 0), to_pos + Vector3(0, 1.15, 0), 1 | 2)
+	q.exclude = [hero.get_rid()]
+	return space.intersect_ray(q).is_empty()
 
 func _ensure_gun_prop(npc) -> void:
 	var id: int = npc.get_instance_id()
@@ -1031,13 +1123,22 @@ func _ensure_gun_prop(npc) -> void:
 	(npc as Node3D).add_child(mi)
 	_gun_props[id] = mi
 
-func _fire_at_player(from_node: Node3D, player_pos: Vector3) -> void:
+func _fire_at_player(from_node: Node3D, player_pos: Vector3,
+		dist: float, now: int) -> void:
 	var from_pos := from_node.global_position + Vector3(0, 1.35, 0)
 	var target := player_pos + Vector3(0, 1.15, 0)
-	# Accuracy falls with player speed; cover is the player's friend.
+	# Accuracy: range, player speed, suppression, and whether the
+	# player is aiming back at this shooter all matter.
 	var speed: float = _d.call("player_speed")
-	var hit_chance := clampf(0.42 - speed * 0.045, 0.08, 0.42)
-	var hit := _rng.randf() < hit_chance and bool(_d.call("on_foot"))
+	var hit_chance := clampf(0.50 - dist * 0.008 - speed * 0.040, 0.07, 0.46)
+	if now < int(from_node.get_meta("combat_suppressed_until", 0)):
+		hit_chance *= 0.45
+	if bool(_d.call("is_aiming_weapon")):
+		var cam_f: Vector3 = _d.call("camera_forward")
+		var to_s := (from_node.global_position - player_pos).normalized()
+		if cam_f.dot(to_s) > 0.92:
+			hit_chance *= 0.55 # aimed at: shooter flinches
+	var hit := _rng.randf() < hit_chance
 	var end_pos := target if hit else target + Vector3(
 		_rng.randf_range(-1.6, 1.6), _rng.randf_range(-0.5, 0.9), _rng.randf_range(-1.6, 1.6))
 	var rig: Node = _d.get("rig")
@@ -1045,6 +1146,9 @@ func _fire_at_player(from_node: Node3D, player_pos: Vector3) -> void:
 		rig.call("spawn_tracer", from_pos, end_pos)
 		rig.call("spawn_impact", end_pos, Vector3.UP)
 	_d.call("snd_gunshot", 1)
+	shots_fired += 1
 	if hit:
-		_d.call("damage_player", _rng.randf_range(5.0, 9.0), "gang")
+		var dmg := lerpf(8.5, 4.5, clampf((dist - 6.0) / 26.0, 0.0, 1.0))
+		_d.call("damage_player", dmg * _rng.randf_range(0.8, 1.15),
+			"gang", from_node.global_position)
 	_d.call("_log", "gang shot hit=%s" % str(hit))

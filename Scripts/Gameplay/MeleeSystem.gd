@@ -93,6 +93,10 @@ var blocks: int = 0
 var dodges: int = 0
 var enemy_swings: int = 0
 var enemy_contacts: int = 0
+# Phase 5 WS-A ranged-tactics telemetry (gang/police shooters).
+var cover_moves: int = 0
+var retreats: int = 0
+var flank_moves: int = 0
 var last_strike_name: String = ""
 var last_contact_msec: int = -100000
 var last_press_msec: int = -100000
@@ -339,7 +343,7 @@ func hurt_player(amount: float, from_pos: Vector3, heavy: bool) -> float:
 		_hurt_t = maxf(_hurt_t, 0.35)
 		_hurt_side = 0.0
 		_hero.global_position += away * 0.16 # shoved back a step
-		_dir.call("damage_player", amount * BLOCK_DMG_MULT, "melee_blocked")
+		_dir.call("damage_player", amount * BLOCK_DMG_MULT, "melee_blocked", from_pos)
 		return amount * BLOCK_DMG_MULT
 	_dir.call("snd_punch_at", from_pos, heavy)
 	_shake = maxf(_shake, 0.020 if heavy else 0.013)
@@ -347,7 +351,7 @@ func hurt_player(amount: float, from_pos: Vector3, heavy: bool) -> float:
 	_hurt_side = 1.0 if _rng.randf() < 0.5 else -1.0
 	_guard_hold = GUARD_HOLD
 	_hero.global_position += away * (0.22 if heavy else 0.13)
-	_dir.call("damage_player", amount, "melee")
+	_dir.call("damage_player", amount, "melee", from_pos)
 	return amount
 
 # ------------------------------------------------------------------ frame
@@ -780,11 +784,55 @@ func foe_tick(npc: Node3D, delta: float, dmg: float, speed: float) -> void:
 			f["t"] = 0.0
 			f["cd"] = maxf(float(f["cd"]), 0.55)
 		return
+	# Phase 5 WS-A: ranged foes (gang/police shooters, marked by
+	# their systems via meta) fight at range instead of charging
+	# into melee while shooting — the old behaviour for every
+	# ATTACK npc. Cover/flank/retreat live here; firing, bursts
+	# and reload timing live in GangSystem/PoliceSystem.
+	if npc.has_meta("combat_ranged") and bool(npc.get_meta("combat_ranged")):
+		_ranged_foe_tick(npc, f, delta, speed, ppos, dist, fwd)
+		return
+	# Phase 5 WS-A (finish): badly hurt gang rushers break off and
+	# fall back toward home instead of brawling to the death;
+	# police (faction 3) never retreat. Suppressed rushers also
+	# hesitate/strafe under fire instead of charging through it.
+	var foe_faction := int(npc.get("faction"))
+	var foe_hp_frac := float(npc.get("hp")) \
+		/ maxf(float(npc.get("max_hp")), 1.0)
+	if foe_faction in [1, 2, 4] and foe_hp_frac < 0.18 and dist < 22.0:
+		var home2: Vector3 = npc.get("home_pos")
+		var away2 := (-fwd * 1.3
+			+ (home2 - npc.global_position).normalized() * 0.7)
+		away2.y = 0.0
+		if away2.length_squared() > 0.01:
+			npc.global_position += away2.normalized() * speed * 1.1 * delta
+		npc.set_meta("combat_state", "retreat")
+		if str(f.get("ranged_state", "")) != "retreat":
+			retreats += 1
+		f["ranged_state"] = "retreat"
+		_foe_pose(npc, 0.14, float(f["circle_dir"]) * 0.08, f)
+		return
+	if Time.get_ticks_msec() \
+			< int(npc.get_meta("combat_suppressed_until", 0)) and dist > 3.0:
+		var side_s := Vector3(-fwd.z, 0, fwd.x) * float(f["circle_dir"])
+		npc.global_position += (side_s * 0.8 - fwd * 0.25).normalized() \
+			* speed * 0.55 * delta
+		npc.set_meta("combat_state", "suppressed")
+		_foe_pose(npc, 0.22, float(f["circle_dir"]) * 0.12, f)
+		return
+	npc.set_meta("combat_state", "melee")
 	match str(f["state"]):
 		"approach":
 			_foe_pose(npc, 0.06, 0.0, f)
 			if dist > 2.6:
-				npc.global_position += fwd * speed * delta
+				# Phase 5 WS-A: rushers approach on a flank arc
+				# (own circle_dir) instead of single-file at the
+				# player, so a group spreads around him.
+				var side_a := Vector3(-fwd.z, 0, fwd.x) \
+					* float(f["circle_dir"])
+				var arc := clampf((dist - 2.6) / 7.0, 0.0, 0.55)
+				npc.global_position += (fwd + side_a * arc).normalized() \
+					* speed * delta
 			elif dist > 1.95:
 				npc.global_position += fwd * speed * 0.55 * delta
 			else:
@@ -803,7 +851,8 @@ func foe_tick(npc: Node3D, delta: float, dmg: float, speed: float) -> void:
 			var move := (side * 0.85 + fwd * radial).normalized()
 			npc.global_position += move * speed * 0.42 * delta
 			_foe_pose(npc, 0.10, float(f["circle_dir"]) * 0.10, f)
-			if float(f["cd"]) <= 0.0 and dist < 2.35 and bool(_dir.call("on_foot")):
+			if float(f["cd"]) <= 0.0 and dist < 2.35 and bool(_dir.call("on_foot")) \
+					and _attack_token_free(id):
 				f["state"] = "windup"
 				f["t"] = 0.0
 				enemy_swings += 1
@@ -848,6 +897,158 @@ func foe_tick(npc: Node3D, delta: float, dmg: float, speed: float) -> void:
 				f["cd"] = _rng.randf_range(0.55, 1.15)
 		_:
 			f["state"] = "approach"
+
+## Phase 5 WS-A fairness: at most 2 melee foes wind up / strike at
+## once; the rest keep circling. A 4-man gang no longer lands 4
+## telegraphed blows in the same frame.
+func _attack_token_free(self_id: int) -> bool:
+	var active := 0
+	for oid in _foes.keys():
+		if oid == self_id:
+			continue
+		var of: Dictionary = _foes[oid]
+		if str(of.get("state", "")) in ["windup", "strike"]:
+			active += 1
+	return active < 2
+
+## Phase 5 WS-A: is the chest-height line from->to blocked by world
+## geometry (layer 1)? Shared cover/LOS test for ranged foes.
+func _los_blocked(from_pos: Vector3, to_pos: Vector3) -> bool:
+	var space := _hero.get_world_3d().direct_space_state
+	var q := PhysicsRayQueryParameters3D.create(
+		from_pos + Vector3(0, 1.30, 0), to_pos + Vector3(0, 1.15, 0), 1 | 2)
+	q.exclude = [_hero.get_rid()]
+	return not space.intersect_ray(q).is_empty()
+
+## Phase 5 WS-A cover search: sample a ring around the foe, keep
+## points the player cannot see (chest ray blocked), reachable
+## without crossing a wall, and inside a useful range band.
+## Re-evaluated on a staggered timer, not every frame.
+func _find_cover(npc: Node3D, ppos: Vector3) -> Vector3:
+	var best := Vector3.INF
+	var best_score := -1.0e9
+	var base_ang := _rng.randf() * TAU
+	for i in range(10):
+		var ang := base_ang + TAU * float(i) / 10.0
+		var radius := 3.5 + float(i % 3) * 2.0
+		var cand := npc.global_position \
+			+ Vector3(cos(ang) * radius, 0, sin(ang) * radius)
+		cand.y = npc.global_position.y
+		var d_player := Vector2(cand.x - ppos.x, cand.z - ppos.z).length()
+		if d_player < 7.0 or d_player > 30.0:
+			continue
+		if not _los_blocked(ppos, cand):
+			continue # player can see it: not cover
+		if _los_blocked(npc.global_position, cand):
+			continue # wall between foe and cover point
+		var score := -radius * 2.0 - absf(d_player - 16.0) * 0.8
+		if score > best_score:
+			best_score = score
+			best = cand
+	return best
+
+## Phase 5 WS-A ranged-foe movement brain. States (mirrored to
+## npc meta "combat_state" for HUD/harness): advance / flank /
+## hold (shooting stance) / cover / reload_cover / retreat.
+## Firing itself is owned by GangSystem/PoliceSystem, which set
+## meta combat_reload_until / combat_suppressed_until (msec) and
+## combat_flank_sign (+1/-1 squad side).
+func _ranged_foe_tick(npc: Node3D, f: Dictionary, delta: float,
+		speed: float, ppos: Vector3, dist: float, fwd: Vector3) -> void:
+	var now := Time.get_ticks_msec()
+	var faction := int(npc.get("faction"))
+	var hp_frac := float(npc.get("hp")) / maxf(float(npc.get("max_hp")), 1.0)
+	var reloading := now < int(npc.get_meta("combat_reload_until", 0))
+	var suppressed := now < int(npc.get_meta("combat_suppressed_until", 0))
+	var flank_sign := float(npc.get_meta("combat_flank_sign", f["circle_dir"]))
+	var band_lo := 15.0 if faction == 3 else 13.5
+	var band_hi := 20.0 if faction == 3 else 19.0
+	var side := Vector3(-fwd.z, 0, fwd.x) * flank_sign
+	f["cover_t"] = float(f.get("cover_t", 0.0)) - delta
+	f["repos_t"] = float(f.get("repos_t", _rng.randf_range(0.5, 2.0))) - delta
+	# Retreat: badly hurt gang members fall back toward home/cover
+	# instead of dying in place; police hold and use cover.
+	if faction != 3 and hp_frac < 0.24 and dist < 26.0:
+		var home: Vector3 = npc.get("home_pos")
+		var away := (-fwd * 1.4 + (home - npc.global_position).normalized() * 0.6)
+		away.y = 0.0
+		if away.length_squared() > 0.01:
+			npc.global_position += away.normalized() * speed * 1.12 * delta
+		npc.set_meta("combat_state", "retreat")
+		if str(f.get("ranged_state", "")) != "retreat":
+			retreats += 1
+		f["ranged_state"] = "retreat"
+		_foe_pose(npc, 0.16, flank_sign * 0.08, f)
+		return
+	# Cover: while reloading, suppressed, or hurt, get behind
+	# something solid; peek from there (firing systems check LOS).
+	var want_cover := reloading or suppressed or hp_frac < 0.38
+	if want_cover:
+		var cover: Vector3 = f.get("cover_pos", Vector3.INF)
+		if (cover == Vector3.INF or float(f["cover_t"]) <= 0.0) \
+				and dist > 5.0:
+			cover = _find_cover(npc, ppos)
+			f["cover_pos"] = cover
+			f["cover_t"] = _rng.randf_range(2.2, 3.6)
+		if cover != Vector3.INF:
+			var to_c := cover - npc.global_position
+			to_c.y = 0.0
+			if to_c.length() > 0.7:
+				npc.global_position += to_c.normalized() * speed * 1.08 * delta
+				npc.set_meta("combat_state",
+					"reload_cover" if reloading else "cover")
+				if str(f.get("ranged_state", "")) not in ["cover", "reload_cover"]:
+					cover_moves += 1
+				f["ranged_state"] = "cover"
+				_foe_pose(npc, 0.14, flank_sign * 0.10, f)
+				return
+			# At cover: crouch-lean, small peek strafe.
+			npc.global_position += side * speed * 0.16 * delta \
+				* sin(now * 0.0016 + float(f["phase"]))
+			npc.set_meta("combat_state",
+				"reload_cover" if reloading else "cover")
+			f["ranged_state"] = "cover"
+			_foe_pose(npc, 0.30, flank_sign * 0.12, f)
+			return
+		# No cover found: suppressed/reloading/hurt foes fall back
+		# and strafe hard sideways (harder to hit, opening range)
+		# instead of standing in the open trading fire.
+		if dist > 5.0:
+			npc.global_position += (side * 0.85 - fwd * 0.45).normalized() \
+				* speed * 0.85 * delta
+			npc.set_meta("combat_state",
+				"reload_cover" if reloading else "cover")
+			if str(f.get("ranged_state", "")) not in ["cover", "reload_cover"]:
+				cover_moves += 1
+			f["ranged_state"] = "cover"
+			_foe_pose(npc, 0.18, flank_sign * 0.14, f)
+			return
+	# Range band + flanking reposition between shooting stances.
+	var move := Vector3.ZERO
+	var state := "hold"
+	if dist > band_hi + 2.0:
+		move = (fwd + side * 0.35).normalized()
+		state = "advance"
+	elif dist < band_lo - 3.5:
+		move = (-fwd + side * 0.45).normalized() # backpedal, keep facing
+		state = "flank"
+	elif float(f["repos_t"]) > 0.0:
+		move = side * 0.8 + fwd * clampf((dist - (band_lo + band_hi) * 0.5) * 0.08, -0.4, 0.4)
+		move = move.normalized()
+		state = "flank"
+		if float(f["repos_t"]) <= delta:
+			f["hold_t"] = _rng.randf_range(1.3, 2.4)
+	else:
+		# Shooting stance: plant feet briefly, then reposition to
+		# the other flank angle. Reads as bounding overwatch.
+		f["hold_t"] = float(f.get("hold_t", 1.6)) - delta
+		if float(f["hold_t"]) <= 0.0:
+			f["repos_t"] = _rng.randf_range(1.2, 2.4)
+			flank_moves += 1
+	npc.global_position += move * speed * (0.92 if state == "advance" else 0.62) * delta
+	npc.set_meta("combat_state", state)
+	f["ranged_state"] = state
+	_foe_pose(npc, 0.10 if state != "hold" else 0.20, flank_sign * 0.10, f)
 
 func _foe_pose(npc: Node3D, lean_x: float, twist_z: float, f: Dictionary) -> void:
 	## Lean/twist/bounce on whichever visual root exists. Crime system

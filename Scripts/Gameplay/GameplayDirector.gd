@@ -77,6 +77,7 @@ var last_gunshot_msec: int = -100000
 var projectile_hits: int = 0
 var headshots: int = 0
 var _bloom: float = 0.0 # recoil spread bloom, decays
+var _recoil_owed: float = 0.0 # Phase 5 WS-A camera pitch to recover
 var _aim_hold_t: float = 0.0 # keep aim pose briefly after firing
 var last_gunshot_pos: Vector3 = Vector3.ZERO
 
@@ -176,6 +177,11 @@ var _lock_t: float = 0.0
 var _vel_track := {} # instance id -> [pos, vel, msec] measured velocity
 var _crosshair_parts: Array = [] # core rects (recoloured on lock)
 var _damage_rect: ColorRect = null
+var _dmg_dir_edge: int = -1 # Phase 5 WS-A directional damage flash
+var _dmg_dir_t: float = 0.0
+var _bust_lbl: Label = null
+var _bust_bg: ColorRect = null
+var _bust_fg: ColorRect = null
 var _overlay_lbl: Label = null
 var _overlay_sub: Label = null
 var _hint_lbl: Label = null
@@ -261,6 +267,38 @@ func _extend_weapon_table() -> void:
 		weapons[i]["icon"] = weapon_icon_path(i)
 		if not weapons[i].has("reload_s"):
 			weapons[i]["reload_s"] = {1: 0.95, 2: 1.25, 3: 1.9}.get(i, 1.05)
+	# Phase 5 WS-A per-weapon handling table (data, not scattered
+	# inline dicts): recoil kick + recovery share, spread cone,
+	# bloom build/decay, movement penalty, auto, projectile speed
+	# and damage falloff band. Pistol = accurate, slow bloom;
+	# SMG = controllable spray; shotgun = wide, heavy kick;
+	# rifle = flat, fast, long falloff.
+	var feel := {
+		W_PISTOL: {"kick": 0.0075, "recover": 0.78, "spread": 0.0012,
+			"hip_mult": 2.4, "bloom_add": 0.0011, "bloom_cap_aim": 0.0050,
+			"bloom_cap_hip": 0.0100, "bloom_decay": 0.0110,
+			"move_spread": 0.0028, "auto": false, "pellets": 1,
+			"proj_speed": 95.0, "fall_start": 18.0, "fall_end": 55.0},
+		W_SMG: {"kick": 0.0038, "recover": 0.70, "spread": 0.0042,
+			"hip_mult": 2.2, "bloom_add": 0.0015, "bloom_cap_aim": 0.0085,
+			"bloom_cap_hip": 0.0150, "bloom_decay": 0.0080,
+			"move_spread": 0.0022, "auto": true, "pellets": 1,
+			"proj_speed": 100.0, "fall_start": 15.0, "fall_end": 48.0},
+		W_SHOTGUN: {"kick": 0.0230, "recover": 0.62, "spread": 0.0340,
+			"hip_mult": 1.5, "bloom_add": 0.0040, "bloom_cap_aim": 0.0100,
+			"bloom_cap_hip": 0.0160, "bloom_decay": 0.0060,
+			"move_spread": 0.0035, "auto": false, "pellets": 7,
+			"proj_speed": 78.0, "fall_start": 7.0, "fall_end": 26.0},
+		W_RIFLE: {"kick": 0.0090, "recover": 0.74, "spread": 0.0016,
+			"hip_mult": 2.6, "bloom_add": 0.0008, "bloom_cap_aim": 0.0060,
+			"bloom_cap_hip": 0.0120, "bloom_decay": 0.0075,
+			"move_spread": 0.0032, "auto": true, "pellets": 1,
+			"proj_speed": 140.0, "fall_start": 30.0, "fall_end": 85.0},
+	}
+	for wid in feel.keys():
+		if wid < weapons.size():
+			for k in (feel[wid] as Dictionary).keys():
+				weapons[wid][k] = feel[wid][k]
 
 # ---------------------------------------------------------------- helpers
 func player_pos() -> Vector3:
@@ -621,10 +659,14 @@ func _shoot(wid: int) -> bool:
 	# locked off-axis hip shots (measured 0/6, world hit at ~7 m).
 	rig.call("play_muzzle_flash", {W_PISTOL: 0.9, W_SMG: 0.8, W_SHOTGUN: 1.45, W_RIFLE: 1.15}.get(wid, 1.0))
 	snd_gunshot(wid)
-	# Per-weapon recoil: camera kick + arm kick + spread bloom.
-	var kick: float = {W_PISTOL: 0.007, W_SMG: 0.0035, W_SHOTGUN: 0.022, W_RIFLE: 0.009}.get(wid, 0.006)
+	# Per-weapon recoil (Phase 5 WS-A handling table): camera
+	# kick + arm kick + spread bloom. Most of the camera kick is
+	# recovered over ~0.4 s (see _process) instead of permanently
+	# walking the pitch up a full magazine.
+	var kick := float(w.get("kick", 0.006))
 	if "_cam_pitch" in hero:
 		hero.set("_cam_pitch", float(hero.get("_cam_pitch")) + kick)
+	_recoil_owed += kick * float(w.get("recover", 0.72))
 	rig.call("add_recoil", kick * 38.0)
 	# WS-B: real shoot clip on the upper-body layer (legs keep the
 	# locomotion blend; WeaponRig still owns exact barrel alignment).
@@ -639,13 +681,14 @@ func _shoot(wid: int) -> bool:
 	# crosshair at 15 m, wider than a person. Now: disc spread,
 	# bloom applied to the NEXT shot, tiny aimed cone, modest hip
 	# cone (touch FIRE without AIM still hits what you face).
-	var pellets := 7 if wid == W_SHOTGUN else 1
-	var base_spread: float = {W_PISTOL: 0.0012, W_SMG: 0.0042, W_SHOTGUN: 0.034, W_RIFLE: 0.0016}.get(wid, 0.002)
+	var pellets := int(w.get("pellets", 1))
+	var base_spread := float(w.get("spread", 0.002))
 	if not _aiming:
-		base_spread *= 1.5 if wid == W_SHOTGUN else 2.4
+		base_spread *= float(w.get("hip_mult", 2.4))
 	var spread := base_spread + _bloom
-	_bloom = minf(_bloom + {W_SMG: 0.0016, W_RIFLE: 0.0008, W_SHOTGUN: 0.004}.get(wid, 0.0012),
-		0.0075 if _aiming else 0.014)
+	_bloom = minf(_bloom + float(w.get("bloom_add", 0.0012)),
+		float(w.get("bloom_cap_aim", 0.0075)) if _aiming
+		else float(w.get("bloom_cap_hip", 0.014)))
 	var max_range := float(w["range"]) * 1.6
 	# Crosshair point: where the camera ray lands (or max range).
 	var cam_o := camera_pos()
@@ -653,7 +696,7 @@ func _shoot(wid: int) -> bool:
 	var cross := _hitscan(cam_o, cam_d, max_range)
 	var aim_point: Vector3 = cross["pos"]
 	var muzzle: Vector3 = rig.call("muzzle_world")
-	var speed: float = {W_PISTOL: 95.0, W_SMG: 100.0, W_SHOTGUN: 78.0, W_RIFLE: 140.0}.get(wid, 90.0)
+	var speed := float(w.get("proj_speed", 90.0))
 	# Touch aim assist: if the crosshair is roughly on a person
 	# (generous cone, occlusion-checked), converge on their chest
 	# or head with movement lead — a thumb cannot pixel-aim.
@@ -667,6 +710,14 @@ func _shoot(wid: int) -> bool:
 		_lock_target = assist["target"]
 		if wid != W_SHOTGUN:
 			spread *= 0.22 # locked round goes to the point shown
+	# Phase 5 WS-A movement penalty: firing on the move opens the
+	# cone (less while aiming, less again on an assist lock, so
+	# touch hits stay honest but standing/aiming is rewarded).
+	var move_k := clampf(player_speed() / 6.0, 0.0, 1.0)
+	if move_k > 0.05:
+		spread += float(w.get("move_spread", 0.0025)) * move_k \
+			* (0.45 if _aiming else 1.0) \
+			* (0.35 if not assist.is_empty() else 1.0)
 		# Hero visibly turns to the person he is about to hit.
 		face_direction(aim_point - player_pos(), 1.0)
 	else:
@@ -690,7 +741,11 @@ func _shoot(wid: int) -> bool:
 		right_dir = (mr as Node3D).global_transform.basis.x
 	rig.call("eject_casing", muzzle + Vector3(0, 0.02, 0), right_dir, Vector3.UP, wid == W_SHOTGUN)
 	_panic_peds(player_pos(), 26.0)
-	if wanted() < 2:
+	# Phase 5 WS-A wanted fairness: gunfire only raises wanted
+	# when witnessed (or already wanted) — firing alone in the
+	# desert no longer summons police from nowhere. Gang turf
+	# still reacts via gangs.on_gunshot below.
+	if wanted() < 2 and (wanted() > 0 or _witness_near(player_pos(), null)):
 		report_crime(1, _t("Gunfire in the street", ""), "gunfire", 8.0)
 	if gangs:
 		gangs.call("on_gunshot", player_pos())
@@ -716,8 +771,10 @@ func _projectile_segment(a: Vector3, b: Vector3, proj: Dictionary) -> bool:
 	var wid := int(proj["wid"])
 	var dmg := float(proj["dmg"])
 	# Falloff: full damage close, tapering to a floor at long range.
-	var fall_start: float = {W_PISTOL: 18.0, W_SMG: 15.0, W_SHOTGUN: 7.0, W_RIFLE: 30.0}.get(wid, 15.0)
-	var fall_end: float = {W_PISTOL: 55.0, W_SMG: 48.0, W_SHOTGUN: 26.0, W_RIFLE: 85.0}.get(wid, 45.0)
+	var wtab: Array = crime.get("weapons")
+	var wrow: Dictionary = wtab[wid] if wid >= 0 and wid < wtab.size() else {}
+	var fall_start := float(wrow.get("fall_start", 15.0))
+	var fall_end := float(wrow.get("fall_end", 45.0))
 	if travelled > fall_start:
 		dmg *= clampf(1.0 - 0.75 * (travelled - fall_start) / maxf(fall_end - fall_start, 1.0), 0.25, 1.0)
 	var headshot := false
@@ -1454,6 +1511,9 @@ func damage_faction_npc(npc, dmg: float, source: String, dir: Vector3 = Vector3.
 		add_cash(30, "")
 		feedback("KO +30 CR")
 	if ko:
+		# Phase 5 WS-A: unmistakable KO confirmation at the body.
+		show_damage_number((npc as Node3D).global_position
+			+ Vector3(0, 1.9, 0), 0.0, true, "KO!")
 		if melee:
 			melee.call("foe_forget", npc)
 		_npc_falls[(npc as Object).get_instance_id()] = {"npc": npc, "t": 0.0}
@@ -1477,7 +1537,8 @@ func damage_faction_npc(npc, dmg: float, source: String, dir: Vector3 = Vector3.
 	_log("npc hit faction=%d hp=%.0f ko=%s source=%s" % [faction, float(npc.get("hp")), str(ko), source])
 	return ko
 
-func damage_player(amount: float, source: String) -> void:
+func damage_player(amount: float, source: String,
+		from_pos: Vector3 = Vector3.ZERO) -> void:
 	if crime == null or bool(crime.get("is_jailed")):
 		return
 	var dmg := amount
@@ -1488,6 +1549,22 @@ func damage_player(amount: float, source: String) -> void:
 	crime.set("player_hp", maxf(float(crime.get("player_hp")) - dmg, 0.0))
 	_last_damage_msec = Time.get_ticks_msec()
 	_damage_flash_a = clampf(0.18 + dmg / 60.0, 0.18, 0.55)
+	# Phase 5 WS-A directional damage: flash the screen edge the
+	# attack came from (front/back/left/right vs camera), so the
+	# player can turn toward the shooter on a phone screen.
+	if from_pos != Vector3.ZERO:
+		var to_a := from_pos - player_pos()
+		to_a.y = 0.0
+		if to_a.length_squared() > 0.04:
+			to_a = to_a.normalized()
+			var cf := camera_forward(); cf.y = 0.0
+			cf = cf.normalized() if cf.length_squared() > 0.001 else Vector3.FORWARD
+			var cr := Vector3(-cf.z, 0, cf.x)
+			var f_dot := cf.dot(to_a)
+			var r_dot := cr.dot(to_a)
+			_dmg_dir_edge = 0 if f_dot > 0.55 else (1 if f_dot < -0.55 \
+				else (3 if r_dot > 0.0 else 2))
+			_dmg_dir_t = 0.85
 	_hp_flash_t = 0.35
 	if dmg >= 3.0 and rig != null and is_instance_valid(hero):
 		rig.call("spawn_blood",
@@ -2043,6 +2120,32 @@ func _build_hud(hud: Node) -> void:
 	_hitmarker.offset_bottom = -6
 	_hitmarker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hitmarker.visible = false
+	# Phase 5 WS-A bust/escape meter: the arrest and escape
+	# timers were invisible (one toast, then BUSTED). Centre-top
+	# bar + label, phone-readable, English only. Integration:
+	# sits below the objective pill (label was hidden behind it).
+	_bust_bg = ColorRect.new()
+	_bust_bg.color = Color(0.02, 0.03, 0.05, 0.78)
+	_bust_bg.anchor_left = 0.5; _bust_bg.anchor_right = 0.5
+	_bust_bg.offset_left = -170; _bust_bg.offset_right = 170
+	_bust_bg.offset_top = 156; _bust_bg.offset_bottom = 178
+	_bust_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bust_bg.visible = false
+	_hud_root.add_child(_bust_bg)
+	_bust_fg = ColorRect.new()
+	_bust_fg.color = Color(0.35, 0.55, 1.0, 0.95)
+	_bust_fg.anchor_left = 0.5; _bust_fg.anchor_right = 0.5
+	_bust_fg.offset_left = -167; _bust_fg.offset_right = -167
+	_bust_fg.offset_top = 159; _bust_fg.offset_bottom = 175
+	_bust_fg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bust_fg.visible = false
+	_hud_root.add_child(_bust_fg)
+	_bust_lbl = _hud_label(_hud_root, "", 21, Color(1, 1, 1))
+	_bust_lbl.anchor_left = 0.5; _bust_lbl.anchor_right = 0.5
+	_bust_lbl.offset_left = -260; _bust_lbl.offset_right = 260
+	_bust_lbl.offset_top = 124; _bust_lbl.offset_bottom = 154
+	_bust_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_bust_lbl.visible = false
 	# Damage flash + busted/wasted overlay + controls hint.
 	_damage_rect = ColorRect.new()
 	_damage_rect.color = Color(0.85, 0.10, 0.08, 0.0)
@@ -2082,7 +2185,8 @@ func _build_hud(hud: Node) -> void:
 	_hint_lbl.offset_bottom = -10
 
 ## Floating damage numbers (pooled Label3D, zero per-hit allocation).
-func show_damage_number(pos: Vector3, dmg: float, headshot: bool = false) -> void:
+func show_damage_number(pos: Vector3, dmg: float, headshot: bool = false,
+		text_override: String = "") -> void:
 	if _dmg_numbers.is_empty():
 		for i in range(14):
 			var l := Label3D.new()
@@ -2099,7 +2203,8 @@ func show_damage_number(pos: Vector3, dmg: float, headshot: bool = false) -> voi
 	var slot: Dictionary = _dmg_numbers[_dmg_idx % _dmg_numbers.size()]
 	_dmg_idx += 1
 	var lbl := slot["node"] as Label3D
-	lbl.text = ("-%d!" if headshot else "-%d") % int(round(dmg))
+	lbl.text = text_override if text_override != "" else \
+		(("-%d!" if headshot else "-%d") % int(round(dmg)))
 	lbl.modulate = Color(1.0, 0.30, 0.22) if headshot else Color(1.0, 0.92, 0.55)
 	lbl.font_size = 92 if headshot else 72
 	lbl.global_position = pos + Vector3(_rng.randf_range(-0.15, 0.15), 0, 0)
@@ -2126,6 +2231,11 @@ func _show_hitmarker(flesh: bool = true, strong: bool = false) -> void:
 			Color(1.0, 0.22, 0.18) if flesh else Color(1, 1, 1, 0.85))
 		_hitmarker.add_theme_font_size_override("font_size",
 			46 if strong else (36 if flesh else 20))
+		# Phase 5 WS-A pop: marker lands big and settles, so a
+		# hit reads in peripheral vision at phone size.
+		_hitmarker.pivot_offset = _hitmarker.size * 0.5
+		var pop := 1.45 if strong else (1.30 if flesh else 1.10)
+		_hitmarker.scale = Vector2(pop, pop)
 
 ## P12 WS3 prominent player health: big bar bottom-left with heart
 ## + number, low-health red edge pulse + flashing warning. Separate
@@ -2216,6 +2326,12 @@ func _update_health_overlay(delta: float) -> void:
 			(e as ColorRect).color.a = 0.0
 		_low_hp_lbl.visible = false
 		_heartbeat_t = 0.0
+	# Phase 5 WS-A directional damage edge (over low-HP pulse).
+	if _dmg_dir_t > 0.0 and _dmg_dir_edge >= 0 \
+			and _dmg_dir_edge < _edge_rects.size():
+		_dmg_dir_t = maxf(0.0, _dmg_dir_t - delta)
+		var er := _edge_rects[_dmg_dir_edge] as ColorRect
+		er.color.a = maxf(er.color.a, 0.55 * clampf(_dmg_dir_t / 0.85, 0.0, 1.0))
 
 ## P12 WS3 enemy HP bar above the head once damaged: pooled quads,
 ## green->amber->red, lingers 4.5 s after the last hit (empty red
@@ -2331,6 +2447,9 @@ func _update_hud(delta: float) -> void:
 			_overlay_sub.visible = false
 	if _hitmarker_t > 0.0:
 		_hitmarker_t -= delta
+		if _hitmarker:
+			_hitmarker.scale = _hitmarker.scale.lerp(
+				Vector2.ONE, clampf(delta * 14.0, 0.0, 1.0))
 		if _hitmarker_t <= 0.0:
 			_hitmarker.visible = false
 	if _damage_flash_a > 0.0:
@@ -2350,10 +2469,37 @@ func _update_hud(delta: float) -> void:
 			(r as ColorRect).color = Color(1.0, 0.38, 0.16, 1.0) \
 				if locked else Color(1, 1, 1, 0.95)
 		_crosshair.pivot_offset = _crosshair.size * 0.5
-		var cs := 1.0 + _bloom * 18.0
+		# Phase 5 WS-A dynamic crosshair: opens with bloom and
+		# movement, tightens while aiming — spread you can see.
+		var cs := (0.82 if _aiming else 1.05) + _bloom * 26.0 \
+			+ clampf(player_speed() / 6.0, 0.0, 1.0) * 0.22
 		_crosshair.scale = Vector2(cs, cs)
 	_update_health_overlay(delta)
 	_update_hp_bars(delta)
+	# Phase 5 WS-A bust/escape meter refresh.
+	if _bust_lbl != null:
+		var bust := float(police.get("bust_progress")) if police else 0.0
+		var esc := float(police.get("escape_progress")) if police else 0.0
+		var is_escaping: bool = police != null and bool(police.get("escaping"))
+		if bust > 0.02:
+			_bust_lbl.text = "ARRESTING YOU — MOVE!"
+			_bust_lbl.add_theme_color_override("font_color",
+				Color(0.55, 0.72, 1.0))
+			_bust_fg.color = Color(0.35, 0.55, 1.0, 0.95)
+			_bust_fg.offset_right = -167.0 + 334.0 * clampf(bust, 0.0, 1.0)
+			_bust_lbl.visible = true; _bust_bg.visible = true
+			_bust_fg.visible = true
+		elif is_escaping and wanted() > 0 and esc > 0.02:
+			_bust_lbl.text = "STAY HIDDEN — WANTED DROPPING"
+			_bust_lbl.add_theme_color_override("font_color",
+				Color(0.55, 0.95, 0.60))
+			_bust_fg.color = Color(0.35, 0.90, 0.45, 0.95)
+			_bust_fg.offset_right = -167.0 + 334.0 * clampf(esc, 0.0, 1.0)
+			_bust_lbl.visible = true; _bust_bg.visible = true
+			_bust_fg.visible = true
+		else:
+			_bust_lbl.visible = false; _bust_bg.visible = false
+			_bust_fg.visible = false
 	if _hud_t > 0.0:
 		return
 	_hud_t = 0.12
@@ -2416,7 +2562,16 @@ func _process(delta: float) -> void:
 	if _aiming:
 		face_direction(camera_forward(), clampf(14.0 * delta, 0.0, 1.0))
 	_aim_hold_t = maxf(0.0, _aim_hold_t - delta)
-	_bloom = maxf(0.0, _bloom - delta * 0.10)
+	# Phase 5 WS-A: bloom decay per weapon. The old flat 0.10/s
+	# cleared all bloom between SMG rounds, so sustained fire
+	# never actually bloomed.
+	var w_now2: Dictionary = (crime.get("weapons") as Array)[current_weapon()]
+	_bloom = maxf(0.0, _bloom - delta * float(w_now2.get("bloom_decay", 0.008)))
+	# Recoil recovery: return most of the camera kick smoothly.
+	if _recoil_owed > 0.00001 and "_cam_pitch" in hero:
+		var rec := minf(_recoil_owed, _recoil_owed * delta * 3.4 + delta * 0.004)
+		hero.set("_cam_pitch", float(hero.get("_cam_pitch")) - rec)
+		_recoil_owed -= rec
 	# Weapon pose state for the rig (carry/aim/fire poses, A2).
 	if rig:
 		var seated := bool(hero.get("is_seated"))
@@ -2459,7 +2614,9 @@ func _process(delta: float) -> void:
 	var jkey := Input.is_key_pressed(KEY_J)
 	if can_act():
 		var wid := current_weapon()
-		var auto := wid == W_SMG
+		# Phase 5 WS-A: rifle is automatic like the SMG (touch
+		# FIRE repeat already behaved this way; desktop now matches).
+		var auto := wid in [W_SMG, W_RIFLE]
 		if (lmb and (auto or not _lmb_prev)) or (jkey and (auto or not _j_prev)):
 			try_attack()
 	_lmb_prev = lmb

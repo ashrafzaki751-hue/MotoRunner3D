@@ -99,7 +99,7 @@ const MISSION_EN := {
 		"who": "Tony Russo owns a workshop in the city. A gang stole his money bag and hid it in Port Umbra.",
 		"route": "Port Umbra Warehouse \u2192 Harbor Island \u2192 back to the city",
 		"brief": "Tony Russo: \"The purple gang shakes down every workshop on the street. They took my money bag to their warehouse in Port Umbra.\"\nYou: \"You want me to walk in and take it back?\"\nTony Russo: \"Drop the guards, grab the bag, then travel to Harbor Island and give it to me there. The moment you take it, the police will move.\"",
-		"objective": "Travel to the Port Umbra warehouse, drop 3 gang guards, take the money bag, then give it to Tony Russo on Harbor Island.",
+		"objective": "Travel to the Port Umbra warehouse, drop the gang guards, take the money bag, then give it to Tony Russo on Harbor Island.",
 		"fail": "Fails if: you get arrested, you go down, or the escape timer runs out after grabbing the bag."},
 }
 
@@ -146,10 +146,24 @@ const TRAVEL := {
 			"Walk with Henry Ward to his lawyer in the north"]},
 	"gang": {
 		0: ["Port Umbra Warehouse", Vector3(1880, 1.7, -95), -1.57,
-			"Drop 3 gang guards and take the money bag"],
+			"Drop the gang guards and take the money bag"],
 		3: ["Harbor Island", Vector3(-30, 1.9, -2060), 0.0,
 			"Give the money bag to Tony Russo"]},
 }
+
+# Phase 5 WS-C — fun pacing: story beats between Chapter-1 jobs
+# (foreshadow the ledger), always-a-next-goal, stage progress pips,
+# instant retry, and REMIX replays (harder, bigger bonus) so a
+# finished job stays worth replaying instead of farming flat.
+const STORY_BEATS := {
+	"delivery": "📱 Victor Hale: \"Good work. One thing — that crate felt heavier than spare parts. Forget I said that.\"",
+	"race": "📱 Danny Cole: \"You drive like that, people notice. A man named Silas Vane asked about you at the workshop.\"",
+	"chase": "📱 Frank Doyle: \"The thief kept saying Vane would pay double. Who is Vane, and why does he want my rent money?\"",
+	"escort": "📱 Henry Ward: \"My lawyer has the witness file. If anything happens to me, find Victor Hale — he knows the ledger.\"",
+	"gang": "📱 Tony Russo: \"The Violet gang answers to Silas Vane. You just took his money bag. Watch your back, Alex.\"",
+}
+const STAGE_COUNT := {"delivery": 3, "race": 2, "chase": 3,
+	"escort": 1, "gang": 4}
 
 var completed: int = 0
 var failed: int = 0
@@ -185,6 +199,12 @@ var _prev_speed: float = 0.0
 var _impact_cd: float = 0.0
 var _last_impact_seen: float = 0.0
 var _completed_ids: Dictionary = {} # id -> true (persisted)
+var _done_counts: Dictionary = {} # id -> completions (persisted, WS-C)
+var _remix: int = 0 # active replay level 0..3 (WS-C)
+var _gang_ko_target: int = 3
+var _return_retry_btn: Button = null
+var _abandon_btn: Button = null
+var _abandon_arm_t: float = 0.0
 var _marker_nodes: Dictionary = {} # id -> {node, mat, label}
 var _briefing_id: String = ""
 var _brief_panel: PanelContainer = null
@@ -318,6 +338,10 @@ func _load_progress() -> Array:
 		return []
 	for id in data.get("missions_completed", []):
 		_completed_ids[str(id)] = true
+	var counts = data.get("missions_done_counts", {})
+	if typeof(counts) == TYPE_DICTIONARY:
+		for id in counts:
+			_done_counts[str(id)] = int(counts[id])
 	completed = _completed_ids.size()
 	return data.get("collectibles_found", [])
 
@@ -326,6 +350,7 @@ func save_progress() -> void:
 		"version": 1,
 		"collectibles_found": map_system.call("found_ids") if map_system else [],
 		"missions_completed": _completed_ids.keys(),
+		"missions_done_counts": _done_counts,
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
@@ -369,16 +394,43 @@ func mission_states() -> Array:
 			"giver": _mfield(m, "giver"), "giver_ar": m["giver_ar"],
 			"difficulty": _mfield(m, "difficulty"),
 			"difficulty_ar": m["difficulty_ar"], "reward": m["reward"],
-			"bonus_max": m["bonus_max"]})
+			"bonus_max": m["bonus_max"],
+			"done_count": int(_done_counts.get(id, 0)),
+			"remix": mini(int(_done_counts.get(id, 0)), 3)})
 	return out
 
-func objective_target() -> Vector3:
+## WS-C: the always-visible next goal. Active job > story objective
+## > next unlocked giver > replay/side-job hint. Compass, map and
+## banner all read this, so the player is never left goal-less.
+func next_goal() -> Dictionary:
 	if is_active():
-		return _objective_target()
-	# Phase 9: compass/map follow the story objective between jobs.
+		return {"kind": "mission", "id": active_id(),
+			"title": _mfield(_active, "name"),
+			"target": _objective_target(),
+			"desc": _objective_text()}
 	if story != null and bool(story.call("story_banner").get("show", false)):
-		return story.call("objective_target")
-	return Vector3.ZERO
+		var sb: Dictionary = story.call("story_banner")
+		return {"kind": "story", "id": str(story.get("objective")),
+			"title": str(sb.get("title", "Story")),
+			"target": story.call("objective_target"),
+			"desc": str(sb.get("desc", ""))}
+	for m in MISSIONS:
+		var id := str(m["id"])
+		if is_unlocked(id) and not _completed_ids.has(id):
+			return {"kind": "next_job", "id": id,
+				"title": _mfield(m, "name"), "target": m["pos"],
+				"desc": "Meet %s — reward %d CR (+ bonus %d)" % [
+					_mfield(m, "giver"), int(m["reward"]),
+					int(m["bonus_max"])],
+				"reward": int(m["reward"])}
+	return {"kind": "free_roam", "id": "", "title": "Free Roam",
+		"target": Vector3.ZERO,
+		"desc": "Side jobs pay streak bonuses — tap JOBS. REMIX replays pay bigger bonuses."}
+
+func objective_target() -> Vector3:
+	# WS-C: never ZERO while a job/story goal exists (was ZERO through
+	# all of Chapter 1 between jobs, so compass/map pointed nowhere).
+	return next_goal().get("target", Vector3.ZERO)
 
 func story_banner() -> Dictionary:
 	return story.call("story_banner") if story != null else {"show": false}
@@ -400,6 +452,7 @@ func mission_debug() -> Dictionary:
 		"timer": _timer, "condition": _condition,
 		"actors": _actors.keys(), "attackers": _attackers.size(),
 		"objective": _objective_text() if is_active() else "",
+		"remix": _remix, "next_goal": next_goal().get("kind", ""),
 		"story": story.call("story_debug") if story != null else {}}
 
 func _refresh_markers() -> void:
@@ -600,11 +653,15 @@ func _show_briefing(m: Dictionary) -> void:
 	_briefing_id = str(m["id"])
 	# P12-WS1 plain English offer: who, where you travel, what to
 	# do, reward. One card, one decision.
-	_brief_lbl.text = "★ %s\n%s\n\n%s\n\n%s\n\nWHAT TO DO:\n%s\n\n✈ YOU WILL TRAVEL:\n%s\n\n💰 REWARD: %d CR (+ bonus up to %d CR)   •   %s\n%s" % [
+	var remix := mini(int(_done_counts.get(str(m["id"]), 0)), 3)
+	var remix_line := "" if remix == 0 else \
+		"\n🔥 REMIX %d: less time, tougher job, bonus up to %d CR!" % [
+			remix, int(int(m["bonus_max"]) * (1.0 + 0.5 * remix))]
+	_brief_lbl.text = "★ %s\n%s\n\n%s\n\n%s\n\nWHAT TO DO:\n%s\n\n✈ YOU WILL TRAVEL:\n%s\n\n💰 REWARD: %d CR (+ bonus up to %d CR)   •   %s\n%s%s" % [
 		_mfield(m, "name"), _mfield(m, "giver"), _mfield(m, "who"),
 		_mfield(m, "brief"), _mfield(m, "objective"),
 		_mfield(m, "route"), int(m["reward"]), int(m["bonus_max"]),
-		_mfield(m, "difficulty"), _mfield(m, "fail")]
+		_mfield(m, "difficulty"), _mfield(m, "fail"), remix_line]
 	_brief_panel.visible = true
 	if _start_btn:
 		_start_btn.visible = false
@@ -652,6 +709,38 @@ func _build_mission_ui() -> void:
 	_start_btn.visible = false
 	_start_btn.pressed.connect(func() -> void: try_interact())
 	layer.add_child(_start_btn)
+	# WS-C: touch abandon (was keyboard [B] only — a touch player
+	# stuck in a job had no way out but failing on purpose).
+	_abandon_btn = Button.new()
+	_abandon_btn.name = "MissionAbandonButton"
+	_abandon_btn.anchor_left = 0.5
+	_abandon_btn.anchor_right = 0.5
+	_abandon_btn.anchor_top = 1.0
+	_abandon_btn.anchor_bottom = 1.0
+	_abandon_btn.offset_left = -120
+	_abandon_btn.offset_right = 120
+	# Integration fix: sit ABOVE the Economy JOBS context button
+	# (centre-bottom -252..-196); at -252..-202 the two overlapped
+	# exactly and ABANDON hid the featured-job button mid-mission.
+	_abandon_btn.offset_top = -312
+	_abandon_btn.offset_bottom = -262
+	_abandon_btn.text = "✕ ABANDON JOB"
+	_abandon_btn.add_theme_font_size_override("font_size", 17)
+	_abandon_btn.add_theme_color_override("font_color",
+		Color(1, 0.75, 0.7))
+	var asb := StyleBoxFlat.new()
+	asb.bg_color = Color(0.10, 0.05, 0.06, 0.72)
+	asb.border_color = Color(0.75, 0.30, 0.25, 0.8)
+	asb.set_border_width_all(1)
+	asb.set_corner_radius_all(12)
+	_abandon_btn.add_theme_stylebox_override("normal", asb)
+	_abandon_btn.add_theme_stylebox_override("hover", asb)
+	_abandon_btn.add_theme_stylebox_override("pressed", asb)
+	_abandon_btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	_abandon_btn.focus_mode = Control.FOCUS_NONE
+	_abandon_btn.visible = false
+	_abandon_btn.pressed.connect(_on_abandon_tap)
+	layer.add_child(_abandon_btn)
 	_travel_card = _make_card(layer, "MissionTravelCard")
 	_travel_lbl = _travel_card.get_child(0).get_child(0) as Label
 	_travel_btn = _travel_card.get_child(0).get_child(1) as Button
@@ -663,6 +752,15 @@ func _build_mission_ui() -> void:
 	_return_btn.name = "MissionReturnButton"
 	_return_btn.text = "🏠 RETURN TO THE CITY"
 	_return_btn.pressed.connect(_do_return)
+	# WS-C: instant retry on the fail card — no dead walk back to the
+	# giver just to tap RETRY. Return-to-city stays one tap away.
+	_return_retry_btn = _brief_button("▶ RETRY NOW", Color(0.16, 0.45, 0.22))
+	_return_retry_btn.name = "MissionRetryNowButton"
+	_return_retry_btn.custom_minimum_size = Vector2(0, 72)
+	_return_retry_btn.add_theme_font_size_override("font_size", 24)
+	_return_retry_btn.visible = false
+	_return_retry_btn.pressed.connect(_do_retry_now)
+	_return_card.get_child(0).add_child(_return_retry_btn)
 
 func _make_card(layer: CanvasLayer, card_name: String) -> PanelContainer:
 	var card := PanelContainer.new()
@@ -673,8 +771,12 @@ func _make_card(layer: CanvasLayer, card_name: String) -> PanelContainer:
 	card.anchor_bottom = 0.5
 	card.offset_left = -300
 	card.offset_right = 300
-	card.offset_top = -170
-	card.offset_bottom = 170
+	# Integration fix: WS-C return card now carries story beat +
+	# NEXT JOB lines; at +/-170 the RETURN button was pushed to the
+	# card's bottom edge and clipped by the news ticker (shot
+	# 08_delivery_returncard). Taller card keeps both buttons clear.
+	card.offset_top = -215
+	card.offset_bottom = 215
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.04, 0.07, 0.12, 0.95)
 	sb.border_color = Color(1.0, 0.82, 0.25)
@@ -706,7 +808,23 @@ func _make_card(layer: CanvasLayer, card_name: String) -> PanelContainer:
 func travel_card_open() -> bool:
 	return _travel_for_stage >= 0 or _return_open
 
+func _on_abandon_tap() -> void:
+	if not is_active():
+		return
+	if _abandon_arm_t > 0.0:
+		_abandon_arm_t = 0.0
+		abandon()
+	else:
+		_abandon_arm_t = 3.0
+		_abandon_btn.text = "⚠ TAP AGAIN TO ABANDON"
+
 func _update_start_button() -> void:
+	if _abandon_btn:
+		_abandon_btn.visible = is_active() and not travel_card_open()
+		if _abandon_arm_t > 0.0:
+			_abandon_arm_t -= 0.25
+			if _abandon_arm_t <= 0.0:
+				_abandon_btn.text = "✕ ABANDON JOB"
 	if _start_btn == null or _d == null:
 		return
 	if is_active() or _briefing_id != "" or travel_card_open():
@@ -723,7 +841,9 @@ func _update_start_button() -> void:
 	elif str(m["id"]) == _last_failed_id:
 		_start_btn.text = "▶ RETRY JOB — %s · %d CR" % [_giver_short(m), int(m["reward"])]
 	elif _completed_ids.has(str(m["id"])):
-		_start_btn.text = "▶ PLAY AGAIN — %s · %d CR" % [_giver_short(m), int(m["reward"])]
+		var remix := mini(int(_done_counts.get(str(m["id"]), 0)), 3)
+		_start_btn.text = "🔥 REMIX %d — %s · %d CR + bigger bonus" % [
+			remix, _giver_short(m), int(m["reward"])]
 	else:
 		_start_btn.text = "▶ START JOB — %s · %d CR" % [_giver_short(m), int(m["reward"])]
 
@@ -769,7 +889,17 @@ func _teleport(dest: Vector3, yaw: float) -> void:
 	else:
 		_d.call("_log", "mission travel: no teleport service")
 
-func _show_return_card(title: String, body: String) -> void:
+func _do_retry_now() -> void:
+	if not _return_open or _last_failed_id == "":
+		return
+	_return_open = false
+	_return_card.visible = false
+	if _return_retry_btn:
+		_return_retry_btn.visible = false
+	retry_mission() # travel card follows: straight back into the job
+
+func _show_return_card(title: String, body: String,
+		show_retry: bool = false) -> void:
 	_return_open = true
 	_travel_for_stage = -1
 	if _travel_card:
@@ -777,6 +907,8 @@ func _show_return_card(title: String, body: String) -> void:
 	if _start_btn:
 		_start_btn.visible = false
 	_return_lbl.text = "%s\n\n%s" % [title, body]
+	if _return_retry_btn:
+		_return_retry_btn.visible = show_retry
 	_return_card.visible = true
 
 func _do_return() -> void:
@@ -788,7 +920,16 @@ func _do_return() -> void:
 	_return_open = false
 	_return_card.visible = false
 	_teleport(CITY_HOME, 0.0)
-	_d.call("feedback", "🏠 Back in the city")
+	var goal := next_goal()
+	if str(goal.get("kind", "")) == "next_job":
+		var dist := int(Vector2(CITY_HOME.x - (goal["target"] as Vector3).x,
+			CITY_HOME.z - (goal["target"] as Vector3).z).length())
+		_d.call("feedback", "🏠 Back in the city — ★ NEXT: %s (%d m, %d CR)" % [
+			str(goal["title"]), dist, int(goal.get("reward", 0))])
+	elif str(goal.get("kind", "")) == "story":
+		_d.call("feedback", "🏠 Back in the city — ★ %s" % str(goal["title"]))
+	else:
+		_d.call("feedback", "🏠 Back in the city — side jobs pay streak bonuses (JOBS)")
 
 func _build_beacon() -> void:
 	# Program 7: tall vertical light beam (visible across the district,
@@ -1129,18 +1270,29 @@ func start_mission(id: String, force: bool = false) -> bool:
 	if m.is_empty():
 		return false
 	_active = m.duplicate()
+	# WS-C REMIX: replaying a finished job is harder and pays a
+	# bigger bonus (level = past completions, capped at 3).
+	_remix = mini(int(_done_counts.get(id, 0)), 3)
+	if _remix > 0:
+		_active["bonus_max"] = int(int(m["bonus_max"]) \
+			* (1.0 + 0.5 * _remix))
+	_gang_ko_target = 4 if _remix > 0 else 3
 	_traveled_stages.clear()
 	_travel_for_stage = -1
 	_stage = 0
 	_step = 0
-	_timer = float(m["time"])
+	_timer = float(m["time"]) * (1.0 - 0.12 * _remix)
 	_condition = 100.0
 	_arrived = false
 	_warned.clear()
 	_impact_cd = 0.0
 	_prev_speed = 0.0
 	_d.call("snd_stinger", "mission_start")
-	_d.call("_log", "mission start %s giver=%s" % [id, str(m["giver_ar"])])
+	_d.call("_log", "mission start %s giver=%s remix=%d" % [
+		id, str(m["giver_ar"]), _remix])
+	if _remix > 0:
+		_toast("🔥 REMIX %d — less time, tougher job, bonus up to %d CR!" % [
+			_remix, int(_active["bonus_max"])])
 	match id:
 		"delivery": _setup_delivery()
 		"race": _setup_race()
@@ -1194,8 +1346,8 @@ func on_npc_damaged(npc, ko: bool) -> void:
 		"gang":
 			if int(npc.get("faction")) == 4 and ko and _stage <= 1:
 				_step += 1
-				_toast(_t("Dropped %d of 3 gang guards", "%d 3") % _step)
-				if _step >= 3 and _stage == 1:
+				_toast(_t("Dropped %d of %d gang guards", "%d") % [_step, _gang_ko_target])
+				if _step >= _gang_ko_target and _stage == 1:
 					_stage = 2
 					_say("Tony Russo", "Good! The bag is in the heart of the turf — grab it and run.")
 					_refresh_objective()
@@ -1215,9 +1367,10 @@ func _bonus() -> int:
 	var maxb := int(_active.get("bonus_max", 0))
 	match active_id():
 		"delivery", "race":
+			# WS-C: pace pays on delivery too (was condition only, so
+			# dawdling cost nothing and stages felt like errands).
 			var frac := _condition / 100.0
-			if active_id() == "race":
-				frac = 0.5 * frac + 0.5 * clampf(_timer / 60.0, 0.0, 1.0)
+			frac = 0.6 * frac + 0.4 * clampf(_timer / 90.0, 0.0, 1.0)
 			return int(round(maxb * clampf(frac, 0.0, 1.0)))
 		"chase":
 			return 0 if _warned.has("thief_shot") else maxb
@@ -1235,7 +1388,9 @@ func _complete(closing_speaker: String, closing_line: String) -> void:
 	var name_ar := str(_active.get("name_ar", ""))
 	var done_id := active_id()
 	var done_name := _mfield(_active, "name")
+	var first_time := not _completed_ids.has(done_id)
 	_completed_ids[done_id] = true
+	_done_counts[done_id] = int(_done_counts.get(done_id, 0)) + 1
 	completed = _completed_ids.size()
 	last_result = "complete:" + done_id
 	_cleanup()
@@ -1261,9 +1416,20 @@ func _complete(closing_speaker: String, closing_line: String) -> void:
 			""))
 	_d.call("add_cash", base + bonus) # no toast: the queue owns the slot
 	_d.call("snd_stinger", "mission_complete")
+	var beat := str(STORY_BEATS.get(done_id, "")) if first_time else ""
+	var goal := next_goal()
+	var next_line := ""
+	if str(goal.get("kind", "")) == "next_job":
+		next_line = "\n\n★ NEXT JOB: %s — %s" % [str(goal["title"]),
+			str(goal["desc"])]
+	elif str(goal.get("kind", "")) == "story":
+		next_line = "\n\n★ NEXT: %s" % str(goal["title"])
+	elif str(goal.get("kind", "")) == "free_roam":
+		next_line = "\n\n★ Side jobs pay streak bonuses (JOBS) — REMIX replays pay bigger bonuses."
 	_show_return_card("🏆 MISSION COMPLETE",
-		"%s\n\n💰 You earned %d CR (pay %d + bonus %d).\n\nNow return to the original city." % [
-			done_name, base + bonus, base, bonus])
+		"%s\n\n💰 You earned %d CR (pay %d + bonus %d).%s%s\n\nNow return to the original city." % [
+			done_name, base + bonus, base, bonus,
+			("\n\n" + beat) if beat != "" else "", next_line])
 	_d.call("_log", "mission complete %s base=%d bonus=%d" % [done_id, base, bonus])
 
 func _fail(msg_ar: String) -> void:
@@ -1279,8 +1445,8 @@ func _fail(msg_ar: String) -> void:
 	_d.call("snd_stinger", "mission_fail")
 	if fail_id != "":
 		_show_return_card("✖ MISSION FAILED",
-			"%s\n\n%s.\n\nReturn to the city, then tap RETRY JOB at the giver to try again." % [
-				fail_name, _tr(msg_ar)])
+			"%s\n\n%s.\n\nTap RETRY NOW to jump straight back in, or return to the city." % [
+				fail_name, _tr(msg_ar)], true)
 	_d.call("_log", "mission fail %s: %s" % [name_ar, msg_ar])
 
 ## Program 7 guidance APIs for HUD/map agents.
@@ -1468,12 +1634,23 @@ func _objective_target() -> Vector3:
 			return GANG_RETURN if _stage == 3 else GANG_CENTRE
 	return Vector3.ZERO
 
+func _pips() -> String:
+	var total := int(STAGE_COUNT.get(active_id(), 1))
+	var out := ""
+	for i in total:
+		out += "●" if i <= _stage else "○"
+	return out + " "
+
+func _stage_toast(msg: String) -> void:
+	_toast("%s%s" % [_pips(), msg])
+	_d.call("snd_pickup")
+
 func _objective_text() -> String:
 	var target := _objective_target()
 	var player_pos: Vector3 = _d.call("player_pos")
 	var dist := int(Vector2(player_pos.x - target.x, player_pos.z - target.z).length())
 	var secs := int(ceil(_timer))
-	var arrow := _direction_arrow(target)
+	var arrow := _pips() + _direction_arrow(target)
 	match active_id():
 		"delivery":
 			match _stage:
@@ -1482,7 +1659,7 @@ func _objective_text() -> String:
 				_: return "%s Port Umbra: give receipt to Sophia (%d m) — %d s" % [arrow, dist, secs]
 		"race":
 			if _stage == 0:
-				return "%s Desert Highway: get a car at the gas station (%d m)" % [arrow, dist] % [arrow, dist, secs]
+				return "%s Desert Highway: get a car at the gas station (%d m) — %d s" % [arrow, dist, secs]
 			return "%s Checkpoint %d/5 (%d m) — %d s" % [arrow, _step + 1, dist, secs]
 		"chase":
 			match _stage:
@@ -1496,7 +1673,7 @@ func _objective_text() -> String:
 		"gang":
 			match _stage:
 				0: return "%s Port Umbra warehouse: get inside (%d m)" % [arrow, dist]
-				1: return "%s Drop the gang guards (%d/3) — the bag is here (%d m)" % [arrow, _step, dist]
+				1: return "%s Drop the gang guards (%d/%d) — the bag is here (%d m)" % [arrow, _step, _gang_ko_target, dist]
 				2: return "%s Take the money bag (%d m)" % [arrow, dist]
 				_: return "%s Harbor Island: give bag to Tony (%d m) — %d s" % [arrow, dist, secs]
 	return ""
@@ -1584,7 +1761,8 @@ func apply_impact(impact: float, what_ar: String) -> void:
 	if not is_active() or impact <= 5.0:
 		return
 	_impact_cd = 1.0
-	_condition = maxf(0.0, _condition - (impact - 4.0) * 3.5)
+	_condition = maxf(0.0, _condition - (impact - 4.0) * 3.5 \
+		* (1.0 + 0.35 * _remix)) # WS-C remix: fragile cargo/car
 	_toast(_t("Hard hit! %s condition now %d%%", "! %s %d%%") % [_tr(what_ar), int(_condition)])
 	_d.call("_log", "mission condition impact=%.1f -> %.0f" % [impact, _condition])
 	if _condition <= 0.0:
@@ -1674,6 +1852,7 @@ func _update_delivery(delta: float) -> void:
 					if prop:
 						prop.visible = false
 				_carried = _make_prop(_d.call("player_pos"), "package")
+				_stage_toast("Crate collected — next: Desert Rose Motel")
 				_say("Marcus Reed", "Take the crate, and mind the bumps. Elena Brooks is at the Desert Rose Motel.")
 				_d.call("snd_pickup")
 				_refresh_objective()
@@ -1687,6 +1866,7 @@ func _update_delivery(delta: float) -> void:
 					_props.erase(_carried)
 					_carried.queue_free()
 					_carried = null
+				_stage_toast("Crate delivered — last leg: the receipt")
 				_say("Elena Brooks", "Crate arrived safe, thank you. Take the receipt to Sophia Reed in Port Umbra.")
 				_d.call("snd_pickup")
 				_refresh_objective()
@@ -1698,6 +1878,7 @@ func _update_race(delta: float) -> void:
 	if _stage == 0:
 		if bool(_d.call("in_vehicle")) and _near(RACE_START, 40.0):
 			_stage = 1
+			_stage_toast("Car ready — 5 checkpoints, clock is running!")
 			_say("Danny Cole", "Good, the car is ready. Go!")
 			_refresh_objective()
 		return
@@ -1711,7 +1892,7 @@ func _update_race(delta: float) -> void:
 		return
 	_warned.erase("race_foot")
 	var gate: Vector3 = RACE_GATES[_step]
-	if _near(gate, 8.5):
+	if _near(gate, 8.5 - 0.7 * _remix):
 		_step += 1
 		_d.call("snd_pickup")
 		if _step >= RACE_GATES.size():
@@ -1752,7 +1933,7 @@ func _update_chase(delta: float) -> void:
 				thief.set("ai_state", 0) # he keeps running, doesn't brawl
 			_thief_t += delta
 			# He tires: fresh legs early, catchable later.
-			var pace := 6.6 if _thief_t < 25.0 else 5.2
+			var pace := (6.6 if _thief_t < 25.0 else 5.2) + 0.35 * _remix
 			if _thief_t >= 25.0 and not _warned.has("thief_tired"):
 				_warned["thief_tired"] = true
 				_toast("The thief is tiring and slowing — this is your chance!")
@@ -1775,8 +1956,8 @@ func _update_chase(delta: float) -> void:
 			target.y = THIEF_SPAWN.y
 			thief.set("patrol_target", target)
 			thief.set("home_pos", target)
-			if pp.distance_to(node.global_position) < 2.3 \
-					and bool(_d.call("on_foot")):
+			if pp.distance_to(node.global_position) < 2.9 \
+					and bool(_d.call("on_foot")): # WS-C: touch tackle reach
 				_thief_down("You took the thief down")
 		1:
 			if not _props.is_empty() and is_instance_valid(_props[0]) \
@@ -1784,7 +1965,7 @@ func _update_chase(delta: float) -> void:
 						"Get out and grab the bag yourself"):
 				_carried = _props[0]
 				_stage = 2
-				_toast("Bag recovered! Travel to Umbra Dock and give it to Frank Doyle")
+				_stage_toast("Bag recovered — give it to Frank Doyle at Umbra Dock")
 				_d.call("snd_pickup")
 				_refresh_objective()
 		2:
@@ -1816,7 +1997,7 @@ func _update_escort(delta: float) -> void:
 	else:
 		_vip_abandon_t = 0.0
 		_warned.erase("vip_alone")
-	if dist_player > 18.0:
+	if dist_player > 24.0:
 		vip.set("speed", 0.0)
 		vip.set("patrol_target", vip_node.global_position)
 		if not _warned.has("vip_wait"):
@@ -1824,7 +2005,9 @@ func _update_escort(delta: float) -> void:
 			_say("Henry Ward", "Wait for me! I can't run after you.")
 	elif dist_player > 3.2:
 		_warned.erase("vip_wait")
-		vip.set("speed", 3.6 / 0.65)
+		# WS-C: Henry hustles and rubber-bands when you pull ahead —
+		# the 200 m walk was dead time at a fixed slow follow speed.
+		vip.set("speed", (6.2 if dist_player > 12.0 else 4.2) / 0.65)
 		var target := pp
 		target.y = vip_node.global_position.y
 		vip.set("patrol_target", target)
@@ -1838,7 +2021,7 @@ func _update_escort(delta: float) -> void:
 	if _waves_done < thresholds.size() \
 			and vip_node.global_position.z < thresholds[_waves_done]:
 		_waves_done += 1
-		for i in range(2):
+		for i in range(2 + (1 if _remix > 0 else 0)):
 			var pos := vip_node.global_position + Vector3(
 				-20.0 if i == 0 else 12.0, 0, -16.0 + float(i) * 8.0)
 			pos.y = vip_node.global_position.y
@@ -1882,6 +2065,7 @@ func _update_gang(delta: float) -> void:
 			if _near(GANG_CENTRE, 34.0):
 				_stage = 1
 				_arrived = true
+				_stage_toast("Guards spotted you — drop %d of them!" % _gang_ko_target)
 				var gangs: Node = _d.get("gangs")
 				gangs.call("make_hostile", 4, "Gang guards spotted you at the warehouse!")
 				_refresh_objective()

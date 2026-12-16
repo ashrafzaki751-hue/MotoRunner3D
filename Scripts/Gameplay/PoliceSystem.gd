@@ -30,6 +30,9 @@ const ROLE_PATTERN := [ROLE_LEAD, ROLE_FLANK, ROLE_BLOCKER, ROLE_FLANK, ROLE_LEA
 var escaping: bool = false
 var crash_system: Node3D = null # P10 WS2: explosion/fire/truck/unstuck
 var bust_progress: float = 0.0
+var escape_progress: float = 0.0 # Phase 5 WS-A: 0..1 to next star drop
+var officer_shots: int = 0
+var officer_reloads: int = 0
 var cars_spawned: int = 0
 var escapes: int = 0
 var roadblocks_spawned: int = 0
@@ -55,6 +58,8 @@ var _siren_follow: Node3D = null
 var _time: float = 0.0
 var _bust_warned: bool = false
 var _shoot_cd: Dictionary = {}
+var _gun_state: Dictionary = {} # Phase 5 WS-A officer mag/burst/reload
+var _warned_drop_weapon: bool = false
 var _last_seen_pos: Vector3 = Vector3.ZERO
 var _unseen_t: float = 0.0
 var _player_vel: Vector3 = Vector3.ZERO
@@ -113,8 +118,14 @@ func pursuit_info() -> Array:
 			"speed": float(c["speed"]), "disabled": bool(c["disabled"])})
 	return out
 
-func on_gunshot(_pos: Vector3) -> void:
+func on_gunshot(pos: Vector3) -> void:
 	_spawn_cd = minf(_spawn_cd, 0.4) # response converges faster
+	# Phase 5 WS-A: officers near the shot take cover (suppression).
+	for o in _officers:
+		if is_instance_valid(o) and int(o.get("ai_state")) == 2 \
+				and (o as Node3D).global_position.distance_to(pos) < 36.0:
+			(o as Node).set_meta("combat_suppressed_until",
+				Time.get_ticks_msec() + 1100)
 
 func _desired_cars(stars: int) -> int:
 	return [0, 1, 2, 3, 4, 5][clampi(stars, 0, 5)]
@@ -216,7 +227,12 @@ func force_roadblock() -> bool:
 	if dir.length() < 2.0:
 		dir = _d.call("hero_forward")
 	dir = dir.normalized()
-	var centre := player_pos + dir * 58.0
+	# Phase 5 WS-A fairness: placement distance scales with player
+	# speed so a fast driver still gets reaction time (58 m at
+	# 90 km/h was ~2.3 s, often around a corner).
+	var rb_dist := clampf(58.0 + float(_d.call("player_speed")) * 1.35,
+		58.0, 98.0)
+	var centre := player_pos + dir * rb_dist
 	# Snap the cross axis onto the road centre-line the player is using.
 	if absf(dir.x) > absf(dir.z):
 		centre.z = roundf((centre.z - 50.0) / 100.0) * 100.0 + 50.0
@@ -245,9 +261,11 @@ func force_roadblock() -> bool:
 	for i in range(7):
 		_factory.build_cone(holder, centre - dir * 10.0
 			+ lateral * (-9.0 + 3.0 * float(i)))
-	var strip: Node3D = _factory.build_spike_strip(11.0)
+	# Phase 5 WS-A: strip covers most of the road but leaves a
+	# threadable gap on one side — skill beats the roadblock.
+	var strip: Node3D = _factory.build_spike_strip(8.0)
 	holder.add_child(strip)
-	strip.global_position = centre - dir * 6.5
+	strip.global_position = centre - dir * 6.5 + lateral * 1.8
 	strip.rotation.y = atan2(-lateral.z, lateral.x)
 	_blockers.append({"holder": holder, "units": units, "centre": centre,
 		"dir": dir, "lateral": lateral, "life": 50.0, "strip": strip,
@@ -274,8 +292,8 @@ func _update_roadblocks(delta: float, player_pos: Vector3) -> void:
 			var rel := player_pos - (b["strip_pos"] as Vector3)
 			var along: float = rel.dot(b["lateral"])
 			var across: float = rel.dot(b["dir"])
-			if absf(along) < 5.5 and absf(across) < 1.1 \
-					and float(_d.call("player_speed")) > 3.0:
+			if absf(along) < 4.0 and absf(across) < 1.1 \
+					and float(_d.call("player_speed")) > 6.0:
 				b["strip_used"] = true
 				spike_hits += 1
 				_apply_spike_slow()
@@ -315,10 +333,14 @@ func _update_heli(delta: float, stars: int, player_pos: Vector3) -> void:
 		return
 	var node := _heli["node"] as Node3D
 	var orbit := Vector3(sin(_time * 0.22), 0, cos(_time * 0.22)) * 13.0
-	var target := player_pos + orbit + Vector3(0, 27, 0)
+	# Phase 5 WS-A fairness: once contact is lost the helicopter
+	# searches the last-seen point instead of omnisciently
+	# tracking the hidden player (cover/underpass escape works).
+	var track_pos := player_pos if _unseen_t < 1.5 else _last_seen_pos
+	var target := track_pos + orbit + Vector3(0, 27, 0)
 	node.global_position = node.global_position.lerp(target,
 		clampf(delta * 0.55, 0.0, 1.0))
-	var to_p := player_pos - node.global_position
+	var to_p := track_pos - node.global_position
 	to_p.y = 0.0
 	if to_p.length() > 1.0:
 		var yaw := atan2(-to_p.x, -to_p.z)
@@ -328,7 +350,7 @@ func _update_heli(delta: float, stars: int, player_pos: Vector3) -> void:
 	(_heli["tail_rotor"] as Node3D).rotation.x += delta * 34.0
 	# Searchlight cone from belly to a pool centred on the player.
 	var belly := node.global_position + Vector3(0, -1.0, 0)
-	var ground := Vector3(player_pos.x, 0.07, player_pos.z)
+	var ground := Vector3(track_pos.x, 0.07, track_pos.z)
 	var cone := _heli["cone"] as MeshInstance3D
 	var span := ground - belly
 	cone.global_position = belly + span * 0.5
@@ -361,6 +383,8 @@ func _stand_down() -> void:
 			(o as Node3D).queue_free()
 	_officers.clear()
 	bust_progress = 0.0
+	escape_progress = 0.0
+	_warned_drop_weapon = false
 	escaping = false
 	_escape_t = 0.0
 	_roadblock_cd = 6.0
@@ -405,7 +429,7 @@ func _los_clear(from_pos: Vector3, to_pos: Vector3) -> bool:
 	var hero: Node3D = _d.get("hero")
 	var space := hero.get_world_3d().direct_space_state
 	var q := PhysicsRayQueryParameters3D.create(from_pos + Vector3(0, 1.5, 0),
-		to_pos + Vector3(0, 1.2, 0), 1)
+		to_pos + Vector3(0, 1.2, 0), 1 | 2) # Phase 5 WS-A: vehicles block sight/fire
 	q.exclude = [hero.get_rid()]
 	return space.intersect_ray(q).is_empty()
 
@@ -444,8 +468,10 @@ func _process(delta: float) -> void:
 	_spawn_cd -= delta
 	if _spawn_cd <= 0.0:
 		_spawn_cd = maxf(1.4, 3.2 - 0.45 * float(stars))
-		if escaping and stars < 3:
-			pass # hiding works: no fresh units materialise on a hidden player
+		if _unseen_t > 3.0:
+			pass # Phase 5 WS-A: hiding works at every star level —
+			# no fresh units materialise on a hidden player; the
+			# units already out search the last-seen point.
 		elif _cars.size() < mini(_desired_cars(stars), MAX_CARS):
 			_spawn_car()
 	# Roadblocks at 3★+ against a driving player.
@@ -542,6 +568,10 @@ func _update_cars(delta: float, stars: int, player_pos: Vector3) -> void:
 		var max_speed := 13.0 + 1.7 * float(stars) # 5★ ≈ 21.5 m/s
 		if pd > 65.0:
 			max_speed += 4.5 # catch-up rubber band, only from far behind
+		elif in_vehicle and pd < 35.0:
+			# Phase 5 WS-A: taper the rubber band near the player
+			# so units match pace instead of slamming in.
+			max_speed = minf(max_speed, player_speed + 4.5)
 		var desired := max_speed
 		var target_yaw := node.rotation.y
 		if dist_t > 0.6:
@@ -578,7 +608,7 @@ func _update_cars(delta: float, stars: int, player_pos: Vector3) -> void:
 			if sep.length() > 0.01 and sep.length() < 3.4:
 				node.global_position += sep.normalized() \
 					* (3.4 - sep.length()) * 0.5 * delta * 4.0
-		_handle_contact(c, player_pos, in_vehicle, player_speed)
+		_handle_contact(c, player_pos, in_vehicle, player_speed, stars)
 		_maybe_deploy_crew(c, stars, pd)
 		if pd > 230.0:
 			c["despawn"] = true
@@ -603,37 +633,48 @@ func _drive_unit(c: Dictionary, delta: float, yaw_rate: float) -> void:
 			clampf(delta * 8.0, 0, 1))
 
 func _handle_contact(c: Dictionary, player_pos: Vector3, in_vehicle: bool,
-		player_speed: float) -> void:
+		player_speed: float, stars: int = 1) -> void:
 	var node := c["node"] as Node3D
 	var pd := node.global_position.distance_to(player_pos)
 	var fwd: Vector3 = -node.global_transform.basis.z
 	fwd.y = 0.0
 	fwd = fwd.normalized()
 	if not in_vehicle:
-		# Ram vs on-foot player: cooldown + knockback (Program 3 rule).
+		# Phase 5 WS-A fairness: at 1 star units brake for the
+		# on-foot player (arrest, not vehicular assault); ramming
+		# is a 2-star+ escalation, with cooldown + knockback.
+		if pd < 3.2 and stars < 2:
+			c["speed"] = minf(float(c["speed"]), 2.0)
+			return
 		if pd < 2.3 and float(c["speed"]) > 5.0 and float(c["ram_cd"]) <= 0.0:
-			c["ram_cd"] = 1.6
+			c["ram_cd"] = 2.2
 			var hero: Node3D = _d.get("hero")
 			if "velocity" in hero:
 				var v: Vector3 = hero.get("velocity")
 				hero.set("velocity", v + fwd * 8.0 + Vector3(0, 2.2, 0))
-			_d.call("damage_player", 12.0, "police_ram")
+			_d.call("damage_player", 10.0, "police_ram", node.global_position)
 			_d.call("feedback", _t("A police car rammed you!", ""))
 		return
 	if pd >= 2.7 or float(c["speed"]) < 4.0:
 		return
 	# PIT / ram into the player's vehicle: shove + speed scrub.
+	# Phase 5 WS-A: PIT is a 3-star+ tactic (below that units
+	# follow/block), on a longer cooldown, and gentler on a
+	# motorcycle where a full PIT is a guaranteed crash.
 	if int(c["role"]) == ROLE_FLANK and float(c["pit_cd"]) <= 0.0 \
-			and player_speed > 5.0:
-		c["pit_cd"] = 5.0
+			and player_speed > 5.0 and stars >= 3:
+		c["pit_cd"] = 6.5
 		pit_hits += 1
 		var hs: Node = _d.get("hero_state")
 		var veh = hs.get("active_car") if hs != null else null
+		var on_bike := false
 		if veh == null and hs != null:
 			veh = hs.get("bike")
+			on_bike = veh != null
 		if veh != null and is_instance_valid(veh) and "velocity" in veh:
 			var v: Vector3 = veh.get("velocity")
-			veh.set("velocity", v * 0.80 + fwd * 4.5)
+			veh.set("velocity", v * (0.90 if on_bike else 0.80)
+				+ fwd * (2.2 if on_bike else 4.5))
 		c["speed"] = float(c["speed"]) * 0.72
 		_d.call("feedback", _t("Police are forcing a stop!", ""))
 		_d.call("_log", "PIT hit on player vehicle")
@@ -662,51 +703,111 @@ func _maybe_deploy_crew(c: Dictionary, stars: int, pd: float) -> void:
 			< mini(_desired_officers(stars), MAX_OFFICERS):
 		_spawn_officer_at(node.global_position - side * 2.1)
 
+## Phase 5 WS-A officer fire discipline. Below 3 stars officers
+## close for arrest (melee/bust). At 3+ stars, against an armed
+## player who has fired recently, up to 2 (3 at 4+ stars) officers
+## are ranged: MeleeSystem holds them at range / in cover, they
+## fire bursts from a magazine, reload behind cover, never fire
+## without line-of-sight, and warn once before opening fire.
 func _update_officers(delta: float, stars: int, player_pos: Vector3) -> void:
-	# Officers use crime ATTACK chase/melee; here: ranged fire at 3+ stars
-	# when the player is armed or has fired recently.
 	var recently_fired := Time.get_ticks_msec() \
-		- int(_d.get("last_gunshot_msec")) < 6000
-	if stars < 3 or not (bool(_d.call("is_armed")) or recently_fired):
-		return
+		- int(_d.get("last_gunshot_msec")) < 8000
+	var armed_response := stars >= 3 and bool(_d.call("is_armed")) \
+		and recently_fired
+	var max_shooters := 3 if stars >= 4 else 2
 	var shooters := 0
+	var now := Time.get_ticks_msec()
 	for o in _officers:
-		if shooters >= 2:
-			return
-		if not is_instance_valid(o) or int(o.get("ai_state")) != 2:
+		if not is_instance_valid(o):
 			continue
+		var is_ranged := armed_response and int(o.get("ai_state")) == 2 \
+			and shooters < max_shooters
+		if is_ranged:
+			shooters += 1
+		(o as Node).set_meta("combat_ranged", is_ranged)
+		if not is_ranged:
+			continue
+		(o as Node).set_meta("combat_flank_sign",
+			1.0 if shooters % 2 == 1 else -1.0)
+		if not _warned_drop_weapon:
+			_warned_drop_weapon = true
+			_d.call("feedback", _t("Police: drop the weapon!", ""))
 		var node := o as Node3D
-		var dist := node.global_position.distance_to(player_pos)
-		if dist < 5.0 or dist > 36.0:
-			continue
-		shooters += 1
 		var id: int = o.get_instance_id()
-		_shoot_cd[id] = float(_shoot_cd.get(id, _rng.randf_range(0.5, 1.3))) - delta
-		if float(_shoot_cd[id]) <= 0.0:
-			_shoot_cd[id] = _rng.randf_range(1.3, 2.1)
-			var from_pos := node.global_position + Vector3(0, 1.35, 0)
-			var target := player_pos + Vector3(0, 1.15, 0)
-			var speed: float = _d.call("player_speed")
-			var hit := _rng.randf() < clampf(0.40 - speed * 0.04, 0.08, 0.40) \
-				and bool(_d.call("on_foot"))
-			var end_pos := target if hit else target + Vector3(
-				_rng.randf_range(-1.5, 1.5), _rng.randf_range(-0.4, 0.8),
-				_rng.randf_range(-1.5, 1.5))
-			var rig: Node = _d.get("rig")
-			if rig:
-				rig.call("spawn_tracer", from_pos, end_pos) # visual tracer API
-				rig.call("spawn_impact", end_pos, Vector3.UP)
-			_d.call("snd_gunshot", 1)
-			if hit:
-				_d.call("damage_player", _rng.randf_range(6.0, 10.0), "police")
-			_d.call("_log", "officer shot hit=%s" % str(hit))
+		var g: Dictionary = _gun_state.get(id, {})
+		if g.is_empty():
+			g = {"mag": 10, "burst": 0, "cd": _rng.randf_range(0.6, 1.3),
+				"reload_until": 0}
+			_gun_state[id] = g
+		if now < int(g["reload_until"]):
+			continue
+		if int(g["mag"]) <= 0:
+			g["mag"] = 10
+			g["burst"] = 0
+			g["reload_until"] = now + 1500
+			g["cd"] = 0.25
+			(o as Node).set_meta("combat_reload_until", int(g["reload_until"]))
+			officer_reloads += 1
+			_d.call("_log", "officer reloading")
+			continue
+		g["cd"] = float(g["cd"]) - delta
+		if float(g["cd"]) > 0.0:
+			continue
+		var dist := node.global_position.distance_to(player_pos)
+		if dist < 4.5 or dist > 38.0 or not bool(_d.call("on_foot")):
+			g["cd"] = 0.22
+			continue
+		if not _los_clear(node.global_position, player_pos):
+			g["cd"] = 0.30 # hold fire: cover protects the player
+			continue
+		var from_pos := node.global_position + Vector3(0, 1.35, 0)
+		var target := player_pos + Vector3(0, 1.15, 0)
+		var speed: float = _d.call("player_speed")
+		var hit_chance := clampf(0.54 - dist * 0.008 - speed * 0.038,
+			0.08, 0.48)
+		if now < int(node.get_meta("combat_suppressed_until", 0)):
+			hit_chance *= 0.45
+		if bool(_d.call("is_aiming_weapon")):
+			var cam_f: Vector3 = _d.call("camera_forward")
+			var to_s := (node.global_position - player_pos).normalized()
+			if cam_f.dot(to_s) > 0.92:
+				hit_chance *= 0.55
+		var hit := _rng.randf() < hit_chance
+		var end_pos := target if hit else target + Vector3(
+			_rng.randf_range(-1.5, 1.5), _rng.randf_range(-0.4, 0.8),
+			_rng.randf_range(-1.5, 1.5))
+		var rig: Node = _d.get("rig")
+		if rig:
+			rig.call("spawn_tracer", from_pos, end_pos)
+			rig.call("spawn_impact", end_pos, Vector3.UP)
+		_d.call("snd_gunshot", 1)
+		officer_shots += 1
+		if hit:
+			var dmg := lerpf(9.5, 5.5, clampf((dist - 6.0) / 28.0, 0.0, 1.0))
+			_d.call("damage_player", dmg * _rng.randf_range(0.8, 1.15),
+				"police", node.global_position)
+		_d.call("_log", "officer shot hit=%s" % str(hit))
+		g["mag"] = int(g["mag"]) - 1
+		g["burst"] = int(g["burst"]) + 1
+		if int(g["burst"]) >= 2:
+			g["burst"] = 0
+			g["cd"] = _rng.randf_range(0.85, 1.45)
+		else:
+			g["cd"] = _rng.randf_range(0.20, 0.28)
 
 func _update_bust_and_escape(delta: float, stars: int, player_pos: Vector3) -> void:
 	var crime: Node = _d.get("crime")
 	var speed: float = _d.call("player_speed")
 	var in_vehicle: bool = _d.call("in_vehicle")
 	var nearest := 1.0e9
+	var nearest_bust := 1.0e9 # Phase 5 WS-A: arrest-capable unit
 	var seen := false
+	for c in _cars:
+		var cnode := c["node"] as Node3D
+		if is_instance_valid(cnode) and float(c["speed"]) < 6.0 \
+				and not bool(c["disabled"]):
+			nearest_bust = minf(nearest_bust,
+				cnode.global_position.distance_to(player_pos))
 	for node in active_cars():
 		var d := (node as Node3D).global_position.distance_to(player_pos)
 		nearest = minf(nearest, d)
@@ -719,6 +820,7 @@ func _update_bust_and_escape(delta: float, stars: int, player_pos: Vector3) -> v
 		var node2 := o as Node3D
 		var d2 := node2.global_position.distance_to(player_pos)
 		nearest = minf(nearest, d2)
+		nearest_bust = minf(nearest_bust, d2) # officer on foot can arrest
 		if d2 < 46.0 and (d2 < 16.0 or _los_clear(node2.global_position,
 				player_pos)):
 			seen = true
@@ -743,9 +845,10 @@ func _update_bust_and_escape(delta: float, stars: int, player_pos: Vector3) -> v
 					o.set("speed", 2.6)
 					o.set("patrol_target", _last_seen_pos)
 					o.set("home_pos", _last_seen_pos)
-	# Bust: caught AND slow. Fast players cannot be arrested.
+	# Bust: caught AND slow, by a unit that has itself slowed to
+	# make the arrest (a speeding pass cannot bust you).
 	var slow_enough := speed < (1.6 if in_vehicle else 2.4)
-	var caught := nearest < (4.2 if in_vehicle else 3.2)
+	var caught := nearest_bust < (4.2 if in_vehicle else 3.2)
 	if caught and slow_enough:
 		if not _bust_warned:
 			_bust_warned = true
@@ -763,13 +866,17 @@ func _update_bust_and_escape(delta: float, stars: int, player_pos: Vector3) -> v
 			_bust_warned = false
 		crime.set("_arrest_progress", 0.0)
 	# Escape: break LOS / get far, hold it, stars decay one by one.
+	# Phase 5 WS-A: escape_progress feeds the HUD meter so the
+	# player can see hiding is working.
+	var needed := 7.0 + 3.0 * float(stars)
 	if seen:
 		escaping = false
 		_escape_t = maxf(0.0, _escape_t - delta * 1.5)
 	else:
 		escaping = true
 		_escape_t += delta
-		var needed := 7.0 + 3.0 * float(stars)
+	escape_progress = clampf(_escape_t / needed, 0.0, 1.0)
+	if not seen:
 		if _escape_t >= needed:
 			_escape_t = 0.0
 			crime.set("wanted_level", maxi(0, stars - 1))

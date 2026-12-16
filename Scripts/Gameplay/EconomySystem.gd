@@ -57,6 +57,7 @@ signal home_upgraded(id: String, tier: int)
 signal garage_changed(home_id: String)
 signal weapon_room_changed(idx: int, stored: bool)
 signal physique_changed(amount: float, tier_name: String)
+signal job_streak(streak: int, bonus: int) # Phase 5 WS-C
 
 const _Bodies := preload("res://Scripts/Animation/CharacterBodies.gd")
 const CFG_PATH := "user://motorunner_economy.cfg"
@@ -142,6 +143,14 @@ var _amb_target: Vector3 = Vector3.ZERO
 var _amb_from: Vector3 = Vector3.ZERO
 var _amb_marker: Node3D = null
 var _patient: Node3D = null
+# Phase 5 WS-C side-job depth: a streak chain (each finished side
+# job +10% top-up, cap +50%) and a rotating FEATURED job (x2 top-up)
+# so free-roam always has a paying next goal, not flat repeat pay.
+const JOB_IDS := ["taxi", "delivery", "race", "ambulance", "fire"]
+const FEATURED_PERIOD_S := 240.0
+var _job_streak: int = 0
+var _featured_job: String = "ambulance"
+var _featured_t: float = FEATURED_PERIOD_S
 var _fire_job: bool = false
 var _fire_spray_t: float = 0.0
 var _spray: CPUParticles3D = null
@@ -911,6 +920,40 @@ func job_status(id: String) -> Dictionary:
 					if fp != Vector3.INF else "put out a fire")}
 	return {}
 
+func job_streak_count() -> int:
+	return _job_streak
+
+func featured_job() -> String:
+	return _featured_job
+
+## WS-C: call on every finished side job. Pays the streak/featured
+## top-up on top of the job's own pay and announces the chain.
+func _register_job_done(id: String, base_pay: int) -> int:
+	_job_streak += 1
+	var pct := mini(_job_streak, 5) * 10 # +10% per chain link, cap +50%
+	var bonus := int(base_pay * pct / 100.0)
+	var featured := id == _featured_job
+	if featured:
+		bonus += base_pay # featured job: x2 total top-up
+	if bonus > 0 and _d:
+		_d.call("add_cash", bonus, "Job streak bonus")
+	job_streak.emit(_job_streak, bonus)
+	if featured:
+		_feedback("⭐ FEATURED job done! Streak x%d — bonus +%d CR. Keep the chain going!" % [
+			_job_streak, bonus])
+		_rotate_featured()
+	elif bonus > 0:
+		_feedback("🔥 Job streak x%d — bonus +%d CR! Next job pays +%d%%" % [
+			_job_streak, bonus, mini(_job_streak + 1, 5) * 10])
+	return bonus
+
+func _rotate_featured() -> void:
+	var i := JOB_IDS.find(_featured_job)
+	_featured_job = JOB_IDS[(i + 1) % JOB_IDS.size()]
+	_featured_t = FEATURED_PERIOD_S
+	_feedback("⭐ New FEATURED job: %s — finish it for x2 bonus (JOBS panel)" %
+		str(job_status(_featured_job)["label"]))
+
 func toggle_job(id: String) -> void:
 	match id:
 		"taxi":
@@ -988,6 +1031,7 @@ func _end_ambulance(done: bool) -> void:
 		job_done.emit("ambulance", pay)
 		add_xp(35, "ambulance")
 		_feedback("🚑 Patient saved! +%d CR" % pay)
+		_register_job_done("ambulance", pay)
 	else:
 		_feedback("🚑 Ambulance shift ended")
 	_amb_state = ""
@@ -1134,6 +1178,10 @@ func _process(delta: float) -> void:
 	# Fire spraying: stopped/slow beside the fire.
 	if _fire_job:
 		_update_fire_job(delta)
+	# WS-C featured-job rotation.
+	_featured_t -= delta
+	if _featured_t <= 0.0:
+		_rotate_featured()
 	# Passive income (turf + rent).
 	_income_t -= delta
 	if _income_t <= 0.0:
@@ -1201,6 +1249,7 @@ func _update_fire_job(delta: float) -> void:
 			job_done.emit("fire", pay)
 			add_xp(40, "fire")
 			_feedback("🚒 You put out the fire! +%d CR" % pay)
+			_register_job_done("fire", pay)
 			_refresh_panel()
 
 func _poll_xp() -> void:
@@ -1222,6 +1271,7 @@ func _poll_xp() -> void:
 			add_xp(25 * (fares - _base_taxi), "taxi")
 			_jobs_done["taxi"] = int(_jobs_done.get("taxi", 0)) \
 				+ (fares - _base_taxi)
+			_register_job_done("taxi", 90)
 			_save_cfg()
 			_base_taxi = fares
 	var pro := _pro()
@@ -1233,6 +1283,7 @@ func _poll_xp() -> void:
 			add_xp(35 * (cd - _base_courier), "delivery")
 			_jobs_done["delivery"] = int(_jobs_done.get("delivery", 0)) \
 				+ (cd - _base_courier)
+			_register_job_done("delivery", 200)
 			_save_cfg()
 			_base_courier = cd
 		var rw := int(pro.call("race_wins"))
@@ -1242,6 +1293,7 @@ func _poll_xp() -> void:
 			add_xp(60 * (rw - _base_race_wins), "race")
 			_jobs_done["race"] = int(_jobs_done.get("race", 0)) \
 				+ (rw - _base_race_wins)
+			_register_job_done("race", 500)
 			_save_cfg()
 			_base_race_wins = rw
 	var gangs: Node = _d.get("gangs")
@@ -1461,7 +1513,8 @@ func _update_context() -> void:
 	var pos := _player_pos()
 	_ctx_action = "panel"
 	_ctx_arg = ""
-	var text := "💼 JOBS · HOME · LV %d" % level()
+	var text := "💼 JOBS · ⭐ %s x2 · LV %d" % [
+		str(job_status(_featured_job)["label"]), level()]
 	# Near your garage / weapon room?
 	for h in HOMES:
 		var hid := str(h["id"])
@@ -1481,7 +1534,7 @@ func _update_context() -> void:
 			break
 	# Near a home door?
 	for h in HOMES:
-		if text != "💼 JOBS · HOME · LV %d" % level():
+		if not text.begins_with("💼 JOBS"):
 			break
 		if pos.distance_to(h["pos"]) < 8.0:
 			if is_home_owned(str(h["id"])):
@@ -1525,12 +1578,15 @@ func _refresh_panel() -> void:
 	var gangs: Node = _d.get("gangs") if _d else null
 	var turfs := int(gangs.call("owned_turf_count")) if gangs \
 		and gangs.has_method("owned_turf_count") else 0
-	_panel_info.text = "⭐ Level %d · XP %d/%d · Respect %d · Turf %d/3 · 💪 %s" % [
-		level(), _xp, xp_for_next(), respect(), turfs, physique_name()]
+	_panel_info.text = "⭐ Level %d · XP %d/%d · Respect %d · Turf %d/3 · 💪 %s\n🔥 Job streak x%d (+%d%%) · ⭐ Featured: %s (x2 bonus)" % [
+		level(), _xp, xp_for_next(), respect(), turfs, physique_name(),
+		_job_streak, mini(_job_streak + 1, 5) * 10,
+		str(job_status(_featured_job)["label"])]
 	for id in ["taxi", "delivery", "race", "ambulance", "fire"]:
 		var st := job_status(id)
 		var row: Dictionary = _panel_rows[id]
-		(row["status"] as Label).text = "%s\n%s" % [str(st["label"]),
+		(row["status"] as Label).text = "%s%s\n%s" % [str(st["label"]),
+			" ⭐ FEATURED x2" if id == _featured_job else "",
 			str(st["detail"])]
 		(row["btn"] as Button).text = "STOP" if str(st["state"]) == "active" \
 			else "START"
