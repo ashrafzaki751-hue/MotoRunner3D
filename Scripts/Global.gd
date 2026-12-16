@@ -32,6 +32,13 @@ func _ensure_audio_buses() -> void:
 		AudioServer.set_bus_volume_db(idx, bus_def["db"])
 
 func _ready():
+	# Phase 6 WS-C frame pacing (Android): cap at 60 fps with vsync so
+	# 90/120 Hz panels do not burn GPU/battery rendering frames the
+	# simulation (60 Hz physics) cannot use; steadier frame times and
+	# less thermal throttling on modern phones. Desktop test unaffected.
+	if OS.has_feature("android"):
+		Engine.max_fps = 60
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
 	_ensure_audio_buses()
 	_request_startup_preloads()
 	load_game()
@@ -287,7 +294,12 @@ var _trim_accum: float = 0.0
 
 func _process(delta: float) -> void:
 	_trim_accum += delta
-	if _trim_accum >= 10.0:
+	# Phase 6 WS-C: 10 s -> 4 s. The corniche in-route peak (Phase 5:
+	# 776-828 MB) is measured seconds after arriving in a heavy
+	# district; a 10 s cadence left the previous district's caches
+	# resident through that whole window. The check itself is two
+	# RenderingServer counters, so 4 s costs nothing measurable.
+	if _trim_accum >= 4.0:
 		_trim_accum = 0.0
 		_trim_streaming_caches()
 	var still: Array[String] = []
@@ -313,19 +325,27 @@ func _trim_streaming_caches() -> void:
 	var buf := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_BUFFER_MEM_USED) / 1048576.0
 	if tex + buf <= _TRIM_PRESSURE_MB:
 		return
-	# Building models: floor 14 under pressure (Phase 4 integration;
-	# live cells hold their own mesh refs, revisited models re-load).
-	while BuildingAssetLibrary._cache_order.size() > 14:
+	# Phase 6 WS-C corniche-peak floors (was 14/4/32/2): under real
+	# pressure the cache is pure retention — live cells/vehicles/rooms
+	# hold their own refs, so a lower floor changes nothing on screen;
+	# a revisited model simply re-loads through the staged streamer.
+	# Building models: floor 8 under pressure.
+	while BuildingAssetLibrary._cache_order.size() > 8:
 		BuildingAssetLibrary._cache.erase(BuildingAssetLibrary._cache_order.pop_front())
-	# Fleet packed GLBs: floor 4 (live pool vehicles hold their own).
-	while VehicleFleetRegistry._cache_order.size() > 4:
+	# Fleet packed GLBs: floor 2 (live pool vehicles hold their own).
+	while VehicleFleetRegistry._cache_order.size() > 2:
 		VehicleFleetRegistry._packed_cache.erase(VehicleFleetRegistry._cache_order.pop_front())
-	# Fleet upgraded mats: floor 32 under pressure.
-	while VehicleFleetRegistry._upgraded_mat_order.size() > 32:
+	# Fleet upgraded mats: floor 16 under pressure (each retained mat
+	# pins its source GLB textures, defeating the fleet LRU above).
+	while VehicleFleetRegistry._upgraded_mat_order.size() > 16:
 		VehicleFleetRegistry._upgraded_mat_cache.erase(VehicleFleetRegistry._upgraded_mat_order.pop_front())
+	# Paint mats are recreated on demand; drop the whole bounded cache.
+	VehicleFleetRegistry._paint_mat_cache.clear()
+	# Wheel split meshes: floor 2 (live wheels hold their own).
+	while WheelRig._split_cache_order.size() > 2:
+		WheelRig._split_cache.erase(WheelRig._split_cache_order.pop_front())
 	# Interior NPC scenes + shared interior textures/materials: drop
 	# under pressure (live rooms hold their own refs via their meshes).
-	while EnterableInterior._npc_scene_cache.size() > 2:
-		EnterableInterior._npc_scene_cache.erase(EnterableInterior._npc_scene_cache.keys()[0])
+	EnterableInterior._npc_scene_cache.clear()
 	EnterableInterior.clear_caches()
 	print("[Global] cache trim at %.0f MB residency" % (tex + buf))
