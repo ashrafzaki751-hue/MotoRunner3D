@@ -216,6 +216,12 @@ class RealisticPedAgent extends Node3D:
 	## rig is incompatible and keeps the legacy Take 001 path).
 	var anim_graph = null # CharacterAnimGraph (preloaded)
 	var _lod_accum: float = 0.0
+	# Perf WS-B: manager-side throttling accumulators (far movement/AI
+	# steps run staggered with the accumulated dt, so timers and
+	# trajectories are unchanged, only the update rate drops).
+	var _move_accum: float = 0.0
+	var _ai_accum: float = 0.0
+	var _dist2_to_player: float = 0.0
 	var _prev_behavior: int = 0
 	var _current_anim: String = ""
 	var _idle_snapshot: Array = [] # P8-5 Nathan passing-frame pose
@@ -952,6 +958,8 @@ class RealisticPedAgent extends Node3D:
 		position = Vector3(0.0, -50.0, 0.0)
 		if anim_player and anim_player.is_playing():
 			anim_player.pause()
+		_move_accum = 0.0
+		_ai_accum = 0.0
 		_current_anim = "" # P8-5: was kept, so _play() early-returned
 		# on recycle and the ped stayed paused in rest/T pose.
 
@@ -1637,11 +1645,7 @@ class RealisticPedAgent extends Node3D:
 			var d2 := vnode.global_position.distance_squared_to(global_position)
 			if d2 > 324.0:
 				continue
-			var v_speed := 0.0
-			if "current_speed" in v:
-				v_speed = absf(float(v.get("current_speed")))
-			elif "velocity" in v:
-				v_speed = (v.get("velocity") as Vector3).length()
+			var v_speed := absf(v.current_speed)
 			var vfwd := -vnode.global_transform.basis.z
 			vfwd.y = 0.0
 			var to_ped := global_position - vnode.global_position
@@ -1784,9 +1788,7 @@ class RealisticPedAgent extends Node3D:
 			var d2 := vnode.global_position.distance_squared_to(mid)
 			if d2 > 484.0:
 				continue
-			var v_speed := 0.0
-			if "current_speed" in v:
-				v_speed = absf(float(v.get("current_speed")))
+			var v_speed := absf(v.current_speed)
 			if v_speed < 2.0:
 				continue # stopped/yielding traffic is safe to cross
 			var vfwd := -vnode.global_transform.basis.z
@@ -1827,10 +1829,10 @@ class RealisticPedAgent extends Node3D:
 
 	## WS-B animation LOD: near peds advance on physics callback;
 	## far peds manual-advance every 3rd frame (time-sliced by slot).
-	func update_anim_lod(dist: float, delta: float, frame: int) -> void:
+	func update_anim_lod(dist2: float, delta: float, frame: int) -> void:
 		if anim_graph == null or not anim_graph.is_active_graph():
 			return
-		if dist <= 38.0:
+		if dist2 <= 1444.0: # 38 m
 			anim_graph.set_manual_lod(false)
 			_lod_accum = 0.0
 		else:
@@ -1902,6 +1904,7 @@ class RealisticPedAgent extends Node3D:
 				return r
 		return null
 
+var _no_vehicles: Array = []
 var _prev_player_pos: Vector3 = Vector3.ZERO
 var _player_vel: Vector3 = Vector3.ZERO
 var _prev_ppos_for_hit: Vector3 = Vector3.ZERO
@@ -2085,15 +2088,16 @@ func _director_node() -> Node:
 		_director = get_tree().get_first_node_in_group("gameplay_director")
 	return _director
 
-func _ped_director_mood(ped) -> int:
-	var d := _director_node()
-	if d == null:
-		return 0
-	var states: Dictionary = d.get("_ped_state")
+func _ped_director_mood(ped, states = null) -> int:
 	if states == null:
-		return 0
-	var st: Dictionary = states.get(ped.get_instance_id(), {})
-	return int(st.get("mood", 0)) if not st.is_empty() else 0
+		var d := _director_node()
+		if d == null:
+			return 0
+		states = d.get("_ped_state")
+		if states == null:
+			return 0
+	var st = states.get(ped.get_instance_id())
+	return int(st.get("mood", 0)) if st != null else 0
 
 ## Throttled awareness scan (8 Hz, nearest _aware_cap peds within 30 m):
 ## head tracking, greetings, aim/hands-up, fight gather/film, gunfire,
@@ -2113,9 +2117,11 @@ func _awareness_tick(player_pos: Vector3) -> void:
 	var fighting := false
 	var gunshot_fresh := false
 	var threat_pos := player_pos
+	var director_states = d.get("_ped_state") if d != null else null
 	if d != null:
-		aiming = bool(d.get("_aiming")) and int(d.call("current_weapon")) not in [0, 4] and bool(d.call("on_foot"))
-		armed = int(d.call("current_weapon")) not in [0, 4]
+		var weapon := int(d.call("current_weapon"))
+		aiming = bool(d.get("_aiming")) and weapon != 0 and weapon != 4 and bool(d.call("on_foot"))
+		armed = weapon != 0 and weapon != 4
 		wanted = int(d.call("wanted"))
 		fighting = bool(d.call("ped_fighting_near", 20.0)) or \
 				(d.get("melee") != null and bool(d.get("melee").call("is_active")))
@@ -2165,7 +2171,7 @@ func _awareness_tick(player_pos: Vector3) -> void:
 			ped.look_want = 0.0
 			continue
 		var dist := sqrt(float(near[idx][0]))
-		if _ped_director_mood(ped) != 0 or ped.state == 6:
+		if _ped_director_mood(ped, director_states) != 0 or ped.state == 6:
 			continue
 		# Head tracking: near peds notice the player, more if armed/wanted.
 		var notice := 0.0
@@ -2178,7 +2184,7 @@ func _awareness_tick(player_pos: Vector3) -> void:
 		ped.look_target = player_pos + Vector3(0, 1.5, 0)
 		ped.look_want = notice
 		# Reactions, strongest first.
-		if gunshot_fresh and ped.global_position.distance_to(threat_pos) < 24.0:
+		if gunshot_fresh and ped.global_position.distance_squared_to(threat_pos) < 576.0:
 			if ped.bravery > 0.65 and dist > 8.0:
 				_set_react(ped, 16, 3.2, threat_pos) # brave ones film
 				living_stats["films"] = int(living_stats["films"]) + 1
@@ -2201,7 +2207,7 @@ func _awareness_tick(player_pos: Vector3) -> void:
 						say(ped, _REACT_LINES[_rng.randi() % 3], 1.8)
 				living_stats["reactions"] = int(living_stats["reactions"]) + 1
 				continue
-		if honk_pos != Vector3.INF and ped.global_position.distance_to(honk_pos) < 11.0:
+		if honk_pos != Vector3.INF and ped.global_position.distance_squared_to(honk_pos) < 121.0:
 			_set_react(ped, 19, 0.9, honk_pos)
 			living_stats["startles"] = int(living_stats["startles"]) + 1
 			continue
@@ -2255,8 +2261,10 @@ func _set_react(ped, beh: int, dur: float, face_pos: Vector3) -> void:
 ## Ambient social life: chatter bubbles from chat/vendor/customer/sit
 ## peds near the player + occasional trend moments (laugh burst with a
 ## line, vendor call). Rate-limited hard.
+var _ambient_cands: Array = []
 func _ambient_tick(player_pos: Vector3) -> void:
-	var cands: Array = []
+	var cands := _ambient_cands
+	cands.clear()
 	for ped in _pool.items:
 		if ped.is_active and ped.behavior in [1, 5, 6, 7, 13, 14, 4] \
 				and ped.global_position.distance_squared_to(player_pos) < 484.0:
@@ -2279,7 +2287,8 @@ func _process(delta: float) -> void:
 	if _streamer and "grid_data" in _streamer and _streamer.grid_data and _grid != _streamer.grid_data:
 		_grid = _streamer.grid_data
 	var ppos := _focus_anchor.global_position if is_instance_valid(_focus_anchor) else (_bike.global_position if is_instance_valid(_bike) else Vector3(-350, 0, -350))
-	var vehicles: Array = _traffic._pool if (is_instance_valid(_traffic) and "_pool" in _traffic) else []
+	var vehicles: Array = _traffic._pool if (is_instance_valid(_traffic) and "_pool" in _traffic) else _no_vehicles
+	var frame := Engine.get_process_frames()
 
 	# Item 7: player velocity (car/bike/on foot) for panic reactions.
 	if delta > 0.0 and _prev_player_pos != Vector3.ZERO:
@@ -2309,13 +2318,28 @@ func _process(delta: float) -> void:
 		_ambient_event_timer = _rng.randf_range(6.0, 11.0)
 		_ambient_tick(ppos)
 
+	# Perf WS-B: swept-hit segment + panic cone constants are the same
+	# for every ped; compute once, not 30x per frame.
+	var seg: Vector3 = ppos - _prev_ppos_for_hit
+	var seg_len2: float = seg.length_squared()
+	# consistency: a teleport step is far longer than speed*dt
+	var seg_valid := seg_len2 > 0.01 and seg_len2 < 1600.0 \
+			and sqrt(seg_len2) < player_spd * delta * 3.0 + 1.5
+	var panic_check := player_spd > 12.5
+	var vel_n := _player_vel.normalized() if panic_check else Vector3.ZERO
+	var panic_range := clampf(player_spd * 1.1, 9.0, 22.0)
+	var recycle_r2 := RECYCLE_RADIUS * RECYCLE_RADIUS
+	var active_count := 0
 	for ped in _pool.items:
 		if not ped.is_active:
 			continue
-		if ped.global_position.distance_squared_to(ppos) > RECYCLE_RADIUS * RECYCLE_RADIUS:
+		var dist2: float = ped.global_position.distance_squared_to(ppos)
+		ped._dist2_to_player = dist2
+		if dist2 > recycle_r2:
 			ped.deactivate()
 			total_recycles += 1
 			continue
+		active_count += 1
 		# Reckless player VEHICLE bearing down -> panic scatter.
 		# Program 9 WS1: threshold was 7.0 m/s, which is the hero's
 		# on-foot jog (sprint 10.6), so running toward people on foot
@@ -2324,38 +2348,67 @@ func _process(delta: float) -> void:
 		# Phase 5 WS-B player-vehicle contact: knockdown + witnesses.
 		# Swept segment prev->now: at speed + low fps the car steps
 		# metres per frame and a point check tunnels through the ped.
-		var seg: Vector3 = ppos - _prev_ppos_for_hit
-		var seg_len2: float = seg.length_squared()
-		var hit_d2: float = ped.global_position.distance_squared_to(ppos)
-		# consistency: a teleport step is far longer than speed*dt
-		if seg_len2 > 0.01 and seg_len2 < 1600.0 and seg.length() < player_spd * delta * 3.0 + 1.5:
-			var tt: float = clampf((ped.global_position - _prev_ppos_for_hit).dot(seg) / seg_len2, 0.0, 1.0)
-			hit_d2 = ped.global_position.distance_squared_to(_prev_ppos_for_hit + seg * tt)
-		if player_in_vehicle and player_spd > 4.5 and ped.state != 10 and hit_d2 < 4.84:
-			if ped.knock_down(_player_vel, player_spd * 0.55):
-				wsb_stats["vehicle_hits"] = int(wsb_stats["vehicle_hits"]) + 1
-				notify_crime(ped.global_position, "hit_and_run", ped)
-		if player_spd > 12.5 and ped.state != 6:
+		# Perf WS-B: the sweep only matters within knockdown range of
+		# the segment; far peds skip the projection entirely.
+		if player_in_vehicle and player_spd > 4.5 and ped.state != 10 and dist2 < 2500.0:
+			var hit_d2: float = dist2
+			if seg_valid:
+				var tt: float = clampf((ped.global_position - _prev_ppos_for_hit).dot(seg) / seg_len2, 0.0, 1.0)
+				hit_d2 = ped.global_position.distance_squared_to(_prev_ppos_for_hit + seg * tt)
+			if hit_d2 < 4.84:
+				if ped.knock_down(_player_vel, player_spd * 0.55):
+					wsb_stats["vehicle_hits"] = int(wsb_stats["vehicle_hits"]) + 1
+					notify_crime(ped.global_position, "hit_and_run", ped)
+		if panic_check and ped.state != 6 and dist2 < 576.0:
 			var to_ped: Vector3 = ped.global_position - ppos
 			to_ped.y = 0.0
-			var d: float = to_ped.length()
-			var vel_n := _player_vel.normalized()
 			var along := vel_n.dot(to_ped)
-			var lateral := (to_ped - vel_n * along).length()
-			if d > 0.5 and along > 0.5 and lateral < 2.0 \
-					and along < clampf(player_spd * 1.1, 9.0, 22.0):
-				ped.trigger_panic(ppos, _player_vel)
-		ped.step_movement(delta)
-		ped.update_anim_lod(ped.global_position.distance_to(ppos),
-				delta, Engine.get_process_frames())
-		ped.apply_overlay(delta)
+			if along > 0.5 and along < panic_range:
+				var lateral2 := to_ped.length_squared() - along * along
+				if lateral2 < 4.0 and dist2 > 0.25:
+					ped.trigger_panic(ppos, _player_vel)
+		# Perf WS-B movement tiers: near peds (<=55 m) and anyone
+		# panicking/knocked step every frame exactly as before. Far
+		# peds step every 3rd frame (staggered by slot) with the
+		# accumulated dt: same trajectory/timers at 1/3 the calls
+		# (step_movement also drives _play/set_locomotion/props).
+		ped._move_accum += delta
+		if dist2 <= 3025.0 or ped.state == 6 or ped.state == 10 \
+				or frame % 3 == ped.ped_id % 3:
+			ped.step_movement(ped._move_accum)
+			ped._move_accum = 0.0
+		ped.update_anim_lod(dist2, delta, frame)
+		# Perf WS-B overlay tiers: the procedural bone overlay was
+		# the only per-frame cost left on far peds (8-12 bone
+		# offsets each) even though their clip already advances
+		# every 3rd frame past 38 m. Past 45 m apply it on that
+		# same advance frame, so the pose is identical, just not
+		# recomputed on frames where nothing moved. Non-graph peds
+		# (clip advances every frame) keep the full-rate overlay.
+		if dist2 <= 2025.0 or frame % 3 == ped.ped_id % 3 \
+				or not ped.graph_active():
+			ped.apply_overlay(delta)
 
 	_prev_ppos_for_hit = ppos
 	_slice_index = (_slice_index + 1) % AI_SLICE_GROUPS
-	var slice_dt := delta * float(AI_SLICE_GROUPS)
-	for i in range(_pool.items.size()):
-		if i % AI_SLICE_GROUPS == _slice_index and _pool.items[i].is_active and is_instance_valid(_grid):
-			_pool.items[i].step_ai(slice_dt, _grid, _rng, vehicles, ppos)
+	# Perf WS-B AI tiers: near peds (<=40 m) keep the 3-group slice
+	# (~20 Hz at 60 fps); far peds drop to a 6-group slice (~10 Hz).
+	# Each ped steps with its own accumulated dt, so state timers
+	# expire on schedule either way. step_ai's vehicle scan (12
+	# vehicles per ped) is the cost being halved for the far half
+	# of the crowd.
+	if is_instance_valid(_grid):
+		for i in range(_pool.items.size()):
+			var ped = _pool.items[i]
+			if not ped.is_active:
+				continue
+			ped._ai_accum += delta
+			var due := i % AI_SLICE_GROUPS == frame % AI_SLICE_GROUPS \
+					if ped._dist2_to_player <= 1600.0 \
+					else i % 6 == frame % 6
+			if due:
+				ped.step_ai(ped._ai_accum, _grid, _rng, vehicles, ppos)
+				ped._ai_accum = 0.0
 
 	_spawn_cooldown -= delta
 	if not _boot_done:
@@ -2375,7 +2428,7 @@ func _process(delta: float) -> void:
 		eff_target = mini(eff_target, 12)
 	elif fps >= 14.0 and fps < 18.0:
 		eff_target = mini(eff_target, 20)
-	if _spawn_cooldown <= 0.0 and get_active_count() < eff_target:
+	if _spawn_cooldown <= 0.0 and active_count < eff_target:
 		_try_spawn_near(ppos)
 		_spawn_cooldown = 0.08
 
@@ -2698,11 +2751,13 @@ func _update_interact_panel(player_pos: Vector3) -> void:
 		on_foot = bool(d.call("on_foot"))
 	var best = null
 	var best_d2 := 17.6 # 4.2 m
+	var director_states = d.get("_ped_state") if d != null else null
 	if on_foot:
 		for ped in _pool.items:
 			if not ped.is_active or ped.state in [6, 10]:
 				continue
-			if _ped_director_mood(ped) in [1, 2, 3]:
+			var mood := _ped_director_mood(ped, director_states)
+			if mood == 1 or mood == 2 or mood == 3:
 				continue
 			var d2: float = ped.global_position.distance_squared_to(player_pos)
 			if d2 < best_d2:
