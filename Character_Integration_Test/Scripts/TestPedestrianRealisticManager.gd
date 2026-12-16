@@ -66,6 +66,27 @@ var _last_honk_seen: int = -100000
 var _ambient_event_timer: float = 9.0
 var living_stats: Dictionary = {"aware": 0, "reactions": 0, "bubbles": 0,
 	"greets": 0, "anchors": 0, "films": 0, "hands_up": 0, "startles": 0}
+# Phase 5 WS-B counters + witness/interaction/props state.
+var wsb_stats: Dictionary = {"talks": 0, "trades": 0, "helps": 0,
+	"police_calls": 0, "witness_reactions": 0, "witness_helps": 0,
+	"vehicle_hits": 0, "crossing_waits": 0, "props_knocked": 0}
+var _pending_calls: Array = [] # {ped, t, kind}
+var _crime_cd: float = 0.0
+var _props_node: Node = null
+var _interact_panel: PanelContainer = null
+var _interact_title: Label = null
+var _interact_target = null
+var _interact_tick: float = 0.0
+var _interact_debounce: float = 0.0
+const _PropsScript := preload("res://Scripts/CityV2/KnockableProps.gd")
+const _ROLE_LINES := {
+	0: ["Bus is late again...", "Heading to work, friend.", "Traffic is wild today."],
+	1: ["Fresh bread at the market!", "Just doing my shopping.", "Great prices today!"],
+	2: ["Keeping the pace up!", "Morning run, best run.", "Almost at my goal!"],
+	3: ["Come, see my stall!", "Best goods on this street!", "Special price for you!"],
+	4: ["This city is beautiful!", "Where is the Corniche?", "What a view here!"],
+	5: ["Long shift today.", "Work keeps me busy.", "Break time soon."],
+}
 const _CHATTER: Array[String] = [
 	"Lovely weather today!", "Heard the latest news?", "Prices are crazy, man",
 	"What are you getting at the market?", "The Corniche at night is stunning", "Wait for me here",
@@ -199,6 +220,7 @@ class RealisticPedAgent extends Node3D:
 	var _current_anim: String = ""
 	var _idle_snapshot: Array = [] # P8-5 Nathan passing-frame pose
 	var distance_walked: float = 0.0
+	var crossing_waits: int = 0
 	var _fade_in_timer: float = 0.0
 	# Program 5 item 7 (movement naturalness): smoothed speed (accel/
 	# decel instead of instant full pace), rate-limited turning, panic
@@ -218,6 +240,14 @@ class RealisticPedAgent extends Node3D:
 	# 11 bag-carry, 12 couple-walk, 13 laugh, 14 argue, 15 greet, 16 film,
 	# 17 hands-up, 18 watch, 19 startle, 20 newsstand, 21 clap/cheer
 	var behavior: int = 0
+	# Phase 5 WS-B: routine role (0 commuter, 1 shopper, 2 jogger,
+	# 3 vendor, 4 tourist, 5 worker) biases anchors/walk variants;
+	# behaviors 22 call-police, 23 help-victim, 24 trade, 25 knocked.
+	var routine_role: int = 0
+	var knock_t: float = 0.0
+	var knock_vel: Vector3 = Vector3.ZERO
+	var knock_dir: Vector3 = Vector3.FORWARD
+	var interact_cd: float = 0.0
 	var behavior_timer: float = 0.0
 	var anchor_pos: Vector3 = Vector3.ZERO
 	var anchor_yaw: float = 0.0
@@ -784,6 +814,18 @@ class RealisticPedAgent extends Node3D:
 		tempo = 0.88 + h1 * 0.26
 		bravery = h2
 		sociability = h3
+		# Routine role by personality + day phase: morning commuters/
+		# joggers, midday shoppers/vendors, afternoon tourists.
+		var rr := _hash01(ped_id * 73 + spawn_serial * 31, 44)
+		if day_phase == 0:
+			routine_role = 0 if rr < 0.42 else (2 if rr < 0.60 else (5 if rr < 0.80 else 1))
+		elif day_phase == 2:
+			routine_role = 4 if rr < 0.34 else (1 if rr < 0.62 else (0 if rr < 0.82 else 3))
+		else:
+			routine_role = 1 if rr < 0.36 else (3 if rr < 0.54 else (0 if rr < 0.78 else 4))
+		knock_t = 0.0
+		knock_vel = Vector3.ZERO
+		interact_cd = 0.0
 		behavior = 1 if start_social else 0
 		behavior_timer = social_dur
 		partner = null
@@ -807,6 +849,8 @@ class RealisticPedAgent extends Node3D:
 		_phase = float(ped_id) * 1.618
 		rotation.x = 0.0
 		rotation.z = 0.0
+		if _model_node:
+			_model_node.rotation = Vector3.ZERO
 		visible = true
 		global_position = spawn_pos
 		target_pos = p_target
@@ -896,7 +940,10 @@ class RealisticPedAgent extends Node3D:
 		look_want = 0.0
 		if _phone_prop: _phone_prop.visible = false
 		if _bag_prop: _bag_prop.visible = false
-		if _model_node: _model_node.position.y = 0.0
+		if _model_node:
+			_model_node.position.y = 0.0
+			_model_node.rotation = Vector3.ZERO
+		knock_t = 0.0
 		on_district_ground = false
 		visible = false
 		state = 0
@@ -916,6 +963,7 @@ class RealisticPedAgent extends Node3D:
 			var sc := lerpf(1.0, 0.05, _fade_in_timer / 0.40)
 			scale = Vector3(width_scale, 1.0, width_scale) * sc * height_scale
 		_panic_age += delta
+		interact_cd = maxf(0.0, interact_cd - delta)
 		greet_cd = maxf(0.0, greet_cd - delta)
 		bubble_cd = maxf(0.0, bubble_cd - delta)
 		look_weight = move_toward(look_weight, look_want, 2.6 * delta)
@@ -935,6 +983,29 @@ class RealisticPedAgent extends Node3D:
 			behavior = 0
 			partner = null
 		_prev_state = state
+		if state == 10:
+			# Ragdoll-lite knockdown: slide with friction, body tips
+			# over (model pitch), small bounce, then get up startled.
+			knock_t += delta
+			global_position += knock_vel * delta
+			global_position.y = ground_y if on_district_ground else PedestrianNavigation.SIDEWALK_Y
+			knock_vel = knock_vel.move_toward(Vector3.ZERO, 6.5 * delta)
+			_cur_speed = 0.0
+			if _model_node:
+				var fall := clampf(knock_t / 0.38, 0.0, 1.0)
+				var rise := clampf((knock_t - 2.6) / 0.7, 0.0, 1.0)
+				var tip := -1.32 * fall * (1.0 - rise)
+				_model_node.rotation.x = tip
+				_model_node.position.y = 0.16 * sin(fall * PI) * (1.0 - rise)
+			if knock_t > 3.4:
+				if _model_node:
+					_model_node.rotation = Vector3.ZERO
+					_model_node.position.y = 0.0
+				behavior = 19
+				state = 9
+				_state_timer = 1.1
+				_panic_age = 0.4
+			return
 		if state == 0 or state == 2 or state == 4 or state == 8 or state == 9:
 			_cur_speed = move_toward(_cur_speed, 0.0, 7.0 * delta)
 			_play("Idle")
@@ -1011,6 +1082,30 @@ class RealisticPedAgent extends Node3D:
 		_state_timer = 3.2
 		_is_crossing = false
 
+	## Phase 5 WS-B vehicle-ped knockdown (ragdoll-lite). Director KO
+	## (mood 3, Death01 clip) still owns lethal/combat falls; this is
+	## the survivable traffic hit: fling, tip over, slide, get up.
+	func knock_down(dir: Vector3, power: float) -> bool:
+		if not is_active or state == 10:
+			return false
+		behavior = 25
+		partner = null
+		knock_t = 0.0
+		var d := dir
+		d.y = 0.0
+		knock_dir = d.normalized() if d.length_squared() > 0.01 else -move_dir
+		knock_vel = knock_dir * clampf(power, 2.0, 7.5)
+		_panic_age = 0.0
+		state = 10
+		_state_timer = 3.4
+		_is_crossing = false
+		if anim_graph and anim_graph.is_active_graph():
+			anim_graph.oneshot_full("wsb/Hit_Chest", 1.6)
+		return true
+
+	func routine_name() -> String:
+		return ["Commuter", "Shopper", "Jogger", "Vendor", "Tourist", "Worker"][clampi(routine_role, 0, 5)]
+
 	func _bone(nm: String) -> int:
 		if _bone_cache.has(nm):
 			return int(_bone_cache[nm])
@@ -1071,7 +1166,7 @@ class RealisticPedAgent extends Node3D:
 			_offset("LeftShoulder", Vector3(0.0, 0.0, 0.30 * panic_w))
 			_offset("RightShoulder", Vector3(0.0, 0.0, -0.30 * panic_w))
 			return
-		if state == 0 or state == 2 or state == 4 or state == 8 or state == 9:
+		if state == 0 or state == 2 or state == 4 or state == 8 or state == 9 or state == 10:
 			# WS-B: chat/sit/greet/cheer are real clips now; the
 			# procedural overlay only adds head tracking on top.
 			# Phone/film/hands-up keep their overlay poses (no
@@ -1302,6 +1397,37 @@ class RealisticPedAgent extends Node3D:
 				_offset("RightUpLeg", Vector3(0.28 * fl, 0.0, 0.0))
 				_offset("LeftLeg", Vector3(-0.42 * fl, 0.0, 0.0))
 				_offset("RightLeg", Vector3(-0.36 * fl, 0.0, 0.0))
+			22: # calling police: phone to ear, point at the scene
+				_offset("RightArm", Vector3(0.30, 0.0, -0.55))
+				_offset("RightForeArm", Vector3(2.05, 0.0, 0.0))
+				_offset("LeftArm", Vector3(1.15 + sin(t * 3.1) * 0.10, 0.0, 0.18))
+				_offset("LeftForeArm", Vector3(0.10, 0.0, 0.0))
+				_offset("Head", Vector3(0.06, sin(t * 2.2) * 0.14, 0.10))
+				_offset("Spine", Vector3(0.08, sin(t * 1.4) * 0.05, 0.0))
+			23: # helping a victim: crouch/kneel, reach out a hand
+				_offset("LeftUpLeg", Vector3(0.85, 0.0, 0.10))
+				_offset("RightUpLeg", Vector3(1.25, 0.0, -0.08))
+				_offset("LeftLeg", Vector3(-0.95, 0.0, 0.0))
+				_offset("RightLeg", Vector3(-1.45, 0.0, 0.0))
+				_offset("Spine", Vector3(0.42, 0.0, 0.0))
+				_offset("RightArm", Vector3(0.95 + sin(t * 1.8) * 0.08, 0.0, -0.15))
+				_offset("RightForeArm", Vector3(0.30, 0.0, 0.0))
+				_offset("LeftArm", Vector3(0.45, 0.0, 0.35))
+				_offset("Head", Vector3(0.34, sin(t * 1.1) * 0.12, 0.0))
+			24: # trade: hand over goods, nod, pocket the cash
+				_offset("RightArm", Vector3(1.05 + sin(t * 2.6) * 0.07, 0.0, -0.12))
+				_offset("RightForeArm", Vector3(0.22, 0.0, 0.0))
+				_offset("LeftArm", Vector3(0.55, 0.0, 0.30))
+				_offset("LeftForeArm", Vector3(0.95, 0.0, 0.0))
+				_offset("Head", Vector3(0.16 + sin(t * 3.0) * 0.06, 0.0, 0.0))
+				_offset("Spine", Vector3(0.10, 0.0, 0.0))
+			25: # knocked: flail while falling, then lie still
+				var fl2 := clampf(1.0 - knock_t / 0.8, 0.0, 1.0)
+				_offset("LeftArm", Vector3(2.4 * fl2, 0.0, 0.8 * fl2))
+				_offset("RightArm", Vector3(2.2 * fl2, 0.0, -0.9 * fl2))
+				_offset("LeftUpLeg", Vector3(0.5 * fl2, 0.0, 0.15 * fl2))
+				_offset("RightUpLeg", Vector3(-0.3 * fl2, 0.0, -0.1 * fl2))
+				_offset("Head", Vector3(-0.3 * fl2, 0.3 * fl2, 0.0))
 			_: # bag/jog/couple standing fallback = chat-lite idle
 				_apply_idle_overlay(t)
 
@@ -1346,14 +1472,14 @@ class RealisticPedAgent extends Node3D:
 				_offset("Head", Vector3(0.10, sin(t * 0.29) * 0.38, 0.0))
 
 	func _update_props() -> void:
-		var show_phone := prop_allowed and (behavior in [2, 3, 16, 20]
+		var show_phone := (prop_allowed or behavior == 22) and (behavior in [2, 3, 16, 20, 22]
 				or (behavior in [5, 9] and ped_id % 2 == 0)
 				or (behavior == 0 and ped_id % 5 == 1 and state in [0, 2, 4]))
 		if _phone_prop:
 			_phone_prop.visible = show_phone and state != 6
 			if _phone_prop.visible:
 				match behavior:
-					3: # at the ear
+					3, 22: # at the ear
 						_phone_prop.position = Vector3(0.24, 1.60, -0.06)
 						_phone_prop.rotation = Vector3(0.15, 0.0, -0.12)
 					16: # filming, held up in front
@@ -1363,7 +1489,7 @@ class RealisticPedAgent extends Node3D:
 						_phone_prop.position = Vector3(0.16, 1.14 - 0.30 * sit_blend, -0.34)
 						_phone_prop.rotation = Vector3(-0.55, 0.0, 0.0)
 		if _bag_prop:
-			_bag_prop.visible = prop_allowed and behavior in [7, 11] and state != 6
+			_bag_prop.visible = prop_allowed and behavior in [7, 11] and state != 6 and state != 10
 			if _bag_prop.visible:
 				var swing := sin(float(Time.get_ticks_msec()) * 0.004 + _phase) * 0.06 * clampf(_cur_speed, 0.0, 1.0)
 				_bag_prop.position = Vector3(0.44, 0.60, swing)
@@ -1420,6 +1546,21 @@ class RealisticPedAgent extends Node3D:
 				cands.append([0.7, 8, cp, atan2(sx, sz), rng.randf_range(3.5, 7.0)])
 				var win := centre + Vector3(sx * 13.9, 0.24, sz * rng.randf_range(20.0, 30.0))
 				cands.append([1.1 if day_phase == 2 else 0.7, 4, win, -sx * PI * 0.5, rng.randf_range(4.0, 8.0)])
+		# Phase 5 WS-B routine bias: shoppers seek stalls/windows,
+		# commuters bus/crossing, tourists benches/windows, workers
+		# newsstand/stalls, joggers rarely anchor at all.
+		if routine_role == 2 and rng.randf() < 0.75:
+			return false
+		for c in cands:
+			var beh := int(c[1])
+			var bias := 1.0
+			match routine_role:
+				0: bias = 1.9 if beh in [8, 9] else (0.55 if beh in [5, 6] else 1.0)
+				1: bias = 2.0 if beh in [6, 7, 4] else 0.8
+				3: bias = 2.4 if beh == 6 else (1.4 if beh == 20 else 0.7)
+				4: bias = 2.0 if beh in [5, 4] else (1.3 if beh == 9 else 0.8)
+				5: bias = 1.8 if beh in [20, 6, 9] else 0.85
+			c[0] = float(c[0]) * bias
 		# Nearest-weighted choice within a short stroll.
 		var best: Array = []
 		var best_score := 1.0e9
@@ -1447,6 +1588,25 @@ class RealisticPedAgent extends Node3D:
 	func roll_walk_variant(rng: RandomNumberGenerator) -> void:
 		if partner != null and is_instance_valid(partner):
 			behavior = 12
+			return
+		# Phase 5 WS-B routine gaits: joggers jog, shoppers carry bags,
+		# commuters phone-talk, tourists stroll slowly.
+		var role_roll := rng.randf()
+		if routine_role == 2 and role_roll < 0.85:
+			behavior = 10
+			walk_speed = rng.randf_range(2.5, 2.95) * tempo
+			return
+		if routine_role == 1 and role_roll < 0.55:
+			behavior = 11
+			walk_speed = rng.randf_range(1.15, 1.45) * tempo
+			return
+		if routine_role == 0 and role_roll < 0.45:
+			behavior = 3
+			walk_speed = rng.randf_range(1.35, 1.65) * tempo
+			return
+		if routine_role == 4 and role_roll < 0.6:
+			behavior = 0
+			walk_speed = rng.randf_range(1.0, 1.3) * tempo
 			return
 		var r := rng.randf()
 		var jog_p := 0.13 if day_phase == 0 else 0.07
@@ -1500,6 +1660,12 @@ class RealisticPedAgent extends Node3D:
 			var in_path := along > 0.5 and lateral < 2.1
 			var approaching := v_speed > 8.0 and in_path \
 					and along < clampf(v_speed * 1.3, 8.0, 20.0)
+			# Phase 5 WS-B vehicle-ped contact: a traffic vehicle
+				# that actually reaches the ped knocks them down
+			# (ragdoll-lite) instead of passing through.
+			if d2 < 2.9 and v_speed > 3.0 and state != 10:
+				knock_down(vfwd, v_speed * 0.55)
+				return
 			if approaching:
 				if state != 6:
 					trigger_panic(vnode.global_position, vfwd)
@@ -1534,6 +1700,16 @@ class RealisticPedAgent extends Node3D:
 					target_pos = nxt7["pos"]
 					_is_crossing = nxt7["is_crossing"]
 			return
+		if state == 2 and _is_crossing and behavior == 8:
+			_state_timer -= slice_dt
+			if _state_timer <= 0.0:
+				if crossing_danger(vehicles, bike_pos):
+					_state_timer = 0.9
+					crossing_waits += 1
+				else:
+					behavior = 0
+					state = 5 # cross briskly once traffic yields/clears
+			return
 		if state == 0 or state == 2 or state == 3 or state == 4 or state == 6 or state == 8 or state == 9:
 			_state_timer -= slice_dt
 			if _state_timer <= 0.0:
@@ -1552,6 +1728,12 @@ class RealisticPedAgent extends Node3D:
 				if not nxt.is_empty():
 					target_pos = nxt["pos"]
 					_is_crossing = nxt["is_crossing"]
+					if _is_crossing and crossing_danger(vehicles, bike_pos):
+						behavior = 8
+						state = 2
+						_state_timer = rng.randf_range(1.0, 1.8)
+						anchor_yaw = rotation.y
+						crossing_waits += 1
 				elif on_district_ground and _in_district():
 					# Round-10 Fix 4: no grid waypoints exist in the coastal
 					# district — keep strolling its own segments instead of
@@ -1578,10 +1760,47 @@ class RealisticPedAgent extends Node3D:
 				target_pos = nxt["pos"]
 				_is_crossing = nxt["is_crossing"]
 				state = 5 if _is_crossing else 1
+				if _is_crossing and crossing_danger(vehicles, bike_pos):
+					behavior = 8
+					state = 2
+					_state_timer = rng.randf_range(1.0, 1.8)
+					anchor_yaw = rotation.y
+					crossing_waits += 1
 			elif on_district_ground and _in_district():
 				# Round-10 Fix 4: district segment stroll (see above).
 				target_pos = _district_next_target(rng)
 				state = 1
+
+	## Phase 5 WS-B crossing check: is a vehicle bearing down on the
+	## crosswalk corridor? Peds wait at the curb (look both ways)
+	## instead of stepping in front of traffic; traffic yielding to
+	## a waiting/crossing ped lives in TrafficVehicleV4.
+	func crossing_danger(vehicles: Array, bike_pos: Vector3) -> bool:
+		var mid := (global_position + target_pos) * 0.5
+		for v in vehicles:
+			if not is_instance_valid(v):
+				continue
+			var vnode := v as Node3D
+			var d2 := vnode.global_position.distance_squared_to(mid)
+			if d2 > 484.0:
+				continue
+			var v_speed := 0.0
+			if "current_speed" in v:
+				v_speed = absf(float(v.get("current_speed")))
+			if v_speed < 2.0:
+				continue # stopped/yielding traffic is safe to cross
+			var vfwd := -vnode.global_transform.basis.z
+			vfwd.y = 0.0
+			if vfwd.length_squared() < 0.01:
+				continue
+			vfwd = vfwd.normalized()
+			var to_mid := mid - vnode.global_position
+			to_mid.y = 0.0
+			var along := vfwd.dot(to_mid)
+			var lateral := (to_mid - vfwd * along).length()
+			if along > 0.0 and lateral < 3.4 and along < clampf(v_speed * 2.2, 10.0, 30.0):
+				return true
+		return false
 
 	## WS-B behavior -> real clip on the graph action layer.
 	func _update_graph_action() -> void:
@@ -1685,6 +1904,7 @@ class RealisticPedAgent extends Node3D:
 
 var _prev_player_pos: Vector3 = Vector3.ZERO
 var _player_vel: Vector3 = Vector3.ZERO
+var _prev_ppos_for_hit: Vector3 = Vector3.ZERO
 
 func _ready() -> void:
 	# Item 7: overlays must land after AnimationPlayer (0) and before
@@ -1721,6 +1941,12 @@ func _ready() -> void:
 		ped.deactivate()
 		_pool.items.append(ped)
 
+	# Phase 5 WS-B: knockable street props + touch interaction panel.
+	_props_node = _PropsScript.new()
+	_props_node.name = "KnockableProps"
+	add_child(_props_node)
+	_props_node.call("setup", _focus_anchor, _traffic)
+	_build_interact_ui()
 	# Polish item 1: do not activate synchronously; _process_boot ramps
 	# to the same initial count over the first frames.
 	_boot_done = false
@@ -1898,6 +2124,8 @@ func _awareness_tick(player_pos: Vector3) -> void:
 			gunshot_fresh = true
 			_last_gunshot_seen = gs_msec
 			threat_pos = d.get("last_gunshot_pos")
+			# Phase 5 WS-B: witnesses call police / help / film.
+			notify_crime(threat_pos, "gunfire")
 	# Honk: any traffic vehicle (incl. player's) sounding its horn.
 	var honk_pos := Vector3.INF
 	if is_instance_valid(_traffic) and "_pool" in _traffic:
@@ -2060,6 +2288,17 @@ func _process(delta: float) -> void:
 			_player_vel = _player_vel.lerp(raw_vel, clampf(6.0 * delta, 0.0, 1.0))
 	_prev_player_pos = ppos
 	var player_spd := Vector2(_player_vel.x, _player_vel.z).length()
+	# Vehicle hits only count in a vehicle: on foot, teleports/re-pins
+	# spike the smoothed velocity and must not knock citizens down.
+	var _dn := _director_node()
+	var player_in_vehicle: bool = _dn != null and _dn.has_method("on_foot") and not bool(_dn.call("on_foot"))
+	_crime_cd = maxf(0.0, _crime_cd - delta)
+	_interact_debounce = maxf(0.0, _interact_debounce - delta)
+	_update_pending_calls(delta)
+	_interact_tick -= delta
+	if _interact_tick <= 0.0:
+		_interact_tick = 0.18
+		_update_interact_panel(ppos)
 	_aware_timer -= delta
 	if _aware_timer <= 0.0:
 		_aware_timer = 0.12
@@ -2082,6 +2321,20 @@ func _process(delta: float) -> void:
 		# on-foot jog (sprint 10.6), so running toward people on foot
 		# scattered them. 12.5 m/s is only reachable in a vehicle,
 		# and the ped must actually be in its path.
+		# Phase 5 WS-B player-vehicle contact: knockdown + witnesses.
+		# Swept segment prev->now: at speed + low fps the car steps
+		# metres per frame and a point check tunnels through the ped.
+		var seg: Vector3 = ppos - _prev_ppos_for_hit
+		var seg_len2: float = seg.length_squared()
+		var hit_d2: float = ped.global_position.distance_squared_to(ppos)
+		# consistency: a teleport step is far longer than speed*dt
+		if seg_len2 > 0.01 and seg_len2 < 1600.0 and seg.length() < player_spd * delta * 3.0 + 1.5:
+			var tt: float = clampf((ped.global_position - _prev_ppos_for_hit).dot(seg) / seg_len2, 0.0, 1.0)
+			hit_d2 = ped.global_position.distance_squared_to(_prev_ppos_for_hit + seg * tt)
+		if player_in_vehicle and player_spd > 4.5 and ped.state != 10 and hit_d2 < 4.84:
+			if ped.knock_down(_player_vel, player_spd * 0.55):
+				wsb_stats["vehicle_hits"] = int(wsb_stats["vehicle_hits"]) + 1
+				notify_crime(ped.global_position, "hit_and_run", ped)
 		if player_spd > 12.5 and ped.state != 6:
 			var to_ped: Vector3 = ped.global_position - ppos
 			to_ped.y = 0.0
@@ -2097,6 +2350,7 @@ func _process(delta: float) -> void:
 				delta, Engine.get_process_frames())
 		ped.apply_overlay(delta)
 
+	_prev_ppos_for_hit = ppos
 	_slice_index = (_slice_index + 1) % AI_SLICE_GROUPS
 	var slice_dt := delta * float(AI_SLICE_GROUPS)
 	for i in range(_pool.items.size()):
@@ -2290,3 +2544,274 @@ func panic_at(centre: Vector3, radius: float) -> int:
 			ped.trigger_panic(centre)
 			n += 1
 	return n
+
+
+## Phase 5 WS-B witness system: a crime in public splits the crowd
+## by personality — timid flee, brave film, sociable help the victim,
+## and ONE witness phones the police (report lands after ~2.4 s, so
+## leaving the scene / the call being interrupted matters). Director
+## still owns wanted stars; this only reports through its API.
+func notify_crime(pos: Vector3, kind: String, victim = null) -> int:
+	if _crime_cd > 0.0 and kind != "hit_and_run":
+		return 0
+	_crime_cd = 6.0
+	var witnesses: Array = []
+	for ped in _pool.items:
+		if not ped.is_active or ped == victim or ped.state in [6, 10]:
+			continue
+		if _ped_director_mood(ped) != 0:
+			continue
+		var d2: float = ped.global_position.distance_squared_to(pos)
+		if d2 < 676.0: # 26 m
+			witnesses.append([d2, ped])
+	if witnesses.is_empty():
+		return 0
+	witnesses.sort_custom(func(a, b): return a[0] < b[0])
+	var caller = null
+	var helper = null
+	for w in witnesses:
+		var ped = w[1]
+		if caller == null and ped.sociability > 0.35 and ped.bravery > 0.25:
+			caller = ped
+		elif helper == null and victim != null and ped.sociability > 0.55 \
+				and ped.bravery > 0.4:
+			helper = ped
+	var reacted := 0
+	for w in witnesses:
+		var ped = w[1]
+		if ped == caller:
+			_set_react(ped, 22, 3.4, pos)
+			ped.prop_allowed = true
+			say(ped, "Calling the police!", 2.6)
+			_pending_calls.append({"ped": ped, "t": 2.4, "kind": kind})
+			reacted += 1
+		elif ped == helper:
+			# Walk to the victim, then kneel/help (state 7 -> 8).
+			ped.behavior = 23
+			ped.anchor_pos = (victim as Node3D).global_position \
+				+ (ped.global_position - pos).normalized() * 1.1
+			ped.anchor_pos.y = ped.global_position.y
+			ped.anchor_yaw = atan2(-(pos.x - ped.global_position.x),
+				-(pos.z - ped.global_position.z))
+			ped.behavior_timer = 5.0
+			ped.target_pos = ped.anchor_pos
+			ped.state = 7
+			ped._state_timer = 12.0
+			say(ped, "Are you okay? Help is coming!", 2.8)
+			wsb_stats["witness_helps"] = int(wsb_stats["witness_helps"]) + 1
+			reacted += 1
+		elif ped.bravery > 0.68 and float(w[0]) > 64.0:
+			_set_react(ped, 16, 3.4, pos) # film it
+			reacted += 1
+		elif ped.bravery < 0.38:
+			ped.trigger_panic(pos)
+			reacted += 1
+		else:
+			_set_react(ped, 18, 3.0, pos) # watch from a safe spot
+			reacted += 1
+	wsb_stats["witness_reactions"] = int(wsb_stats["witness_reactions"]) + reacted
+	return reacted
+
+func _update_pending_calls(delta: float) -> void:
+	for i in range(_pending_calls.size() - 1, -1, -1):
+		var c: Dictionary = _pending_calls[i]
+		c["t"] = float(c["t"]) - delta
+		var ped = c["ped"]
+		if float(c["t"]) <= 0.0:
+			_pending_calls.remove_at(i)
+			if ped != null and is_instance_valid(ped) and ped.is_active \
+					and ped.state != 10:
+				wsb_stats["police_calls"] = int(wsb_stats["police_calls"]) + 1
+				say(ped, "Police are on the way!", 2.4)
+				var d := _director_node()
+				if d != null and d.has_method("report_crime"):
+					d.call("report_crime", 1, "Reported by a witness",
+						"witness_" + str(c["kind"]), 10.0)
+		else:
+			_pending_calls[i] = c
+
+## Phase 5 WS-B touch interaction panel (TALK / TRADE / HELP).
+## Appears only beside a citizen on foot; compact, English only.
+func _build_interact_ui() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "PedInteractLayer"
+	layer.layer = 28
+	add_child(layer)
+	_interact_panel = PanelContainer.new()
+	_interact_panel.name = "PedInteractPanel"
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.04, 0.07, 0.12, 0.88)
+	sb.border_color = Color(1, 1, 1, 0.35)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(16)
+	sb.set_content_margin_all(10)
+	_interact_panel.add_theme_stylebox_override("panel", sb)
+	_interact_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_interact_panel.offset_left = -215
+	_interact_panel.offset_right = 215
+	_interact_panel.offset_top = -168
+	_interact_panel.offset_bottom = -96
+	_interact_panel.visible = false
+	layer.add_child(_interact_panel)
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 6)
+	_interact_panel.add_child(vbox)
+	_interact_title = Label.new()
+	_interact_title.name = "PedInteractTitle"
+	_interact_title.text = "CITIZEN"
+	_interact_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_interact_title.add_theme_font_size_override("font_size", 17)
+	_interact_title.add_theme_color_override("font_color", Color(1, 0.95, 0.85))
+	vbox.add_child(_interact_title)
+	var hbox := HBoxContainer.new()
+	hbox.add_theme_constant_override("separation", 8)
+	hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_child(hbox)
+	for spec in [["PedTalkBtn", "TALK", "talk"], ["PedTradeBtn", "TRADE $5", "trade"],
+			["PedHelpBtn", "HELP", "help"]]:
+		var b := Button.new()
+		b.name = spec[0]
+		b.text = spec[1]
+		b.custom_minimum_size = Vector2(126, 52)
+		b.add_theme_font_size_override("font_size", 19)
+		b.focus_mode = Control.FOCUS_NONE
+		var bs := StyleBoxFlat.new()
+		bs.bg_color = Color(0.10, 0.16, 0.24, 0.95)
+		bs.border_color = Color(1, 1, 1, 0.45)
+		bs.set_border_width_all(2)
+		bs.set_corner_radius_all(14)
+		b.add_theme_stylebox_override("normal", bs)
+		var bp := bs.duplicate() as StyleBoxFlat
+		bp.bg_color = Color(0.85, 0.45, 0.12, 0.98)
+		b.add_theme_stylebox_override("pressed", bp)
+		b.add_theme_stylebox_override("hover", bs)
+		var action: String = spec[2]
+		b.pressed.connect(func() -> void: _on_interact(action))
+		hbox.add_child(b)
+
+func _update_interact_panel(player_pos: Vector3) -> void:
+	if _interact_panel == null:
+		return
+	var d := _director_node()
+	var on_foot := true
+	if d != null and d.has_method("on_foot"):
+		on_foot = bool(d.call("on_foot"))
+	var best = null
+	var best_d2 := 17.6 # 4.2 m
+	if on_foot:
+		for ped in _pool.items:
+			if not ped.is_active or ped.state in [6, 10]:
+				continue
+			if _ped_director_mood(ped) in [1, 2, 3]:
+				continue
+			var d2: float = ped.global_position.distance_squared_to(player_pos)
+			if d2 < best_d2:
+				best_d2 = d2
+				best = ped
+	_interact_target = best
+	_interact_panel.visible = best != null
+	if best != null and _interact_title != null:
+		_interact_title.text = best.routine_name().to_upper() + " - tap to interact"
+
+func _on_interact(action: String) -> void:
+	# Touch->mouse emulation delivers one tap twice (measured:
+	# trades=2 per tap); debounce so one tap = one action.
+	if _interact_debounce > 0.0:
+		return
+	_interact_debounce = 0.7
+	var ped = _interact_target
+	if ped == null or not is_instance_valid(ped) or not ped.is_active:
+		# Fallback: nearest citizen within 6 m (panel target can be
+		# cleared by a tick between the tap landing and this call).
+		var fp := _focus_anchor.global_position if is_instance_valid(_focus_anchor) else Vector3.ZERO
+		var bd := 36.0
+		for cand in _pool.items:
+			if cand.is_active and cand.state not in [6, 10]:
+				var dd: float = cand.global_position.distance_squared_to(fp)
+				if dd < bd:
+					bd = dd
+					ped = cand
+	if ped == null or not is_instance_valid(ped) or not ped.is_active:
+		return
+	var d := _director_node()
+	var ppos: Vector3 = _focus_anchor.global_position if is_instance_valid(_focus_anchor) else ped.global_position
+	# Face the player, stop and engage.
+	var to_p: Vector3 = ppos - ped.global_position
+	to_p.y = 0.0
+	if to_p.length() > 0.1:
+		ped.anchor_yaw = atan2(-to_p.x, -to_p.z)
+		ped.rotation.y = ped.anchor_yaw
+	ped.look_target = ppos + Vector3(0, 1.5, 0)
+	ped.look_want = 0.9
+	ped.prop_allowed = true
+	match action:
+		"talk":
+			ped.behavior = 1
+			ped.state = 9
+			ped._state_timer = 3.2
+			var lines: Array = _ROLE_LINES.get(ped.routine_role, _CHATTER)
+			ped.bubble_cd = 0.0
+			say(ped, str(lines[_rng.randi() % lines.size()]), 2.8)
+			wsb_stats["talks"] = int(wsb_stats["talks"]) + 1
+			if ped.sociability > 0.7 and ped.interact_cd <= 0.0 and d != null \
+					and d.has_method("add_cash"):
+				ped.interact_cd = 60.0
+				d.call("add_cash", 5, "Gift from a citizen")
+		"trade":
+			var cash := int(d.call("cash")) if d != null and d.has_method("cash") else 0
+			ped.bubble_cd = 0.0
+			if cash >= 5 and d != null:
+				d.call("add_cash", -5, "Street snack")
+				if d.has_method("heal_player"):
+					d.call("heal_player", 18.0)
+				if d.has_method("feedback"):
+					d.call("feedback", "Snack +18 health")
+				ped.behavior = 24
+				ped.state = 9
+				ped._state_timer = 2.4
+				say(ped, "Fresh snack, enjoy!", 2.4)
+				wsb_stats["trades"] = int(wsb_stats["trades"]) + 1
+			else:
+				ped.behavior = 1
+				ped.state = 9
+				ped._state_timer = 2.0
+				say(ped, "You need $5, friend.", 2.2)
+		"help":
+			ped.bubble_cd = 0.0
+			var hp := 100.0
+			if d != null and d.get("crime") != null:
+				hp = float(d.get("crime").get("player_hp"))
+			if hp < 45.0 and d != null and d.has_method("heal_player"):
+				d.call("heal_player", 25.0)
+				if d.has_method("feedback"):
+					d.call("feedback", "Citizen helped you +25 health")
+				say(ped, "Sit down, I will help you.", 2.6)
+			elif ped.interact_cd <= 0.0:
+				ped.interact_cd = 90.0
+				if d != null and d.has_method("add_cash"):
+					d.call("add_cash", 15, "Helped a citizen")
+				if d != null and d.has_method("feedback"):
+					d.call("feedback", "You helped a citizen +$15")
+				say(ped, "Thank you! You are kind.", 2.6)
+			else:
+				say(ped, "Thanks again, friend!", 2.2)
+			ped.behavior = 15
+			ped.state = 9
+			ped._state_timer = 2.2
+			wsb_stats["helps"] = int(wsb_stats["helps"]) + 1
+
+func wsb_debug() -> Dictionary:
+	var out := wsb_stats.duplicate()
+	var waits := 0
+	var roles: Dictionary = {}
+	for ped in _pool.items:
+		waits += ped.crossing_waits
+		if ped.is_active:
+			roles[ped.routine_name()] = int(roles.get(ped.routine_name(), 0)) + 1
+	out["crossing_waits"] = waits
+	out["roles"] = roles
+	out["props_knocked"] = int(_props_node.get("knocked_count")) if _props_node else 0
+	out["props_down_now"] = int(_props_node.call("knocked_now")) if _props_node else 0
+	out["panel_visible"] = _interact_panel.visible if _interact_panel else false
+	out["pending_calls"] = _pending_calls.size()
+	return out
