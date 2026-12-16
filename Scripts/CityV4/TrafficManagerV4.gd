@@ -320,7 +320,10 @@ func _physics_process(delta: float) -> void:
 			focus_d = minf(focus_d, v.global_position.distance_to(_hero.global_position))
 		if held and focus_d < 48.0:
 			_blocked_t[vid] = float(_blocked_t.get(vid, 0.0)) + delta
-			if float(_blocked_t[vid]) > 2.5 and _horn_cd <= 0.0 \
+			# Phase 5 WS-B: a driver who wants to honk (person in the
+			# lane) honks sooner; plain queueing keeps the 2.5 s rule.
+			var honk_after := 1.1 if ("_want_honk" in v and bool(v.get("_want_honk"))) else 2.5
+			if float(_blocked_t[vid]) > honk_after and _horn_cd <= 0.0 \
 					and v.has_method("sound_horn"):
 				v.call("sound_horn")
 				horn_count += 1

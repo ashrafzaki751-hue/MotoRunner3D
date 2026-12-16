@@ -106,6 +106,13 @@ var headlight_mode: int = 0 # 0=OFF, 1=LOW, 2=HIGH
 var blinker_mode: int = 0   # 0=OFF, -1=LEFT, 1=RIGHT
 var radio_mode: int = 0     # P12 WS4: always 0=OFF, synth music removed
 var horn_active_timer: float = 0.0
+# Phase 5 WS-B traffic manners: predictive yield cap, honk request
+# (manager sounds it, global cooldown), lateral avoidance offset.
+var _want_honk: bool = false
+var _avoid_offset: float = 0.0
+var _avoid_target: float = 0.0
+var yield_events: int = 0
+var _was_yielding: bool = false
 var _blinker_timer: float = 0.0
 var _blinker_lit: bool = false
 var _horn_player: AudioStreamPlayer = null
@@ -803,26 +810,47 @@ func evaluate_ai_slice(grid: CityGridData, signals: TrafficLightController, peds
 
 	# 3. Pedestrian right-of-way (wider cone for turning corners + crossing protection)
 	var ped_blocked := false
+	_want_honk = false
+	_avoid_target = 0.0
+	var yielding_now := false
 	for ped in peds:
 		if not is_instance_valid(ped) or not ped.is_active:
 			continue
 		var to_ped: Vector3 = ped.global_position - global_position
 		to_ped.y = 0.0
 		var d_sq := to_ped.length_squared()
-		if d_sq < 225.0: # 15.0m
+		if d_sq < 729.0: # 27.0m (Phase 5 predictive yield)
 			var d := sqrt(d_sq)
 			var forward_dot := fwd.dot(to_ped / maxf(d, 0.001))
+			var lateral := absf(fwd.cross(to_ped).y)
 			var cone := 0.25 if d < 7.5 else 0.48
 			if forward_dot > cone:
-				var lateral := absf(fwd.cross(to_ped).y)
 				var stop_lat := 3.2 if ped._is_crossing else 2.1
-				if lateral < stop_lat or (ped._is_crossing and d < 12.5):
+				if d < 15.0 and (lateral < stop_lat or (ped._is_crossing and d < 12.5)):
 					must_stop = true
 					ped_blocked = true
+					yielding_now = true
 					pedestrian_yield_count += 1
+					# Held up by someone in the road: ask for a honk
+					# (manager rate-limits; never at a crossing ped who
+					# has right of way and is already moving across).
+					if not ped._is_crossing and current_speed < 1.2:
+						_want_honk = true
 					break
 				elif d < 9.5 and lateral < 3.2:
 					speed_cap = minf(speed_cap, cruise_speed * 0.45)
+					# Swerve within the lane away from a near-miss ped.
+					var side_sign := signf(fwd.cross(to_ped).y)
+					_avoid_target = -side_sign * 1.1
+			# Phase 5 WS-B predictive yield: a ped waiting at the curb
+			# (behavior 8) or already crossing further ahead gets an
+			# early, smooth slow-down instead of a late hard brake.
+			if not ped_blocked and d >= 12.5 and d < 27.0 and forward_dot > 0.55:
+				var waiting: bool = int(ped.get("behavior")) == 8
+				if (ped._is_crossing or waiting) and lateral < 4.2:
+					var ratio2 := clampf((d - 11.0) / 16.0, 0.18, 1.0)
+					speed_cap = minf(speed_cap, cruise_speed * ratio2)
+					yielding_now = true
 		if d_sq < 3.24:
 			if not _was_colliding_ped:
 				ped_collision_count += 1
@@ -873,6 +901,12 @@ func evaluate_ai_slice(grid: CityGridData, signals: TrafficLightController, peds
 					must_stop = true
 					break
 
+	if yielding_now and not _was_yielding:
+		yield_events += 1
+	_was_yielding = yielding_now
+	# Player standing in the lane ahead also earns a honk request.
+	if must_stop and current_speed < 1.2 and p_d2 < 100.0:
+		_want_honk = true
 	_cached_must_yield = must_stop
 	_desired_speed_limit = speed_cap
 
@@ -1017,8 +1051,12 @@ func _physics_process(delta: float) -> void:
 		to_tgt = Vector3(tgt.x - global_position.x, 0.0, tgt.z - global_position.z)
 		dist = to_tgt.length()
 
+	_avoid_offset = move_toward(_avoid_offset, _avoid_target, 1.6 * delta)
 	if dist > 0.05 and current_speed > 0.05:
 		var desired_dir := to_tgt / dist
+		if absf(_avoid_offset) > 0.03 and dist > 6.0:
+			var perp := Vector3(-desired_dir.z, 0.0, desired_dir.x)
+			desired_dir = (desired_dir + perp * (_avoid_offset / maxf(dist, 6.0))).normalized()
 		var target_yaw := atan2(-desired_dir.x, -desired_dir.z)
 		var yaw_diff := wrapf(target_yaw - rotation.y, -PI, PI)
 		rotation.y = lerp_angle(rotation.y, target_yaw, clampf(8.5 * delta, 0.0, 1.0))
