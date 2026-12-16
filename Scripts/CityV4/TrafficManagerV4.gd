@@ -101,6 +101,12 @@ var horn_count: int = 0
 var _horn_cd: float = 0.0 # global: one horn at a time, city-wide
 var _blocked_t: Dictionary = {} # vehicle id -> seconds held up
 var _atm: Node = null
+# Perf WS-B: active-only ped list rebuilt once per physics tick.
+# _get_active_peds() returns the whole 30-slot pool; every AI
+# slice and every vehicle's emergency guard used to rescan it
+# (inactive slots included) each tick.
+var _active_peds_cache: Array = []
+var _active_peds_frame: int = -1
 var _grip: float = 1.0
 
 ## Round 6: vehicles reserved by an in-progress hijack, player-driven,
@@ -115,13 +121,7 @@ var _grip: float = 1.0
 func _is_protected(v) -> bool:
 	if not is_instance_valid(v):
 		return false
-	if "is_player_controlled" in v and v.is_player_controlled:
-		return true
-	if "is_parked_empty" in v and v.is_parked_empty:
-		return true
-	if "is_hijack_reserved" in v and v.is_hijack_reserved:
-		return true
-	return false
+	return v.is_player_controlled or v.is_parked_empty or v.is_hijack_reserved
 
 func _ready() -> void:
 	_rng.seed = 202611274
@@ -277,7 +277,8 @@ func _physics_process(delta: float) -> void:
 	_update_gradual_density(delta)
 
 	var bpos := _bike.global_position if is_instance_valid(_bike) else Vector3(-150.0, 0.0, -150.0)
-	var peds := _get_active_peds()
+	var peds := _refresh_active_peds()
+	var phys_frame := Engine.get_physics_frames()
 
 	_horn_cd = maxf(_horn_cd - delta, 0.0)
 	if _atm == null or not is_instance_valid(_atm):
@@ -290,46 +291,60 @@ func _physics_process(delta: float) -> void:
 			continue
 		if _is_protected(v):
 			continue
-		var d := Vector2(v.global_position.x - bpos.x, v.global_position.z - bpos.z).length()
+		var dx: float = v.global_position.x - bpos.x
+		var dz: float = v.global_position.z - bpos.z
+		var d2: float = dx * dx + dz * dz
+		v._dist2_to_player = d2
 		var recycle_r := 270.0 if v.has_meta("exp_route") else RECYCLE_RADIUS
-		if d > recycle_r or v.waypoints.is_empty():
+		if d2 > recycle_r * recycle_r or v.waypoints.is_empty():
 			_queue_place(v, bpos, false)
 			recycle_count += 1
 			continue
-		if v._ai_slice_group == _slice_index:
+		# Perf WS-B AI tiers: near vehicles (<=95 m) keep the
+		# 2-group slice (30 Hz); far ones drop to 6 groups (10 Hz).
+		# evaluate_ai_slice scans every ped + vehicle, so the far
+		# half of the pool was paying full price for decisions
+		# nobody can see; its speed/yield cache simply refreshes
+		# less often while far away.
+		var ai_due: bool = v._ai_slice_group == _slice_index \
+				if d2 <= 9025.0 else v.vehicle_id % 6 == phys_frame % 6
+		if ai_due:
 			v.evaluate_ai_slice(_grid, _signals, peds, _pool, bpos)
 		# P10-2A wet roads: AI cruises slower and leaves more room in
 		# rain (cap only -- signal/ped/headway logic above still wins
 		# whenever it wants less). Dry grip leaves limits untouched.
-		if _grip < 0.99 and "_desired_speed_limit" in v:
-			var wet_cap: float = float(v.get("cruise_speed")) * \
-				(0.55 + 0.45 * _grip)
-			var lim := float(v.get("_desired_speed_limit"))
-			if lim < 0.0 or lim > wet_cap:
-				v.set("_desired_speed_limit", wet_cap)
+		if _grip < 0.99:
+			var wet_cap: float = v.cruise_speed * (0.55 + 0.45 * _grip)
+			if v._desired_speed_limit < 0.0 or v._desired_speed_limit > wet_cap:
+				v._desired_speed_limit = wet_cap
 		# P10-2A horn: a driver held up (yielding, near-stopped, not at
 		# a red light queue head) for >2.5 s gives one short honk --
 		# the classic "move!" when the player/ped blocks the lane.
 		# Global cooldown keeps it city ambience, not a chorus.
+		var held: bool = v._cached_must_yield \
+			and absf(v.current_speed) < 0.6 and not v._was_stopped_red
+		# Perf WS-B: hero distance + blocked-timer dict writes only
+		# for actually-held vehicles (was: sqrt + dict write for
+		# every vehicle every physics tick).
+		var focus_d2: float = d2
+		if held and is_instance_valid(_hero):
+			focus_d2 = minf(focus_d2, v.global_position.distance_squared_to(_hero.global_position))
 		var vid: int = v.get_instance_id()
-		var held: bool = bool(v.get("_cached_must_yield")) \
-			and absf(float(v.get("current_speed"))) < 0.6 \
-			and not ("_was_stopped_red" in v and bool(v.get("_was_stopped_red")))
-		var focus_d := d
-		if is_instance_valid(_hero):
-			focus_d = minf(focus_d, v.global_position.distance_to(_hero.global_position))
-		if held and focus_d < 48.0:
+		if held and focus_d2 < 2304.0:
 			_blocked_t[vid] = float(_blocked_t.get(vid, 0.0)) + delta
 			# Phase 5 WS-B: a driver who wants to honk (person in the
 			# lane) honks sooner; plain queueing keeps the 2.5 s rule.
-			var honk_after := 1.1 if ("_want_honk" in v and bool(v.get("_want_honk"))) else 2.5
-			if float(_blocked_t[vid]) > honk_after and _horn_cd <= 0.0 \
-					and v.has_method("sound_horn"):
-				v.call("sound_horn")
+			var honk_after := 1.1 if v._want_honk else 2.5
+			if float(_blocked_t[vid]) > honk_after and _horn_cd <= 0.0:
+				v.sound_horn()
 				horn_count += 1
 				_horn_cd = 4.0
 				_blocked_t[vid] = -6.0 # this driver waits before again
-		else:
+		elif held:
+			# Held but too far to hear: keep the timer reset so a
+			# driver who becomes audible does not honk instantly.
+			_blocked_t[vid] = 0.0
+		elif float(_blocked_t.get(vid, 0.0)) != 0.0:
 			_blocked_t[vid] = 0.0
 
 func _update_gradual_density(delta: float) -> void:
@@ -411,8 +426,9 @@ func advance_vehicle_route(v: CharacterBody3D) -> void:
 		return
 
 	if is_instance_valid(_bike):
-		var d := Vector2(v.global_position.x - _bike.global_position.x, v.global_position.z - _bike.global_position.z).length()
-		if d > RECYCLE_RADIUS:
+		var dx: float = v.global_position.x - _bike.global_position.x
+		var dz: float = v.global_position.z - _bike.global_position.z
+		if dx * dx + dz * dz > RECYCLE_RADIUS * RECYCLE_RADIUS:
 			_recycle_vehicle(v)
 			return
 
@@ -726,6 +742,22 @@ func _get_active_peds() -> Array:
 	if is_instance_valid(_ped_manager) and "_pool" in _ped_manager:
 		return _ped_manager._pool.get_all()
 	return []
+
+## Perf WS-B: active-only ped list, rebuilt at most once per
+## physics tick (the manager's _physics_process runs before its
+## vehicle children, so their emergency guards reuse this list).
+## Falls back to a rebuild when called outside that rhythm
+## (test harnesses stepping vehicles manually).
+func _refresh_active_peds() -> Array:
+	var pf := Engine.get_physics_frames()
+	if pf == _active_peds_frame:
+		return _active_peds_cache
+	_active_peds_frame = pf
+	_active_peds_cache.clear()
+	for ped in _get_active_peds():
+		if is_instance_valid(ped) and ped.is_active:
+			_active_peds_cache.append(ped)
+	return _active_peds_cache
 
 func _cell_base_elevation(cell: CityGridData.CellData) -> float:
 	# Polish2 item5: match the built geometry exactly. The bridge

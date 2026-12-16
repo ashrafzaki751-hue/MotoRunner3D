@@ -30,6 +30,11 @@ var _wheel_rig: RefCounted = null
 var _wheel_prev_yaw: float = 0.0
 var _wheel_yaw_rate: float = 0.0
 var _desired_speed_limit: float = -1.0
+# Perf WS-B: squared distance to the player bike, written by
+# TrafficManagerV4 each physics tick (0 = near/full detail when
+# no manager is driving this vehicle, e.g. test harnesses).
+var _dist2_to_player: float = 0.0
+var _brake_lit: bool = false
 var _yellow_decided_clear: bool = false
 var _last_sig_cell: Vector2i = Vector2i(-1, -1)
 var _spawn_age: float = 0.0
@@ -738,11 +743,14 @@ func evaluate_ai_slice(grid: CityGridData, signals: TrafficLightController, peds
 	# 1. Traffic light behavior (Red stop, Green go, Yellow stopping-distance decision)
 	if cell != null and (cell.feature == CityGridData.RoadFeature.CROSSROAD or cell.feature == CityGridData.RoadFeature.T_JUNCTION):
 		var center := grid.cell_to_world_center(cell.gx, cell.gz)
-		var dist_center := Vector2(global_position.x - center.x, global_position.z - center.z).length()
-		var to_center := Vector3(center.x - global_position.x, 0.0, center.z - global_position.z)
+		var dcx := global_position.x - center.x
+		var dcz := global_position.z - center.z
+		var dist_center2 := dcx * dcx + dcz * dcz
+		var to_center := Vector3(-dcx, 0.0, -dcz)
 		var sig := signals.get_signal_for_cell(cell, entry_dir_to_inward_dir(entry_dir))
 
-		if dist_center > TrafficLightController.INTERSECTION_HALF and dist_center < 24.0 and to_center.dot(fwd) > 0.0:
+		if dist_center2 > TrafficLightController.INTERSECTION_HALF * TrafficLightController.INTERSECTION_HALF and dist_center2 < 576.0 and to_center.dot(fwd) > 0.0:
+			var dist_center := sqrt(dist_center2)
 			var dist_to_stop := dist_center - TrafficLightController.STOP_LINE_OFFSET
 			if sig == TrafficLightController.SignalState.RED:
 				must_stop = true
@@ -770,27 +778,31 @@ func evaluate_ai_slice(grid: CityGridData, signals: TrafficLightController, peds
 	var in_rb_ring := false
 	if cell != null and cell.feature == CityGridData.RoadFeature.ROUNDABOUT:
 		var center := grid.cell_to_world_center(cell.gx, cell.gz)
-		var d_center := Vector2(global_position.x - center.x, global_position.z - center.z).length()
-		var to_center := Vector3(center.x - global_position.x, 0.0, center.z - global_position.z)
+		var rcx := global_position.x - center.x
+		var rcz := global_position.z - center.z
+		var d_center2 := rcx * rcx + rcz * rcz
+		var to_center := Vector3(-rcx, 0.0, -rcz)
 		var approaching := to_center.dot(fwd) > 0.0
-		if d_center < 19.2:
+		if d_center2 < 368.64: # 19.2 m
 			in_rb_ring = true
 			speed_cap = minf(speed_cap, cruise_speed * 0.65)
 			if not _was_in_roundabout:
 				roundabout_entries += 1
 				_was_in_roundabout = true
 				_rb_wait_timer = 0.0
-		elif _was_in_roundabout and d_center > 21.5:
+		elif _was_in_roundabout and d_center2 > 462.25: # 21.5 m
 			_was_in_roundabout = false
 			roundabout_exits += 1
 			_rb_wait_timer = 0.0
 			_rb_creep_timer = 0.0
-		elif not _was_in_roundabout and approaching and d_center < 28.5:
+		elif not _was_in_roundabout and approaching and d_center2 < 812.25: # 28.5 m
 			# Approaching roundabout: yield ONLY to cars actually circulating inside the ring (< 19.2m)
 			for other in all_vehicles:
-				if other == self or not is_instance_valid(other) or ("is_active" in other and not other.is_active):
+				if other == self or not is_instance_valid(other) or not other.is_active:
 					continue
-				var o_center_d2 := Vector2(other.global_position.x - center.x, other.global_position.z - center.z).length_squared()
+				var ocx: float = other.global_position.x - center.x
+				var ocz: float = other.global_position.z - center.z
+				var o_center_d2: float = ocx * ocx + ocz * ocz
 				if o_center_d2 < 368.64 and other.global_position.distance_squared_to(global_position) < 169.0:
 					must_stop = true
 					break
@@ -817,6 +829,9 @@ func evaluate_ai_slice(grid: CityGridData, signals: TrafficLightController, peds
 		if not is_instance_valid(ped) or not ped.is_active:
 			continue
 		var to_ped: Vector3 = ped.global_position - global_position
+		if absf(to_ped.x) > 27.0 or absf(to_ped.z) > 27.0:
+			_was_colliding_ped = false
+			continue
 		to_ped.y = 0.0
 		var d_sq := to_ped.length_squared()
 		if d_sq < 729.0: # 27.0m (Phase 5 predictive yield)
@@ -846,7 +861,7 @@ func evaluate_ai_slice(grid: CityGridData, signals: TrafficLightController, peds
 			# (behavior 8) or already crossing further ahead gets an
 			# early, smooth slow-down instead of a late hard brake.
 			if not ped_blocked and d >= 12.5 and d < 27.0 and forward_dot > 0.55:
-				var waiting: bool = int(ped.get("behavior")) == 8
+				var waiting: bool = ped.behavior == 8
 				if (ped._is_crossing or waiting) and lateral < 4.2:
 					var ratio2 := clampf((d - 11.0) / 16.0, 0.18, 1.0)
 					speed_cap = minf(speed_cap, cruise_speed * ratio2)
@@ -868,9 +883,11 @@ func evaluate_ai_slice(grid: CityGridData, signals: TrafficLightController, peds
 	var hard_stop_dist := 4.2 if in_rb_ring else 5.2
 	var follow_cone := 0.76 if in_rb_ring else 0.62
 	for other in all_vehicles:
-		if other == self or not is_instance_valid(other) or ("is_active" in other and not other.is_active):
+		if other == self or not is_instance_valid(other) or not other.is_active:
 			continue
 		var to_other: Vector3 = other.global_position - global_position
+		if absf(to_other.x) > spacing_limit or absf(to_other.z) > spacing_limit:
+			continue
 		to_other.y = 0.0
 		var d_sq := to_other.length_squared()
 		if d_sq < spacing_limit * spacing_limit:
@@ -894,7 +911,7 @@ func evaluate_ai_slice(grid: CityGridData, signals: TrafficLightController, peds
 		must_stop = false
 		speed_cap = minf(speed_cap, 4.8)
 		for other in all_vehicles:
-			if other != self and is_instance_valid(other) and (not ("is_active" in other) or other.is_active):
+			if other != self and is_instance_valid(other) and other.is_active:
 				var to_o: Vector3 = other.global_position - global_position
 				to_o.y = 0.0
 				if to_o.length_squared() < 17.64 and fwd.dot(to_o.normalized()) > 0.75: # 4.2m safety guard
@@ -923,7 +940,7 @@ func assign_route(p_cell: Vector2i, p_entry_dir: int, p_travel_dir: int, p_waypo
 	# portals included. Keep position/heading and drive the gap.
 	# True spawns/recycles (start far away) still teleport.
 	if is_active and p_waypoints.size() > 1 and current_speed > 0.05 \
-			and global_position.distance_to(p_waypoints[0]) < 7.0:
+			and global_position.distance_squared_to(p_waypoints[0]) < 49.0:
 		current_cell = p_cell
 		entry_dir = p_entry_dir
 		travel_dir = p_travel_dir
@@ -986,15 +1003,24 @@ func _physics_process(delta: float) -> void:
 
 	# Shorten front_ray inside roundabout ring so tangential rays don't hit cars waiting on entry arms
 	if front_ray:
-		front_ray.target_position.z = -5.5 if _was_in_roundabout else -13.0
+		var want_ray_z := -5.5 if _was_in_roundabout else -13.0
+		if front_ray.target_position.z != want_ray_z:
+			front_ray.target_position.z = want_ray_z
 
 	var blocked := _cached_must_yield
-	if not blocked and current_speed > 0.8 and is_instance_valid(_manager) and _manager.has_method("_get_active_peds"):
+	# Perf WS-B: this guard rescanned the whole ped pool for every
+	# vehicle every physics tick. It now walks the manager's
+	# active-only cache, and far vehicles (>120 m, invisible
+	# detail) run it on alternate ticks — at cruise speed that is
+	# ~0.2 m of travel, still well inside the 6 m guard radius.
+	if not blocked and current_speed > 0.8 and is_instance_valid(_manager) \
+			and (_dist2_to_player <= 14400.0 \
+					or (Engine.get_physics_frames() + vehicle_id) % 2 == 0):
 		var fwd_chk := -global_transform.basis.z
 		fwd_chk.y = 0.0
 		if fwd_chk.length_squared() > 0.001:
 			fwd_chk = fwd_chk.normalized()
-			for ped in _manager._get_active_peds():
+			for ped in _manager._refresh_active_peds():
 				if is_instance_valid(ped) and ped.is_active:
 					var tp: Vector3 = ped.global_position - global_position
 					tp.y = 0.0
@@ -1015,7 +1041,7 @@ func _physics_process(delta: float) -> void:
 			# instead of grinding through it. Short range only, so
 			# junction furniture across the road never blocks flow;
 			# ground/deck/pad colliders are excluded (ramps!).
-			if front_ray.get_collision_point().distance_to(global_position) < 4.5:
+			if front_ray.get_collision_point().distance_squared_to(global_position) < 20.25:
 				blocked = true
 
 	var target_speed := 0.0 if blocked else (_desired_speed_limit if _desired_speed_limit >= 0.0 else cruise_speed)
@@ -1071,9 +1097,11 @@ func _physics_process(delta: float) -> void:
 	var accel_dt := (current_speed - _prev_speed) / maxf(delta, 0.001)
 	_prev_speed = current_speed
 	var is_braking := blocked or accel_dt < -1.5 or current_speed < 0.25
-	if _brake_lights and is_instance_valid(_brake_lights):
-		_brake_lights.visible = is_braking
-	if model_root:
+	if is_braking != _brake_lit:
+		_brake_lit = is_braking
+		if _brake_lights and is_instance_valid(_brake_lights):
+			_brake_lights.visible = is_braking
+	if model_root and _dist2_to_player <= 12100.0: # 110 m: pitch invisible beyond
 		var target_pitch := clampf(-accel_dt * 0.0035, -0.04, 0.03)
 		model_root.rotation.x = lerpf(model_root.rotation.x, target_pitch, clampf(8.0 * delta, 0.0, 1.0))
 
@@ -1108,18 +1136,21 @@ func _physics_process(delta: float) -> void:
 						current_speed *= 0.35
 						_wall_block_timer = 0.35
 						break
-	_spin_wheels(delta)
+	# Perf WS-B: wheel spin/steer rig is invisible past ~110 m.
+	if _dist2_to_player <= 12100.0:
+		_spin_wheels(delta)
 
 ## Ground/deck/pad colliders the AI legitimately drives on or brushes;
 ## never treated as barriers (polish2 item5).
+const _GROUND_COLLIDERS: Array[StringName] = [&"RoadFloorCol",
+		&"DistrictGroundCollider", &"SidewalkPadCol", &"RoundaboutIslandCol"]
 func _is_ground_collider(col: Object) -> bool:
-	var nm := str((col as Node).name) if col is Node else ""
+	var nm: StringName = (col as Node).name if col is Node else &""
 	# Deck/embankment bodies are NOT excluded: a horizontal front
 	# ray can only meet their side faces (the ramp surface rises
 	# 0.055/m, below ray height over its whole 13 m length), and
 	# meeting a deck/embankment side head-on must stop the car.
-	return nm in ["RoadFloorCol", "DistrictGroundCollider",
-		"SidewalkPadCol", "RoundaboutIslandCol"]
+	return nm in _GROUND_COLLIDERS
 
 ## Visual only. steer_target < -10 means "derive from AI yaw rate".
 func _spin_wheels(delta: float, steer_target: float = -99.0) -> void:
