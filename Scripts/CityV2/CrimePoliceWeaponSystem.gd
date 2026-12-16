@@ -72,6 +72,7 @@ var is_jailed: bool = false
 var jail_timer: float = 0.0
 var jail_fine: int = 0
 var _arrest_progress: float = 0.0
+var _wanted_grace_until_msec: int = 0 # Phase 5 WS-A post-release grace
 var _is_blocking: bool = false
 var _dodge_cd: float = 0.0
 
@@ -235,6 +236,14 @@ func on_vehicle_hijacked(car: Node3D, door_pos: Vector3, reaction: String) -> vo
 	add_wanted(2 if is_police_car else 1, "Vehicle Theft")
 
 func add_wanted(stars: int, reason: String) -> void:
+	# Phase 5 WS-A wanted fairness: no new wanted while jailed,
+	# and minor (1-star) incidents during the short grace after
+	# release/recovery do not instantly re-want the player.
+	if is_jailed:
+		return
+	if stars <= 1 and wanted_level == 0 \
+			and Time.get_ticks_msec() < _wanted_grace_until_msec:
+		return
 	var prev := wanted_level
 	wanted_level = clampi(wanted_level + stars, 0, 5)
 	wanted_cooldown = 16.0
@@ -596,6 +605,13 @@ func _update_npcs(delta: float) -> void:
 			away.y = 0.0
 			if away.length_squared() > 0.01:
 				npc.global_position += away.normalized() * npc.speed * delta
+			# Phase 5 WS-A: fleeing ends (was forever — victims ran
+			# to the map edge and never came back).
+			npc.state_timer += delta
+			if npc.state_timer > 8.0 or d2 > 2025.0:
+				npc.state_timer = 0.0
+				npc.ai_state = NpcState.PATROL
+				npc.speed = 2.6
 		elif npc.ai_state == NpcState.ATTACK:
 			var to_p := ppos - npc.global_position
 			to_p.y = 0.0
@@ -613,7 +629,11 @@ func _update_npcs(delta: float) -> void:
 				if player_hp <= 0.0:
 					_handle_player_knockout()
 
-	if cop_near and wanted_level > 0:
+	# Phase 5 WS-A: when the Gameplay police system owns the
+	# response, its bust meter (caught AND slow, slow unit) is
+	# authoritative — this legacy proximity arrest could bust a
+	# fast-moving player the police system judged uncatchable.
+	if cop_near and wanted_level > 0 and not external_police_response:
 		_arrest_progress += delta
 		if _arrest_progress >= 1.6:
 			arrest_player()
@@ -669,6 +689,7 @@ func _warp_hero(dest: Vector3) -> void:
 func _release_from_jail() -> void:
 	is_jailed = false
 	wanted_level = 0
+	_wanted_grace_until_msec = Time.get_ticks_msec() + 8000
 	_arrest_progress = 0.0
 	player_hp = player_max_hp
 	if _hero:
@@ -683,6 +704,7 @@ func _release_from_jail() -> void:
 func _handle_player_knockout() -> void:
 	player_hp = player_max_hp
 	wanted_level = 0
+	_wanted_grace_until_msec = Time.get_ticks_msec() + 8000
 	if _hero:
 		_warp_hero(Vector3(-115.0, 0.5, -145.0))
 		if "control_enabled" in _hero:
