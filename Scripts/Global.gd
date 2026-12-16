@@ -291,6 +291,7 @@ func _request_startup_preloads() -> void:
 ## unretrieved threaded load stays pinned in the loader cache for
 ## the whole session even after every live reference is freed.
 var _trim_accum: float = 0.0
+var _preload_poll_accum: float = 0.0
 
 func _process(delta: float) -> void:
 	_trim_accum += delta
@@ -302,6 +303,16 @@ func _process(delta: float) -> void:
 	if _trim_accum >= 4.0:
 		_trim_accum = 0.0
 		_trim_streaming_caches()
+	# Perf WS-B: this autoload _process ran forever, allocating a
+	# fresh Array every frame even with nothing pending (the whole
+	# session after startup). Poll at 5 Hz while loads are in
+	# flight; retrieve-and-drop timing is not frame-critical.
+	if _preloads_pending.is_empty():
+		return
+	_preload_poll_accum += delta
+	if _preload_poll_accum < 0.2:
+		return
+	_preload_poll_accum = 0.0
 	var still: Array[String] = []
 	for path in _preloads_pending:
 		if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
