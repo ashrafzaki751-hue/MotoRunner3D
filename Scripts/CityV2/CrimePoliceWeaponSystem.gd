@@ -127,6 +127,7 @@ func setup(p_hero: Node3D, p_hero_state: Node, p_traffic: Node, p_svc: Node, p_g
 	_muzzle_flash.light_color = Color(1.0, 0.78, 0.35)
 	_muzzle_flash.light_energy = 3.0
 	_muzzle_flash.omni_range = 8.0
+	_muzzle_flash.shadow_enabled = false
 	_muzzle_flash.visible = false
 	add_child(_muzzle_flash)
 	_spawn_gang_territories()
@@ -318,6 +319,28 @@ func try_dodge() -> void:
 	var side := _hero.global_transform.basis.x
 	_hero.velocity += side * 9.5
 
+## Phase 6 WS-B: the fallback (no-delegate) fire path used to show
+## only an omni light -- no tracer, impact or blood. Route the same
+## pooled WeaponRig VFX the director path uses when the rig is
+## reachable through the delegate; otherwise the light still fires.
+func _fire_vfx(from_pos: Vector3, to_pos: Vector3, hit_npc) -> void:
+	if attack_delegate == null or not is_instance_valid(attack_delegate):
+		return
+	var rig = attack_delegate.get("rig") if "rig" in attack_delegate else null
+	if rig == null or not is_instance_valid(rig):
+		return
+	if rig.has_method("spawn_tracer"):
+		rig.call("spawn_tracer", from_pos, to_pos)
+	if rig.has_method("spawn_impact"):
+		rig.call("spawn_impact", to_pos, Vector3.UP,
+			"flesh" if hit_npc != null else "dust")
+	if hit_npc != null and rig.has_method("spawn_blood"):
+		var dir := (to_pos - from_pos)
+		dir.y = 0.0
+		rig.call("spawn_blood", to_pos,
+			dir.normalized() if dir.length_squared() > 0.01 else Vector3.FORWARD,
+			hit_npc, (hit_npc as Node3D).global_position.y, false)
+
 func try_attack() -> bool:
 	if attack_delegate != null and attack_delegate.has_method("try_attack"):
 		return bool(attack_delegate.try_attack())
@@ -371,14 +394,19 @@ func try_attack() -> bool:
 		var q := PhysicsRayQueryParameters3D.create(origin, origin + fwd * rng, 1 | 2 | 8)
 		q.exclude = [_hero.get_rid()]
 		var res := space.intersect_ray(q)
+		var hit_pos := origin + fwd * rng
+		var hit_npc_vfx = null
 		if not res.is_empty():
+			hit_pos = res.get("position", hit_pos)
 			var collider: Object = res.get("collider", null)
 			if collider and collider.has_meta("faction_npc"):
 				var hit_npc: FactionNPC = collider.get_meta("faction_npc")
 				if is_instance_valid(hit_npc) and hit_npc.ai_state != NpcState.KNOCKDOWN:
 					_damage_npc(hit_npc, dmg)
 					hit_any = true
+					hit_npc_vfx = hit_npc
 					last_fire_result["target_hp_after"] = hit_npc.hp
+		_fire_vfx(origin + fwd * 0.8, hit_pos, hit_npc_vfx)
 
 	last_fire_result["hit"] = hit_any
 	if current_weapon != WeaponId.FIST:
@@ -509,8 +537,10 @@ func _process(delta: float) -> void:
 		_dodge_cd -= delta
 	if _flash_timer > 0.0:
 		_flash_timer -= delta
-		if _flash_timer <= 0.0 and _muzzle_flash:
-			_muzzle_flash.visible = false
+		if _muzzle_flash:
+			_muzzle_flash.light_energy = 3.0 * clampf(_flash_timer / 0.08, 0.0, 1.0)
+			if _flash_timer <= 0.0:
+				_muzzle_flash.visible = false
 	if _reloading:
 		_reload_timer -= delta
 		if _reload_timer <= 0.0:

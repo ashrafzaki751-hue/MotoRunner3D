@@ -4,6 +4,8 @@ extends RefCounted
 ## Builds realistic, non-overlapping car interior (seats, dashboard, infotainment screen,
 ## animated steering wheel, speedometer/RPM gauges, pedals, gear shifter, animated driver door)
 ## plus working interactive vehicle functions (engine, headlights/high-beam, blinkers, horn, radio).
+## Phase 6 WS-B: also builds the player-car VFX rig (tyre smoke,
+## exhaust vapour, wet-road spray) -- see build_vehicle_fx below.
 
 static var _mat_leather: StandardMaterial3D = null
 static var _mat_dash: StandardMaterial3D = null
@@ -336,7 +338,12 @@ static func build_car_cockpit(car: Node3D, spec: Dictionary) -> Dictionary:
 		left_blinkers.append(_add_box(rig, "BlinkL", Vector3(0.12, 0.08, 0.06), Vector3(-half_w * 0.68, 0.58, bz), _mat_blinker_off))
 		right_blinkers.append(_add_box(rig, "BlinkR", Vector3(0.12, 0.08, 0.06), Vector3(half_w * 0.68, 0.58, bz), _mat_blinker_off))
 
+	var fx := build_vehicle_fx(car, col_sz)
 	return {
+		"fx_driver": fx["fx_driver"],
+		"tyre_smoke_l": fx["tyre_smoke_l"],
+		"tyre_smoke_r": fx["tyre_smoke_r"],
+		"exhaust": fx["exhaust"],
 		"rig": rig,
 		"sw_pivot": sw_pivot,
 		"spd_needle": spd_needle,
@@ -395,3 +402,296 @@ static func get_radio_stream(station_idx: int) -> AudioStreamWAV:
 			wav.data = data
 			_radio_wavs.append(wav)
 	return _radio_wavs[clampi(station_idx, 0, _radio_wavs.size() - 1)]
+
+# ============================================================ Phase 6 WS-B VFX
+## Tyre smoke / exhaust / wet-road spray for the player car: pooled
+## GPUParticles soft sprites with colour ramps + scale curves (grow
+## and fade, no hard spheres, no pop-out), tier-scaled by
+## amount_ratio. A small driver node (built with the cockpit, i.e.
+## the player car) reads drift/speed/throttle/rain each frame and
+## drives emission; nothing allocates per frame. Also exposes
+## spawn_tyre_smoke() as a drop-in soft-sprite replacement for the
+## legacy CPU-sphere emitter other systems still call.
+
+static var _fx_soft_tex: ImageTexture = null
+static var _fx_tyre_pm: ParticleProcessMaterial = null
+static var _fx_tyre_pm_wide: ParticleProcessMaterial = null
+static var _fx_exhaust_pm: ParticleProcessMaterial = null
+static var _fx_tyre_quad: QuadMesh = null
+static var _fx_exhaust_quad: QuadMesh = null
+
+static func _fx_soft_texture() -> ImageTexture:
+	if _fx_soft_tex != null:
+		return _fx_soft_tex
+	var s := 96
+	var img := Image.create(s, s, false, Image.FORMAT_RGBA8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261218
+	var blobs: Array = []
+	for i in range(10):
+		blobs.append(Vector3(rng.randf_range(0.28, 0.72),
+			rng.randf_range(0.28, 0.72), rng.randf_range(0.14, 0.30)))
+	for y in range(s):
+		for x in range(s):
+			var u := float(x) / float(s - 1) - 0.5
+			var v := float(y) / float(s - 1) - 0.5
+			var d := Vector2(u, v).length() * 2.0
+			var a := clampf(1.0 - d, 0.0, 1.0)
+			a = a * a * (3.0 - 2.0 * a)
+			var n := 0.0
+			for b in blobs:
+				var bv := b as Vector3
+				n = maxf(n, clampf(1.0 - Vector2(u + 0.5 - bv.x,
+					v + 0.5 - bv.y).length() / bv.z, 0.0, 1.0))
+			a *= 0.45 + 0.55 * n
+			img.set_pixel(x, y, Color(1.0, 1.0, 1.0, clampf(a, 0.0, 1.0)))
+	_fx_soft_tex = ImageTexture.create_from_image(img)
+	return _fx_soft_tex
+
+static func _fx_ramp(points: Array) -> GradientTexture1D:
+	var g := Gradient.new()
+	var offs := PackedFloat32Array()
+	var cols := PackedColorArray()
+	for pt in points:
+		offs.append(float(pt[0])); cols.append(pt[1] as Color)
+	g.offsets = offs
+	g.colors = cols
+	var t := GradientTexture1D.new()
+	t.gradient = g
+	t.width = 64
+	return t
+
+static func _fx_curve(points: Array) -> CurveTexture:
+	var c := Curve.new()
+	for pt in points:
+		c.add_point(Vector2(float(pt[0]), float(pt[1])))
+	var t := CurveTexture.new()
+	t.curve = c
+	t.width = 64
+	return t
+
+static func _fx_ensure() -> void:
+	if _fx_tyre_pm != null:
+		return
+	# Tyre smoke: pale grey, billows up/back, thins out. Wet spray
+	# reuses it with a whiter pm.color multiplier from the driver.
+	_fx_tyre_pm = ParticleProcessMaterial.new()
+	_fx_tyre_pm.direction = Vector3(0, 1, 0)
+	_fx_tyre_pm.spread = 30.0
+	_fx_tyre_pm.initial_velocity_min = 0.9
+	_fx_tyre_pm.initial_velocity_max = 2.2
+	_fx_tyre_pm.gravity = Vector3(0, 0.55, 0)
+	_fx_tyre_pm.damping_min = 1.2
+	_fx_tyre_pm.damping_max = 2.2
+	_fx_tyre_pm.scale_min = 0.65
+	_fx_tyre_pm.scale_max = 1.4
+	_fx_tyre_pm.color_ramp = _fx_ramp(
+		[[0.0, Color(0.86, 0.87, 0.89, 0.0)],
+		 [0.16, Color(0.84, 0.85, 0.88, 0.62)],
+		 [0.65, Color(0.80, 0.81, 0.84, 0.30)],
+		 [1.0, Color(0.78, 0.79, 0.82, 0.0)]])
+	_fx_tyre_pm.scale_curve = _fx_curve(
+		[[0.0, 0.45], [0.55, 1.5], [1.0, 2.5]])
+	_fx_tyre_pm.angle_min = -180.0
+	_fx_tyre_pm.angle_max = 180.0
+	_fx_tyre_pm.angular_velocity_min = -70.0
+	_fx_tyre_pm.angular_velocity_max = 70.0
+	_fx_tyre_pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	_fx_tyre_pm.emission_box_extents = Vector3(0.16, 0.10, 0.22)
+	# Exhaust vapour: faint, fast-fading, slight blue-grey.
+	_fx_exhaust_pm = ParticleProcessMaterial.new()
+	_fx_exhaust_pm.direction = Vector3(0, 1, 0)
+	_fx_exhaust_pm.spread = 13.0
+	_fx_exhaust_pm.initial_velocity_min = 1.6
+	_fx_exhaust_pm.initial_velocity_max = 3.0
+	_fx_exhaust_pm.gravity = Vector3(0, 0.75, 0)
+	_fx_exhaust_pm.damping_min = 1.6
+	_fx_exhaust_pm.damping_max = 2.6
+	_fx_exhaust_pm.scale_min = 0.6
+	_fx_exhaust_pm.scale_max = 1.3
+	_fx_exhaust_pm.color_ramp = _fx_ramp(
+		[[0.0, Color(0.78, 0.82, 0.88, 0.0)],
+		 [0.2, Color(0.76, 0.80, 0.86, 0.30)],
+		 [1.0, Color(0.80, 0.83, 0.88, 0.0)]])
+	_fx_exhaust_pm.scale_curve = _fx_curve(
+		[[0.0, 0.4], [0.6, 1.4], [1.0, 2.2]])
+	_fx_exhaust_pm.angle_min = -180.0
+	_fx_exhaust_pm.angle_max = 180.0
+	_fx_exhaust_pm.angular_velocity_min = -50.0
+	_fx_exhaust_pm.angular_velocity_max = 50.0
+	_fx_exhaust_pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	_fx_exhaust_pm.emission_sphere_radius = 0.035
+	var tyre_mat := StandardMaterial3D.new()
+	tyre_mat.albedo_texture = _fx_soft_texture()
+	tyre_mat.vertex_color_use_as_albedo = true # particle ramp colour
+	tyre_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	tyre_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	tyre_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	tyre_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	tyre_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_fx_tyre_quad = QuadMesh.new()
+	_fx_tyre_quad.size = Vector2(0.72, 0.72)
+	_fx_tyre_quad.material = tyre_mat
+	_fx_exhaust_quad = QuadMesh.new()
+	_fx_exhaust_quad.size = Vector2(0.20, 0.20)
+	_fx_exhaust_quad.material = tyre_mat
+
+static func _fx_tier_ratio(car: Node) -> float:
+	if car != null and car.is_inside_tree():
+		var settings := car.get_tree().get_first_node_in_group("settings")
+		if settings != null and "current_level" in settings:
+			return [0.32, 0.58, 1.0][clampi(
+				int(settings.get("current_level")), 0, 2)]
+	return 1.0
+
+static func _fx_emitter(nm: String, amount: int, lifetime: float,
+		pm: ParticleProcessMaterial, quad: QuadMesh,
+		pos: Vector3, tilt_deg: float) -> GPUParticles3D:
+	var p := GPUParticles3D.new()
+	p.name = nm
+	p.amount = amount
+	p.lifetime = lifetime
+	p.emitting = false
+	p.local_coords = false
+	p.process_material = pm
+	p.draw_pass_1 = quad
+	p.visibility_aabb = AABB(Vector3(-9, -4, -9), Vector3(18, 12, 18))
+	p.visibility_range_end = 80.0
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.position = pos
+	p.rotation_degrees.x = tilt_deg # +Y axis tilts toward car rear (+Z)
+	return p
+
+## Drop-in replacement for the legacy CPU tyre-smoke emitter: one
+## soft-sprite emitter across both rear wheels, named "TyreSmoke"
+## so existing callers find/control it exactly as before.
+static func spawn_tyre_smoke(car: Node3D, strength: float) -> GPUParticles3D:
+	_fx_ensure()
+	var old := car.get_node_or_null("TyreSmoke")
+	if old:
+		old.queue_free()
+	if _fx_tyre_pm_wide == null:
+		_fx_tyre_pm_wide = _fx_tyre_pm.duplicate() as ParticleProcessMaterial
+		_fx_tyre_pm_wide.emission_box_extents = Vector3(0.85, 0.10, 0.25)
+	var p := _fx_emitter("TyreSmoke", 52, 1.5, _fx_tyre_pm_wide, _fx_tyre_quad,
+		Vector3(0, 0.22, 1.55), 38.0)
+	p.amount_ratio = _fx_tier_ratio(car) * clampf(strength, 0.2, 1.0)
+	car.add_child(p)
+	p.emitting = true
+	return p
+
+## Per-frame driver for the player car's tyre smoke, exhaust and
+## wet-road spray. Built with the cockpit; reads only public car
+## state (drift_amount/current_speed/engine_on/throttle) and the
+## atmosphere rain blend. Hides the legacy CPU "TyreSmoke" emitter
+## if another system spawns it, so smoke never doubles.
+class VehicleFXDriver:
+	extends Node3D
+	var car: Node3D = null
+	var tyre_l: GPUParticles3D = null
+	var tyre_r: GPUParticles3D = null
+	var exhaust: GPUParticles3D = null
+	var _tier_ratio: float = 1.0
+	var _atm: Node = null
+	var _tick: int = 0
+
+	var _hooked: bool = false
+
+	func _ready() -> void:
+		_try_hook()
+
+	func _try_hook() -> void:
+		_tier_ratio = VehicleInteriorAndFX._fx_tier_ratio(self)
+		var settings := get_tree().get_first_node_in_group("settings")
+		if settings != null:
+			_hooked = true
+			if settings.has_signal("quality_changed") \
+					and not settings.quality_changed.is_connected(_on_tier):
+				settings.quality_changed.connect(_on_tier)
+
+	func _on_tier(level: int) -> void:
+		_tier_ratio = [0.32, 0.58, 1.0][clampi(level, 0, 2)]
+
+	func vfx_debug() -> Dictionary:
+		return {"tier_ratio": _tier_ratio,
+			"tyre_emitting": tyre_l.emitting if tyre_l else false,
+			"exhaust_emitting": exhaust.emitting if exhaust else false}
+
+	func _process(_delta: float) -> void:
+		if car == null or not is_instance_valid(car):
+			return
+		_tick += 1
+		# Legacy CPU emitter suppression (checked ~4x/s, not per frame).
+		if _tick % 15 == 0:
+			if not _hooked:
+				_try_hook()
+			var legacy := car.get_node_or_null("TyreSmoke")
+			if legacy != null and legacy is CPUParticles3D:
+				(legacy as CPUParticles3D).emitting = false
+				(legacy as Node3D).visible = false
+			if _atm == null or not is_instance_valid(_atm):
+				_atm = get_tree().get_first_node_in_group("atmosphere")
+		var speed := 0.0
+		if "current_speed" in car:
+			speed = absf(float(car.get("current_speed")))
+		var drift := 0.0
+		if "drift_amount" in car:
+			drift = float(car.get("drift_amount"))
+		var player := "is_player_controlled" in car \
+			and bool(car.get("is_player_controlled"))
+		var rain := 0.0
+		if _atm != null and "rain_blend" in _atm:
+			rain = float(_atm.get("rain_blend"))
+		# Tyre smoke: drift slide, or wet-road spray at speed in rain.
+		var smoke_k := 0.0
+		if player and drift > 0.30 and speed > 6.0:
+			smoke_k = clampf(drift, 0.0, 1.0)
+		elif player and rain > 0.35 and speed > 9.0:
+			smoke_k = clampf(rain * speed / 26.0, 0.0, 0.8)
+		var want_smoke := smoke_k > 0.03
+		for p in [tyre_l, tyre_r]:
+			if p == null:
+				continue
+			if p.emitting != want_smoke:
+				p.emitting = want_smoke
+			if want_smoke:
+				p.amount_ratio = _tier_ratio * smoke_k
+		# Exhaust: engine on + throttle/speed; faint at idle.
+		var throttle := 0.0
+		if "touch_throttle" in car:
+			throttle = absf(float(car.get("touch_throttle")))
+		var engine := not ("engine_on" in car) or bool(car.get("engine_on"))
+		var want_ex := player and engine
+		if exhaust != null:
+			if exhaust.emitting != want_ex:
+				exhaust.emitting = want_ex
+			if want_ex:
+				exhaust.amount_ratio = _tier_ratio * clampf(
+					0.22 + throttle * 0.65 + speed / 60.0, 0.0, 1.0)
+
+## Build the player-car FX rig (called from build_car_cockpit).
+static func build_vehicle_fx(car: Node3D, col_sz: Vector3) -> Dictionary:
+	_fx_ensure()
+	var old := car.get_node_or_null("VehicleFX")
+	if old:
+		old.queue_free()
+	var driver := VehicleFXDriver.new()
+	driver.name = "VehicleFX"
+	driver.car = car
+	car.add_child(driver)
+	var half_w := col_sz.x * 0.5
+	var half_l := col_sz.z * 0.5
+	var tyre_l := _fx_emitter("TyreSmokeL", 36, 1.5, _fx_tyre_pm,
+		_fx_tyre_quad, Vector3(-half_w * 0.82, 0.20, half_l - 0.55), 38.0)
+	var tyre_r := _fx_emitter("TyreSmokeR", 36, 1.5, _fx_tyre_pm,
+		_fx_tyre_quad, Vector3(half_w * 0.82, 0.20, half_l - 0.55), 38.0)
+	var exhaust := _fx_emitter("ExhaustFX", 24, 0.85, _fx_exhaust_pm,
+		_fx_exhaust_quad, Vector3(half_w * 0.55, 0.30, half_l - 0.02), 72.0)
+	driver.add_child(tyre_l)
+	driver.add_child(tyre_r)
+	driver.add_child(exhaust)
+	driver.tyre_l = tyre_l
+	driver.tyre_r = tyre_r
+	driver.exhaust = exhaust
+	return {"fx_driver": driver, "tyre_smoke_l": tyre_l,
+		"tyre_smoke_r": tyre_r, "exhaust": exhaust}

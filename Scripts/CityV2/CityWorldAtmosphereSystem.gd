@@ -15,7 +15,7 @@ var time_of_day: float = 10.5 # 0.0 .. 24.0
 var weather: int = WeatherState.CLEAR
 # P8-B3 Port Umbra local gloom (0 bright day .. 1 fog-bound haunted
 # port). Environment blend ONLY while near the second city; the
-# permanent-daytime clock above is never touched and glow stays OFF.
+# permanent-daytime clock above is never touched; glow is High-tier only.
 var gloom_factor: float = 0.0
 
 func set_gloom_factor(f: float) -> void:
@@ -25,7 +25,7 @@ var _weather_timer: float = 0.0
 # rain density/grip) instead of snapping every 75 s, clear spells last
 # longest, and weather is published for gameplay: grip_factor (bike +
 # AI traffic), rain_blend (ped umbrellas/hurry). Permanent daytime and
-# glow OFF are untouched -- rain is a grey daytime shower, never night.
+# glow gating is untouched -- rain is a grey daytime shower, never night.
 var rain_blend: float = 0.0 # 0 dry .. 1 full rain
 var mist_blend: float = 0.0
 var grip_factor: float = 1.0 # 1 dry, ~0.72 rain, ~0.92 mist
@@ -61,6 +61,8 @@ var _rain_particles: GPUParticles3D = null
 # Phase 4 WS-B: cloud layer + ground-cover vegetation registration.
 var _clouds: MultiMeshInstance3D = null
 var _cloud_mat: ShaderMaterial = null
+var _vignette: CanvasLayer = null
+var _vignette_mat: ShaderMaterial = null
 var _cloud_centre := Vector2(1.0e9, 1.0e9)
 var _vegetation: Node3D = null
 var _audio_player: AudioStreamPlayer = null
@@ -85,6 +87,7 @@ func setup(p_sun: DirectionalLight3D, p_world_env: WorldEnvironment) -> void:
 		_env = _world_env.environment
 		if _env.sky and _env.sky.sky_material is ProceduralSkyMaterial:
 			_sky_mat = _env.sky.sky_material as ProceduralSkyMaterial
+	_setup_vignette()
 	_apply_photographic_grade()
 	_setup_clouds()
 	_setup_vegetation()
@@ -474,13 +477,23 @@ func get_night_factor() -> float:
 		return 1.0 - smoothstep(5.3, 6.3, time_of_day)
 	return 0.0
 
-## P13 WS2 photographic daylight grade (modern-phone target: Android
-## 10+/Vulkan, High default, Medium fallback). ACES tonemap, saturation
-## pulled DOWN (the old 1.06 boost was a cartoon driver), deeper sun
-## shadows, sky-reflected ambient, aerial-perspective fog. Glow is
-## High-tier only and subtle (threshold above 1.0 so only true emissives
-## bloom: signs, lamp heads, crown lights) — Medium/Low keep it OFF.
-## Tier is read from the settings group; re-checked when it changes.
+## Phase 6 WS-A professional daytime grade (modern-phone target:
+## Android 10+/Vulkan Forward Mobile, High baseline, Medium fallback,
+## Low emergency). ACES + saturation 0.96 kept from Program 13;
+## contrast eased 1.07 -> 1.04 and hemisphere fill raised so shadow
+## sides stop crushing to navy-black. Glow High-tier only, tighter
+## levels, threshold above 1.0 so only true emissives bloom.
+## Forward Mobile has NO SSR/SSAO/SSIL/SDFGI/volumetric fog (Godot
+## renderer docs) -- explicitly disabled here so a scene default can
+## never enable a no-op/costly path. ReflectionProbe exists on Mobile
+## but rebaking one in this streamed open world would hitch and go
+## stale between districts, so reflections come from the sky
+## (reflected_light_source + ambient sky contribution + warm ground
+## bounce in the procedural sky), stated plainly in the WS-A report.
+## Shadow ownership: SettingsSystem owns enabled/distance/atlas/
+## scale/MSAA; this system owns cascade mode/splits/blur/opacity/bias
+## per tier. Tier is read from the settings group, re-checked on
+## every _apply_atmosphere, so auto step-down re-grades immediately.
 var _grade_level := -1
 var _settings_node: Node = null
 
@@ -492,54 +505,124 @@ func _quality_level() -> int:
 		return int(_settings_node.get("current_level"))
 	return 2 # no settings yet: modern-phone High baseline
 
+const VIGNETTE_SHADER := """
+shader_type canvas_item;
+uniform float strength : hint_range(0.0, 0.4) = 0.16;
+void fragment() {
+	vec2 p = UV - vec2(0.5);
+	p.x *= 1.15;
+	float d = length(p) * 2.0;
+	float a = pow(smoothstep(0.70, 1.55, d), 1.5) * strength;
+	COLOR = vec4(vec3(0.015, 0.025, 0.045), a);
+}
+"""
+
+## Subtle corner vignette (Environment has none in Godot 4). One
+## full-screen canvas quad, layer 1 (below HUD layers), input-blind.
+## High/Medium only; Low sheds the full-screen pass.
+func _setup_vignette() -> void:
+	if _vignette != null:
+		return
+	var sh := Shader.new()
+	sh.code = VIGNETTE_SHADER
+	_vignette_mat = ShaderMaterial.new()
+	_vignette_mat.shader = sh
+	var rect := ColorRect.new()
+	rect.name = "VignetteRect"
+	rect.material = _vignette_mat
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_vignette = CanvasLayer.new()
+	_vignette.name = "Phase6Vignette"
+	_vignette.layer = 1
+	_vignette.add_child(rect)
+	add_child(_vignette)
+
 func _apply_photographic_grade() -> void:
 	var level := _quality_level()
 	if level == _grade_level:
 		return
 	_grade_level = level
+	if _vignette:
+		_vignette.visible = level >= 1
+		if _vignette_mat:
+			_vignette_mat.set_shader_parameter("strength",
+				0.12 if level >= 2 else 0.09)
 	if _env:
 		_env.tonemap_mode = Environment.TONE_MAPPER_ACES
-		_env.tonemap_exposure = 0.99
+		_env.tonemap_exposure = 1.0
 		_env.tonemap_white = 1.0
 		_env.adjustment_enabled = true
 		_env.adjustment_brightness = 1.0
-		_env.adjustment_contrast = 1.07
+		_env.adjustment_contrast = 1.04
 		_env.adjustment_saturation = 0.96
 		_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 		_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+		if _env.sky:
+			_env.sky.radiance_size = Sky.RADIANCE_SIZE_256
+			_env.sky.process_mode = Sky.PROCESS_MODE_AUTOMATIC
+		# Forward Mobile: none of these exist; keep them off explicitly.
+		_env.ssr_enabled = false
+		_env.ssao_enabled = false
+		_env.ssil_enabled = false
+		_env.sdfgi_enabled = false
+		_env.volumetric_fog_enabled = false
 		_env.fog_enabled = true
 		_env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-		_env.fog_sky_affect = 0.22
-		_env.fog_depth_begin = 240.0
-		_env.fog_depth_end = 1500.0
-		# Glow: High only, measured in the P13 capture (residency stated
-		# in the WS2 report). Never on Medium/Low.
+		_env.fog_sky_affect = 0.15
+		_env.fog_light_energy = 1.0
+		_env.fog_sun_scatter = 0.2
+		# Glow: High only. Never on Medium/Low.
 		_env.glow_enabled = level >= 2
 		if _env.glow_enabled:
-			_env.glow_intensity = 0.32
-			_env.glow_strength = 0.85
-			_env.glow_bloom = 0.03
-			_env.glow_hdr_threshold = 1.05
+			_env.glow_intensity = 0.28
+			_env.glow_strength = 0.75
+			_env.glow_bloom = 0.02
+			_env.glow_hdr_threshold = 1.08
 			_env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
+			# Tight levels: scene defaults (6=0.5, 7=0.25) haloed wide.
+			var weights := [0.55, 0.45, 0.35, 0.25, 0.16, 0.09, 0.04]
+			for i in range(weights.size()):
+				_env.set("glow_levels/%d" % (i + 1), weights[i])
 	if _sky_mat:
-		_sky_mat.sky_curve = 0.11
+		_sky_mat.sky_curve = 0.09
 		_sky_mat.sky_energy_multiplier = 1.0
-		_sky_mat.ground_bottom_color = Color(0.16, 0.18, 0.20)
-		_sky_mat.ground_horizon_color = Color(0.62, 0.68, 0.72)
-		_sky_mat.sun_angle_max = 14.0
-		_sky_mat.sun_curve = 0.06
+		# Hemisphere ground bounce: warm sunlit-concrete bounce below,
+		# so undersides/shadow sides pick up warm fill, not grey-blue.
+		_sky_mat.ground_bottom_color = Color(0.23, 0.21, 0.19)
+		_sky_mat.ground_horizon_color = Color(0.66, 0.60, 0.52)
+		_sky_mat.sun_angle_max = 10.0
+		_sky_mat.sun_curve = 0.05
 	if _sun:
-		_sun.shadow_opacity = 0.74
-		_sun.shadow_blur = 0.9
-		_sun.shadow_bias = 0.05
-		_sun.shadow_normal_bias = 0.8
-		_sun.directional_shadow_mode = \
-			DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+		_sun.light_angular_distance = 0.5
 		_sun.directional_shadow_blend_splits = true
-		_sun.directional_shadow_split_1 = 0.08
-		_sun.directional_shadow_split_2 = 0.24
-		_sun.directional_shadow_split_3 = 0.52
-		_sun.light_angular_distance = 0.6
+		match level:
+			2: # High: 4 cascades to 190 m (Settings owns distance/atlas)
+				_sun.directional_shadow_mode = \
+					DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+				_sun.directional_shadow_split_1 = 0.06
+				_sun.directional_shadow_split_2 = 0.20
+				_sun.directional_shadow_split_3 = 0.48
+				_sun.shadow_blur = 1.0
+				_sun.shadow_opacity = 0.68
+				_sun.shadow_bias = 0.04
+				_sun.shadow_normal_bias = 0.6
+			1: # Medium: 2 cascades, softer (smaller atlas hides aliasing)
+				_sun.directional_shadow_mode = \
+					DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+				_sun.directional_shadow_split_1 = 0.18
+				_sun.shadow_blur = 1.2
+				_sun.shadow_opacity = 0.66
+				_sun.shadow_bias = 0.05
+				_sun.shadow_normal_bias = 0.8
+			_: # Low: single orthogonal cascade, still shadowed (flat
+				# unshadowed daylight read as cartoon; 70 m/512 in Settings)
+				_sun.directional_shadow_mode = \
+					DirectionalLight3D.SHADOW_ORTHOGONAL
+				_sun.shadow_blur = 1.4
+				_sun.shadow_opacity = 0.62
+				_sun.shadow_bias = 0.06
+				_sun.shadow_normal_bias = 1.0
 
 func _apply_atmosphere(_delta: float) -> void:
 	_apply_photographic_grade()
@@ -548,33 +631,37 @@ func _apply_atmosphere(_delta: float) -> void:
 	var sun_angle := sin(day_frac * PI)
 	var is_day := time_of_day >= 5.5 and time_of_day <= 18.5
 
+	# Phase 6 WS-A: continuous sun/sky across permanent daytime.
+	# Golden low sun at 07:00/17:00 -> neutral noon, instead of the
+	# old step (noon-white from 07:00, sunset colour never reached
+	# inside the 07:00-17:00 window). Night branch stays dormant.
+	var low_sun := 1.0 - smoothstep(0.22, 0.78, sun_angle)
 	if _sun:
-		# Program 6 Phase 1: lower, raking sun (noon pitch ~54deg, was 68)
-		# so facades model and shadows read, Gangstar-style rich daylight.
+		# Lower, raking sun (noon pitch ~54deg) so facades model and
+		# shadows read, Gangstar-style rich daylight.
 		var pitch := clampf(sun_angle * 54.0, -45.0, 60.0)
 		_sun.rotation_degrees = Vector3(-pitch, -48.0 + time_of_day * 5.0, 0.0)
-		_sun.shadow_enabled = (sun_angle > -0.02)
-		if sun_angle > 0.25:
-			_sun.light_color = Color(1.0, 0.955, 0.885) # P13 photographic noon sun
-			_sun.light_energy = lerpf(0.98, 1.30, sun_angle) # P13 stronger key light, deeper modelling
-		elif sun_angle > -0.05:
-			_sun.light_color = Color(1.0, 0.68, 0.42) # Golden sunset/sunrise
-			_sun.light_energy = lerpf(0.25, 0.85, (sun_angle + 0.05) / 0.30)
+		if sun_angle > -0.05:
+			_sun.light_color = Color(1.0, 0.965, 0.905).lerp(
+				Color(1.0, 0.76, 0.52), low_sun * 0.9)
+			_sun.light_energy = lerpf(0.72, 1.36,
+				smoothstep(0.05, 0.95, sun_angle))
 		else:
-			_sun.light_color = Color(0.55, 0.70, 0.96) # Crisp Moonlight
-			_sun.light_energy = 0.85 # Lit-night pilot: roads/markings must read at night (was 0.48)
-			# Lit-night pilot: the sun-arc math leaves the night light below
-			# the horizon (rotation.x > 0), so it can never strike the road
-			# plane. Give the moon a fixed above-horizon elevation, same yaw.
+			_sun.light_color = Color(0.55, 0.70, 0.96) # Crisp Moonlight (dormant)
+			_sun.light_energy = 0.85
 			_sun.rotation_degrees = Vector3(-38.0, -32.0 + time_of_day * 4.0, 0.0)
+		# SettingsSystem owns shadow_enabled (per tier); only force off
+		# below the horizon (never in permanent daytime). The old code
+		# rewrote it every frame and fought the Low tier.
+		if sun_angle <= -0.02:
+			_sun.shadow_enabled = false
 
 	if _sky_mat:
-		if sun_angle > 0.2:
-			_sky_mat.sky_top_color = Color(0.17, 0.38, 0.70) # P13 desaturated photographic zenith
-			_sky_mat.sky_horizon_color = Color(0.76, 0.84, 0.90) # P13 warm-haze horizon
-		elif sun_angle > -0.1:
-			_sky_mat.sky_top_color = Color(0.16, 0.26, 0.48)
-			_sky_mat.sky_horizon_color = Color(0.88, 0.56, 0.42)
+		if is_day:
+			_sky_mat.sky_top_color = Color(0.18, 0.37, 0.66).lerp(
+				Color(0.22, 0.38, 0.62), low_sun)
+			_sky_mat.sky_horizon_color = Color(0.75, 0.83, 0.89).lerp(
+				Color(0.94, 0.79, 0.62), low_sun)
 		else:
 			_sky_mat.sky_top_color = Color(0.07, 0.12, 0.26)
 			_sky_mat.sky_horizon_color = Color(0.16, 0.24, 0.40)
@@ -593,15 +680,21 @@ func _apply_atmosphere(_delta: float) -> void:
 		_sky_mat.sky_horizon_color = _sky_mat.sky_horizon_color.lerp(
 			Color(0.80, 0.86, 0.90), mist_blend * 0.7)
 	if _env:
-		var base_amb := 0.42 if is_day else 0.85 # P13 less ambient fill = real shadow depth
-		_env.ambient_light_color = Color(0.74, 0.81, 0.90) if is_day else Color(0.26, 0.36, 0.54)
-		_env.ambient_light_energy = 0.34 if is_day else 2.0
-		var fog_c := Color(0.74, 0.82, 0.89) if is_day else Color(0.14, 0.21, 0.34)
+		# Hemisphere fill: sky contribution + energy raised (was
+		# 0.42/0.34 -> 0.70/0.68) so shadow sides keep modelling instead of
+		# crushing to navy-black; sun stays the modelling key.
+		var base_amb := 0.70 if is_day else 0.85
+		_env.ambient_light_color = Color(0.78, 0.82, 0.88) if is_day else Color(0.26, 0.36, 0.54)
+		_env.ambient_light_energy = 0.68 if is_day else 2.0
+		var fog_c := Color(0.76, 0.82, 0.88).lerp(
+			Color(0.88, 0.78, 0.66), low_sun) if is_day else Color(0.14, 0.21, 0.34)
 		fog_c = fog_c.lerp(Color(0.74, 0.82, 0.88), mist_blend)
 		fog_c = fog_c.lerp(Color(0.52, 0.60, 0.68), rain_blend)
 		_env.fog_light_color = fog_c
-		_env.fog_density = lerpf(lerpf(0.00062, 0.0024, mist_blend), # P13 aerial perspective, landmarks stay readable
-			0.0055, rain_blend)
+		# Aerial perspective: clear density eased (0.00062 -> 0.00048)
+		# so districts keep colour; landmarks still separate by haze.
+		_env.fog_density = lerpf(lerpf(0.00048, 0.0022, mist_blend),
+			0.0050, rain_blend)
 		_env.ambient_light_sky_contribution = base_amb * \
 			(1.0 - 0.10 * mist_blend - 0.24 * rain_blend)
 
@@ -627,9 +720,9 @@ func _apply_atmosphere(_delta: float) -> void:
 			_env.ambient_light_color = _env.ambient_light_color.lerp(
 				Color(0.42, 0.50, 0.48), g)
 			_env.ambient_light_energy = lerpf(
-				_env.ambient_light_energy, 0.34, g)
+				_env.ambient_light_energy, 0.40, g)
 			_env.ambient_light_sky_contribution = lerpf(
-				_env.ambient_light_sky_contribution, 0.25, g)
+				_env.ambient_light_sky_contribution, 0.30, g)
 
 	if _cloud_mat:
 		var ct := Color(1.0, 0.99, 0.97, 0.66)

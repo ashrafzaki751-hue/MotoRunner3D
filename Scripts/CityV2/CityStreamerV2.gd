@@ -35,7 +35,13 @@ var _build_key := Vector2i(-1, -1)
 # the look-ahead load window are now freed after a grace period, so
 # brief boundary crossings still do not thrash, but a driven-through
 # district releases within seconds instead of staying resident.
-const OUTSIDE_GRACE_MSEC: int = 8000
+# Phase 6 WS-C: 8000 -> 3500. At 8 s a driven-through district's ring
+# cells were still resident when the corniche peak was measured
+# seconds after arrival; 3.5 s still absorbs boundary crossings and
+# U-turns (spatial hysteresis ring unchanged) while releasing the
+# previous district inside the arrival window. No load radius or
+# view distance change, so nothing visible pops earlier.
+const OUTSIDE_GRACE_MSEC: int = 3500
 var _outside_since: Dictionary = {} # Vector2i -> msec first seen outside
 var _prev_focus_pos: Vector3 = Vector3.ZERO
 var _focus_vel: Vector3 = Vector3.ZERO
