@@ -311,7 +311,7 @@ func _setup_puddles() -> void:
 	_puddle_mm.name = "RainPuddles"
 	_puddle_mm.multimesh = mm
 	_puddle_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_puddle_mm.visibility_range_end = 150.0
+	_puddle_mm.visibility_range_end = 120.0 # PERF WS-C flat rain discs, subpixel past ~120 m
 	_puddle_mm.custom_aabb = AABB(Vector3(-170, -2, -170),
 		Vector3(340, 4, 340))
 	_puddle_mm.visible = false

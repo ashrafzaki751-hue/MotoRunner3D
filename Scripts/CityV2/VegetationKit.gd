@@ -27,11 +27,40 @@ const REBUILD_MOVE := 16.0
 
 var _tufts: MultiMeshInstance3D
 var _bushes: MultiMeshInstance3D
+# Perf WS-B: double-buffered chunked rebuild. A full rebuild is
+# ~2800 hash-grid cells in one frame (measured 6-9 ms on the
+# build VM, a visible hitch while driving); it now fills the
+# hidden back buffer a few rows per frame and swaps visibility
+# when done. Same deterministic placement, spread over ~5 frames.
+var _back_tufts: MultiMeshInstance3D
+var _back_bushes: MultiMeshInstance3D
+const _ROWS_PER_FRAME := 12
+var _rb_active := false
+var _rb_focus := Vector3.ZERO
+var _rb_radius := 55.0
+var _rb_density := 1.0
+var _rb_tuft_mm: MultiMesh
+var _rb_bush_mm: MultiMesh
+var _rb_ti := 0
+var _rb_bi := 0
+var _rb_span := 0
+var _rb_cx := 0
+var _rb_cz := 0
+var _rb_ix := 0
 var _grid: RefCounted
 var _centre := Vector3(1.0e9, 0, 1.0e9)
 var _check_t := 0.0
 var _radius := 55.0
 var _density := 1.0
+# Perf WS-B: cached settings node (was a group scan per rebuild)
+# and _zone() results via members (was an Array alloc per grid
+# cell, ~2800 per rebuild at High radius).
+var _settings: Node = null
+var _zone_y := 0.0
+var _zone_tint := Color.WHITE
+var _zone_dens := 0.0
+const _INTERIOR_PADS: Array[Vector2] = [Vector2(-434.6, -921.0),
+		Vector2(-534.6, -921.0), Vector2(-165.4, -179.0), Vector2(-134.6, -179.0)]
 var stats := {"tufts": 0, "bushes": 0}
 
 const WIND_SHADER := """
@@ -74,12 +103,21 @@ void fragment() {
 
 func _ready() -> void:
 	_grid = GridData.new()
-	_tufts = _make_multimesh(_tuft_mesh(), _wind_material(_blade_texture(), 0.055), TUFT_MAX, "GrassTufts")
-	_bushes = _make_multimesh(_bush_mesh(),
-		_wind_material(load("res://Assets/CityV2/Textures/city_leaf_cutout_albedo.png"), 0.03),
-		BUSH_MAX, "Bushes")
+	var tuft_mesh := _tuft_mesh()
+	var tuft_mat := _wind_material(_blade_texture(), 0.055)
+	_tufts = _make_multimesh(tuft_mesh, tuft_mat, TUFT_MAX, "GrassTufts")
+	_back_tufts = _make_multimesh(tuft_mesh, tuft_mat, TUFT_MAX, "GrassTuftsBack")
+	var bush_mesh := _bush_mesh()
+	var bush_mat := _wind_material(
+		load("res://Assets/CityV2/Textures/city_leaf_cutout_albedo.png"), 0.03)
+	_bushes = _make_multimesh(bush_mesh, bush_mat, BUSH_MAX, "Bushes")
+	_back_bushes = _make_multimesh(bush_mesh, bush_mat, BUSH_MAX, "BushesBack")
 	add_child(_tufts)
 	add_child(_bushes)
+	add_child(_back_tufts)
+	add_child(_back_bushes)
+	_back_tufts.visible = false
+	_back_bushes.visible = false
 
 func _make_multimesh(mesh: Mesh, mat: Material, cap: int, node_name: String) -> MultiMeshInstance3D:
 	var mm := MultiMesh.new()
@@ -180,10 +218,11 @@ func _bush_mesh() -> ArrayMesh:
 	return _cross_quads(1.5, 1.05, 3, 0.05)
 
 func _quality() -> void:
-	var settings := get_tree().get_first_node_in_group("settings") if is_inside_tree() else null
+	if _settings == null or not is_instance_valid(_settings):
+		_settings = get_tree().get_first_node_in_group("settings") if is_inside_tree() else null
 	var level := 2
-	if settings != null and "current_level" in settings:
-		level = int(settings.get("current_level"))
+	if _settings != null and "current_level" in _settings:
+		level = int(_settings.get("current_level"))
 	match level:
 		0:
 			_radius = 34.0
@@ -200,6 +239,10 @@ func _quality() -> void:
 		mat.set_shader_parameter("fade_end", _radius * 1.02)
 
 func _process(delta: float) -> void:
+	if _rb_active:
+		if _rebuild_rows(_ROWS_PER_FRAME):
+			_finish_rebuild(true)
+		return
 	_check_t -= delta
 	if _check_t > 0.0:
 		return
@@ -208,117 +251,179 @@ func _process(delta: float) -> void:
 	if cam == null:
 		return
 	var focus := cam.global_position
-	if Vector2(focus.x - _centre.x, focus.z - _centre.z).length() < REBUILD_MOVE:
+	var mdx := focus.x - _centre.x
+	var mdz := focus.z - _centre.z
+	if mdx * mdx + mdz * mdz < REBUILD_MOVE * REBUILD_MOVE:
 		return
 	_quality()
-	_rebuild(focus)
+	_begin_rebuild(focus, _back_tufts, _back_bushes)
 
 func _hash01(ix: int, iz: int, salt: int) -> float:
 	var h := (ix * 374761393 + iz * 668265263 + salt * 2246822519) & 0x7fffffff
 	h = (h ^ (h >> 13)) * 1274126177 & 0x7fffffff
 	return float(h & 0xffff) / 65535.0
 
-## Returns [ground_y, tint, density] or [] where no cover grows.
-func _zone(px: float, pz: float) -> Array:
+## Perf WS-B: true where cover grows; ground_y/tint/density land
+## in _zone_y/_zone_tint/_zone_dens (no per-cell Array alloc).
+func _zone(px: float, pz: float) -> bool:
 	# Desert highway corridor: dry scrub, clear of road and stops.
 	if pz > 640.0 and px < -540.0 and px > -1320.0:
 		if absf(px + 750.0) < 26.0:
-			return []
+			return false
 		if px > -960.0 and px < -790.0 and pz > 1400.0 and pz < 1650.0:
-			return []
+			return false
 		if px > -710.0 and px < -530.0 and pz > 2030.0 and pz < 2360.0:
-			return []
-		if Vector2(px, pz).distance_to(Vector2(-750, 2760)) < 62.0:
-			return []
-		return [0.0, Color(1.65, 1.28, 0.42), 0.34]
+			return false
+		var tdx := px + 750.0
+		var tdz := pz - 2760.0
+		if tdx * tdx + tdz * tdz < 3844.0: # 62 m turnaround
+			return false
+		_zone_y = 0.0
+		_zone_tint = Color(1.65, 1.28, 0.42)
+		_zone_dens = 0.34
+		return true
 	# Harbor Island: lawns inside the sand rim, clear of loop/landing.
 	var idx := (px + 50.0) / 300.0
 	var idz := (pz + 2180.0) / 230.0
 	var ir := sqrt(idx * idx + idz * idz)
 	if ir < 0.94 and pz < -1900.0:
 		if absf(px + 50.0) < 11.0 and pz > -2100.0:
-			return [] # landing road
+			return false # landing road
 		var on_loop_x := (absf(pz + 2080.0) < 10.0 or absf(pz + 2280.0) < 10.0) \
 			and px > -205.0 and px < 105.0
 		var on_loop_z := (absf(px + 190.0) < 10.0 or absf(px - 90.0) < 10.0) \
 			and pz > -2295.0 and pz < -2065.0
 		if on_loop_x or on_loop_z:
-			return []
-		var gy := 1.5
+			return false
+		_zone_y = 1.5
 		if ir > 0.72:
-			gy = lerpf(1.5, 0.55, clampf((ir - 0.72) / 0.20, 0.0, 1.0))
-		return [gy, Color(0.95, 1.08, 0.88), 0.95]
+			_zone_y = lerpf(1.5, 0.55, clampf((ir - 0.72) / 0.20, 0.0, 1.0))
+		_zone_tint = Color(0.95, 1.08, 0.88)
+		_zone_dens = 0.95
+		return true
 	# Port Umbra: grey-green scrub on the island ellipse.
 	var udx := (px - 1780.0) / 310.0
 	var udz := (pz + 260.0) / 250.0
 	if udx * udx + udz * udz < 0.92:
-		return [0.4, Color(0.62, 0.72, 0.60), 0.42]
+		_zone_y = 0.4
+		_zone_tint = Color(0.62, 0.72, 0.60)
+		_zone_dens = 0.42
+		return true
 	# Legacy walk-in interiors sit on lawn pads: never grow inside.
-	for ip in [Vector2(-434.6, -921.0), Vector2(-534.6, -921.0),
-			Vector2(-165.4, -179.0), Vector2(-134.6, -179.0)]:
-		if Vector2(px, pz).distance_to(ip) < 12.0:
-			return []
+	for ip in _INTERIOR_PADS:
+		var pdx := px - ip.x
+		var pdz := pz - ip.y
+		if pdx * pdx + pdz * pdz < 144.0:
+			return false
 	# City: suburb/coastal lawn pads + beach grass.
 	if px > -1000.0 and px < 1000.0 and pz > -1000.0 and pz < 1000.0:
 		if pz < -946.0 or px > 946.0:
-			return [0.08, Color(1.08, 1.02, 0.72), 0.30] # dune grass
+			_zone_y = 0.08
+			_zone_tint = Color(1.08, 1.02, 0.72)
+			_zone_dens = 0.30
+			return true # dune grass
 		var gx := clampi(int(floor((px + 1000.0) / 100.0)), 0, 19)
 		var gz := clampi(int(floor((pz + 1000.0) / 100.0)), 0, 19)
 		var cell = _grid.grid[gx][gz]
 		if cell.district != GridData.District.SUBURBS_COASTAL:
-			return []
+			return false
 		if gz == 0 or gx == 19:
-			return [] # corniche promenade pavement, not lawn
+			return false # corniche promenade pavement, not lawn
 		var lx := absf(fposmod(px + 1000.0, 100.0) - 50.0)
 		var lz := absf(fposmod(pz + 1000.0, 100.0) - 50.0)
 		if lx < 8.5 or lx > 46.0 or lz < 8.5 or lz > 46.0:
-			return [] # roads / pavements between quadrant pads
-		return [0.14, Color(1.05, 1.14, 0.96), 0.8]
-	return []
+			return false # roads / pavements between quadrant pads
+		_zone_y = 0.14
+		_zone_tint = Color(1.05, 1.14, 0.96)
+		_zone_dens = 0.8
+		return true
+	return false
 
+## Synchronous full rebuild into the front buffer (kept for
+## harnesses/first build); play uses the chunked back-buffer path.
 func _rebuild(focus: Vector3) -> void:
+	_begin_rebuild(focus, _tufts, _bushes)
+	_rebuild_rows(1000000)
+	_finish_rebuild(false)
+
+func _begin_rebuild(focus: Vector3, tufts: MultiMeshInstance3D,
+		bushes: MultiMeshInstance3D) -> void:
 	_centre = focus
-	var tuft_mm := _tufts.multimesh
-	var bush_mm := _bushes.multimesh
-	var ti := 0
-	var bi := 0
+	_rb_focus = focus
+	_rb_radius = _radius
+	_rb_density = _density
+	_rb_tuft_mm = tufts.multimesh
+	_rb_bush_mm = bushes.multimesh
+	_rb_ti = 0
+	_rb_bi = 0
+	_rb_span = int(_rb_radius / 2.1)
+	_rb_cx = int(floor(focus.x / 2.1))
+	_rb_cz = int(floor(focus.z / 2.1))
+	_rb_ix = _rb_cx - _rb_span
+	_rb_active = true
+
+## Fill up to max_rows hash-grid rows of the back buffer.
+## Returns true when the disc is complete.
+func _rebuild_rows(max_rows: int) -> bool:
 	var step := 2.1
-	var span := int(_radius / step)
-	var cx := int(floor(focus.x / step))
-	var cz := int(floor(focus.z / step))
-	for ix in range(cx - span, cx + span + 1):
-		for iz in range(cz - span, cz + span + 1):
+	var rows := 0
+	while rows < max_rows and _rb_ix <= _rb_cx + _rb_span:
+		var ix := _rb_ix
+		_rb_ix += 1
+		rows += 1
+		for iz in range(_rb_cz - _rb_span, _rb_cz + _rb_span + 1):
 			var jx := (_hash01(ix, iz, 1) - 0.5) * step * 1.5
 			var jz := (_hash01(ix, iz, 2) - 0.5) * step * 1.5
 			var px := float(ix) * step + jx
 			var pz := float(iz) * step + jz
-			if Vector2(px - focus.x, pz - focus.z).length() > _radius:
+			var fdx := px - _rb_focus.x
+			var fdz := pz - _rb_focus.z
+			if fdx * fdx + fdz * fdz > _rb_radius * _rb_radius:
 				continue
-			var zone := _zone(px, pz)
-			if zone.is_empty():
+			if not _zone(px, pz):
 				continue
-			var dens := float(zone[2]) * _density
+			var dens := _zone_dens * _rb_density
 			var roll := _hash01(ix, iz, 3)
-			var tint: Color = zone[1]
+			# Perf WS-B: tint jitter hashes only for cells that
+			# actually grow something (most rolls reject).
+			if roll >= dens:
+				continue
+			var tint: Color = _zone_tint
 			# Per-tuft tint jitter: no adjacent twins.
 			tint = tint.lerp(Color(1.12, 1.10, 0.78), _hash01(ix, iz, 4) * 0.45)
 			tint = tint * lerpf(0.82, 1.14, _hash01(ix, iz, 5))
-			if roll < dens * 0.055 and bi < BUSH_MAX:
+			if roll < dens * 0.055 and _rb_bi < BUSH_MAX:
 				var bs := lerpf(0.75, 1.65, _hash01(ix, iz, 6))
 				var basis := Basis(Vector3.UP, _hash01(ix, iz, 7) * TAU) \
 					.scaled(Vector3(bs, bs * lerpf(0.8, 1.15, _hash01(ix, iz, 8)), bs))
-				bush_mm.set_instance_transform(bi,
-					Transform3D(basis, Vector3(px, float(zone[0]), pz)))
-				bush_mm.set_instance_color(bi, tint * 1.35)
-				bi += 1
-			elif roll < dens and ti < TUFT_MAX:
+				_rb_bush_mm.set_instance_transform(_rb_bi,
+					Transform3D(basis, Vector3(px, _zone_y, pz)))
+				_rb_bush_mm.set_instance_color(_rb_bi, tint * 1.35)
+				_rb_bi += 1
+			elif roll < dens and _rb_ti < TUFT_MAX:
 				var ts := lerpf(0.65, 1.25, _hash01(ix, iz, 6))
 				var basis := Basis(Vector3.UP, _hash01(ix, iz, 7) * TAU) \
 					.scaled(Vector3(ts, ts * lerpf(0.75, 1.3, _hash01(ix, iz, 8)), ts))
-				tuft_mm.set_instance_transform(ti,
-					Transform3D(basis, Vector3(px, float(zone[0]), pz)))
-				tuft_mm.set_instance_color(ti, tint)
-				ti += 1
-	tuft_mm.visible_instance_count = ti
-	bush_mm.visible_instance_count = bi
-	stats = {"tufts": ti, "bushes": bi}
+				_rb_tuft_mm.set_instance_transform(_rb_ti,
+					Transform3D(basis, Vector3(px, _zone_y, pz)))
+				_rb_tuft_mm.set_instance_color(_rb_ti, tint)
+				_rb_ti += 1
+	return _rb_ix > _rb_cx + _rb_span
+
+func _finish_rebuild(swap: bool) -> void:
+	_rb_active = false
+	_rb_tuft_mm.visible_instance_count = _rb_ti
+	_rb_bush_mm.visible_instance_count = _rb_bi
+	stats["tufts"] = _rb_ti
+	stats["bushes"] = _rb_bi
+	if swap:
+		_tufts.visible = false
+		_bushes.visible = false
+		_back_tufts.visible = true
+		_back_bushes.visible = true
+		var old_tufts := _tufts
+		var old_bushes := _bushes
+		_tufts = _back_tufts
+		_bushes = _back_bushes
+		_back_tufts = old_tufts
+		_back_bushes = old_bushes

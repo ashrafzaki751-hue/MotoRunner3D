@@ -745,6 +745,18 @@ static func build_building_node(key: String, vis_end: float = 460.0, district: i
 		fx = 0.90 + float(absi(fh) % 100) / 100.0 * 0.17
 		fz = 0.90 + float(absi(fh >> 7) % 100) / 100.0 * 0.17
 		win_sc = [0.78, 1.0, 1.28][absi(fh >> 13) % 3]
+	# PERF WS-C: low-rise categories cap below the tower range.
+	# Origin is the building itself; 400 m still covers the whole
+	# 5x5 load ring (farthest centre ~291 m with hero at a cell
+	# edge) plus most of the unload ring, so no street-level pop
+	# or grey-void hole; skyscrapers/offices keep the caller's
+	# range for the skyline. Atlanta does not pass through here.
+	var cat := get_model_category(key)
+	var range_cap := vis_end
+	if cat == Category.HOUSES:
+		range_cap = minf(vis_end, 400.0)
+	elif cat == Category.INDUSTRIAL or cat == Category.COMMERCIAL:
+		range_cap = minf(vis_end, 420.0)
 	var root := Node3D.new()
 	root.name = "LibBldg_" + key
 	root.scale = Vector3(fx, hj, fz)
@@ -753,7 +765,7 @@ static func build_building_node(key: String, vis_end: float = 460.0, district: i
 		mi.mesh = item["mesh"]
 		mi.transform = item["xform"]
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.visibility_range_end = vis_end
+		mi.visibility_range_end = range_cap
 		# Phase A night-window shader, extended by Program 7 item 5
 		# with palette remapping + procedural windows on blank wall
 		# faces. Instance uniforms keep one shared material per kit.

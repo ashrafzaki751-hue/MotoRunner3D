@@ -206,6 +206,7 @@ func _build_special_cell(cell: CityGridData.CellData, world_center: Vector3) -> 
 		deck.mesh = dbox
 		deck.position = Vector3(0.0, -0.09, 0.0)
 		deck.material_override = _sidewalk_mat
+		deck.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF # PERF WS-C flat deck
 		plaza.add_child(deck)
 		var psb := StaticBody3D.new()
 		var pcol := CollisionShape3D.new()
@@ -377,9 +378,9 @@ func _build_grand_marina_cell(cell: CityGridData.CellData, world_center: Vector3
 	# Commit batched marina geometry
 	_commit_batch(root, st_quay, _concrete_mat, "Batch_MarinaQuay", 360.0)
 	_commit_batch(root, st_deck, _boardwalk_mat, "Batch_MarinaDecks", 340.0)
-	_commit_batch(root, st_m, _metal_mat, "Batch_MarinaHardware", 240.0)
-	_commit_batch(root, st_led, _lamp_led_mat, "Batch_MarinaLanterns", 240.0)
-	_commit_batch(root, st_wd, _wood_mat, "Batch_MarinaBenches", 190.0)
+	_commit_batch(root, st_m, _metal_mat, "Batch_MarinaHardware", 200.0)
+	_commit_batch(root, st_led, _lamp_led_mat, "Batch_MarinaLanterns", 200.0)
+	_commit_batch(root, st_wd, _wood_mat, "Batch_MarinaBenches", 170.0)
 	_commit_batch(root, st_bark, _bark_mat, "Batch_MarinaPalmsBark", 260.0)
 	_commit_batch(root, st_palm, _palm_frond_mat, "Batch_MarinaPalmsFrond", 260.0)
 	_commit_batch(root, st_hull, _yacht_hull_mat, "Batch_MarinaYachtHulls", 380.0)
@@ -453,7 +454,7 @@ func _build_reachable_beach_cell(cell: CityGridData.CellData, world_center: Vect
 	for bx in [-42.0, -24.0, 0.0, 24.0, 42.0]:
 		_add_box_xf(st_m, xf, Vector3(bx, 0.58, 40.4), Vector3(0.22, 0.65, 0.22))
 	_commit_batch(root, st_bw, _boardwalk_mat, "Batch_Boardwalk", 320.0)
-	_commit_batch(root, st_m, _metal_mat, "Batch_CoastalBollards", 220.0)
+	_commit_batch(root, st_m, _metal_mat, "Batch_CoastalBollards", 180.0)
 
 	# Boardwalk collision
 	_add_oriented_col(root, xf * Vector3(0.0, -0.20, 45.0), yaw, Vector3(100.0, 0.96, 10.0), "BoardwalkCol")
@@ -507,7 +508,7 @@ func _build_reachable_beach_cell(cell: CityGridData.CellData, world_center: Vect
 		_add_box_xf(st_umb, xf, Vector3(ux, 2.25, 24.0), Vector3(2.4, 0.25, 2.4))
 	_commit_batch(root, st_bark, _bark_mat, "Batch_BeachPalmsBark", 260.0)
 	_commit_batch(root, st_palm, _palm_frond_mat, "Batch_BeachPalmsFrond", 260.0)
-	_commit_batch(root, st_umb, _umbrella_mat, "Batch_BeachUmbrellas", 220.0)
+	_commit_batch(root, st_umb, _umbrella_mat, "Batch_BeachUmbrellas", 190.0)
 
 	# 4. Water-edge boundary AT the waterline (local z = +1.5m, where the
 	# corrected slope crosses the water plane at z ~= +1.7): vehicles stop
@@ -663,12 +664,12 @@ func _add_coastal_promenade_strip(root: Node3D, cell: CityGridData.CellData) -> 
 	_commit_batch(root, st_bw, _boardwalk_mat, "Batch_Promenade", 320.0)
 	_commit_batch(root, st_sd, _sand_mat, "Batch_CoastalSand", 340.0)
 	_commit_batch(root, st_wet, _wet_sand_mat, "Batch_CoastalWetSand", 300.0)
-	_commit_batch(root, st_m, _metal_mat, "Batch_PromenadeBollards", 220.0)
-	_commit_batch(root, st_led, _lamp_led_mat, "Batch_StreetLampLEDs", 220.0)
-	_commit_batch(root, st_wd, _wood_mat, "Batch_Benches", 190.0)
+	_commit_batch(root, st_m, _metal_mat, "Batch_PromenadeBollards", 180.0)
+	_commit_batch(root, st_led, _lamp_led_mat, "Batch_StreetLampLEDs", 200.0)
+	_commit_batch(root, st_wd, _wood_mat, "Batch_Benches", 170.0)
 	_commit_batch(root, st_bark, _bark_mat, "Batch_CoastalPalmsBark", 260.0)
 	_commit_batch(root, st_palm, _palm_frond_mat, "Batch_CoastalPalmsFrond", 260.0)
-	_commit_batch(root, st_umb, _umbrella_mat, "Batch_CoastalUmbrellas", 220.0)
+	_commit_batch(root, st_umb, _umbrella_mat, "Batch_CoastalUmbrellas", 190.0)
 
 func _add_oriented_col(root: Node3D, pos: Vector3, yaw_deg: float, size: Vector3, col_name: String, pitch_deg: float = 0.0, roll_deg: float = 0.0) -> void:
 	var body := StaticBody3D.new()
@@ -733,4 +734,4 @@ func _add_east_road_end_turnaround(root: Node3D) -> void:
 	for bx in [-8.0, -3.0, 3.0, 8.0]:
 		_add_box_xf(st_m, Transform3D.IDENTITY, Vector3(bx, 0.58, 19.5), Vector3(0.24, 0.65, 0.24))
 	_commit_batch(root, st_bw, _boardwalk_mat, "Batch_TurnaroundPlaza", 260.0)
-	_commit_batch(root, st_m, _metal_mat, "Batch_TurnaroundBollards", 220.0)
+	_commit_batch(root, st_m, _metal_mat, "Batch_TurnaroundBollards", 180.0)

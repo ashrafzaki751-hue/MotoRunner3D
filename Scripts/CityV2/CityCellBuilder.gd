@@ -820,6 +820,7 @@ func step_cell_build(job: Dictionary) -> bool:
 			var base_ground := MeshInstance3D.new()
 			base_ground.mesh = _asphalt_plane_mesh
 			base_ground.material_override = _grass_mat if (cell.district == CityGridData.District.SUBURBS_COASTAL and cell.road_mask == 0) else _asphalt_mat
+			base_ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF # PERF WS-C flat ground
 			base_ground.position.y = -0.05
 			root.add_child(base_ground)
 
@@ -838,6 +839,7 @@ func step_cell_build(job: Dictionary) -> bool:
 					var sw := MeshInstance3D.new()
 					sw.mesh = pad_mesh
 					sw.material_override = pad_mat
+					sw.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF # PERF WS-C flat pad
 					sw.position = qpos
 					root.add_child(sw)
 
@@ -870,6 +872,7 @@ func step_cell_build(job: Dictionary) -> bool:
 					var sh := MeshInstance3D.new()
 					sh.mesh = _grass_quad_mesh
 					sh.material_override = _grass_mat
+					sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF # PERF WS-C flat shoulder
 					sh.position = Vector3(qpos.x, 0.04, qpos.z)
 					root.add_child(sh)
 
@@ -1089,18 +1092,18 @@ func step_cell_build(job: Dictionary) -> bool:
 			var st_wood: SurfaceTool = job["st_wood"]
 			var st_yellow: SurfaceTool = job["st_yellow"]
 			# Commit Per-Cell Batches with LOD Visibility Ranges (first half)
-			_commit_batch(root, st_yellow, _yellow_line_mat, "Batch_YellowLines", 280.0)
-			_commit_batch(root, st_white, _white_line_mat, "Batch_WhiteLines", 280.0)
+			_commit_batch(root, st_yellow, _yellow_line_mat, "Batch_YellowLines", 210.0)
+			_commit_batch(root, st_white, _white_line_mat, "Batch_WhiteLines", 210.0)
 			_commit_batch(root, st_concrete, _concrete_mat, "Batch_ConcreteStructures", 450.0)
 			_commit_batch(root, st_tunnel, _tunnel_dark_mat, "Batch_TunnelInterior", 420.0)
-			_commit_batch(root, st_metal, _metal_mat, "Batch_MetalFurniture", 220.0)
-			_commit_batch(root, st_led, _lamp_led_mat, "Batch_StreetLampLEDs", 220.0)
-			_commit_batch(root, st_green, _sig_green_mat, "Batch_SignalGreen", 200.0)
-			_commit_batch(root, st_red, _sig_red_mat, "Batch_SignalRed", 200.0)
+			_commit_batch(root, st_metal, _metal_mat, "Batch_MetalFurniture", 200.0)
+			_commit_batch(root, st_led, _lamp_led_mat, "Batch_StreetLampLEDs", 200.0)
+			_commit_batch(root, st_green, _sig_green_mat, "Batch_SignalGreen", 180.0)
+			_commit_batch(root, st_red, _sig_red_mat, "Batch_SignalRed", 180.0)
 			_commit_batch(root, st_bark, _bark_mat, "Batch_TreeTrunks", 260.0)
 			_commit_batch(root, st_leaf, _leaf_cutout_mat, "Batch_TreeFoliage", 240.0)
 			_commit_batch(root, st_palm, _palm_frond_mat, "Batch_PalmFronds", 260.0)
-			_commit_batch(root, st_wood, _wood_mat, "Batch_Benches", 190.0)
+			_commit_batch(root, st_wood, _wood_mat, "Batch_Benches", 170.0)
 			_commit_batch(root, st_c_red, _container_red_mat, "Batch_ContainersRed", 360.0)
 			_commit_batch(root, st_c_blue, _container_blue_mat, "Batch_ContainersBlue", 360.0)
 		5:
@@ -1136,21 +1139,21 @@ func step_cell_build(job: Dictionary) -> bool:
 			var st_yellow: SurfaceTool = job["st_yellow"]
 			# Commit Per-Cell Batches (second half)
 			_commit_batch(root, st_c_green, _container_green_mat, "Batch_ContainersGreen", 360.0)
-			_commit_batch(root, st_curb, _curb_mat, "Batch_StreetCurbs", 280.0)
-			_commit_batch(root, st_tactile, _tactile_mat, "Batch_TactilePaving", 180.0)
-			_commit_batch(root, st_signs, _traffic_sign_mat, "Batch_TrafficSigns", 220.0)
-			_commit_batch(root, st_manhole, _manhole_mat, "Batch_ManholesAndDrains", 180.0)
-			_commit_batch(root, st_hazard, _hazard_curb_mat, "Batch_HazardCurbs", 220.0)
-			_commit_batch(root, st_storefront, _storefront_mat, "Batch_Storefronts", 260.0)
-			_commit_batch(root, st_awning, _awning_mat, "Batch_Awnings", 220.0)
+			_commit_batch(root, st_curb, _curb_mat, "Batch_StreetCurbs", 210.0)
+			_commit_batch(root, st_tactile, _tactile_mat, "Batch_TactilePaving", 150.0)
+			_commit_batch(root, st_signs, _traffic_sign_mat, "Batch_TrafficSigns", 190.0)
+			_commit_batch(root, st_manhole, _manhole_mat, "Batch_ManholesAndDrains", 140.0)
+			_commit_batch(root, st_hazard, _hazard_curb_mat, "Batch_HazardCurbs", 180.0)
+			_commit_batch(root, st_storefront, _storefront_mat, "Batch_Storefronts", 220.0)
+			_commit_batch(root, st_awning, _awning_mat, "Batch_Awnings", 190.0)
 			if job.has("st_banner"):
-				_commit_batch(root, job["st_banner"], _banner_mat, "Batch_Banners", 200.0) # P8-2
-			_commit_batch(root, st_roof_equip, _roof_equip_mat, "Batch_RooftopEquipment", 320.0)
-			_commit_batch(root, st_balcony_glass, _balcony_glass_mat, "Batch_BalconyGlass", 240.0)
-			_commit_batch(root, st_wall_ac, _wall_ac_mat, "Batch_WallACUnits", 180.0)
-			_commit_batch(root, st_luxury_crown, _luxury_crown_mat, "Batch_LuxuryCrown", 400.0)
-			_commit_batch(root, st_luxury_accent, _luxury_accent_mat, "Batch_LuxuryAccent", 350.0)
-			_commit_batch(root, st_luxury_spire, _luxury_spire_mat, "Batch_LuxurySpire", 500.0)
+				_commit_batch(root, job["st_banner"], _banner_mat, "Batch_Banners", 170.0) # P8-2
+			_commit_batch(root, st_roof_equip, _roof_equip_mat, "Batch_RooftopEquipment", 260.0)
+			_commit_batch(root, st_balcony_glass, _balcony_glass_mat, "Batch_BalconyGlass", 200.0)
+			_commit_batch(root, st_wall_ac, _wall_ac_mat, "Batch_WallACUnits", 150.0)
+			_commit_batch(root, st_luxury_crown, _luxury_crown_mat, "Batch_LuxuryCrown", 360.0)
+			_commit_batch(root, st_luxury_accent, _luxury_accent_mat, "Batch_LuxuryAccent", 300.0)
+			_commit_batch(root, st_luxury_spire, _luxury_spire_mat, "Batch_LuxurySpire", 440.0)
 			_p8_flush_tree_colliders(root) # P8-7 planter/trunk collision
 			job["done"] = true
 			return true
@@ -1249,6 +1252,7 @@ func _build_coastal_water_cell(root: Node3D) -> void:
 	water.name = "CoastalWater"
 	water.mesh = _water_plane_mesh
 	water.material_override = _water_mat
+	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF # PERF WS-C flat water
 	water.position.y = -0.35
 	root.add_child(water)
 
@@ -1296,6 +1300,27 @@ const _VEG_BATCHES := ["Batch_TreeFoliage", "Batch_PalmFronds",
 	"Dressing_PalmFronds", "Dressing_PalmBark", "Row_PalmFronds", "Row_PalmBark"]
 const _VEG_VIS_END := 520.0
 
+# PERF WS-C (HD620): batches whose geometry is flat paint/paving,
+# emissive lenses, thin facade dressing or ground slabs cast no
+# readable shadow at street level, but every one was redrawn into
+# the directional shadow cascades (High: 4 splits to 190 m). Turning
+# these OFF removes roughly half the per-cell shadow casters; the
+# batches that ground the street (concrete structures, metal
+# furniture/lamp posts, trees/palms, containers, crowns/spires,
+# yachts, umbrellas, benches/wood) keep casting, as do procedural
+# buildings, hero and vehicles (GLB buildings already cast OFF).
+const _NO_SHADOW_BATCHES := ["Batch_YellowLines", "Batch_WhiteLines",
+	"Batch_StreetLampLEDs", "Batch_SignalGreen", "Batch_SignalRed",
+	"Batch_TactilePaving", "Batch_ManholesAndDrains", "Batch_HazardCurbs",
+	"Batch_StreetCurbs", "Batch_TrafficSigns", "Batch_Awnings",
+	"Batch_BalconyGlass", "Batch_WallACUnits", "Batch_Banners",
+	"Batch_Storefronts", "Batch_RooftopEquipment", "Batch_LuxuryAccent",
+	"Batch_TunnelInterior", "Batch_MarinaLanterns", "Batch_MarinaAccents",
+	"Batch_MarinaQuay", "Batch_MarinaDecks", "Batch_Boardwalk",
+	"Batch_Promenade", "Batch_CoastalSand", "Batch_WetSandShore",
+	"Batch_TurnaroundPlaza", "Batch_PromenadeBollards",
+	"Batch_CoastalBollards", "Batch_TurnaroundBollards"]
+
 static func dressing_vis_scale(node_name: String) -> float:
 	if node_name in _VEG_BATCHES:
 		return 1.0 # P9-WS3: vegetation range is never tier-cut
@@ -1311,11 +1336,24 @@ func _commit_batch(root: Node3D, st: SurfaceTool, mat: Material, node_name: Stri
 		mi.name = node_name
 		mi.mesh = mesh
 		mi.material_override = mat
+		if node_name in _NO_SHADOW_BATCHES:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if vis_end > 0.0:
 			var eff_end := vis_end
 			if node_name in _VEG_BATCHES:
 				eff_end = maxf(vis_end, _VEG_VIS_END) # P9-WS3 task 5
 				mi.visibility_range_end_margin = 60.0
+				mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+			elif node_name in _DETAIL_BATCHES or node_name in ["Batch_RooftopEquipment",
+					"Batch_LuxuryAccent", "Batch_MarinaLanterns", "Batch_MarinaAccents"]:
+				# (ground batches -- boardwalk/sand/quay/plaza -- never
+				# fade: a dithered hole in the ground reads as void)
+				# PERF WS-C: detail ranges are measured from the CELL
+				# CENTRE, so a hard cut pops a whole cell of dressing.
+				# A 35 m self-fade (same mechanism the vegetation
+				# batches already use) turns the tightened ranges
+				# below into a fade instead of a pop at street level.
+				mi.visibility_range_end_margin = 35.0
 				mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 			mi.set_meta("p6_vis_base", eff_end)
 			mi.visibility_range_end = eff_end * dressing_vis_scale(node_name)
@@ -1656,6 +1694,7 @@ func _p4_street_groundworks(root: Node3D, cell: CityGridData.CellData, st_c: Sur
 			strip.name = "LawnInfillStrip"
 			strip.mesh = _p4_get_grass_strip_mesh()
 			strip.material_override = _grass_mat
+			strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF # PERF WS-C flat lawn strip
 			strip.position = pos
 			if band_ns[b]:
 				strip.rotation_degrees.y = 90.0
@@ -2508,6 +2547,7 @@ func _fin_pilot_sidewalk_infill(root: Node3D) -> void:
 		strip.name = "FinPilotSidewalkInfill_" + side_tag
 		strip.mesh = _fin_get_sidewalk_strip_mesh()
 		strip.material_override = _sidewalk_mat
+		strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF # PERF WS-C flat sidewalk strip
 		strip.position = Vector3(sx * 29.0, 0.12, 0.0)
 		root.add_child(strip)
 		var body := StaticBody3D.new()
@@ -3941,7 +3981,10 @@ func _add_signage_board(root: Node3D, st_m: SurfaceTool, pos: Vector3, rot_y: fl
 	face.material_override = _signage_mat
 	face.position = pos + Basis(Vector3.UP, deg_to_rad(rot_y)) * Vector3(0.0, 0.0, 0.24)
 	face.rotation_degrees.y = rot_y
-	face.visibility_range_end = 300.0
+	face.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF # PERF WS-C flat sign face
+	face.visibility_range_end = 240.0
+	face.visibility_range_end_margin = 35.0
+	face.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	root.add_child(face)
 	# P8-2: back face too — the board's rear was a blank pale slab
 	# visible down the avenue (every sign board shows real signage).
@@ -3950,7 +3993,10 @@ func _add_signage_board(root: Node3D, st_m: SurfaceTool, pos: Vector3, rot_y: fl
 	back.material_override = _signage_mat
 	back.position = pos - Basis(Vector3.UP, deg_to_rad(rot_y)) * Vector3(0.0, 0.0, 0.24)
 	back.rotation_degrees.y = rot_y + 180.0
-	back.visibility_range_end = 300.0
+	back.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF # PERF WS-C flat sign face
+	back.visibility_range_end = 240.0
+	back.visibility_range_end_margin = 35.0
+	back.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	root.add_child(back)
 
 func _get_sign_quad(idx: int) -> ArrayMesh:
