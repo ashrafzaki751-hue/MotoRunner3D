@@ -54,6 +54,18 @@ static func get_storefront_material() -> StandardMaterial3D:
 	# Quadrant 3: Boutique Fashion & Pharmacy (Bottom-Right, 256..512 x 256..512)
 	_draw_storefront_boutique(img, 256, 256)
 
+	# P4-A photographic finish: per-pixel grain, grime at the base and
+	# a soft diagonal sheen on glass so flat vector panels read as
+	# real shopfronts at street distance. Deterministic, in-house.
+	for y in range(512):
+		for x in range(512):
+			var c := img.get_pixel(x, y)
+			var n := (float((x * 73856093 ^ y * 19349663) % 23) / 23.0 - 0.5) * 0.055
+			var base_grime := 1.0 - 0.16 * smoothstep(210.0, 256.0, float(y % 256))
+			var sheen := 0.05 * smoothstep(0.75, 1.0, sin(float(x + y) * 0.012))
+			img.set_pixel(x, y, Color(clampf((c.r + n + sheen) * base_grime, 0.0, 1.0),
+				clampf((c.g + n + sheen) * base_grime, 0.0, 1.0),
+				clampf((c.b + n + sheen) * base_grime, 0.0, 1.0), 1.0))
 	var tex := ImageTexture.create_from_image(img)
 
 	# Create subtle emission map for storefront interior lighting
@@ -365,11 +377,11 @@ static func _draw_storefront_seafood(img: Image, ox: int, oy: int) -> void:
 
 static func _draw_storefront_market(img: Image, ox: int, oy: int) -> void:
 	# Clean emerald green & modern white facade
-	_draw_rect(img, Rect2i(ox, oy, 256, 256), Color(0.10, 0.36, 0.20, 1.0))
+	_draw_rect(img, Rect2i(ox, oy, 256, 256), Color(0.13, 0.30, 0.20, 1.0)) # P4-A muted market green
 	_draw_rect(img, Rect2i(ox, oy + 236, 256, 20), Color(0.24, 0.25, 0.26, 1.0))
 	# Top fascia sign: "CITY SUPERMARKET |  "
 	_draw_rect(img, Rect2i(ox + 10, oy + 12, 236, 44), Color(0.92, 0.94, 0.92, 1.0))
-	_draw_rect(img, Rect2i(ox + 14, oy + 16, 228, 36), Color(0.12, 0.52, 0.26, 1.0))
+	_draw_rect(img, Rect2i(ox + 14, oy + 16, 228, 36), Color(0.16, 0.42, 0.26, 1.0)) # P4-A
 	# White typography bar in center
 	_draw_sign_text(img, ox + 128, oy + 34, "FRESH MARKET", Color(0.98, 0.98, 0.98, 1.0), 3) # P7-5
 	# Wide panoramic display window with produce silhouettes

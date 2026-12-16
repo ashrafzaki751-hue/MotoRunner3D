@@ -28,6 +28,15 @@ const LOOKAHEAD_MIN_SPEED: float = 3.0
 # complete), advanced ONE phase per update_streaming call during play.
 var _build_job: Dictionary = {}
 var _build_key := Vector2i(-1, -1)
+# Phase 4 WS-C: time hysteresis. The spatial unload ring (radius 3 vs
+# load 2) retained up to 24 extra cells (49 vs 25) indefinitely after a
+# drive — parked cars/buildings in that ring were the largest single
+# route-retention block. Cells outside BOTH the true load window and
+# the look-ahead load window are now freed after a grace period, so
+# brief boundary crossings still do not thrash, but a driven-through
+# district releases within seconds instead of staying resident.
+const OUTSIDE_GRACE_MSEC: int = 8000
+var _outside_since: Dictionary = {} # Vector2i -> msec first seen outside
 var _prev_focus_pos: Vector3 = Vector3.ZERO
 var _focus_vel: Vector3 = Vector3.ZERO
 var _last_update_msec: int = -1
@@ -70,13 +79,27 @@ func update_streaming(world_pos: Vector3, build_budget: int = -1) -> void:
 	var load_center := _lookahead_center(world_pos)
 	var budget := max_builds_per_frame if build_budget < 0 else build_budget
 
-	# 1. Unload cells outside unload_radius (TRUE centre: hysteresis unchanged)
+	# 1. Unload cells outside unload_radius (TRUE centre), plus
+	# Phase 4 WS-C grace expiry for ring cells outside both load
+	# windows (true + look-ahead) for OUTSIDE_GRACE_MSEC.
 	var to_unload: Array[Vector2i] = []
+	var now_ms := Time.get_ticks_msec()
 	for key in active_cells.keys():
 		var k: Vector2i = key
 		var dist := maxi(absi(k.x - center.x), absi(k.y - center.y))
 		if dist > unload_radius:
 			to_unload.append(k)
+			_outside_since.erase(k)
+			continue
+		var dist_la := maxi(absi(k.x - load_center.x), absi(k.y - load_center.y))
+		if dist > load_radius and dist_la > load_radius:
+			if not _outside_since.has(k):
+				_outside_since[k] = now_ms
+			elif now_ms - int(_outside_since[k]) >= OUTSIDE_GRACE_MSEC:
+				to_unload.append(k)
+				_outside_since.erase(k)
+		else:
+			_outside_since.erase(k)
 
 	for k in to_unload:
 		var node: Node3D = active_cells[k]
@@ -180,6 +203,7 @@ func clear_all_cells() -> void:
 		if is_instance_valid(node):
 			node.queue_free()
 	active_cells.clear()
+	_outside_since.clear()
 
 func verify_no_duplicates() -> bool:
 	var seen := {}

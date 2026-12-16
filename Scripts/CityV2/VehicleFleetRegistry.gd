@@ -185,13 +185,19 @@ static var _lightbar_mats_cache: Dictionary = {}
 ## (pre-existing: no build path — initial pool, parked pools or the
 ## cache-guarded district swap — ever selects them first). The models keep
 ## their own look; only the physics/AI spec family is shared.
-const MAX_CACHED_GLBS: int = 8
+# Phase 4 WS-C: 8->6 resident GLBs; generic categories wear resident
+# models once full (below), specials still load+evict.
+const MAX_CACHED_GLBS: int = 6
 const MAX_CACHED_PAINT_MATS: int = 48
 # Phase 1 WS-A: was 384 with clear-all; duplicated mats retain their
 # source vehicle textures after the packed GLB is LRU-evicted, so an
 # oversized cache defeats fleet eviction. FIFO cap instead: live
 # vehicles hold their mats; evicted entries just re-duplicate.
-const MAX_CACHED_UPGRADED_MATS: int = 256
+# Phase 4 WS-C: 256 saturated already at spawn (measured) and each
+# duplicated mat retains its source GLB textures after packed-cache
+# eviction, defeating fleet LRU on long routes. 96 still covers the
+# live pool + parked variety; evicted entries re-duplicate on build.
+const MAX_CACHED_UPGRADED_MATS: int = 96
 static var _upgraded_mat_cache: Dictionary = {}
 static var _upgraded_mat_order: Array[String] = []
 static var _rough_noise_tex: NoiseTexture2D = null
@@ -275,7 +281,10 @@ static func _pick_model_path(cat: String, is_bike: bool, rng: RandomNumberGenera
 		if _packed_cache.has(p):
 			cached.append(p)
 	var choices: Array[String] = paths
-	if not cached.is_empty() and rng.randf() < 0.65:
+	# Phase 4 WS-C: always reuse a resident variant (was 65%); a fresh
+	# variant load retains its textures in the live vehicle even after
+	# packed-cache eviction, which is how long drives accumulated.
+	if not cached.is_empty():
 		choices = cached
 	var options: Array[String] = []
 	for p in choices:
@@ -321,7 +330,25 @@ static func pick_category_for_district(district: int, rng: RandomNumberGenerator
 ## applies PBR paint / Forward Mobile LOD visibility_range, and attaches non-trademarked plate.
 static func build_normalized_vehicle(cat: String, is_bike: bool, rng: RandomNumberGenerator, apply_livery: bool = true) -> Node3D:
 	var spec: Dictionary = get_bike_spec(cat) if is_bike else get_car_spec(cat)
-	var sc: PackedScene = load_cached_scene(_pick_model_path(cat, is_bike, rng))
+	var model_path := _pick_model_path(cat, is_bike, rng)
+	# Phase 4 WS-C resident-set bound: generic categories do not load a
+	# new GLB once the packed cache is full — they wear an already
+	# resident model of the same vehicle kind. Live parked/traffic
+	# variety was unbounded (every cell's parked car could pin a new
+	# model's textures for the session; tex 268->432 MB on the long
+	# drive). Special categories (police/ambulance/bus/truck/taxi/
+	# supercar, hero bike) still load their real model and evict.
+	const GENERIC_CARS: Array[String] = ["economy", "sedan", "suv", "sports", "luxury", "pickup", "offroad", "delivery", "taxi", "supercar"]
+	const GENERIC_BIKES: Array[String] = ["sport", "street", "cruiser", "dirt", "scooter"]
+	if not _packed_cache.has(model_path) and _packed_cache.size() >= MAX_CACHED_GLBS \
+			and ((not is_bike and cat in GENERIC_CARS) or (is_bike and cat in GENERIC_BIKES)):
+		var resident: Array[String] = []
+		for p in _cache_order:
+			if ("/Bikes/" in p) == is_bike:
+				resident.append(p)
+		if not resident.is_empty():
+			model_path = resident[rng.randi() % resident.size()]
+	var sc: PackedScene = load_cached_scene(model_path)
 	var holder := Node3D.new()
 	holder.name = "VehicleVisual_" + cat
 	if sc == null:

@@ -261,18 +261,18 @@ func set_rain_wetness(is_rain: bool) -> void:
 func _init_materials() -> void:
 	_asphalt_mat = StandardMaterial3D.new()
 	_asphalt_mat.albedo_texture = load("res://Assets/City/Realistic/asphalt_albedo.png")
-	_asphalt_mat.albedo_color = Color(0.94, 0.96, 0.99) # P13 asphalt_02 graded neutral in texture
+	_asphalt_mat.albedo_color = Color(0.78, 0.80, 0.83) # P4-A darker worn asphalt (was pale speckle)
 	_asphalt_mat.normal_enabled = true
 	_asphalt_mat.normal_texture = load("res://Assets/City/Realistic/asphalt_normal.png")
 	_asphalt_mat.normal_scale = 0.70
 	_asphalt_mat.roughness_texture = load("res://Assets/City/Realistic/asphalt_roughness.png")
 	_asphalt_mat.roughness = 0.94
 	_asphalt_mat.metallic_specular = 0.18
-	_asphalt_mat.uv1_scale = Vector3(15.0, 15.0, 1.0) # P13 asphalt_02 physical scale
+	_asphalt_mat.uv1_scale = Vector3(11.0, 11.0, 1.0) # P4-A finer aggregate grain
 
 	_sidewalk_mat = StandardMaterial3D.new()
 	_sidewalk_mat.albedo_texture = load("res://Assets/City/Realistic/sidewalk_albedo.png")
-	_sidewalk_mat.albedo_color = Color(0.80, 0.82, 0.85) # P13 concrete_pavement_02 graded in texture
+	_sidewalk_mat.albedo_color = Color(0.70, 0.72, 0.75) # P4-A weathered pavement, not bleached
 	_sidewalk_mat.normal_enabled = true
 	_sidewalk_mat.normal_texture = load("res://Assets/City/Realistic/sidewalk_normal.png")
 	_sidewalk_mat.normal_scale = 0.75
@@ -453,7 +453,7 @@ func _init_materials() -> void:
 	_wood_mat.roughness = 0.86
 
 	_yellow_line_mat = StandardMaterial3D.new()
-	_yellow_line_mat.albedo_color = Color(0.80, 0.62, 0.18) # P13 worn road paint
+	_yellow_line_mat.albedo_color = Color(0.72, 0.55, 0.16) # P4-A faded centre paint
 	_yellow_line_mat.roughness = 0.65
 
 	_white_line_mat = StandardMaterial3D.new()
@@ -464,7 +464,7 @@ func _init_materials() -> void:
 	_white_line_mat.uv1_triplanar = true
 	_white_line_mat.uv1_world_triplanar = true
 	_white_line_mat.uv1_scale = Vector3(0.7, 0.7, 0.7)
-	_white_line_mat.albedo_color = Color(0.93, 0.94, 0.95)
+	_white_line_mat.albedo_color = Color(0.84, 0.85, 0.86) # P4-A worn markings
 	_white_line_mat.roughness = 0.72
 	# P11-WS4: markings get a wet sheen too (half strength: this
 	# batch also carries plaza paving / flower carpets).
@@ -1981,6 +1981,11 @@ func _p234_facade_detail(st_c: SurfaceTool, st_m: SurfaceTool, st_bglass: Surfac
 						var sh_c: Vector3 = qpos + (Vector3(off + so, ly + 1.55, -sz * (size.z * 0.5 + 0.09)) if along_x else Vector3(-sx * (size.x * 0.5 + 0.09), ly + 1.55, off + so))
 						_add_box_xf(st_c, Transform3D.IDENTITY, sh_c, Vector3(0.62, 2.3, 0.12) if along_x else Vector3(0.12, 2.3, 0.62))
 					st_c.set_color(Color.WHITE)
+	# P4-A rainwater downpipes on the two street corners + shoe bend.
+	for cz2 in [-sz, sz]:
+		var dp := qpos + Vector3(-sx * (size.x * 0.5 + 0.16), top * 0.5, cz2 * (size.z * 0.5 - 0.55))
+		_add_box_xf(st_m, Transform3D.IDENTITY, dp, Vector3(0.14, top - 1.0, 0.14))
+		_add_box_xf(st_m, Transform3D.IDENTITY, Vector3(dp.x - sx * 0.14, 0.55, dp.z), Vector3(0.42, 0.14, 0.14))
 	# Wall AC units on inner-x face (one per level, offset from bays).
 	if st_ac != null:
 		for li in range(levels.size()):
@@ -1994,8 +1999,8 @@ func _p234_facade_detail(st_c: SurfaceTool, st_m: SurfaceTool, st_bglass: Surfac
 ## 0 parapet+penthouse, 1 pitched, 2 dome, 3 spire, 4 stepped crown.
 func _p8_roof_variant(st_c: SurfaceTool, qpos: Vector3, top_y: float, w: float, seed_i: int) -> void:
 	var variant := absi(seed_i * 2654435761 >> 8) % 5
-	var roof_cols := [Color(0.52, 0.30, 0.22), Color(0.30, 0.36, 0.44),
-		Color(0.16, 0.52, 0.54), Color(0.24, 0.26, 0.32), Color(0.72, 0.62, 0.48)]
+	var roof_cols := [Color(0.50, 0.32, 0.24), Color(0.32, 0.36, 0.42),
+		Color(0.34, 0.47, 0.45), Color(0.25, 0.26, 0.29), Color(0.66, 0.58, 0.47)] # P4-A weathered, no cartoon teal
 	var col: Color = roof_cols[variant]
 	var y := top_y + 0.24
 	match variant:
@@ -3753,8 +3758,8 @@ func _p6_city_dressing(cell: CityGridData.CellData, st_m: SurfaceTool, st_w: Sur
 			# P6-4 puddle: dark wet halo + sky-reflecting core (metal
 			# batch sheen), subtler than the old saturated blue slabs.
 			_p6_tint_quad(st_w, c + Vector3(0.0, -0.002, 0.0), 3.4 + h1 * 2.6, 4.6 + h1 * 3.4, rot, Color(0.56, 0.58, 0.60))
-			_p6_tint_quad(st_w, c + Vector3(0.0, 0.003, 0.0), 2.2 + h1 * 1.8, 3.0 + h1 * 2.4, rot, Color(0.66, 0.76, 0.90))
-			_p6_tint_quad(st_w, c + side * 1.3 + dir * 1.8 + Vector3(0.0, 0.003, 0.0), 1.7, 2.4, rot + 18.0, Color(0.62, 0.72, 0.86))
+			_p6_tint_quad(st_w, c + Vector3(0.0, 0.003, 0.0), 2.2 + h1 * 1.8, 3.0 + h1 * 2.4, rot, Color(0.62, 0.68, 0.76)) # P4-A grey sky puddle
+			_p6_tint_quad(st_w, c + side * 1.3 + dir * 1.8 + Vector3(0.0, 0.003, 0.0), 1.7, 2.4, rot + 18.0, Color(0.60, 0.65, 0.72))
 		var h2 := _p5_hash01(cell.gx, cell.gz, ai, 712)
 		if h2 < 0.75:
 			var c2 := dir * (13.0 + h2 * 30.0) + side * ((h2 - 0.5) * 7.0) + Vector3(0.0, 0.013, 0.0)
@@ -3795,7 +3800,7 @@ func _p6_city_dressing(cell: CityGridData.CellData, st_m: SurfaceTool, st_w: Sur
 		if _p5_hash01(cell.gx, cell.gz, i, 724) < (0.32 if urban else 0.48):
 			_p6_railing(st_m, Vector3(sx * 13.6, 0.24, sz * 27.0), 0.0, 7.0)
 		if _p5_hash01(cell.gx, cell.gz, i, 725) < 0.55:
-			st_m.set_color(Color(0.5, 1.6, 0.85))
+			st_m.set_color(Color(0.35, 0.85, 0.50)) # P4-A dark-green litter bin
 			_add_tapered_cylinder(st_m, Vector3(sx * 12.9, 0.24, sz * 9.9), 0.30, 0.34, 0.78, 7, false)
 			st_m.set_color(Color.WHITE)
 		if _p5_hash01(cell.gx, cell.gz, i, 726) < 0.45:
@@ -3831,7 +3836,7 @@ func _p6_city_dressing(cell: CityGridData.CellData, st_m: SurfaceTool, st_w: Sur
 		if urban and _p5_hash01(cell.gx, cell.gz, i, 742) < 0.38 * dressing_density:
 			# Newsstand: kiosk box + slanted paper roof + paper stacks.
 			var np := Vector3(sx * 13.4, 0.24, sz * 33.5)
-			st_m.set_color(Color(0.55, 1.15, 0.85))
+			st_m.set_color(Color(0.45, 0.75, 0.70)) # P4-A muted newsstand
 			_add_box_xf(st_m, Transform3D.IDENTITY, np + Vector3(0.0, 0.85, 0.0), Vector3(1.7, 1.7, 1.1))
 			st_m.set_color(Color.WHITE)
 			_p6_tint_box(st_w, Transform3D(Basis(Vector3.RIGHT, deg_to_rad(18.0 * sz)), np + Vector3(0.0, 1.85, 0.0)), Vector3.ZERO, Vector3(2.0, 0.08, 1.5), Color(0.92, 0.90, 0.86))
@@ -3860,7 +3865,10 @@ func _p6_city_dressing(cell: CityGridData.CellData, st_m: SurfaceTool, st_w: Sur
 			var bsp := Vector3(sx * 11.6, 0.24, sz * 43.5)
 			for px2 in [-1.9, 1.9]:
 				_add_box_xf(st_m, Transform3D.IDENTITY, bsp + Vector3(px2, 1.30, sx * 0.85), Vector3(0.10, 2.6, 0.10))
-			_p6_tint_box(st_w, Transform3D(Basis(Vector3.FORWARD, deg_to_rad(-7.0 * sx)), bsp + Vector3(0.0, 2.68, 0.0)), Vector3.ZERO, Vector3(4.6, 0.09, 2.1), Color(0.22, 0.55, 0.62))
+			_p6_tint_box(st_w, Transform3D(Basis(Vector3.FORWARD, deg_to_rad(-7.0 * sx)), bsp + Vector3(0.0, 2.68, 0.0)), Vector3.ZERO, Vector3(4.6, 0.09, 2.1), Color(0.30, 0.36, 0.40)) # P4-A slate bus-stop roof
+			# P4-A shelter depth: tinted glass back + framed ad panel.
+			_p6_tint_box(st_w, Transform3D.IDENTITY, bsp + Vector3(0.0, 1.35, sx * 0.88), Vector3(3.9, 2.1, 0.05), Color(0.42, 0.52, 0.58))
+			_p6_tint_box(st_w, Transform3D.IDENTITY, bsp + Vector3(-1.55, 1.25, sx * 0.80), Vector3(0.85, 1.5, 0.06), Color(0.80, 0.78, 0.72))
 			_append_bench(st_wd, st_m, bsp + Vector3(0.0, 0.0, sx * 0.55), 0.0 if sx < 0.0 else 180.0)
 			_add_box_xf(st_m, Transform3D.IDENTITY, bsp + Vector3(2.6, 1.55, -sx * 0.6), Vector3(0.08, 3.1, 0.08))
 			if st_banner != null: # P8-2 BUS STOP sign, was plain blue box
@@ -3874,7 +3882,7 @@ func _p6_city_dressing(cell: CityGridData.CellData, st_m: SurfaceTool, st_w: Sur
 				for cz2 in [-1.1, 1.1]:
 					_add_box_xf(st_m, Transform3D.IDENTITY, mp + Vector3(cx2, 1.25, cz2), Vector3(0.09, 2.5, 0.09))
 			for stripe in range(4):
-				var scol := Color(0.92, 0.36, 0.30) if stripe % 2 == 0 else Color(0.98, 0.96, 0.92)
+				var scol := Color(0.72, 0.34, 0.28) if stripe % 2 == 0 else Color(0.92, 0.90, 0.86) # P4-A faded canvas
 				_p6_tint_box(st_w, Transform3D(Basis(Vector3.RIGHT, deg_to_rad(10.0)), mp + Vector3(-1.35 + float(stripe) * 0.9, 2.62, 0.0)), Vector3.ZERO, Vector3(0.92, 0.07, 2.9), scol)
 			if st_wd != null:
 				_add_box_xf(st_wd, Transform3D.IDENTITY, mp + Vector3(0.0, 0.55, -sz * 0.75), Vector3(3.2, 1.1, 0.9))
@@ -3889,6 +3897,7 @@ func _p6_city_dressing(cell: CityGridData.CellData, st_m: SurfaceTool, st_w: Sur
 			_p6_tint_quad(st_w, Vector3(sx * 10.4, 0.248, sz * 10.4), 3.6, 3.6, 0.0, Color(0.90, 0.88, 0.84)) # P7-5 neutral crossing pad
 			for bo in [Vector3(sx * 9.3, 0.24, sz * 11.6), Vector3(sx * 11.6, 0.24, sz * 9.3)]:
 				_add_tapered_cylinder(st_m, bo, 0.11, 0.11, 0.78, 7, false)
+				_p6_tint_box(st_w, Transform3D.IDENTITY, bo + Vector3(0.0, 0.62, 0.0), Vector3(0.24, 0.09, 0.24), Color(0.88, 0.88, 0.86)) # P4-A reflective band
 		if urban and _p5_hash01(cell.gx, cell.gz, i, 727) < 0.45:
 			# Avenue banner pole: district-colour flag on the sidewalk.
 			var bp := Vector3(sx * 10.2, 0.24, sz * 31.0)
@@ -4499,8 +4508,10 @@ func _get_or_build_modern_apartments(variant: int) -> ArrayMesh:
 
 func _add_uv_gable_roof(st: SurfaceTool, base_center: Vector3, size: Vector3, row: int, col: int) -> void:
 	var hx := size.x * 0.5; var hy := size.y; var hz := size.z * 0.5
-	var u0 := float(col) * 0.25 + 0.004; var u1 := float(col + 1) * 0.25 - 0.004
-	var v0 := float(row) * 0.25 + 0.004; var v1 := float(row + 1) * 0.25 - 0.004
+	# P4-A: roof planes sample the atlas gravel/shingle strip only
+	# (was the whole facade cell: stretched windows on pitched roofs).
+	var u0 := 0.505; var u1 := 0.745
+	var v0 := 0.755; var v1 := 0.815
 	var fl := base_center + Vector3(-hx, 0.0, hz)
 	var fr := base_center + Vector3( hx, 0.0, hz)
 	var bl := base_center + Vector3(-hx, 0.0, -hz)

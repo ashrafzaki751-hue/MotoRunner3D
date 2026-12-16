@@ -114,11 +114,99 @@ func _init_materials() -> void:
 	led.emission = Color(1.0, 0.95, 0.82)
 	led.emission_energy_multiplier = 1.1
 	_mats["led"] = led
+	# Phase 4 WS-B vegetation/terrain batches. Palm bark + rock are
+	# new CC0 downloads (Poly Haven, 512px, credited in CREDITS.md);
+	# grass/leaf/frond reuse the city's already-resident CC0 textures,
+	# so they add no residency. All triplanar or alpha-cutout, batched
+	# per chunk like everything else here.
+	var bark := StandardMaterial3D.new()
+	bark.vertex_color_use_as_albedo = true
+	bark.albedo_texture = load("res://Assets/Environment/palm_bark_albedo.png")
+	bark.normal_enabled = true
+	bark.normal_texture = load("res://Assets/Environment/palm_bark_normal.png")
+	bark.normal_scale = 0.7
+	bark.uv1_triplanar = true
+	bark.uv1_world_triplanar = true
+	bark.uv1_scale = Vector3(0.55, 0.55, 0.55)
+	bark.roughness = 0.94
+	_mats["bark"] = bark
+	var rock := StandardMaterial3D.new()
+	rock.vertex_color_use_as_albedo = true
+	rock.albedo_texture = load("res://Assets/Environment/rock_albedo.png")
+	rock.normal_enabled = true
+	rock.normal_texture = load("res://Assets/Environment/rock_normal.png")
+	rock.normal_scale = 0.8
+	rock.uv1_triplanar = true
+	rock.uv1_world_triplanar = true
+	rock.uv1_scale = Vector3(0.4, 0.4, 0.4)
+	rock.roughness = 0.96
+	_mats["rock"] = rock
+	var grass := StandardMaterial3D.new()
+	grass.vertex_color_use_as_albedo = true
+	grass.albedo_texture = load("res://Assets/CityV2/Textures/city_grass_albedo.png")
+	grass.normal_enabled = true
+	grass.normal_texture = load("res://Assets/CityV2/Textures/city_grass_normal.png")
+	grass.normal_scale = 0.5
+	grass.uv1_triplanar = true
+	grass.uv1_world_triplanar = true
+	grass.uv1_scale = Vector3(0.16, 0.16, 0.16)
+	grass.roughness = 0.97
+	_mats["grass"] = grass
+	_mats["frond"] = _wind_alpha_material(
+		"res://Assets/CityV2/Textures/city_palm_frond_albedo.png", 0.20)
+	_mats["leaf"] = _wind_alpha_material(
+		"res://Assets/CityV2/Textures/city_leaf_cutout_albedo.png", 0.09)
+
+## Phase 4 WS-B: alpha-cutout foliage with wind sway (same shader
+## family as the city cell builder's, owned here for expansion chunks).
+func _wind_alpha_material(tex_path: String, sway: float) -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode cull_disabled, depth_draw_opaque;
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap;
+uniform float sway_amp = 0.12;
+varying vec3 world_pos;
+varying vec4 vcol;
+void vertex() {
+	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	world_pos = wp;
+	vcol = COLOR;
+	float weight = clamp(1.0 - UV.y, 0.0, 1.0);
+	float gust = sin(TIME * 2.1 + wp.x * 0.27 + wp.z * 0.23)
+		+ 0.35 * sin(TIME * 4.3 + wp.x * 0.7);
+	VERTEX.x += gust * sway_amp * weight;
+	VERTEX.z += cos(TIME * 1.6 + wp.z * 0.31) * sway_amp * 0.65 * weight;
+	VERTEX.y += sin(TIME * 3.2 + wp.x * 0.5 + wp.z * 0.5) * sway_amp * 0.18 * weight;
+}
+void fragment() {
+	float cam_d = distance(CAMERA_POSITION_WORLD, world_pos);
+	if (cam_d < 2.4) {
+		float keep = smoothstep(0.9, 2.4, cam_d);
+		float bayer = fract(sin(dot(floor(FRAGCOORD.xy), vec2(12.9898, 78.233))) * 43758.5453);
+		if (bayer > keep) discard;
+	}
+	vec4 tex = texture(albedo_tex, UV);
+	if (tex.a < 0.34) discard;
+	float ao_grad = mix(0.66, 1.14, 1.0 - UV.y);
+	ALBEDO = tex.rgb * vcol.rgb * ao_grad * 1.28;
+	NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+	ROUGHNESS = 0.86;
+	SPECULAR = 0.22;
+}
+"""
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	mat.set_shader_parameter("albedo_tex", load(tex_path))
+	mat.set_shader_parameter("sway_amp", sway)
+	return mat
 
 # P9-WS3 task 5: vc_near 430 -> 620 (vegetation/dressing pop-in)
 const VIS := {"vc_far": 1250.0, "vc_near": 620.0, "asphalt": 950.0,
-	"sand": 1150.0, "sign": 560.0, "glass": 430.0, "led": 430.0}
-const NO_SHADOW := ["asphalt", "sand", "sign", "glass", "led"]
+	"sand": 1150.0, "sign": 560.0, "glass": 430.0, "led": 430.0,
+	"bark": 620.0, "rock": 700.0, "grass": 1150.0, "frond": 620.0,
+	"leaf": 520.0}
+const NO_SHADOW := ["asphalt", "sand", "sign", "glass", "led", "grass"]
 
 func _define_chunks() -> void:
 	# id, centre, build radius, free radius
@@ -385,6 +473,21 @@ func _sphere(b: Dictionary, batch: String, centre: Vector3, r: float,
 						sin(tt) * sin(aa) * r))
 			_quad4(st, pts[0], pts[1], pts[3], pts[2], col)
 
+## Phase 4 WS-B: one alpha foliage quad (palm frond / bush cluster).
+## a/b are the base corners (UV.y=1, no sway), c/d the tip corners.
+func _foliage_quad(b: Dictionary, batch: String, a: Vector3, bb: Vector3,
+		c: Vector3, d: Vector3, col: Color) -> void:
+	var st := _st(b, batch)
+	var n := (bb - a).cross(d - a)
+	n = n.normalized() if n.length_squared() > 0.000001 else Vector3.UP
+	var pts := [a, bb, c, d]
+	var uvs := [Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0)]
+	for idx in [0, 1, 2, 0, 2, 3]:
+		st.set_normal(n)
+		st.set_color(col)
+		st.set_uv(uvs[idx])
+		st.add_vertex(pts[idx])
+
 ## Flat ribbon along a centreline (road surface). UVs in metres/9 so
 ## the city asphalt texture tiles at city scale.
 func _ribbon(b: Dictionary, batch: String, pts: Array, width: float,
@@ -479,20 +582,42 @@ func _lamp(b: Dictionary, pos: Vector3, yaw_deg: float, height := 9.0,
 
 func _palm(b: Dictionary, pos: Vector3, scale_f := 1.0,
 		lean_deg := 6.0, yaw_deg := 0.0) -> void:
+	# Phase 4 WS-B: real palm-bark trunk (segmented, ringed) + alpha
+	# frond quads with wind sway, replacing the solid beam fronds.
 	var lean := Basis(Vector3.UP, deg_to_rad(yaw_deg)) \
 		* Basis(Vector3.RIGHT, deg_to_rad(lean_deg))
 	var top := pos + lean * Vector3(0, 5.6 * scale_f, 0)
-	var mid := pos + lean * Vector3(0, 2.9 * scale_f, 0)
-	_beam(b, "vc_near", pos, mid, 0.34 * scale_f, C_BARK)
-	_beam(b, "vc_near", mid, top, 0.26 * scale_f, C_BARK)
-	for i in range(7):
-		var a := TAU * float(i) / 7.0 + yaw_deg * 0.02
-		var dir := Vector3(cos(a), 0.42, sin(a)).normalized()
-		var tip := top + dir * 2.9 * scale_f + Vector3(0, -0.85 * scale_f, 0)
-		_beam(b, "vc_near", top, (top + tip) * 0.5 + Vector3(0, 0.35, 0),
-			0.52 * scale_f, C_PALM, 0.10)
-		_beam(b, "vc_near", (top + tip) * 0.5 + Vector3(0, 0.35, 0), tip,
-			0.42 * scale_f, C_PALM.darkened(0.12), 0.09)
+	var prev := pos
+	for i in range(1, 5):
+		var t := float(i) / 4.0
+		var p := pos + lean * Vector3(0, 5.6 * scale_f * t, 0) \
+			+ lean * Vector3(0.35 * scale_f * t * t, 0, 0)
+		_beam(b, "bark", prev, p, lerpf(0.42, 0.26, t) * scale_f,
+			Color(1.05, 0.98, 0.90))
+		prev = p
+	top = prev
+	# Coconut cluster under the crown.
+	for i in range(4):
+		var a := TAU * float(i) / 4.0 + yaw_deg * 0.05
+		_sphere(b, "vc_near", top + Vector3(cos(a) * 0.30, -0.22, sin(a) * 0.30) * scale_f,
+			0.17 * scale_f, Color(0.42, 0.34, 0.18), 0.9)
+	var fronds := 9
+	for i in range(fronds):
+		var a := TAU * float(i) / float(fronds) + yaw_deg * 0.02 \
+			+ 0.13 * sin(float(i) * 2.7 + yaw_deg)
+		var dir := Vector3(cos(a), 0, sin(a))
+		var side := Vector3(-sin(a), 0, cos(a))
+		var len_f := (3.4 + 0.45 * sin(float(i) * 1.9 + yaw_deg * 0.3)) * scale_f
+		var mid := top + dir * len_f * 0.52 + Vector3(0, 0.62 * scale_f, 0)
+		var tip := top + dir * len_f + Vector3(0, -0.75 * scale_f, 0)
+		var w0 := 0.42 * scale_f
+		var w1 := 0.30 * scale_f
+		var tint := Color(0.92, 1.05, 0.88).lerp(Color(1.10, 1.08, 0.80),
+			0.5 + 0.5 * sin(float(i) * 3.1 + yaw_deg))
+		_foliage_quad(b, "frond", top - side * w0 * 0.4, top + side * w0 * 0.4,
+			mid + side * w0, mid - side * w0, tint)
+		_foliage_quad(b, "frond", mid - side * w0, mid + side * w0,
+			tip + side * w1, tip - side * w1, tint.darkened(0.08))
 
 func _cactus(b: Dictionary, pos: Vector3, scale_f := 1.0,
 		yaw_deg := 0.0) -> void:
@@ -501,6 +626,15 @@ func _cactus(b: Dictionary, pos: Vector3, scale_f := 1.0,
 		0.30 * scale_f, h, C_CACTUS, 8)
 	_sphere(b, "vc_near", pos + Vector3(0, h, 0), 0.31 * scale_f,
 		C_CACTUS, 0.7)
+	# Phase 4 WS-B: rib shading stripes + a desert flower crown.
+	for i in range(6):
+		var ra := TAU * float(i) / 6.0 + deg_to_rad(yaw_deg)
+		_beam(b, "vc_near",
+			pos + Vector3(cos(ra) * 0.33, 0.15, sin(ra) * 0.33) * scale_f,
+			pos + Vector3(cos(ra) * 0.29, h - 0.1, sin(ra) * 0.29) * scale_f,
+			0.07 * scale_f, C_CACTUS.darkened(0.28))
+	_sphere(b, "vc_near", pos + Vector3(0, h + 0.24 * scale_f, 0),
+		0.15 * scale_f, Color(0.88, 0.36, 0.42), 0.75)
 	var basis := Basis(Vector3.UP, deg_to_rad(yaw_deg))
 	for s in [1.0, -1.0]:
 		var sh := pos + basis * Vector3(0.30 * scale_f * s, h * (0.55 + 0.14 * s), 0)
@@ -512,17 +646,31 @@ func _cactus(b: Dictionary, pos: Vector3, scale_f := 1.0,
 
 func _rock(b: Dictionary, pos: Vector3, scale_f: float,
 		rng: RandomNumberGenerator) -> void:
-	_sphere(b, "vc_near", pos + Vector3(0, scale_f * 0.32, 0), scale_f,
-		C_ROCK.lerp(C_SAND_D, rng.randf() * 0.5), 0.62,
-		rng.randf() * 360.0)
+	# Phase 4 WS-B: real rock texture (triplanar) + a companion stone.
+	_sphere(b, "rock", pos + Vector3(0, scale_f * 0.32, 0), scale_f,
+		Color(1.02, 0.98, 0.94).lerp(Color(0.88, 0.80, 0.72), rng.randf()),
+		0.62, rng.randf() * 360.0)
+	_sphere(b, "rock", pos + Vector3(scale_f * 0.85, scale_f * 0.16, scale_f * 0.4),
+		scale_f * 0.45, Color(0.95, 0.90, 0.84), 0.6, rng.randf() * 360.0)
 
 func _bush(b: Dictionary, pos: Vector3, scale_f: float,
 		rng: RandomNumberGenerator) -> void:
+	# Phase 4 WS-B: crossed leaf-cutout clusters over twig stems,
+	# replacing the bare beam star. Tint varies per bush (anti-twin).
 	for i in range(4):
 		var a := rng.randf() * TAU
 		var tip := pos + Vector3(cos(a) * 0.55, 0.55, sin(a) * 0.55) * scale_f
 		_beam(b, "vc_near", pos + Vector3(0, 0.05, 0), tip,
-			0.10 * scale_f, C_BUSH, 0.16 * scale_f)
+			0.08 * scale_f, Color(0.36, 0.30, 0.22), 0.12 * scale_f)
+	var tint := Color(0.85, 0.95, 0.72).lerp(Color(1.18, 1.05, 0.66), rng.randf())
+	for i in range(3):
+		var a := rng.randf() * TAU
+		var dir := Vector3(cos(a), 0, sin(a)) * 0.85 * scale_f
+		var h := rng.randf_range(0.95, 1.35) * scale_f
+		_foliage_quad(b, "leaf",
+			pos - dir + Vector3(0, 0.04, 0), pos + dir + Vector3(0, 0.04, 0),
+			pos + dir * 0.82 + Vector3(0, h, 0), pos - dir * 0.82 + Vector3(0, h, 0),
+			tint)
 
 func _rng(seed_val: int) -> RandomNumberGenerator:
 	var r := RandomNumberGenerator.new()
@@ -672,8 +820,10 @@ func _island_ground_y(px: float, pz: float) -> float:
 
 func _island(b: Dictionary) -> void:
 	var rng := _rng(8151)
-	# Landmass: vertex-coloured grid (grass heart, sand rim).
-	var st := _st(b, "sand")
+	# Landmass: vertex-coloured grid. Phase 4 WS-B: the grass heart
+	# uses the real grass texture batch, the rim keeps coast sand.
+	var st_sand := _st(b, "sand")
+	var st_grass := _st(b, "grass")
 	var step := 20.0
 	var gx := Data.ISLAND_CENTRE.x - 320.0
 	while gx < Data.ISLAND_CENTRE.x + 320.0:
@@ -697,9 +847,18 @@ func _island(b: Dictionary) -> void:
 					clampf((r - 0.66) / 0.24, 0.0, 1.0))
 				cols.append(col * jitter)
 			if inside:
+				var rc := Vector2(gx + step * 0.5 - Data.ISLAND_CENTRE.x,
+					gz + step * 0.5 - Data.ISLAND_CENTRE.y)
+				var rr := sqrt(pow(rc.x / Data.ISLAND_RADII.x, 2.0)
+					+ pow(rc.y / Data.ISLAND_RADII.y, 2.0))
+				var st: SurfaceTool = st_grass if rr < 0.80 else st_sand
 				st.set_normal(Vector3.UP)
 				for idx in [0, 1, 2, 0, 2, 3]:
-					st.set_color(cols[idx])
+					# Grass batch: near-white tint so the texture reads;
+					# sand batch keeps the green->sand vertex blend.
+					st.set_color(Color(0.94, 1.02, 0.90) * (0.94 + 0.10 * fposmod(
+						sin(pts[idx].x * 12.9898 + pts[idx].z * 78.233) * 43758.5453, 1.0))
+						if rr < 0.80 else cols[idx])
 					st.add_vertex(pts[idx])
 			gz += step
 		gx += step
@@ -838,6 +997,35 @@ func _island(b: Dictionary) -> void:
 		var p: Vector3 = p_v
 		_palm(b, p, rng.randf_range(0.9, 1.25), rng.randf_range(3.0, 10.0),
 			rng.randf() * 360.0)
+	# Phase 4 WS-B: bush clusters + flower drifts on the lawns,
+	# clear of the loop road; spacing-checked against palm spots.
+	for i in range(int(46.0 * _detail)):
+		var ba := rng.randf() * TAU
+		var br := rng.randf_range(0.30, 0.86)
+		var bx := Data.ISLAND_CENTRE.x + cos(ba) * Data.ISLAND_RADII.x * br
+		var bz := Data.ISLAND_CENTRE.y + sin(ba) * Data.ISLAND_RADII.y * br
+		if bx > Data.LOOP_X0 - 12.0 and bx < Data.LOOP_X1 + 12.0 \
+				and bz > Data.LOOP_Z0 - 12.0 and bz < Data.LOOP_Z1 + 12.0:
+			continue
+		var bp := Vector3(bx, _island_ground_y(bx, bz), bz)
+		var too_close := false
+		for p_v in palm_spots:
+			if bp.distance_to(p_v) < 7.0:
+				too_close = true
+				break
+		if too_close:
+			continue
+		_bush(b, bp, rng.randf_range(0.9, 1.7), rng)
+		if i % 3 == 0: # flower drift: small bright heads on stems
+			for k in range(7):
+				var fp := bp + Vector3(rng.randf_range(-2.4, 2.4), 0,
+					rng.randf_range(-2.4, 2.4))
+				fp.y = _island_ground_y(fp.x, fp.z)
+				_beam(b, "vc_near", fp, fp + Vector3(0, 0.42, 0), 0.035,
+					Color(0.24, 0.46, 0.22))
+				_sphere(b, "vc_near", fp + Vector3(0, 0.50, 0), 0.11,
+					[Color(0.92, 0.44, 0.52), Color(0.96, 0.78, 0.30),
+					Color(0.94, 0.92, 0.88)][k % 3], 0.8)
 	for lx in [-150.0, -50.0, 50.0]:
 		_lamp(b, Vector3(lx, Data.ISLAND_Y, Data.LOOP_Z1 + 8.2), 180.0, 7.5)
 		_lamp(b, Vector3(lx, Data.ISLAND_Y, Data.LOOP_Z0 - 8.2), 0.0, 7.5)
@@ -879,7 +1067,10 @@ func _building(b: Dictionary, pos: Vector3, size: Vector3, wall: Color,
 # ============================================================ highway/desert
 func _desert_ground(b: Dictionary, z0: float, z1: float,
 		x0 := -1300.0, x1 := -200.0) -> void:
-	var st := _st(b, "sand")
+	# Phase 4 WS-B: real grass texture on the city-side verge cells,
+	# sand texture beyond; vertex tint still blends the transition.
+	var st_sand := _st(b, "sand")
+	var st_grass := _st(b, "grass")
 	var step := 25.0
 	var gx := x0
 	while gx < x1:
@@ -887,6 +1078,7 @@ func _desert_ground(b: Dictionary, z0: float, z1: float,
 		while gz < z1:
 			var corners := [Vector2(gx, gz), Vector2(gx + step, gz),
 				Vector2(gx + step, gz + step), Vector2(gx, gz + step)]
+			var st: SurfaceTool = st_grass if gz + step * 0.5 < 1180.0 else st_sand
 			st.set_normal(Vector3.UP)
 			var quad: Array = []
 			var cols: Array = []
@@ -895,7 +1087,10 @@ func _desert_ground(b: Dictionary, z0: float, z1: float,
 				var sand_t := clampf((c2.y - 1120.0) / 380.0, 0.0, 1.0)
 				var jitter := 0.93 + 0.12 * fposmod(
 					sin(c2.x * 12.9898 + c2.y * 78.233) * 43758.5453, 1.0)
-				cols.append(C_GRASS.lerp(C_SAND, sand_t) * jitter)
+				if gz + step * 0.5 < 1180.0:
+					cols.append(Color(0.92, 1.0, 0.88).lerp(C_SAND, sand_t * 0.55) * jitter)
+				else:
+					cols.append(C_GRASS.lerp(C_SAND, sand_t) * jitter)
 			for idx in [0, 1, 2, 0, 2, 3]:
 				st.set_color(cols[idx])
 				st.add_vertex(quad[idx])

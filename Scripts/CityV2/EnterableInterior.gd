@@ -512,6 +512,7 @@ func build_room() -> void:
 		"hospital": _layout_hospital(main, dress, glass)
 		"house": _layout_house(main, dress, glass)
 		"hotel": _layout_hotel(main, dress, glass)
+	_detail_pass(main, dress, glass) # Phase 4 WS-B
 	# Floor (CC0 texture, baked light-pool vertex tint).
 	_room.add_child(_build_floor())
 	var main_mi := main.build(mat_unshaded(), "RoomBatch")
@@ -999,6 +1000,182 @@ func _layout_hotel(main: Batch, dress: Batch, glass: Batch) -> void:
 	_plant(main, dress, Vector3(hw - 0.9, 0, 1.4), 1.3)
 	_plant(main, dress, Vector3(-hw + 0.9, 0, room_d - 1.0), 1.15)
 	_secret_local = Vector3(hw - 1.15, 0.6, 1.4)
+
+
+## Phase 4 WS-B detail pass: everything merges into the existing
+## main/dress/glass batches, so the room draw-call count is unchanged.
+## Common: skirting shadow line, wall panel mouldings, ceiling
+## coffers + pendant lights, rug, clock, framed prints, counter
+## panelling. Per kind: the small props that sell the place.
+func _detail_pass(main: Batch, dress: Batch, glass: Batch) -> void:
+	var hw := room_w * 0.5
+	var accent: Color = def["accent"]
+	var kind := str(def["kind"])
+	var seed_i := int(abs(hash(str(def.get("id", kind))))) % 997
+	# Skirting + picture rail + panel mouldings on back/side walls.
+	for sx in [-1.0, 1.0]:
+		main.box(Vector3(sx * (hw - 0.03), 0.09, room_d * 0.5),
+			Vector3(0.06, 0.18, room_d), accent.darkened(0.45))
+		main.box(Vector3(sx * (hw - 0.03), room_h - 0.32, room_d * 0.5),
+			Vector3(0.06, 0.09, room_d), accent.darkened(0.25))
+		for i in range(3):
+			var pz := room_d * (0.22 + 0.28 * float(i))
+			main.box(Vector3(sx * (hw - 0.025), 1.95, pz),
+				Vector3(0.05, 1.25, 1.7), Color(def["wall"]).darkened(0.07))
+			main.box(Vector3(sx * (hw - 0.045), 1.95, pz),
+				Vector3(0.03, 1.08, 1.52), Color(def["wall"]).lightened(0.05))
+	main.box(Vector3(0, 0.09, room_d - 0.03), Vector3(room_w, 0.18, 0.06),
+		accent.darkened(0.45))
+	main.box(Vector3(0, room_h - 0.32, room_d - 0.03),
+		Vector3(room_w, 0.09, 0.06), accent.darkened(0.25))
+	# Ceiling coffers + pendant lights over the room centre line.
+	for i in range(3):
+		var cz := room_d * (0.25 + 0.25 * float(i))
+		main.box(Vector3(0, room_h - 0.03, cz), Vector3(room_w * 0.72, 0.06, 0.14),
+			accent.darkened(0.35))
+		dress.box(Vector3(0, room_h - 0.42, cz), Vector3(0.05, 0.72, 0.05),
+			Color(0.16, 0.15, 0.16))
+		dress.cyl(Vector3(0, room_h - 0.82, cz), 0.30, 0.20, Color(0.24, 0.20, 0.18), 12)
+		dress.cyl(Vector3(0, room_h - 0.95, cz), 0.20, 0.10,
+			Color(1.0, 0.92, 0.72) * 1.9, 10)
+	# Rug with border + inner pattern stripes (kind-tinted).
+	var rug := accent.darkened(0.42)
+	main.quad(Vector3(-2.5, 0.012, 2.0), Vector3(2.5, 0.012, 2.0),
+		Vector3(2.5, 0.012, 6.4), Vector3(-2.5, 0.012, 6.4), rug)
+	main.quad(Vector3(-2.25, 0.018, 2.25), Vector3(2.25, 0.018, 2.25),
+		Vector3(2.25, 0.018, 6.15), Vector3(-2.25, 0.018, 6.15), rug.lightened(0.16))
+	for i in range(4):
+		var rz := 2.7 + float(i) * 0.95
+		main.quad(Vector3(-2.25, 0.022, rz), Vector3(2.25, 0.022, rz),
+			Vector3(2.25, 0.022, rz + 0.16), Vector3(-2.25, 0.022, rz + 0.16),
+			accent.lightened(0.28))
+	# Wall clock + two framed prints (positions vary by place id).
+	main.box(Vector3(-hw + 0.06, 2.62, room_d * 0.5), Vector3(0.07, 0.68, 0.68),
+		Color(0.94, 0.93, 0.90))
+	dress.box(Vector3(-hw + 0.15, 2.62, room_d * 0.5), Vector3(0.03, 0.26, 0.035),
+		Color(0.12, 0.12, 0.14))
+	dress.box(Vector3(-hw + 0.15, 2.56, room_d * 0.5 + 0.10),
+		Vector3(0.03, 0.035, 0.20), Color(0.12, 0.12, 0.14))
+	var print_cols := [Color(0.30, 0.52, 0.66), Color(0.78, 0.52, 0.26),
+		Color(0.42, 0.60, 0.38), Color(0.66, 0.34, 0.40)]
+	for i in range(2):
+		_poster(main, Vector3(hw - 0.06, 2.05, room_d * (0.30 + 0.38 * float(i))),
+			Vector2(1.05, 1.35), print_cols[(seed_i + i) % 4], -PI * 0.5)
+	match kind:
+		"gunshop":
+			# Ammo crates with stencilled bands, range target, price board.
+			for i in range(3):
+				var cx := -4.6 + float(i) * 0.95
+				main.box(Vector3(cx, 0.26, 2.1), Vector3(0.85, 0.52, 0.62),
+					Color(0.36, 0.40, 0.28), float(i) * 0.12)
+				dress.box(Vector3(cx, 0.38, 1.78), Vector3(0.6, 0.14, 0.03),
+					Color(0.85, 0.80, 0.62))
+			main.box(Vector3(hw - 0.06, 2.1, 7.6), Vector3(0.06, 1.04, 1.04), Color(0.94, 0.92, 0.88))
+			main.box(Vector3(hw - 0.10, 2.1, 7.6), Vector3(0.05, 0.68, 0.68), Color(0.72, 0.20, 0.16))
+			main.box(Vector3(hw - 0.14, 2.1, 7.6), Vector3(0.05, 0.32, 0.32), Color(0.94, 0.92, 0.88))
+			main.box(Vector3(0, 2.72, room_d - 0.10), Vector3(3.2, 0.62, 0.07),
+				Color(0.14, 0.15, 0.18))
+			for i in range(5):
+				dress.box(Vector3(-1.25 + float(i) * 0.62, 2.72, room_d - 0.15),
+					Vector3(0.42, 0.34, 0.03), Color(0.96, 0.90, 0.70) * 1.25)
+			# Rifle detail: scopes + magazines on the back racks.
+			for rx in [-3.6, 3.6]:
+				for i in range(5):
+					var gx: float = rx - 1.3 + float(i) * 0.65
+					dress.box(Vector3(gx, 2.02, room_d - 0.36), Vector3(0.07, 0.16, 0.07),
+						Color(0.08, 0.08, 0.10))
+					dress.box(Vector3(gx, 1.62, room_d - 0.38), Vector3(0.06, 0.30, 0.10),
+						Color(0.20, 0.20, 0.24))
+		"garage":
+			# Pegboard tool wall, engine block, creeper, rim stack.
+			main.box(Vector3(-hw + 0.08, 1.95, 7.6), Vector3(0.08, 1.5, 3.4),
+				Color(0.55, 0.44, 0.30))
+			for r in range(3):
+				for i in range(6):
+					dress.box(Vector3(-hw + 0.16, 1.45 + float(r) * 0.48,
+						6.25 + float(i) * 0.52), Vector3(0.05, 0.34, 0.09),
+						[Color(0.75, 0.76, 0.78), Color(0.72, 0.20, 0.16),
+						Color(0.20, 0.36, 0.62)][(i + r) % 3])
+			main.box(Vector3(-3.4, 0.42, 4.2), Vector3(0.95, 0.62, 0.75),
+				Color(0.30, 0.32, 0.36))
+			for i in range(4):
+				dress.cyl(Vector3(-3.68 + float(i) * 0.19, 0.82, 4.2), 0.055, 0.22,
+					Color(0.62, 0.64, 0.68), 8)
+			main.box(Vector3(3.6, 0.09, 3.4), Vector3(0.55, 0.10, 1.5),
+				Color(0.66, 0.22, 0.18), 0.4)
+			for i in range(3):
+				main.cyl(Vector3(hw - 0.75, 0.22 + float(i) * 0.30, 2.0), 0.34, 0.24,
+					Color(0.72, 0.74, 0.78), 14)
+		"police":
+			# Evidence board with photos + string, water cooler, flag stand.
+			main.box(Vector3(-hw + 0.07, 2.05, 7.8), Vector3(0.07, 1.6, 2.6),
+				Color(0.30, 0.26, 0.22))
+			for r in range(2):
+				for i in range(4):
+					dress.box(Vector3(-hw + 0.13, 1.68 + float(r) * 0.72,
+						6.85 + float(i) * 0.62), Vector3(0.03, 0.52, 0.44),
+						[Color(0.92, 0.90, 0.84), Color(0.62, 0.70, 0.80),
+						Color(0.80, 0.66, 0.55)][(i + r * 2) % 3])
+			main.cyl(Vector3(3.9, 0.55, 1.5), 0.30, 1.1, Color(0.88, 0.90, 0.92), 12)
+			glass.cyl(Vector3(3.9, 1.32, 1.5), 0.24, 0.5, Color(0.55, 0.78, 0.95, 0.55), 12)
+			dress.box(Vector3(-5.6, 1.5, room_d - 0.55), Vector3(0.07, 3.0, 0.07),
+				Color(0.55, 0.44, 0.28))
+			dress.box(Vector3(-5.15, 2.62, room_d - 0.55), Vector3(0.85, 0.62, 0.04),
+				Color(0.16, 0.30, 0.66))
+		"hospital":
+			# Monitor cart with ECG trace, privacy rails, wall cross sign.
+			main.box(Vector3(-2.2, 0.55, 6.4), Vector3(0.7, 0.9, 0.55),
+				Color(0.86, 0.88, 0.90))
+			dress.box(Vector3(-2.2, 1.42, 6.4), Vector3(0.78, 0.55, 0.07),
+				Color(0.08, 0.10, 0.12))
+			dress.box(Vector3(-2.2, 1.42, 6.35), Vector3(0.68, 0.45, 0.03),
+				Color(0.10, 0.35, 0.28) * 1.5)
+			for i in range(5):
+				dress.box(Vector3(-2.44 + float(i) * 0.12, 1.42 + (0.10 if i % 2 else -0.06),
+					6.33), Vector3(0.09, 0.035, 0.02), Color(0.35, 1.0, 0.55) * 1.8)
+			for i in range(3):
+				var bz := 2.4 + float(i) * 2.9
+				main.box(Vector3(-hw + 1.5, 2.62, bz), Vector3(2.7, 0.06, 0.06),
+					Color(0.70, 0.73, 0.76))
+			_plant(main, dress, Vector3(4.9, 0, 1.4), 1.1)
+		"house":
+			# Floor lamp, books on coffee table, kitchen jars, cushions.
+			dress.box(Vector3(-4.35, 0.85, 2.5), Vector3(0.06, 1.7, 0.06),
+				Color(0.30, 0.26, 0.22))
+			dress.cyl(Vector3(-4.35, 1.82, 2.5), 0.30, 0.36,
+				Color(1.0, 0.90, 0.70) * 1.45, 12)
+			for i in range(3):
+				dress.box(Vector3(-2.75 + float(i) * 0.30, 0.84, 5.2),
+					Vector3(0.24, 0.07, 0.34),
+					[Color(0.66, 0.30, 0.26), Color(0.28, 0.44, 0.64),
+					Color(0.82, 0.64, 0.30)][i], float(i) * 0.22)
+			for i in range(4):
+				dress.cyl(Vector3(hw - 2.55 + float(i) * 0.42, 1.30, room_d - 1.5),
+					0.11, 0.30, [Color(0.85, 0.70, 0.45), Color(0.62, 0.74, 0.55),
+					Color(0.78, 0.52, 0.40), Color(0.90, 0.88, 0.82)][i], 9)
+			for sx in [-1.0, 1.0]:
+				dress.box(Vector3(-2.4 + sx * 0.52, 0.86, 3.62), Vector3(0.42, 0.42, 0.14),
+					accent.lightened(0.22), sx * 0.18)
+		"hotel":
+			# Rope barrier, desk bell + register, sconces, suitcase stack.
+			for px in [-2.6, 0.0, 2.6]:
+				main.cyl(Vector3(px, 0.48, 6.6), 0.055, 0.96, Color(0.82, 0.68, 0.34), 10)
+				main.cyl(Vector3(px, 0.99, 6.6), 0.10, 0.09, Color(0.90, 0.76, 0.40), 10)
+			for px in [-1.3, 1.3]:
+				dress.box(Vector3(px, 0.86, 6.6), Vector3(2.55, 0.07, 0.07),
+					Color(0.55, 0.14, 0.20))
+			dress.cyl(Vector3(1.5, 1.20, room_d - 2.6), 0.11, 0.09,
+				Color(0.92, 0.80, 0.42) * 1.3, 12)
+			dress.box(Vector3(-1.4, 1.16, room_d - 2.55), Vector3(0.85, 0.07, 0.55),
+				Color(0.42, 0.16, 0.18), 0.15)
+			for sx in [-1.0, 1.0]:
+				for cz in [3.2, 6.8]:
+					dress.box(Vector3(sx * (hw - 0.14), 2.45, cz),
+						Vector3(0.10, 0.34, 0.20), Color(1.0, 0.88, 0.60) * 1.7)
+			dress.box(Vector3(5.6, 0.34, 2.0), Vector3(0.85, 0.66, 0.42),
+				Color(0.30, 0.42, 0.58), 0.2)
+			dress.box(Vector3(5.65, 0.92, 2.0), Vector3(0.70, 0.48, 0.38),
+				Color(0.62, 0.34, 0.24), -0.12)
 
 ## ---------------------------------------------------------------- NPC/secret
 ## Interior staff use the same realistic CHR pedestrian models as the

@@ -58,6 +58,11 @@ var _world_env: WorldEnvironment = null
 var _sky_mat: ProceduralSkyMaterial = null
 var _env: Environment = null
 var _rain_particles: GPUParticles3D = null
+# Phase 4 WS-B: cloud layer + ground-cover vegetation registration.
+var _clouds: MultiMeshInstance3D = null
+var _cloud_mat: ShaderMaterial = null
+var _cloud_centre := Vector2(1.0e9, 1.0e9)
+var _vegetation: Node3D = null
 var _audio_player: AudioStreamPlayer = null
 var _audio_gen: AudioStreamGenerator = null
 var _audio_pb: AudioStreamGeneratorPlayback = null
@@ -81,10 +86,109 @@ func setup(p_sun: DirectionalLight3D, p_world_env: WorldEnvironment) -> void:
 		if _env.sky and _env.sky.sky_material is ProceduralSkyMaterial:
 			_sky_mat = _env.sky.sky_material as ProceduralSkyMaterial
 	_apply_photographic_grade()
+	_setup_clouds()
+	_setup_vegetation()
 	_setup_rain_particles()
 	_setup_puddles()
 	_setup_procedural_audio()
 	_apply_atmosphere(0.0)
+
+
+## Phase 4 WS-B: daytime cloud layer — one MultiMesh of camera-facing
+## quads with procedural fbm alpha (no texture, 1 draw call). Puffs
+## ring the listener at 700-1500 m, drift slowly, and tint with
+## rain/mist/gloom in _apply_atmosphere. Permanent daytime only:
+## clouds are white-to-grey, never night-lit.
+const CLOUD_COUNT := 30
+const CLOUD_SHADER := """
+shader_type spatial;
+render_mode unshaded, cull_disabled, depth_draw_never, fog_disabled;
+uniform vec4 tint : source_color = vec4(1.0, 0.99, 0.97, 0.82);
+varying vec2 quad_uv;
+varying float seed;
+float hash21(vec2 p) {
+	p = fract(p * vec2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
+float vnoise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash21(i), hash21(i + vec2(1, 0)), f.x),
+		mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), f.x), f.y);
+}
+void vertex() {
+	quad_uv = UV;
+	seed = INSTANCE_CUSTOM.x;
+	// Billboard around the instance origin, keeping instance scale.
+	vec3 origin = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+	float sx = length(MODEL_MATRIX[0].xyz);
+	float sy = length(MODEL_MATRIX[1].xyz);
+	vec3 right = normalize(vec3(VIEW_MATRIX[0][0], VIEW_MATRIX[1][0], VIEW_MATRIX[2][0]));
+	vec3 up = normalize(vec3(VIEW_MATRIX[0][1], VIEW_MATRIX[1][1], VIEW_MATRIX[2][1]));
+	vec3 wp = origin + right * VERTEX.x * sx + up * VERTEX.y * sy;
+	VERTEX = (inverse(MODEL_MATRIX) * vec4(wp, 1.0)).xyz;
+}
+void fragment() {
+	vec2 p = quad_uv * vec2(3.2, 1.7) + seed * 17.0;
+	float n = vnoise(p) * 0.55 + vnoise(p * 2.3 + 5.0) * 0.30
+		+ vnoise(p * 5.1 + 9.0) * 0.15;
+	vec2 d = (quad_uv - 0.5) * vec2(1.55, 2.6);
+	float falloff = clamp(1.0 - dot(d, d), 0.0, 1.0);
+	float edge = smoothstep(0.0, 0.22, quad_uv.x) * smoothstep(1.0, 0.78, quad_uv.x)
+		* smoothstep(0.0, 0.30, quad_uv.y) * smoothstep(1.0, 0.70, quad_uv.y);
+	float a = smoothstep(0.38, 0.78, n * 0.66 + falloff * 0.42) * tint.a * edge;
+	if (a < 0.004) discard;
+	// Soft grey belly, bright crown.
+	vec3 col = tint.rgb * mix(0.82, 1.06, quad_uv.y * 0.7 + n * 0.3);
+	ALBEDO = col;
+	ALPHA = a;
+}
+"""
+
+func _setup_clouds() -> void:
+	if _clouds != null:
+		return
+	var quad := QuadMesh.new()
+	quad.size = Vector2(2.0, 2.0)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = quad
+	mm.instance_count = CLOUD_COUNT
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 90210
+	for i in range(CLOUD_COUNT):
+		var a := TAU * float(i) / float(CLOUD_COUNT) + rng.randf_range(-0.14, 0.14)
+		var r := rng.randf_range(680.0, 1450.0)
+		var y := rng.randf_range(270.0, 420.0)
+		var w := rng.randf_range(160.0, 360.0)
+		var basis := Basis().scaled(Vector3(w, w * rng.randf_range(0.30, 0.42), 1.0))
+		mm.set_instance_transform(i, Transform3D(basis,
+			Vector3(cos(a) * r, y, sin(a) * r)))
+		mm.set_instance_custom_data(i, Color(rng.randf() * 10.0, 0, 0, 0))
+	var sh := Shader.new()
+	sh.code = CLOUD_SHADER
+	_cloud_mat = ShaderMaterial.new()
+	_cloud_mat.shader = sh
+	_cloud_mat.render_priority = -10
+	_clouds = MultiMeshInstance3D.new()
+	_clouds.name = "CloudLayer"
+	_clouds.multimesh = mm
+	_clouds.material_override = _cloud_mat
+	_clouds.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_clouds.custom_aabb = AABB(Vector3(-2200, -50, -2200), Vector3(4400, 700, 4400))
+	add_child(_clouds)
+
+## Ground cover lives in VegetationKit; registering it here keeps the
+## cell builders (parallel workstream) untouched.
+func _setup_vegetation() -> void:
+	if _vegetation != null:
+		return
+	_vegetation = load("res://Scripts/CityV2/VegetationKit.gd").new()
+	_vegetation.name = "VegetationKit"
+	add_child(_vegetation)
 
 func _process(delta: float) -> void:
 	time_of_day = fmod(time_of_day + (24.0 / maxf(day_duration_seconds, 30.0)) * delta, 24.0)
@@ -113,6 +217,14 @@ func _process(delta: float) -> void:
 		("Midday" if time_of_day < 13.5 else \
 		("Afternoon" if time_of_day < 16.0 else "Evening rush"))
 	_apply_atmosphere(delta)
+	if _clouds:
+		# Ring follows the listener (snapped so puffs never swim),
+		# with a slow eastward drift.
+		var target := Vector2(_listener_pos.x, _listener_pos.z)
+		if target.distance_to(_cloud_centre) > 120.0:
+			_cloud_centre = target
+		_clouds.position = Vector3(_cloud_centre.x + fmod(Time.get_ticks_msec() * 0.0011, 240.0) - 120.0,
+			0.0, _cloud_centre.y)
 	_ped_tick += delta
 	if _ped_tick >= 0.5:
 		_ped_tick = 0.0
@@ -519,6 +631,16 @@ func _apply_atmosphere(_delta: float) -> void:
 			_env.ambient_light_sky_contribution = lerpf(
 				_env.ambient_light_sky_contribution, 0.25, g)
 
+	if _cloud_mat:
+		var ct := Color(1.0, 0.99, 0.97, 0.66)
+		ct = ct.lerp(Color(0.62, 0.66, 0.72, 0.92), rain_blend)
+		ct = ct.lerp(Color(0.90, 0.93, 0.95, 0.55), mist_blend * 0.7)
+		ct = ct.lerp(Color(0.42, 0.47, 0.46, 0.90), gloom_factor)
+		_cloud_mat.set_shader_parameter("tint", ct)
+		if _clouds and _clouds.multimesh:
+			var lvl := _quality_level()
+			_clouds.multimesh.visible_instance_count = \
+				CLOUD_COUNT if lvl >= 2 else (22 if lvl == 1 else 14)
 	if _rain_particles:
 		# Pooled single system; density follows the blend and the
 		# quality tier (Low = sparse drizzle, still readable as rain).

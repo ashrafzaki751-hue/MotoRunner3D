@@ -88,20 +88,16 @@ static func get_door_glass_material() -> StandardMaterial3D:
 static func get_interior_wood_material() -> StandardMaterial3D:
 	if _cached_interior_wood_mat:
 		return _cached_interior_wood_mat
-
-	var img := Image.create(128, 128, false, Image.FORMAT_RGBA8)
-	var c_base := Color(0.38, 0.22, 0.13, 1.0)
-	var c_dark := Color(0.28, 0.16, 0.09, 1.0)
-	for y in range(128):
-		for x in range(128):
-			var n := sin(float(x) * 0.15 + sin(float(y) * 0.05) * 2.0)
-			var col := c_base.lerp(c_dark, (n + 1.0) * 0.5)
-			img.set_pixel(x, y, col)
-	var tex := ImageTexture.create_from_image(img)
-
+	# Phase 4 WS-B: real CC0 wood (Poly Haven Wood Table Worn, 512px)
+	# replacing the flat procedural sine-grain.
 	var mat := StandardMaterial3D.new()
-	mat.albedo_texture = tex
-	mat.roughness = 0.40
+	mat.albedo_texture = load("res://Assets/Interiors/interior_wood_albedo.png")
+	mat.normal_enabled = true
+	mat.normal_texture = load("res://Assets/Interiors/interior_wood_normal.png")
+	mat.normal_scale = 0.55
+	mat.roughness = 0.52
+	mat.uv1_scale = Vector3(1.6, 1.6, 1.0)
+	mat.texture_repeat = 1 # TEXTURE_REPEAT_ENABLED
 	mat.cull_mode = BaseMaterial3D.CULL_BACK
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_cached_interior_wood_mat = mat
@@ -122,11 +118,19 @@ static func get_interior_metal_material() -> StandardMaterial3D:
 static func get_wall_plaster_material() -> StandardMaterial3D:
 	if _cached_wall_plaster_mat:
 		return _cached_wall_plaster_mat
-
+	# Phase 4 WS-B: real CC0 plaster (Poly Haven White Plaster 02,
+	# 512px) replacing the flat colour wall.
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.92, 0.90, 0.86, 1.0)
-	mat.roughness = 0.85
+	mat.albedo_texture = load("res://Assets/Interiors/interior_plaster_albedo.png")
+	mat.albedo_color = Color(0.96, 0.93, 0.88, 1.0)
+	mat.normal_enabled = true
+	mat.normal_texture = load("res://Assets/Interiors/interior_plaster_normal.png")
+	mat.normal_scale = 0.4
+	mat.roughness = 0.88
+	mat.uv1_scale = Vector3(2.2, 2.2, 1.0)
+	mat.texture_repeat = 1 # TEXTURE_REPEAT_ENABLED
 	mat.cull_mode = BaseMaterial3D.CULL_BACK
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_cached_wall_plaster_mat = mat
 	return _cached_wall_plaster_mat
 

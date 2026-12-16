@@ -29,7 +29,7 @@ render_mode cull_back, specular_schlick_ggx;
 uniform vec3 deep_color : source_color = vec3(0.012, 0.075, 0.15); // P13 photographic deep sea
 uniform vec3 mid_color : source_color = vec3(0.025, 0.16, 0.26);
 uniform vec3 shallow_color : source_color = vec3(0.05, 0.30, 0.36); // P13 muted shallows, no turquoise cartoon
-uniform vec3 sky_reflect_color : source_color = vec3(0.48, 0.62, 0.74);
+uniform vec3 sky_reflect_color : source_color = vec3(0.36, 0.52, 0.66);
 uniform vec3 foam_color : source_color = vec3(0.93, 0.97, 1.0);
 uniform float rain_chop : hint_range(0.0, 1.0) = 0.0;
 
@@ -60,44 +60,79 @@ void vertex() {
 }
 
 void fragment() {
-	// Non-axis-aligned rotated UV coordinates to eliminate grid/zebra patterns (fast 1-noise + 1 swirl for Mobile 30+ FPS)
+	// Phase 4 WS-B: two-scale detail, sun glitter, island shore foam,
+	// horizon blend. Still one shader, no textures, Mobile-cheap.
 	vec2 uv1 = vec2(world_pos.x * 0.11 + world_pos.z * 0.07, -world_pos.x * 0.06 + world_pos.z * 0.12);
 	float w1 = vnoise(uv1 + vec2(TIME * 0.18, TIME * 0.11));
 	float w2 = sin(world_pos.x * 0.19 - world_pos.z * 0.14 + TIME * 0.9) * 0.5 + 0.5;
-	float w_mix = w1 * 0.68 + w2 * 0.32;
+	vec2 uv2 = vec2(world_pos.x * 0.55 - world_pos.z * 0.38, world_pos.x * 0.34 + world_pos.z * 0.61);
+	float w3 = vnoise(uv2 + vec2(-TIME * 0.42, TIME * 0.30));
+	float w_mix = w1 * 0.62 + w2 * 0.13 + w3 * 0.25;
 
-	// Distance fade so horizon remains smooth with zero moire/stripes
 	float cam_dist = length(CAMERA_POSITION_WORLD - world_pos);
 	float detail_fade = 1.0 - smoothstep(90.0, 520.0, cam_dist);
+	float fine_fade = 1.0 - smoothstep(25.0, 160.0, cam_dist);
 
-	// Depth gradient: shallow turquoise -> mid azure -> deep sea
+	// Shore distance: city north/east coast + Harbor Island ellipse
+	// + Port Umbra ellipse, so every shoreline gets breaking foam.
 	float dist_north = max(-920.0 - world_pos.z, 0.0);
 	float dist_east = max(world_pos.x - 915.0, 0.0);
 	float shore_dist = max(dist_north, dist_east);
+	vec2 isl = vec2((world_pos.x + 50.0) / 300.0, (world_pos.z + 2180.0) / 230.0);
+	float isl_r = length(isl);
+	if (isl_r < 1.35) {
+		shore_dist = min(shore_dist, max((isl_r - 1.0) * 265.0, 0.0));
+	}
+	vec2 umb = vec2((world_pos.x - 1780.0) / 310.0, (world_pos.z + 260.0) / 250.0);
+	float umb_r = length(umb);
+	if (umb_r < 1.35) {
+		shore_dist = min(shore_dist, max((umb_r - 1.0) * 280.0, 0.0));
+	}
 	float t_shallow = clamp(shore_dist / 55.0, 0.0, 1.0);
 	float t_deep = clamp((shore_dist - 40.0) / 280.0, 0.0, 1.0);
 
 	vec3 water_col = mix(shallow_color, mid_color, t_shallow);
 	water_col = mix(water_col, deep_color, t_deep);
+	// Large slow tonal patches so the open sea is not one flat colour.
+	water_col *= 0.92 + 0.16 * vnoise(world_pos.xz * 0.004 + vec2(TIME * 0.008, 0.0));
 
-	// Organic perturbed normal for natural wave glint
-	float nx = (w1 - 0.5) * 0.22 * detail_fade;
-	float nz = (w2 - 0.5) * 0.22 * detail_fade;
+	// Two-scale perturbed normal: swell + fine chop for glitter.
+	float nx = (w1 - 0.5) * 0.20 * detail_fade + (w3 - 0.5) * 0.16 * fine_fade;
+	float nz = (w2 - 0.5) * 0.10 * detail_fade + (w1 - w3) * 0.14 * fine_fade;
 	vec3 nrm = normalize(vec3(nx, 1.0, nz));
 
-	// Fresnel reflection of sky/horizon
 	vec3 view_dir = normalize(CAMERA_POSITION_WORLD - world_pos);
 	float fresnel = pow(1.0 - clamp(dot(nrm, view_dir), 0.0, 1.0), 3.6);
-	water_col = mix(water_col, sky_reflect_color, clamp(fresnel * 0.68, 0.0, 0.72));
+	// Fresnel capped lower than before: the sea read washed-white.
+	water_col = mix(water_col, sky_reflect_color, clamp(fresnel * 0.44, 0.0, 0.46));
 
-	// Animated shoreline breaking surf & organic foam
-	float shore_band = (1.0 - smoothstep(0.0, 6.5, shore_dist));
+	// Sun glitter path: sparkle where the reflected view meets the
+	// sun azimuth (daytime sun from the south-west quadrant).
+	vec3 sun_dir = normalize(vec3(-0.45, 0.72, 0.53));
+	vec3 half_dir = normalize(view_dir + sun_dir);
+	float glitter = pow(clamp(dot(nrm, half_dir), 0.0, 1.0), 240.0);
+	glitter *= smoothstep(0.55, 0.92, w3) * (0.35 + 0.65 * detail_fade);
+	water_col += vec3(1.0, 0.96, 0.86) * glitter * 0.85 * (1.0 - rain_chop * 0.7);
+
+	// Shallow caustic shimmer near shore.
+	float caustic = pow(w3, 3.0) * (1.0 - t_shallow) * fine_fade;
+	water_col += vec3(0.35, 0.55, 0.52) * caustic * 0.35;
+
+	// Animated shoreline breaking surf: two foam bands + lace edge.
+	float shore_band = 1.0 - smoothstep(0.0, 7.5, shore_dist);
 	float surf_wave = sin(shore_dist * 0.75 - TIME * 2.2 + w1 * 3.2) * 0.5 + 0.5;
-	float foam_mask = smoothstep(0.50, 0.78, w_mix * 0.65 + surf_wave * 0.45) * shore_band * detail_fade;
-	water_col = mix(water_col, foam_color, clamp(foam_mask * 0.48, 0.0, 0.55));
+	float surf_wave2 = sin(shore_dist * 1.7 - TIME * 3.1 + w3 * 4.0) * 0.5 + 0.5;
+	float foam_mask = smoothstep(0.48, 0.78, w_mix * 0.60 + surf_wave * 0.48) * shore_band;
+	foam_mask += smoothstep(0.72, 0.95, surf_wave2) * (1.0 - smoothstep(0.0, 16.0, shore_dist)) * 0.5;
+	foam_mask *= 0.35 + 0.65 * detail_fade;
+	water_col = mix(water_col, foam_color, clamp(foam_mask * 0.52, 0.0, 0.62));
+
+	// Horizon blend into sky haze (no hard plane edge at distance).
+	float horizon = smoothstep(650.0, 1900.0, cam_dist);
+	water_col = mix(water_col, sky_reflect_color * 1.12, horizon * 0.38);
 
 	ALBEDO = water_col;
-	ROUGHNESS = mix(0.08, 0.24, w_mix * detail_fade) + rain_chop * 0.14;
+	ROUGHNESS = mix(0.07, 0.22, w_mix * detail_fade) + rain_chop * 0.14;
 	METALLIC = 0.10;
 	SPECULAR = 0.72;
 	NORMAL = nrm;
@@ -116,7 +151,7 @@ func set_atmosphere_state(is_night: bool, is_rain: bool) -> void:
 		_ocean_mat.set_shader_parameter("sky_reflect_color", Color(0.38, 0.46, 0.54))
 		_ocean_mat.set_shader_parameter("deep_color", Color(0.015, 0.10, 0.20))
 	else:
-		_ocean_mat.set_shader_parameter("sky_reflect_color", Color(0.48, 0.62, 0.74))
+		_ocean_mat.set_shader_parameter("sky_reflect_color", Color(0.36, 0.52, 0.66))
 		_ocean_mat.set_shader_parameter("deep_color", Color(0.012, 0.075, 0.15))
 	_ocean_mat.set_shader_parameter("rain_chop", 1.0 if is_rain else 0.0)
 
@@ -128,7 +163,7 @@ func set_gloom(f: float) -> void:
 		return
 	_gloom = clampf(f, 0.0, 1.0)
 	_ocean_mat.set_shader_parameter("sky_reflect_color",
-		Color(0.48, 0.62, 0.74).lerp(Color(0.30, 0.38, 0.38), _gloom))
+		Color(0.36, 0.52, 0.66).lerp(Color(0.30, 0.38, 0.38), _gloom))
 	_ocean_mat.set_shader_parameter("deep_color",
 		Color(0.012, 0.075, 0.15).lerp(Color(0.012, 0.07, 0.09), _gloom))
 	_ocean_mat.set_shader_parameter("shallow_color",

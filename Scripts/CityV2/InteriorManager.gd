@@ -305,6 +305,11 @@ func _build_legacy_overlay(interior: Node3D, d: Dictionary) -> void:
 	# Awning + sign band on the front wall (local -Z face).
 	batch.box(Vector3(0, 3.18, -0.55), Vector3(5.6, 0.72, 0.28), Color(0.16, 0.14, 0.16))
 	batch.box(Vector3(0, 2.80, -0.85), Vector3(4.8, 0.13, 1.5), m["accent"])
+	# Phase 4 WS-B: striped awning valance (same batch, no extra DC).
+	for i in range(8):
+		batch.box(Vector3(-2.1 + float(i) * 0.6, 2.62, -1.58),
+			Vector3(0.58, 0.30, 0.05),
+			Color(m["accent"]) if i % 2 == 0 else Color(0.95, 0.93, 0.88))
 	batch.box(Vector3(0, 2.72, -1.58), Vector3(4.6, 0.07, 0.10), Color(m["accent"]) * 1.8)
 	for sx in [-2.0, 2.0]:
 		batch.cyl(Vector3(sx, 0.30, -0.9), 0.34, 0.6, Color(0.40, 0.30, 0.22), 8)
@@ -326,16 +331,19 @@ func _build_legacy_overlay(interior: Node3D, d: Dictionary) -> void:
 	label.rotation.y = PI
 	label.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(label)
-	# Wood floor overlay for cafe/restaurant (shared CC0 texture).
-	if str(d["id"]) in ["cafe", "restaurant"]:
+	# Floor overlay for all four legacy places (shared CC0 textures,
+	# Phase 4 WS-B: grocery tiles + boutique marble join cafe wood).
+	if true:
 		var floor_mi := MeshInstance3D.new()
-		floor_mi.name = "WoodFloorOverlay"
+		floor_mi.name = "FloorOverlay"
 		var plane := PlaneMesh.new()
 		plane.size = Vector2(14.5, 11.3)
 		floor_mi.mesh = plane
 		var fmat := StandardMaterial3D.new()
 		fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		fmat.albedo_texture = _enterable_script.floor_texture("wood")
+		var floor_kind: String = {"cafe": "wood", "restaurant": "wood",
+			"grocery": "tiles", "boutique": "marble"}.get(str(d["id"]), "wood")
+		fmat.albedo_texture = _enterable_script.floor_texture(floor_kind)
 		fmat.uv1_scale = Vector3(4.5, 3.5, 1.0)
 		fmat.albedo_color = Color(0.92, 0.88, 0.84)
 		floor_mi.material_override = fmat

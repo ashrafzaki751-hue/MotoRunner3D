@@ -180,7 +180,7 @@ static var _category_keys: Dictionary = {}
 # kept its models resident for the session (19 at spawn -> 54 after
 # a 4-region tour). Live cells hold their own mesh refs, so evicting
 # the cache entry changes no visuals; a revisited model re-loads.
-const MAX_CACHED_MODELS: int = 26
+const MAX_CACHED_MODELS: int = 20  # Phase 4 integration (WS-C follow-up): 26->20; spawn working set 19
 static var _cache: Dictionary = {}
 static var _cache_order: Array[String] = []
 
@@ -405,6 +405,7 @@ shader_type spatial;
 
 uniform sampler2D colormap_tex : source_color, filter_linear_mipmap;
 uniform sampler2D detail_tex : source_color, filter_linear_mipmap, repeat_enable; // P13 photographic wall grain
+uniform sampler2D roof_tex : source_color, filter_linear_mipmap, repeat_enable; // P4-A Poly Haven CC0 roof tiles
 global uniform float night_factor;
 // Program 7 item 5: per-building palette (instance uniforms, one shared
 // material => zero new draw calls). Defaults = neutral blue-grey tower.
@@ -414,6 +415,7 @@ instance uniform vec4 accent_color : source_color = vec4(0.16, 0.34, 0.52, 1.0);
 instance uniform float win_density = 1.0;
 instance uniform float palette_mode = 0.0; // P8-B1 0 commercial, 1 suburban, 2 industrial
 instance uniform float win_scale = 1.0; // P9-WS3 facade window rhythm
+instance uniform vec4 roof_color : source_color = vec4(1.0, 1.0, 1.0, 1.0); // P4-A per-building roof tint
 
 varying vec3 world_pos;
 varying vec3 world_normal;
@@ -468,7 +470,7 @@ void fragment() {
 		albedo = mix(albedo, vec3(lum) * vec3(0.98, 1.0, 1.04), 0.30 * (1.0 - peach) * (1.0 - glass_tex));
 	}
 	// Modelled glass: palette glass with sky-bright top texels kept bright.
-	float glass_shade = clamp(lum / 0.52, 0.55, 1.55);
+	float glass_shade = clamp(lum / 0.52, 0.50, 1.22); // P4-A no neon-blue glass
 	albedo = mix(albedo, glass_color.rgb * glass_shade, glass_tex);
 
 	// --- Procedural windows on EVERY wall face (blank-slab killer) ---
@@ -484,11 +486,18 @@ void fragment() {
 	float win = step(0.24, f.x) * step(f.x, 0.76) * step(0.30, f.y) * step(f.y, 0.84);
 	float frame = step(0.19, f.x) * step(f.x, 0.81) * step(0.25, f.y) * step(f.y, 0.89) - win;
 	float wh = hash13(vec3(cell_id, floor(dot(world_pos, world_normal) * 0.37)));
-	vec3 win_col = glass_color.rgb * (0.55 + 0.75 * wh) + vec3(0.10, 0.13, 0.16) * f.y;
+	vec3 win_col = glass_color.rgb * (0.40 + 0.60 * wh) + vec3(0.07, 0.09, 0.11) * f.y; // P4-A deeper glass
 	// A few windows read as warm interiors / blinds by day.
 	win_col = mix(win_col, vec3(0.62, 0.55, 0.44), step(0.86, wh) * 0.7);
 	albedo = mix(albedo, win_col, win * wall_mask);
 	albedo = mix(albedo, wall_color.rgb * 0.42, clamp(frame, 0.0, 1.0) * wall_mask);
+	// P4-A window depth: mullion cross, lit sill, lintel shadow line.
+	float mull = win * max(1.0 - smoothstep(0.0, 0.035, abs(f.x - 0.5)), 1.0 - smoothstep(0.0, 0.03, abs(f.y - 0.57)));
+	albedo = mix(albedo, wall_color.rgb * 0.30, mull * wall_mask);
+	float sill = step(0.24, f.x) * step(f.x, 0.76) * step(0.255, f.y) * step(f.y, 0.30);
+	albedo = mix(albedo, wall_color.rgb * 1.12, sill * wall_mask);
+	float lintel = step(0.24, f.x) * step(f.x, 0.76) * step(0.84, f.y) * step(f.y, 0.885);
+	albedo *= 1.0 - lintel * wall_mask * 0.28;
 	// Floor slab shadow line under each storey.
 	float slab = (1.0 - smoothstep(0.0, 0.07, f.y)) * wall_mask;
 	albedo *= 1.0 - slab * 0.22;
@@ -513,13 +522,51 @@ void fragment() {
 	float glass_all2 = max(glass_tex, win * wall_mask);
 	float fres = pow(1.0 - clamp(dot(normalize(world_normal), VIEW), 0.0, 1.0), 3.0);
 	albedo += vec3(0.42, 0.52, 0.62) * fres * glass_all2 * 0.22;
+	// P4-A stone plinth at street level (vertical wall faces only).
+	float plinth = peach * vertical * (1.0 - smoothstep(0.9, 1.25, world_pos.y));
+	albedo = mix(albedo, vec3(0.30, 0.29, 0.27) * (0.8 + grain * 0.4), plinth * 0.85);
+	// P4-A ROOFS. Suburban kit: saturated sloped faces (the mint/teal
+	// Kenney roofs) become photographic clay tiles (Poly Haven CC0),
+	// tinted per building. Commercial/industrial flat tops become
+	// dark gravel membrane with seams; industrial slopes standing-seam.
+	float sat = max(tex.r, max(tex.g, tex.b)) - min(tex.r, min(tex.g, tex.b));
+	float roof_mask = 0.0;
+	if (palette_mode > 0.5 && palette_mode < 1.5) {
+		// Mint Kenney roofs classify as "glass" (green+blue), so do
+		// not gate on glass_tex; gate on hue instead (roofs are
+		// green/red-dominant, true glass is blue-dominant).
+		roof_mask = smoothstep(0.30, 0.48, world_normal.y) * smoothstep(0.07, 0.16, sat)
+			* smoothstep(-0.04, 0.02, tex.g - tex.b);
+		vec2 ruv = vec2(u, world_pos.y * 1.35) * 0.5; // 2 m tile repeat
+		vec3 tile = texture(roof_tex, ruv).rgb;
+		albedo = mix(albedo, tile * roof_color.rgb * 1.12, roof_mask);
+	} else if (world_normal.y > 0.82) {
+		roof_mask = smoothstep(0.82, 0.95, world_normal.y);
+		float seam = max(1.0 - smoothstep(0.0, 0.05, abs(fract(world_pos.x / 3.0) - 0.5) * 3.0 - 1.45),
+			1.0 - smoothstep(0.0, 0.05, abs(fract(world_pos.z / 3.0) - 0.5) * 3.0 - 1.45));
+		vec3 membrane = vec3(0.30, 0.29, 0.27) * (0.72 + grain * 0.55) * (1.0 - seam * 0.35);
+		albedo = mix(albedo, membrane, roof_mask * 0.92);
+	} else if (palette_mode > 1.5 && world_normal.y > 0.30) {
+		roof_mask = smoothstep(0.30, 0.50, world_normal.y) * smoothstep(0.05, 0.14, sat) * (1.0 - glass_tex);
+		float ribs = 0.82 + 0.30 * smoothstep(0.35, 0.5, abs(fract(u / 0.45) - 0.5));
+		vec3 metal_roof = vec3(0.34, 0.36, 0.38) * ribs * (0.85 + grain * 0.3);
+		albedo = mix(albedo, metal_roof, roof_mask);
+	}
+	// P4-A suburban trim: mint fascia/awnings edges -> painted white
+	// timber; house glass deepened (was pale cyan cartoon).
+	if (palette_mode > 0.5 && palette_mode < 1.5) {
+		albedo = mix(albedo, vec3(0.80, 0.81, 0.80) * clamp(lum / 0.62, 0.45, 1.05),
+			max(exotic, smoothstep(0.10, 0.28, sat) * (1.0 - peach)) * 0.85
+			* (1.0 - roof_mask) * smoothstep(-0.04, 0.02, tex.g - tex.b));
+		albedo *= 1.0 - glass_tex * 0.30;
+	}
 	// Final desaturation: photographic, not toy-like. Glass gets a
 	// stronger pull toward grey-blue (cyan slabs were the cartoon tell).
 	float fl = dot(albedo, vec3(0.299, 0.587, 0.114));
-	albedo = mix(albedo, vec3(fl) * vec3(0.94, 0.99, 1.05), 0.08 + glass_all2 * 0.08);
+	albedo = mix(albedo, vec3(fl) * vec3(0.94, 0.99, 1.05), (0.10 + glass_all2 * 0.30) * (1.0 - roof_mask)); // P4-A glass grey-blue, roofs keep tile colour
 	ALBEDO = albedo;
-	ROUGHNESS = mix(0.84 - grain * 0.10, 0.16, glass_all2);
-	METALLIC = mix(0.0, 0.42, glass_all2);
+	ROUGHNESS = mix(mix(0.84 - grain * 0.10, 0.16, glass_all2), 0.93, roof_mask); // P4-A matte roofs
+	METALLIC = mix(0.0, 0.42, glass_all2) * (1.0 - roof_mask);
 	SPECULAR = mix(0.36, 0.62, glass_all2);
 
 	// Night: modelled glass + procedural windows light up (dormant in
@@ -603,6 +650,18 @@ const PALETTES: Dictionary = {
 	],
 }
 
+## P4-A roof tints multiplied over the CC0 terracotta tile texture:
+## terracotta / aged brown / slate / charcoal / weathered grey / muted
+## red. (qx + 2*qz) % 6 => edge neighbours never share a roof colour.
+const ROOF_TINTS: Array[Color] = [Color(1.0, 1.0, 1.0), Color(0.74, 0.60, 0.52),
+	Color(0.44, 0.50, 0.60), Color(0.40, 0.40, 0.42), Color(0.64, 0.62, 0.58),
+	Color(0.88, 0.64, 0.56)]
+
+static func roof_tint_for(gx: int, gz: int, quadrant: int) -> Color:
+	var qx := gx * 2 + (quadrant % 2)
+	var qz := gz * 2 + (quadrant / 2)
+	return ROOF_TINTS[(qx + 2 * qz) % ROOF_TINTS.size()]
+
 static func palette_for(district: int, gx: int, gz: int, quadrant: int, key: String) -> Array:
 	var pool: Array = PALETTES.get(district, PALETTES[0])
 	var qx := gx * 2 + (quadrant % 2)
@@ -637,6 +696,7 @@ static func get_kit_material(kit: int) -> ShaderMaterial:
 		path = "res://Assets/CityKitIndustrial/Textures/colormap.png"
 	m.set_shader_parameter("colormap_tex", load(path))
 	m.set_shader_parameter("detail_tex", load("res://Assets/City/Realistic/wall_detail.png")) # P13
+	m.set_shader_parameter("roof_tex", load("res://Assets/City/Realistic/roof_tiles_albedo.png")) # P4-A CC0 tiles
 	_kit_mats[kit] = m
 	return m
 
@@ -705,6 +765,7 @@ static func build_building_node(key: String, vis_end: float = 460.0, district: i
 		mi.set_instance_shader_parameter("glass_color", pal[1])
 		mi.set_instance_shader_parameter("accent_color", pal[2])
 		mi.set_instance_shader_parameter("palette_mode", float(kit))
+		mi.set_instance_shader_parameter("roof_color", roof_tint_for(gx, gz, quadrant)) # P4-A
 		mi.set_instance_shader_parameter("win_scale", win_sc) # P9-WS3
 		# Houses carry modelled windows; warehouses get sparse ones.
 		mi.set_instance_shader_parameter("win_density",

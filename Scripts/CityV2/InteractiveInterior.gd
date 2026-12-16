@@ -4,6 +4,7 @@ extends Node3D
 const InteriorTexGen = preload("res://Scripts/CityV2/InteriorTextureGenerator.gd")
 const InteractiveDoorScript = preload("res://Scripts/CityV2/InteractiveDoor.gd")
 const InteractiveCounterScript = preload("res://Scripts/CityV2/InteractiveCounter.gd")
+const EnterableScript = preload("res://Scripts/CityV2/EnterableInterior.gd") # Phase 4 WS-B batch
 
 ## High-fidelity, mobile-optimized procedural interior for Task 16 Interactive Buildings & Interiors.
 ## Generates floor, walls, ceiling, doors, lighting, furniture, counters, and collision boundaries.
@@ -34,6 +35,7 @@ func _ready() -> void:
 	_build_room_structure()
 	_build_commercial_exterior_signage()
 	_build_furniture_and_props()
+	_build_detail_batch() # Phase 4 WS-B
 	_build_collisions()
 	_setup_lighting()
 
@@ -438,6 +440,150 @@ func _build_boutique_interior(wood_mat: Material, metal_mat: Material, atlas_mat
 	man.material_override = metal_mat
 	man.position = Vector3(-4.2, 0.88, 1.8)
 	_furniture_root.add_child(man)
+
+
+## Phase 4 WS-B: one batched vertex-colour detail mesh (1 draw call):
+## skirting/wainscot, pendant lights, plants, and per-type props —
+## cafe chairs + cups + menu stand, restaurant chairs/plates/glasses,
+## grocery goods rows + hanging aisle signs, boutique garments/mirror.
+func _build_detail_batch() -> void:
+	var b = EnterableScript.Batch.new()
+	var hw := room_width * 0.5
+	var accent: Color = [Color(0.72, 0.45, 0.20), Color(0.16, 0.42, 0.62),
+		Color(0.20, 0.62, 0.30), Color(0.72, 0.30, 0.55)][int(interior_type)]
+	for sx in [-1.0, 1.0]:
+		b.box(Vector3(sx * (hw - 0.05), 0.10, room_depth * 0.5),
+			Vector3(0.08, 0.20, room_depth), accent.darkened(0.4))
+		b.box(Vector3(sx * (hw - 0.05), 1.08, room_depth * 0.5),
+			Vector3(0.07, 0.09, room_depth), accent)
+		b.box(Vector3(sx * (hw - 0.04), 0.55, room_depth * 0.5),
+			Vector3(0.05, 1.0, room_depth), accent.darkened(0.55).lerp(Color(0.9, 0.88, 0.84), 0.45))
+	b.box(Vector3(0, 0.10, room_depth - 0.10), Vector3(room_width, 0.20, 0.08),
+		accent.darkened(0.4))
+	# Pendant lights (emissive shades merged in).
+	for pz in [3.2, 6.2, 9.2]:
+		for px in [-3.4, 3.4]:
+			b.box(Vector3(px, room_height - 0.35, pz), Vector3(0.045, 0.7, 0.045),
+				Color(0.16, 0.15, 0.16))
+			b.cyl(Vector3(px, room_height - 0.78, pz), 0.30, 0.20, accent.darkened(0.12), 12)
+			b.cyl(Vector3(px, room_height - 0.90, pz), 0.17, 0.09,
+				Color(1.0, 0.92, 0.72) * 1.9, 10)
+	# Corner plants with layered foliage.
+	for pp in [Vector3(-hw + 0.85, 0, 1.1), Vector3(hw - 0.85, 0, room_depth - 1.0)]:
+		b.cyl(pp + Vector3(0, 0.28, 0), 0.34, 0.56, Color(0.55, 0.34, 0.22), 10)
+		b.cyl(pp + Vector3(0, 1.0, 0), 0.48, 0.85, Color(0.16, 0.42, 0.20), 9)
+		b.cyl(pp + Vector3(0.14, 1.45, 0.10), 0.33, 0.62, Color(0.22, 0.54, 0.25), 9)
+		b.cyl(pp + Vector3(-0.16, 1.30, -0.08), 0.28, 0.55, Color(0.19, 0.48, 0.22), 9)
+	match interior_type:
+		InteriorType.CAFE:
+			for tpos in [Vector3(-4.5, 0, 3.5), Vector3(-4.5, 0, 7.5),
+					Vector3(4.5, 0, 3.5), Vector3(4.5, 0, 7.5)]:
+				for a in [0.4, 2.5, 4.4]:
+					_chair(b, tpos + Vector3(sin(a) * 1.05, 0, cos(a) * 1.05),
+						Color(0.42, 0.30, 0.20), a + PI)
+				b.cyl(tpos + Vector3(0.22, 0.83, 0.12), 0.055, 0.09,
+					Color(0.96, 0.95, 0.93), 9)
+				b.cyl(tpos + Vector3(-0.25, 0.83, -0.15), 0.055, 0.09,
+					Color(0.72, 0.30, 0.24), 9)
+				b.cyl(tpos + Vector3(0, 0.79, 0), 0.16, 0.03,
+					Color(0.94, 0.92, 0.88), 12)
+			# Menu stand + cake dome contents + counter cups row.
+			b.box(Vector3(2.1, 0.75, 1.6), Vector3(0.75, 1.5, 0.07),
+				Color(0.18, 0.16, 0.15), -0.3)
+			b.box(Vector3(2.1, 0.82, 1.55), Vector3(0.62, 1.28, 0.03),
+				Color(0.94, 0.90, 0.80), -0.3)
+			for i in range(4):
+				b.cyl(Vector3(0.65 + float(i) * 0.32, 1.22, 8.5), 0.11, 0.16,
+					[Color(0.85, 0.55, 0.35), Color(0.95, 0.85, 0.60),
+					Color(0.62, 0.36, 0.22), Color(0.90, 0.62, 0.55)][i], 10)
+			for i in range(5):
+				b.cyl(Vector3(-2.0 + float(i) * 0.24, 1.16, 8.15), 0.045, 0.08,
+					Color(0.96, 0.95, 0.93), 8)
+		InteriorType.RESTAURANT:
+			for tpos in [Vector3(-4.2, 0, 3.2), Vector3(-4.2, 0, 6.8),
+					Vector3(4.2, 0, 3.2), Vector3(4.2, 0, 6.8)]:
+				# Tablecloth top + chairs + place settings.
+				b.box(tpos + Vector3(0, 0.78, 0), Vector3(1.42, 0.06, 1.22),
+					Color(0.95, 0.94, 0.92))
+				for a in [0.0, PI * 0.5, PI, PI * 1.5]:
+					_chair(b, tpos + Vector3(sin(a) * 1.1, 0, cos(a) * 0.95),
+						Color(0.30, 0.22, 0.18), a + PI)
+				for sx in [-0.34, 0.34]:
+					b.cyl(tpos + Vector3(sx, 0.83, 0), 0.15, 0.025,
+						Color(0.97, 0.97, 0.96), 12)
+					b.cyl(tpos + Vector3(sx + 0.20, 0.90, 0.18), 0.04, 0.13,
+						Color(0.75, 0.88, 0.95), 8)
+				b.cyl(tpos + Vector3(0, 0.92, 0), 0.05, 0.20,
+					Color(0.72, 0.20, 0.24) * 1.25, 8)
+			# Bottle shelf behind bar.
+			for i in range(9):
+				b.cyl(Vector3(-2.2 + float(i) * 0.55, 2.05, room_depth - 0.42),
+					0.09, 0.52, [Color(0.22, 0.42, 0.26), Color(0.55, 0.30, 0.16),
+					Color(0.30, 0.38, 0.55)][i % 3], 9)
+			b.box(Vector3(0, 1.76, room_depth - 0.42), Vector3(5.2, 0.07, 0.34),
+				Color(0.36, 0.26, 0.18))
+		InteriorType.GROCERY:
+			# Goods rows on both gondolas + hanging aisle signs + crates.
+			var goods := [Color(0.80, 0.42, 0.24), Color(0.36, 0.58, 0.34),
+				Color(0.85, 0.70, 0.30), Color(0.40, 0.55, 0.78),
+				Color(0.78, 0.36, 0.42), Color(0.92, 0.88, 0.80)]
+			for ax in [-3.2, 0.4]:
+				for side in [-1.0, 1.0]:
+					for r in range(3):
+						for i in range(9):
+							b.box(Vector3(ax + side * 0.66, 0.55 + float(r) * 0.62,
+								3.9 + float(i) * 0.66), Vector3(0.10, 0.42, 0.48),
+								goods[(i + r * 2 + (1 if side > 0.0 else 0)) % 6])
+				b.box(Vector3(ax, 2.62, 6.5), Vector3(0.08, 0.55, 2.6),
+					Color(0.16, 0.48, 0.26) * 1.2)
+				b.box(Vector3(ax, 3.05, 6.5), Vector3(0.04, 0.32, 0.04),
+					Color(0.30, 0.30, 0.32))
+			for i in range(3):
+				b.box(Vector3(5.6, 0.30 + float(i) * 0.55, 5.6 - float(i) * 0.1),
+					Vector3(1.05, 0.52, 0.85),
+					[Color(0.72, 0.52, 0.30), Color(0.55, 0.62, 0.38),
+					Color(0.78, 0.44, 0.28)][i], float(i) * 0.14)
+				for k in range(4):
+					b.cyl(Vector3(5.35 + float(k % 2) * 0.45, 0.62 + float(i) * 0.55,
+						5.42 + float(k / 2) * 0.36 - float(i) * 0.1), 0.13, 0.16,
+						[Color(0.85, 0.42, 0.20), Color(0.92, 0.68, 0.24),
+						Color(0.55, 0.72, 0.30)][i], 9)
+		InteriorType.BOUTIQUE:
+			# Garments on both racks, mirror, folded stacks, spot plinth.
+			var cloth := [Color(0.72, 0.30, 0.36), Color(0.28, 0.42, 0.66),
+				Color(0.92, 0.88, 0.82), Color(0.34, 0.58, 0.44),
+				Color(0.85, 0.64, 0.30), Color(0.52, 0.36, 0.62)]
+			for ax in [-4.2, -1.2]:
+				for i in range(8):
+					b.box(Vector3(ax + 0.30, 1.18, 3.45 + float(i) * 0.58),
+						Vector3(0.09, 1.15, 0.44), cloth[(i + (2 if ax > -2.0 else 0)) % 6])
+					b.box(Vector3(ax - 0.30, 1.18, 3.45 + float(i) * 0.58),
+						Vector3(0.09, 1.15, 0.44), cloth[(i + 3) % 6])
+			b.box(Vector3(hw - 0.10, 1.45, 5.5), Vector3(0.08, 2.3, 1.25),
+				Color(0.82, 0.68, 0.38))
+			b.box(Vector3(hw - 0.16, 1.45, 5.5), Vector3(0.04, 2.12, 1.08),
+				Color(0.72, 0.84, 0.92) * 1.35)
+			for i in range(4):
+				b.box(Vector3(1.35 + float(i % 2) * 0.85, 0.98 + float(i / 2) * 0.20, 4.5),
+					Vector3(0.68, 0.17, 0.85), cloth[i])
+			b.cyl(Vector3(4.6, 0.30, 3.2), 0.55, 0.60, Color(0.90, 0.88, 0.86), 14)
+			b.box(Vector3(4.6, 1.25, 3.2), Vector3(0.52, 1.30, 0.34),
+				Color(0.66, 0.24, 0.34))
+			b.cyl(Vector3(4.6, 2.02, 3.2), 0.16, 0.26, Color(0.88, 0.68, 0.54), 10)
+	var mi: MeshInstance3D = b.build(EnterableScript.mat_lit(), "DetailBatch")
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+func _chair(b, centre: Vector3, col: Color, yaw: float) -> void:
+	var basis := Basis(Vector3.UP, yaw)
+	var at := func(local: Vector3) -> Vector3: return centre + basis * local
+	b.box(at.call(Vector3(0, 0.46, 0)), Vector3(0.46, 0.07, 0.44), col, yaw)
+	b.box(at.call(Vector3(0, 0.80, 0.22)), Vector3(0.46, 0.64, 0.07),
+		col.darkened(0.12), yaw)
+	for sx in [-0.18, 0.18]:
+		for sz in [-0.17, 0.17]:
+			b.box(at.call(Vector3(sx, 0.22, sz)), Vector3(0.06, 0.44, 0.06),
+				Color(0.24, 0.21, 0.19), yaw)
 
 ## -----------------------------------------------------------------------------
 ## 3. COLLISION BOUNDARIES (Prevents player and bike clipping)
