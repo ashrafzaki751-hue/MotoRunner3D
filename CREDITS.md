@@ -278,3 +278,46 @@ emergency lightbars/labels, police driver/livery, traffic
 dead-category unlock (bus/truck/offroad/ambulance) + anti-twin +
 bike-type rotation, speedboat detail kit and boarding presentation.
 No new licence obligations.
+
+## Phase 4 WS-A — Buildings, roads, street props (2026-12-15)
+
+1. **Roof Tiles** — Stephan Seeliger via Poly Haven — **CC0 1.0**
+   (https://polyhaven.com/a/roof_tiles; all Poly Haven assets CC0,
+   verified 2026-12-15). 1K diffuse downloaded, downscaled in-house
+   to 512x512 `Assets/City/Realistic/roof_tiles_albedo.png`
+   (VRAM-compressed import), tinted per building in the
+   BuildingAssetLibrary shader — replaces the flat mint/teal Kenney
+   suburban roofs with photographic weathered clay tiles.
+2. Everything else in Phase 4 WS-A is in-house: building-shader
+   facade depth (window mullions/sills/lintels, stone plinth, flat
+   gravel-membrane roofs, industrial standing-seam roofs, glass
+   desaturation), road/sidewalk/marking regrading, gable-roof UV
+   fix, drainpipes, bus-stop glass/ad panel, bollard reflective
+   bands, muted prop colours, storefront-atlas grain/sheen finish.
+   No other downloads; no new licence obligations beyond the CC0
+   texture above.
+
+## Phase 4 WS-B — Vegetation, interiors, expansion areas, water/sky (2026-12-15)
+
+Downloaded (Poly Haven, all assets CC0 1.0, https://polyhaven.com/license,
+verified 2026-12-15; 1K diffuse+normal downscaled in-house to 512px,
+VRAM-compressed import):
+1. **Palm Tree Bark** — Dimitrios Savva / Rico Cilliers — CC0 —
+   https://polyhaven.com/a/palm_tree_bark
+   (`Assets/Environment/palm_bark_albedo.png` + `_normal`, 256x512).
+2. **Rock Boulder Dry** — Dimitrios Savva / Rico Cilliers — CC0 —
+   https://polyhaven.com/a/rock_boulder_dry
+   (`Assets/Environment/rock_albedo.png` + `_normal`).
+3. **White Plaster 02** — Rob Tuytel — CC0 —
+   https://polyhaven.com/a/white_plaster_02
+   (`Assets/Interiors/interior_plaster_albedo.png` + `_normal`).
+4. **Wood Table Worn** — Dimitrios Savva / Rico Cilliers — CC0 —
+   https://polyhaven.com/a/wood_table_worn
+   (`Assets/Interiors/interior_wood_albedo.png` + `_normal`).
+Everything else is in-house or reuses already-credited CC0 textures
+(city grass/leaf-cutout/palm-frond, interior floors): VegetationKit
+ground cover (generated grass-blade sprite, wind-sway MultiMesh),
+interior detail batches for all 14 enterable places, expansion-area
+alpha fronds/bushes/grass heart, ocean shader (glitter/foam/horizon),
+procedural fbm cloud layer. No other downloads; no new licence
+obligations beyond the CC0 textures above.
