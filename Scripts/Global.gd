@@ -278,12 +278,18 @@ func _request_startup_preloads() -> void:
 		if ResourceLoader.exists(path):
 			ResourceLoader.load_threaded_request(path)
 			_preloads_pending.append(path)
-	set_process(not _preloads_pending.is_empty())
+	set_process(true) # Phase 4 WS-C: also drives periodic cache trim
 
 ## Phase 1 WS-A: retrieve-and-drop finished threaded preloads; an
 ## unretrieved threaded load stays pinned in the loader cache for
 ## the whole session even after every live reference is freed.
-func _process(_delta: float) -> void:
+var _trim_accum: float = 0.0
+
+func _process(delta: float) -> void:
+	_trim_accum += delta
+	if _trim_accum >= 10.0:
+		_trim_accum = 0.0
+		_trim_streaming_caches()
 	var still: Array[String] = []
 	for path in _preloads_pending:
 		if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
@@ -291,5 +297,35 @@ func _process(_delta: float) -> void:
 		else:
 			ResourceLoader.load_threaded_get(path)
 	_preloads_pending = still
-	if _preloads_pending.is_empty():
-		set_process(false)
+
+## Phase 4 WS-C: bounded-cache pressure trim. Long cross-city drives
+## left texture+buffer residency at ~685-715 MB (target <=550): the
+## building-model LRU (cap 26, spawn needs 19), fleet packed GLBs
+## (cap 8) + upgraded mats, and interior NPC scenes each retained
+## visited-district content indefinitely. Every 10 s, if residency is
+## above the pressure line, evict oldest cache entries down to the
+## working-set floor. Live instances hold their own refs, so nothing
+## on screen changes; a revisited model simply re-loads. Below the
+## line this is a no-op, so normal play/variety is untouched.
+const _TRIM_PRESSURE_MB: float = 505.0  # Phase 4 integration: was 540; northbound Medium route settled 608.9
+func _trim_streaming_caches() -> void:
+	var tex := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED) / 1048576.0
+	var buf := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_BUFFER_MEM_USED) / 1048576.0
+	if tex + buf <= _TRIM_PRESSURE_MB:
+		return
+	# Building models: floor 14 under pressure (Phase 4 integration;
+	# live cells hold their own mesh refs, revisited models re-load).
+	while BuildingAssetLibrary._cache_order.size() > 14:
+		BuildingAssetLibrary._cache.erase(BuildingAssetLibrary._cache_order.pop_front())
+	# Fleet packed GLBs: floor 4 (live pool vehicles hold their own).
+	while VehicleFleetRegistry._cache_order.size() > 4:
+		VehicleFleetRegistry._packed_cache.erase(VehicleFleetRegistry._cache_order.pop_front())
+	# Fleet upgraded mats: floor 32 under pressure.
+	while VehicleFleetRegistry._upgraded_mat_order.size() > 32:
+		VehicleFleetRegistry._upgraded_mat_cache.erase(VehicleFleetRegistry._upgraded_mat_order.pop_front())
+	# Interior NPC scenes + shared interior textures/materials: drop
+	# under pressure (live rooms hold their own refs via their meshes).
+	while EnterableInterior._npc_scene_cache.size() > 2:
+		EnterableInterior._npc_scene_cache.erase(EnterableInterior._npc_scene_cache.keys()[0])
+	EnterableInterior.clear_caches()
+	print("[Global] cache trim at %.0f MB residency" % (tex + buf))
