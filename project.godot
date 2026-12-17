@@ -23,7 +23,7 @@ boot_splash/bg_color=Color(0.02, 0.03, 0.05, 1)
 boot_splash/show_image=true
 boot_splash/fullsize=true
 boot_splash/use_filter=true
-boot_splash/image="res://Assets/UI/LoadingScreens/load_financial_atlanta.jpg"
+boot_splash/image="res://Assets/UI/LoadingScreens/boot_splash.png"
 
 [autoload]
 

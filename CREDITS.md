@@ -321,3 +321,24 @@ interior detail batches for all 14 enterable places, expansion-area
 alpha fronds/bushes/grass heart, ocean shader (glitter/foam/horizon),
 procedural fbm cloud layer. No other downloads; no new licence
 obligations beyond the CC0 textures above.
+
+## FIX WS-F — AAA visual prototype showcase (2026-12-16)
+
+Downloaded (Poly Haven, all assets CC0 1.0, https://polyhaven.com/license,
+verified 2026-12-16 via api.polyhaven.com; 1K diffuse+normal+roughness
+downscaled in-house to 512px, VRAM-compressed import):
+1. **Marble 01** — CC0 — https://polyhaven.com/a/marble_01
+   (`Assets/Showcase/show_marble_{albedo,normal,roughness}.jpg`).
+2. **Fabric Leather 01** — CC0 — https://polyhaven.com/a/fabric_leather_01
+   (`Assets/Showcase/show_leather_*.jpg`, sedan interior).
+3. **Stone Tiles** — CC0 — https://polyhaven.com/a/stone_tiles
+   (`Assets/Showcase/show_stone_*.jpg`, pilasters/cornice).
+4. **Pavement 03** — CC0 — https://polyhaven.com/a/pavement_03
+   (`Assets/Showcase/show_pavement_*.jpg`, showcase sidewalks).
+5. **Dark Wood** — CC0 — https://polyhaven.com/a/dark_wood
+   (`Assets/Showcase/show_wood_*.jpg`, benches/cafe/sedan trim).
+6. **Denim Fabric** — CC0 — https://polyhaven.com/a/denim_fabric
+   (`Assets/Showcase/show_fabric_*.jpg`, awnings/banners/umbrellas).
+Hero and sedan models are the existing project models (MakeHuman hero,
+Vinish luxury sedan — credited above); WS-F adds material fidelity and
+in-house detail geometry only, no new character/vehicle model claimed.
