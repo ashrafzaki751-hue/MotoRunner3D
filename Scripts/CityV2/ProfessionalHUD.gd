@@ -210,7 +210,7 @@ func _banner_rect() -> Rect2:
 	return Rect2((size.x - w) * 0.5, 10.0, w, h)
 
 func _weapon_centre() -> Vector2:
-	return Vector2(size.x - 66.0, 96.0)
+	return Vector2(size.x - 70.0, 100.0)
 
 ## P10-WS3: while the one-line intro guide is active it owns the
 ## objective line; the mission banner would only repeat it.
@@ -219,8 +219,15 @@ func _intro_active() -> bool:
 		_intro_guide = get_tree().get_first_node_in_group("intro_guide")
 	return _intro_guide != null and int(_intro_guide.get("step")) < 99
 
+func _start_job_visible() -> bool:
+	var b := _find_cached("MissionStartJobButton") as Button
+	return b != null and b.is_visible_in_tree()
+
 func _layout_labels() -> void:
-	var show := bool(_s.get("banner_show", false)) and not _intro_active()
+	# FIX WS-C: one mission text at a time — banner yields to the
+	# intro pill AND to the START JOB button at the giver.
+	var show := bool(_s.get("banner_show", false)) and not _intro_active() \
+		and not _start_job_visible()
 	var br := _banner_rect()
 	var full := _banner_full_t > 0.6
 	_title_lbl.visible = show
@@ -260,6 +267,7 @@ func _layout_labels() -> void:
 	_money_lbl.position = Vector2(size.x - 220, 148)
 	_money_lbl.size = Vector2(202, 28)
 	_money_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_weapon_name_lbl.visible = false # FIX WS-C: name lives on WEAPON disc + in disc
 	var wname := Localization.pick(_s, "weapon_name")
 	if wname == "" or (not Localization.is_arabic()
 			and not _s.has("weapon_name_en")):
@@ -278,6 +286,7 @@ func _layout_labels() -> void:
 		district = _district_en_fallback(str(_s.get("district_ar", "")))
 	# WS2: objectives counter removed from the permanent HUD (it lives
 	# on the map/pause); only a tiny translucent district tag remains.
+	_pill_lbl.visible = false # FIX WS-C: district pill removed (clutter)
 	_pill_lbl.text = district
 	_pill_lbl.position = Vector2(38, 216)
 	_pill_lbl.size = Vector2(160, 18)
@@ -311,9 +320,9 @@ func _fmt_money(v: int) -> String:
 func _draw() -> void:
 	if _s.is_empty() or size.x < 10.0:
 		return
-	_draw_low_hp()
-	_draw_pill()
-	if bool(_s.get("banner_show", false)) and not _intro_active():
+	_draw_low_hp() # FIX WS-C: district pill no longer drawn
+	if bool(_s.get("banner_show", false)) and not _intro_active() \
+			and not _start_job_visible():
 		_draw_banner()
 	_draw_weapon_disc()
 	_draw_stars()
@@ -368,30 +377,32 @@ func _draw_banner() -> void:
 
 func _draw_weapon_disc() -> void:
 	var c := _weapon_centre()
-	var r := 48.0
-	draw_circle(c, r, Color(0.10, 0.16, 0.24, 0.50))
+	var r := 54.0
+	draw_circle(c, r, Color(0.04, 0.06, 0.10, 0.72))
 	draw_arc(c, r, 0, TAU, 48, Color(1, 1, 1, 0.28), 2.0, true)
 	var wid := int(_s.get("weapon_id", 0))
 	var mag := int(_s.get("mag", 0))
 	var reserve := int(_s.get("reserve", 0))
-	# Ammo count on top inside the disc (Gangstar "32"), reserve below.
-	if wid in [1, 2, 3]:
-		_num_text(str(mag), c + Vector2(0, -20), 28,
+	# FIX WS-C merged readout: weapon name on top, icon centre,
+	# one ammo line "12 / 48" below — readable at phone size.
+	var wnames := ["FISTS", "PISTOL", "SMG", "SHOTGUN", "BAT", "RIFLE"]
+	_num_text(wnames[clampi(wid, 0, 5)], c + Vector2(0, -34), 15,
+		Color(1.0, 0.80, 0.22))
+	if wid in [1, 2, 3, 5]:
+		_num_text("%d / %d" % [mag, reserve], c + Vector2(0, 42), 22,
 			Color(1.0, 0.40, 0.35) if mag == 0 else Color.WHITE)
-		_num_text("/ " + str(reserve), c + Vector2(0, 46), 16,
-			Color(0.85, 0.90, 0.96, 0.9))
 	else:
-		_num_text("∞", c + Vector2(0, 44), 18, Color(0.85, 0.90, 0.96, 0.9))
+		_num_text("∞", c + Vector2(0, 42), 20, Color(0.85, 0.90, 0.96, 0.9))
 	if _weapon_icons.has(wid):
 		var tex: Texture2D = _weapon_icons[wid]
-		var box := Vector2(68, 40)
+		var box := Vector2(76, 42)
 		var sc := minf(box.x / maxf(tex.get_width(), 1.0),
 			box.y / maxf(tex.get_height(), 1.0))
 		var sz := Vector2(tex.get_width(), tex.get_height()) * sc
-		draw_texture_rect(tex, Rect2(c + Vector2(0, 4) - sz * 0.5, sz),
+		draw_texture_rect(tex, Rect2(c + Vector2(0, 2) - sz * 0.5, sz),
 			false, Color(1, 1, 1, 0.96))
 	else:
-		_draw_weapon_silhouette(wid, c + Vector2(0, 4))
+		_draw_weapon_silhouette(wid, c + Vector2(0, 2))
 	if bool(_s.get("reloading", false)):
 		var sweep := fmod(Time.get_ticks_msec() * 0.004, TAU)
 		draw_arc(c, r - 5.0, sweep, sweep + 1.9, 24, COL_ORANGE, 4.0, true)
@@ -620,6 +631,48 @@ func _declutter_tick() -> void:
 					_dc["shop_panel"] = (l as Label).get_parent()
 					((l as Label).get_parent() as Control).modulate.a = 0.0
 					break
+	# ---- FIX WS-C clean HUD (Ashraf: screen not cluttered) ----
+	# Taxi/Quality row gone: taxi lives in the JOBS panel, quality
+	# in Pause > Settings. Sounds only in a vehicle (Vice City).
+	var phase_g := _find_cached("PhaseGTouchButtons") as Control
+	if phase_g:
+		phase_g.visible = false
+	if radio:
+		radio.visible = bool(_s.get("in_vehicle", false))
+	# JOBS context button yields to intro pill / START JOB.
+	var jobs := _dc.get("jobs_btn") as Button
+	if jobs == null or not is_instance_valid(jobs):
+		for b in get_tree().root.find_children("*", "Button", true, false):
+			var bt := (b as Button).text
+			if bt.begins_with("💼 JOBS") or bt.begins_with("🔫 WEAPON ROOM") \
+					or bt.begins_with("🚗") or bt.begins_with("🏠") \
+					or bt.begins_with("👕") or bt.begins_with("🚑") \
+					or bt.begins_with("🚒"):
+				jobs = b as Button
+				_dc["jobs_btn"] = jobs
+				break
+	if jobs:
+		jobs.visible = not _intro_active() and not _start_job_visible()
+	# Contextual touch discs: PHOTO lives in Pause; RELOAD only
+	# with a gun out and a part-used mag; ENTER only near the
+	# gun shop / inside an interior.
+	var photo := _find_cached("TouchPhoto") as Button
+	if photo:
+		photo.visible = false
+	var wid2 := int(_s.get("weapon_id", 0))
+	var reload_b := _find_cached("TouchReload") as Button
+	if reload_b:
+		var mag_sizes := [0, 12, 30, 6, 0, 30]
+		reload_b.visible = wid2 in [1, 2, 3, 5] \
+			and int(_s.get("mag", 0)) < mag_sizes[clampi(wid2, 0, 5)]
+	var door := _find_cached("TouchEnterDoor") as Button
+	if door:
+		var near_shop := false
+		var director := get_tree().get_first_node_in_group("gameplay_director")
+		if director and director.has_method("player_pos"):
+			var pp: Vector3 = director.call("player_pos")
+			near_shop = pp.distance_to(Vector3(568.5, 0, -158.0)) < 14.0
+		door.visible = near_shop or str(InteriorManager.inside_id) != ""
 	_declutter_tutorial()
 
 func _declutter_tutorial() -> void:

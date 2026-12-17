@@ -19,6 +19,7 @@ extends Control
 signal settings_requested
 signal restart_requested
 
+const CinematicIntroScript := preload("res://Scripts/Gameplay/CinematicIntro.gd")
 const SAVE_PATH := "user://moto_city_save.json"
 const SETTINGS_PATH := "user://moto_settings.cfg"
 
@@ -53,6 +54,8 @@ const LOADING_SHOTS: Array = [
 ]
 # [tip_en, tip_ar]
 const LOADING_TIPS: Array = [
+	["Tip: Your PISTOL is ready - tap WEAPON to swap, FIRE to shoot", ""],
+	["Tip: The red GUN SHOP beam behind spawn sells Bat 100 / SMG 450 / Shotgun 600 CR", ""],
 	["Tip: Drag the left stick to move, tap INTERACT to talk", ""],
 	["Tip: Follow the gold star to earn cash", ""],
 	["Tip: Tap Map, then tap a marker for a GPS route", ""],
@@ -111,6 +114,11 @@ var _autosave_armed: bool = false
 var _cash_at_enter: int = -1
 var _settings_btns: Dictionary = {}
 var _menu_hidden_layers: Array[CanvasLayer] = []
+# FIX WS-C cinematic intro: armed by Start/Continue/WATCH INTRO,
+# played once before gameplay control is handed over.
+var _intro: Node3D = null
+var _intro_armed: bool = false
+var _equip_starter: bool = false
 var _menu_hide_t: float = 0.0
 
 # Upgrades
@@ -143,6 +151,14 @@ func setup(p_hero: Node3D, p_bike: Node3D, p_state: Node, p_svc: Node, p_crime: 
 
 	_build_menus()
 	_build_touch_pause_btn()
+	_intro = CinematicIntroScript.new()
+	_intro.name = "CinematicIntro"
+	if _hero and _hero.get_parent():
+		_hero.get_parent().add_child(_intro)
+	else:
+		add_child(_intro)
+	_intro.call("setup", _hero)
+	_intro.connect("finished", _on_intro_finished)
 	_load_settings()
 
 	if auto_start:
@@ -289,22 +305,28 @@ func _build_menus() -> void:
 	_main_menu = _make_panel(440, 470)
 	var mv := VBoxContainer.new(); mv.add_theme_constant_override("separation", 10)
 	_main_menu.add_child(mv)
-	_menu_label(mv, "MOTO RUNNER 3D", 34, Color(0.55, 0.80, 1.0))
-	_menu_label(mv, "Open City • Adventures by the Sea", 16, Color(0.85, 0.92, 1.0),
-		"")
+	var _title_lbl := _menu_label(mv, "MOTO RUNNER 3D", 46, Color.WHITE)
+	if ResourceLoader.exists("res://Assets/UI/BebasNeue-Regular.ttf"):
+		_title_lbl.add_theme_font_override("font",
+			load("res://Assets/UI/BebasNeue-Regular.ttf"))
+	_menu_label(mv, "OPEN CITY  •  ADVENTURES BY THE SEA", 15, Color(1.0, 0.80, 0.22))
+	_menu_label(mv, "★ Jobs   🔫 Gun Shop   🏍 Ride   🌊 Corniche", 15, Color(0.85, 0.92, 1.0))
 	# P10-2C fast start: CONTINUE is the first, biggest button when a
 	# save exists (unified or legacy); START is the fresh-run path.
 	_continue_btn = _add_menu_btn(mv, "▶  CONTINUE",
 		func(): continue_saved_game(), "")
 	_continue_btn.custom_minimum_size.y = 64
 	_continue_btn.add_theme_font_size_override("font_size", 22)
-	_add_menu_btn(mv, "Start New Game", func(): start_new_game(), "Start Game")
+	var _start_btn := _add_menu_btn(mv, "▶  START — YOUR CITY AWAITS", func(): start_new_game(), "Start Game")
+	_start_btn.custom_minimum_size.y = 64
+	_start_btn.add_theme_font_size_override("font_size", 21)
+	_add_menu_btn(mv, "🎬  Watch Intro", func(): _watch_intro(), "")
 	_add_menu_btn(mv, "Garage & Shop", func(): _return_to_main = true; _open_shop(),
 		"")
 	_add_menu_btn(mv, "Settings", func(): _return_to_main = true; _open_settings(),
 		"")
 	_add_menu_btn(mv, "Quit", func(): get_tree().quit(), "")
-	_menu_label(mv, "Left stick move • INTERACT talk • Map = GPS\nWEAPON swap gun • 📷 PHOTO saves a clean shot",
+	_menu_label(mv, "🔫 Pistol ready at spawn — red GUN SHOP beam sells stronger weapons\nLeft stick move • INTERACT talk • Map = GPS • WEAPON swap gun",
 		14, Color(0.85, 0.90, 0.98), "")
 
 	# 2. Pause Menu (Phase F: resume / restart / settings hook / quit).
@@ -528,7 +550,7 @@ func _build_loading_overlay() -> void:
 	_loading_overlay.add_child(title)
 	var subtitle := Label.new()
 	_load_subtitle = subtitle
-	subtitle.text = Localization.t("Open City • Adventures by the Sea",
+	subtitle.text = Localization.t("OPEN CITY  •  CORNICHE  •  GUN SHOP  •  YOUR CITY, YOUR RULES",
 		"")
 	subtitle.position = Vector2(52, 108)
 	subtitle.add_theme_font_size_override("font_size", 20)
@@ -593,7 +615,7 @@ func _build_loading_overlay() -> void:
 	bar_bg.bg_color = Color(1, 1, 1, 0.22)
 	bar_bg.set_corner_radius_all(7)
 	var bar_fill := StyleBoxFlat.new()
-	bar_fill.bg_color = Color(0.15, 0.65, 1.0, 1.0)
+	bar_fill.bg_color = Color(1.0, 0.72, 0.18, 1.0) # FIX WS-C gold title treatment
 	bar_fill.set_corner_radius_all(7)
 	_loading_bar.add_theme_stylebox_override("background", bar_bg)
 	_loading_bar.add_theme_stylebox_override("fill", bar_fill)
@@ -610,6 +632,11 @@ func _set_menu_hud_hidden(hidden: bool) -> void:
 			own = own.get_parent()
 		for n in get_tree().root.find_children("*", "CanvasLayer", true, false):
 			var layer := n as CanvasLayer
+			# INTEGRATION FIX: never menu-hide/restore the cinematic
+			# layer -- restoring it left the final intro beat + SKIP
+			# stuck over gameplay after the intro finished.
+			if layer.name == "CinematicIntroLayer":
+				continue
 			if layer != own and layer.visible \
 					and not _menu_hidden_layers.has(layer):
 				layer.visible = false
@@ -696,7 +723,21 @@ func _director() -> Node:
 ## Phase F: Start from the main menu. First Start after boot keeps
 ## persisted progress; Start after quit-to-menu is a fresh run
 ## (director resets state, hero+bike warp back to spawn).
+func _watch_intro() -> void:
+	_intro_armed = true
+	_equip_starter = true
+	# Replay path: enter gameplay through the cinematic even if seen.
+	if _intro:
+		_intro.set_meta("force_once", true)
+	start_new_game()
+
 func start_new_game() -> void:
+	# INTEGRATION FIX: ignore a delayed double START tap once
+	# gameplay/intro is already running (replayed intro over game).
+	if game_started or (_intro != null and bool(_intro.call("is_playing"))):
+		return
+	_intro_armed = true
+	_equip_starter = true
 	var d := _director()
 	var did_reset := false
 	if d and d.has_method("on_start_new_game"):
@@ -714,6 +755,9 @@ func _has_any_save() -> bool:
 	return FileAccess.file_exists(SAVE_PATH)
 
 func continue_saved_game() -> void:
+	if game_started or (_intro != null and bool(_intro.call("is_playing"))):
+		return
+	_intro_armed = true
 	# P10-2C: unified save first (weapons/HP/story/position), legacy
 	# GameFlowUI file only as fallback. Loading arms autosave.
 	var ss := get_tree().get_first_node_in_group("save_system")
@@ -765,6 +809,7 @@ func _teleport_hero_to_spawn() -> void:
 func restart_game() -> void:
 	if _restarting:
 		return
+	_equip_starter = true
 	_restarting = true
 	restart_requested.emit()
 	_game_over_kind = ""
@@ -880,7 +925,41 @@ func _on_game_over_continue() -> void:
 			_hero.control_enabled = false
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
+func _on_intro_finished() -> void:
+	_intro_armed = false
+	_enter_gameplay()
+
 func _enter_gameplay() -> void:
+	# INTEGRATION FIX: a double START tap (native + touch bridge)
+	# re-entered here while the cinematic was playing and showed
+	# HUD/control under it -- the SKIP tap then hit the FIRE disc,
+	# fired the starter pistol and got the hero arrested at spawn.
+	if _intro != null and bool(_intro.call("is_playing")):
+		return
+	# FIX WS-C: first Start (or WATCH INTRO) plays the cinematic
+	# sweep; control/HUD hand over only when it finishes or is
+	# skipped by touch. Restart/game-over/pause never replay it.
+	if _intro_armed and _intro != null \
+			and not bool(_intro.call("is_playing")) \
+			and (bool(_intro.get_meta("force_once", false)) \
+				or CinematicIntroScript.should_play()):
+		_intro.set_meta("force_once", false)
+		_show_menu_bg(false)
+		_set_menu_hud_hidden(true)
+		_main_menu.visible = false
+		_pause_menu.visible = false
+		_settings_menu.visible = false
+		_shop_menu.visible = false
+		_set_game_over_visible(false)
+		if _touch_ui:
+			_touch_ui.visible = false
+		if _hero and "control_enabled" in _hero:
+			_hero.control_enabled = false
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		_intro.call("play")
+		return
+	_intro_armed = false
 	_show_menu_bg(false)
 	_set_menu_hud_hidden(false)
 	_autosave_t = 90.0
@@ -899,6 +978,12 @@ func _enter_gameplay() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if _hero and "control_enabled" in _hero:
 		_hero.control_enabled = true
+	if _equip_starter:
+		_equip_starter = false
+		var d2 := _director()
+		if d2 and d2.has_method("select_weapon") \
+				and int(d2.call("current_weapon")) == 0:
+			d2.call("select_weapon", 1) # starter pistol in hand
 	if _touch_ui:
 		_touch_ui.visible = true
 	_main_menu.visible = false

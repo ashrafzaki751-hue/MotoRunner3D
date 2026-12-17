@@ -7,6 +7,7 @@ extends Node3D
 const InteriorMgrScript = preload("res://Scripts/CityV2/InteriorManager.gd")
 # Phase 2 WS-C: Nathan retired; faction bodies from CharacterBodies.
 const _Bodies := preload("res://Scripts/Animation/CharacterBodies.gd")
+const _DriverBuilder := preload("res://Scripts/CityV4/TrafficDriver.gd") # FIX WS-E
 
 enum WeaponId { FIST, PISTOL, SMG, SHOTGUN, BAT, RIFLE } # RIFLE=5 appended P7 (director adds bat+rifle rows)
 # GANG_FINANCIAL appended (Program 3 Phase B third territory); existing
@@ -57,6 +58,9 @@ class FactionNPC extends Node3D:
 	var priority_body: bool = false
 	var anim_graph = null
 	var skeleton: Skeleton3D = null
+	var stumble_t: float = 0.0 # FIX WS-E pulled-out driver stagger
+	var stumble_fired: bool = false
+	var is_ejected_driver: bool = false
 
 var _hero: Node3D = null
 var _hero_state: Node = null
@@ -94,7 +98,7 @@ func weapon_display_name(wid: int) -> String:
 		return ""
 	return _t(str(weapons[wid].get("name", "")), str(weapons[wid].get("name_ar", weapons[wid].get("name", ""))))
 
-var current_weapon: int = WeaponId.FIST
+var current_weapon: int = WeaponId.PISTOL # FIX WS-C: starter pistol in hand (was FIST: weapons read as absent)
 var weapons: Array[Dictionary] = [
 	{"name": "Fists", "unlocked": true, "mag": 0, "mag_size": 0, "reserve": 0, "dmg": 28.0, "rate": 0.42, "range": 2.6},
 	{"name": "Pistol", "unlocked": true, "mag": 12, "mag_size": 12, "reserve": 48, "dmg": 34.0, "rate": 0.30, "range": 42.0},
@@ -228,13 +232,68 @@ func _spawn_faction_npc(faction: int, init_state: int, pos: Vector3,
 	_npcs.append(npc)
 	return npc
 
+## FIX WS-E GTA carjacking consequence: the SAME driver who was at
+## the wheel (body kind/outfit variant from the car) stumbles out at
+## the drag end-point, then flees / shouts+flee / fights back.
+## Wanted only when witnessed (ped/officer near, or already wanted);
+## stealing a police car is always reported and escalates straight
+## to a 3-star vehicle pursuit (PoliceSystem desired cars scale).
+var last_carjack_witnessed: bool = false
+var last_carjack_reaction: String = ""
 func on_vehicle_hijacked(car: Node3D, door_pos: Vector3, reaction: String) -> void:
 	crimes_committed += 1
+	last_carjack_reaction = reaction
 	var is_police_car: bool = ("vehicle_category" in car and str(car.get("vehicle_category")) == "police")
 	var fac := NpcFaction.POLICE if is_police_car else NpcFaction.CIVILIAN
 	var st := NpcState.ATTACK if reaction == "RESIST" else NpcState.FLEE
-	_spawn_faction_npc(fac, st, door_pos)
-	add_wanted(2 if is_police_car else 1, "Vehicle Theft")
+	var kind := ""
+	if car.has_method("driver_body_kind"):
+		kind = str(car.call("driver_body_kind"))
+	var npc := _spawn_faction_npc(fac, st, door_pos, kind, true)
+	npc.is_ejected_driver = true
+	npc.stumble_t = 0.55 if reaction == "RESIST" else 0.95
+	npc.speed = 4.4 if st == NpcState.FLEE else 3.9
+	if car.has_method("driver_variant"):
+		npc.body_variant = int(car.call("driver_variant"))
+	# Face the hero/car he was pulled from.
+	if _hero:
+		var to_h := _hero.global_position - door_pos
+		to_h.y = 0.0
+		if to_h.length_squared() > 0.01:
+			npc.rotation.y = atan2(-to_h.x, -to_h.z)
+	match reaction:
+		"RESIST":
+			InteriorMgrScript.show_feedback("Driver fights back!" if not is_police_car else "Officer pulled out — police pursuit!")
+		"SHOUT_FLEE":
+			InteriorMgrScript.show_feedback("\"Hey! My car!\"")
+		_:
+			InteriorMgrScript.show_feedback("Carjacked!")
+	# Nearby citizens panic (director owns street peds).
+	var director := get_tree().get_first_node_in_group("gameplay_director") if is_inside_tree() else null
+	if director and director.has_method("_panic_peds"):
+		director.call("_panic_peds", door_pos, 20.0)
+	var witnessed := is_police_car or wanted_level > 0 or _witness_near(door_pos, npc)
+	last_carjack_witnessed = witnessed
+	if is_police_car:
+		# Immediate pursuit response: floor at 3 stars.
+		if wanted_level < 3:
+			add_wanted(3 - wanted_level, "Police Car Stolen")
+		else:
+			add_wanted(1, "Police Car Stolen")
+	elif witnessed:
+		add_wanted(1, "Vehicle Theft")
+	else:
+		InteriorMgrScript.show_feedback("No witnesses — clean steal")
+
+func _witness_near(pos: Vector3, exclude: Node) -> bool:
+	for n in _npcs:
+		if n != exclude and is_instance_valid(n) and n.ai_state != NpcState.KNOCKDOWN \
+				and n.global_position.distance_to(pos) < 38.0:
+			return true
+	var director := get_tree().get_first_node_in_group("gameplay_director") if is_inside_tree() else null
+	if director and director.has_method("_witness_near"):
+		return bool(director.call("_witness_near", pos, null))
+	return false
 
 func add_wanted(stars: int, reason: String) -> void:
 	# Phase 5 WS-A wanted fairness: no new wanted while jailed,
@@ -464,6 +523,9 @@ func _ensure_npc_skeletal_lod(npc: FactionNPC, use_skel: bool) -> void:
 				npc.skeleton = built["skeleton"]
 				if npc.faction == NpcFaction.POLICE:
 					_Bodies.dress_officer(built, npc.body_variant)
+				elif npc.is_ejected_driver:
+					var outfit: Dictionary = _DriverBuilder.outfit_for_variant(npc.body_variant)
+					_Bodies.dress(inst, outfit["top"], outfit["bottom"], outfit["skin"], outfit["hair"])
 		if npc.skel_root:
 			npc.skel_root.visible = true
 		if npc.visual_mesh: npc.visual_mesh.visible = false
@@ -617,7 +679,18 @@ func _update_npcs(delta: float) -> void:
 
 		# Distance-scaled skeletal LOD (4 slots within 38m, giver priority)
 		_ensure_npc_skeletal_lod(npc,
-			skel_ids.has(npc.get_instance_id()))
+			skel_ids.has(npc.get_instance_id()) or npc.is_ejected_driver)
+		# FIX WS-E: pulled-out driver staggers before flee/fight.
+		if npc.stumble_t > 0.0:
+			npc.stumble_t -= delta
+			if npc.anim_graph and not npc.stumble_fired:
+				npc.stumble_fired = true
+				npc.anim_graph.oneshot_full("wsb/Hit_React2", 1.2)
+			if npc.skel_root:
+				npc.skel_root.rotation_degrees.z = 10.0 * clampf(npc.stumble_t, 0.0, 1.0)
+			continue
+		elif npc.is_ejected_driver and npc.skel_root and npc.skel_root.rotation_degrees.z != 0.0:
+			npc.skel_root.rotation_degrees.z = 0.0
 
 		if npc.ai_state == NpcState.PATROL:
 			# Gang territory aggro check

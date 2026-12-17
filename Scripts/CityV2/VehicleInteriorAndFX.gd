@@ -25,12 +25,14 @@ static func _ensure_mats() -> void:
 	if _mat_leather != null:
 		return
 	_mat_leather = StandardMaterial3D.new()
-	_mat_leather.albedo_color = Color(0.14, 0.14, 0.16)
-	_mat_leather.roughness = 0.72
+	_mat_leather.albedo_color = Color(0.26, 0.23, 0.21) # FIX WS-E readable
+	_mat_leather.roughness = 0.68
+	_mat_leather.metallic_specular = 0.45
 
 	_mat_dash = StandardMaterial3D.new()
-	_mat_dash.albedo_color = Color(0.10, 0.11, 0.13)
-	_mat_dash.roughness = 0.60
+	_mat_dash.albedo_color = Color(0.24, 0.26, 0.30) # FIX WS-E readable
+	_mat_dash.roughness = 0.58
+	_mat_dash.metallic_specular = 0.5
 
 	_mat_metal = StandardMaterial3D.new()
 	_mat_metal.albedo_color = Color(0.58, 0.60, 0.64)
@@ -41,13 +43,13 @@ static func _ensure_mats() -> void:
 	_mat_screen.albedo_color = Color(0.05, 0.12, 0.20)
 	_mat_screen.emission_enabled = true
 	_mat_screen.emission = Color(0.10, 0.32, 0.55)
-	_mat_screen.emission_energy_multiplier = 0.35
+	_mat_screen.emission_energy_multiplier = 0.85 # FIX WS-E
 
 	_mat_gauge_face = StandardMaterial3D.new()
 	_mat_gauge_face.albedo_color = Color(0.04, 0.05, 0.07)
 	_mat_gauge_face.emission_enabled = true
 	_mat_gauge_face.emission = Color(0.12, 0.30, 0.42)
-	_mat_gauge_face.emission_energy_multiplier = 0.45
+	_mat_gauge_face.emission_energy_multiplier = 0.95 # FIX WS-E
 
 	_mat_needle = StandardMaterial3D.new()
 	_mat_needle.albedo_color = Color(0.95, 0.22, 0.14)
@@ -200,15 +202,18 @@ static func build_car_cockpit(car: Node3D, spec: Dictionary) -> Dictionary:
 		_add_box(s_grp, "SeatBase", Vector3(0.44, 0.10, 0.46), Vector3(0.0, 0.04, 0.0), _mat_leather)
 		seat_backs.append(_add_box(s_grp, "SeatBack", Vector3(0.42, 0.44, 0.10), Vector3(0.0, 0.27, 0.21), _mat_leather, Vector3(-12.0, 0.0, 0.0)))
 		seat_backs.append(_add_box(s_grp, "Headrest", Vector3(0.20, 0.14, 0.08), Vector3(0.0, 0.52, 0.25), _mat_leather))
+		_add_box(s_grp, "SeatInsert", Vector3(0.30, 0.03, 0.34), Vector3(0.0, 0.10, 0.0), _mat_dash) # FIX WS-E two-tone
 
 	# 2. Dashboard, Infotainment Screen & Center Console + Gear Shifter
 	var dash_z := seat.z - 0.58
 	var dash_y := seat.y + 0.34
 	var dash_w := minf(col_sz.x * 0.72, 1.48)
 	_add_box(rig, "Dashboard", Vector3(dash_w, 0.24, 0.34), Vector3(0.0, dash_y, dash_z), _mat_dash)
+	_add_box(rig, "DashTrimStrip", Vector3(dash_w * 0.96, 0.035, 0.02), Vector3(0.0, dash_y - 0.02, dash_z + 0.175), _mat_metal)
 	_add_box(rig, "CenterConsole", Vector3(0.26, 0.22, 0.62), Vector3(0.0, seat.y + 0.14, seat.z - 0.18), _mat_dash)
+	_add_box(rig, "ConsoleTrim", Vector3(0.20, 0.03, 0.50), Vector3(0.0, seat.y + 0.26, seat.z - 0.18), _mat_leather)
 	var shifter := _add_box(rig, "GearShifter", Vector3(0.04, 0.18, 0.04), Vector3(0.0, seat.y + 0.30, seat.z - 0.24), _mat_metal, Vector3(12.0, 0.0, 0.0))
-	_add_box(rig, "Screen", Vector3(0.22, 0.13, 0.02), Vector3(0.0, dash_y + 0.06, dash_z + 0.175), _mat_screen, Vector3(-10.0, 0.0, 0.0))
+	_add_box(rig, "Screen", Vector3(0.30, 0.18, 0.02), Vector3(0.0, dash_y + 0.08, dash_z + 0.175), _mat_screen, Vector3(-10.0, 0.0, 0.0)) # FIX WS-E readable nav screen
 
 	# 3. Steering Wheel Pivot (rotates with steering!)
 	var sw_pivot := Node3D.new()
@@ -245,7 +250,7 @@ static func build_car_cockpit(car: Node3D, spec: Dictionary) -> Dictionary:
 	_add_box(rig, "RearBenchBase", Vector3(dash_w * 0.92, 0.12, 0.48), Vector3(0.0, seat.y + 0.02, seat.z + 0.78), _mat_leather)
 	seat_backs.append(_add_box(rig, "RearBenchBack", Vector3(dash_w * 0.92, 0.52, 0.12), Vector3(0.0, seat.y + 0.30, seat.z + 1.02), _mat_leather, Vector3(-10.0, 0.0, 0.0)))
 	_add_box(rig, "Carpet", Vector3(dash_w, 0.03, 1.9), Vector3(0.0, seat.y - 0.34, seat.z + 0.15), _mat_dash)
-	_add_box(rig, "Headliner", Vector3(dash_w * 0.98, 0.04, 1.7), Vector3(0.0, seat.y + 0.86, seat.z + 0.22), _mat_dash)
+	_add_box(rig, "Headliner", Vector3(dash_w * 0.98, 0.04, 1.7), Vector3(0.0, seat.y + 0.84, seat.z + 0.30), _mat_leather) # FIX WS-E higher+lighter
 	_add_box(rig, "RearViewMirror", Vector3(0.26, 0.08, 0.02), Vector3(0.0, seat.y + 0.74, dash_z + 0.30), _mat_metal)
 	for vx in [seat.x, -seat.x]:
 		_add_box(rig, "SunVisor", Vector3(0.34, 0.02, 0.16), Vector3(vx, seat.y + 0.82, dash_z + 0.34), _mat_leather, Vector3(18.0, 0.0, 0.0))
@@ -327,7 +332,7 @@ static func build_car_cockpit(car: Node3D, spec: Dictionary) -> Dictionary:
 	dome.position = Vector3(seat.x, seat.y + 0.72, seat.z + 0.05)
 	dome.light_color = Color(1.0, 0.93, 0.80)
 	dome.light_energy = 0.0
-	dome.omni_range = 1.25
+	dome.omni_range = 1.9 # FIX WS-E whole cabin
 	dome.omni_attenuation = 1.2
 	dome.shadow_enabled = false
 	rig.add_child(dome)

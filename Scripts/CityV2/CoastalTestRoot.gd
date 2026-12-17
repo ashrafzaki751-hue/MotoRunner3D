@@ -301,6 +301,17 @@ func _ready() -> void:
 	pro_ideas.name = "ProIdeas"
 	add_child(pro_ideas)
 	pro_ideas.setup(hero, hero_state, _gameplay, hud)
+	# FIX WS-D: desert canyon / serpentine / bridge / forest loop.
+	var wsd = load("res://Scripts/CityV2/DesertForestBridgeModule.gd").new()
+	wsd.name = "DesertForestBridge"
+	add_child(wsd)
+	wsd.setup(hero, hero_state, _gameplay, hud)
+	# FIX WS-F: AAA visual prototype showcase (spawn avenue/hero/sedan).
+	if not OS.get_cmdline_user_args().has("--wsf-off"):
+		var wsf = load("res://Scripts/CityV2/ShowcaseAvenue.gd").new()
+		wsf.name = "ShowcaseAvenue"
+		add_child(wsf)
+		wsf.setup(hero, hero_state, _gameplay, hud)
 
 	_build_phase_g_touch_buttons(hud)
 

@@ -33,6 +33,11 @@ void vertex() {
 	float corridor = smoothstep(560.0, 260.0, abs(world_pos.x + 750.0))
 		* smoothstep(760.0, 1080.0, world_pos.z);
 	hill *= 1.0 - corridor;
+	// WS-D: flatten under canyon/serpentine/bridge/forest loop.
+	float adventure = smoothstep(980.0, 1120.0, world_pos.z)
+		* smoothstep(2320.0, 2180.0, world_pos.z)
+		* smoothstep(-920.0, -800.0, world_pos.x);
+	hill *= 1.0 - adventure;
 	VERTEX.y += max(hill, 0.0);
 }
 
@@ -43,6 +48,11 @@ void fragment() {
 	// expansion ground so the horizon reads as one desert).
 	float desert = smoothstep(1080.0, 1500.0, world_pos.z)
 		* smoothstep(-120.0, -420.0, world_pos.x);
+	// WS-D: green forest floor south-east, scrub in the canyon.
+	float forest = smoothstep(1040.0, 1200.0, world_pos.z)
+		* smoothstep(420.0, 580.0, world_pos.x)
+		* smoothstep(2240.0, 2080.0, world_pos.z);
+	col = mix(col, vec3(0.20, 0.38, 0.17), forest);
 	vec3 sand = mix(vec3(0.55, 0.42, 0.26), vec3(0.66, 0.51, 0.32), n);
 	ALBEDO = mix(col, sand, desert);
 	ROUGHNESS = 0.92;

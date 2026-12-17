@@ -32,7 +32,7 @@ var _impact_damp_cd: float = 0.0 # P10-2A scrape-proof impact damping
 var _grip: float = 1.0 # P10-2A weather grip (1 dry, ~0.72 rain)
 var _atm: Node = null
 var _grip_tick: int = 0
-var _exhaust: CPUParticles3D = null
+var _exhaust: GPUParticles3D = null
 var _wheel_rig: RefCounted = null # Program 3 A2: spin + fork steer (visual only)
 
 # Optional scripted/touch input overrides
@@ -111,22 +111,30 @@ func _setup_bike_lights() -> void:
 	tail.position = Vector3(0.0, 0.78, 0.92)
 	host.add_child(tail)
 	# Phase 3 WS-B: exhaust vapour puffs (SFX-only game, visual cue
-	# for throttle). CPU particles, 18 quads, one draw, no texture.
-	_exhaust = CPUParticles3D.new()
+	# for throttle). FIX WS-A: this was CPUParticles3D while the
+	# per-tick throttle scaling below assigned amount_ratio, a
+	# GPUParticles3D-only property -- every physics tick while
+	# mounted raised "Invalid assignment of property 'amount_ratio'
+	# ... on CPUParticles3D" (272 errors in Ashraf's session, error
+	# spam stalling the game). Converted to GPUParticles3D like the
+	# Phase 6 car exhaust: 18 quads, one draw, amount_ratio scaling.
+	_exhaust = GPUParticles3D.new()
 	_exhaust.name = "BikeExhaust"
 	_exhaust.amount = 18
 	_exhaust.lifetime = 0.55
 	_exhaust.local_coords = false
 	_exhaust.emitting = false
 	_exhaust.position = Vector3(0.16, 0.34, 0.92)
-	_exhaust.direction = Vector3(0.15, 0.35, 1.0)
-	_exhaust.spread = 14.0
-	_exhaust.initial_velocity_min = 1.4
-	_exhaust.initial_velocity_max = 2.6
-	_exhaust.gravity = Vector3(0, 0.7, 0)
-	_exhaust.scale_amount_min = 0.05
-	_exhaust.scale_amount_max = 0.13
-	_exhaust.color = Color(0.82, 0.85, 0.88, 0.32)
+	var epm := ParticleProcessMaterial.new()
+	epm.direction = Vector3(0.15, 0.35, 1.0)
+	epm.spread = 14.0
+	epm.initial_velocity_min = 1.4
+	epm.initial_velocity_max = 2.6
+	epm.gravity = Vector3(0, 0.7, 0)
+	epm.scale_min = 0.35
+	epm.scale_max = 0.85
+	epm.color = Color(0.82, 0.85, 0.88, 0.32)
+	_exhaust.process_material = epm
 	var eq := QuadMesh.new()
 	eq.size = Vector2(0.16, 0.16)
 	var em := StandardMaterial3D.new()
@@ -135,7 +143,7 @@ func _setup_bike_lights() -> void:
 	em.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	em.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	eq.material = em
-	_exhaust.mesh = eq
+	_exhaust.draw_pass_1 = eq
 	_exhaust.visibility_range_end = 45.0
 	host.add_child(_exhaust)
 

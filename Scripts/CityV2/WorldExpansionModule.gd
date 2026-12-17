@@ -1103,7 +1103,15 @@ func _desert_ground(b: Dictionary, z0: float, z1: float,
 	if x0 <= -1290.0:
 		_berm(b, Vector3(x0 + 8.0, 0.0, (z0 + z1) * 0.5), z1 - z0, 0.0)
 	if x1 >= -210.0 and z0 > 1000.0:
-		_berm(b, Vector3(x1 - 8.0, 0.0, (z0 + z1) * 0.5), z1 - z0, 0.0)
+		# WS-D: gap where Canyon Road / serpentine crosses the berm.
+		if z0 < 1640.0:
+			var bz1 := minf(z1, 1640.0)
+			_berm(b, Vector3(x1 - 8.0, 0.0, (z0 + bz1) * 0.5),
+				bz1 - z0, 0.0)
+		if z1 > 1840.0:
+			var bz0 := maxf(z0, 1840.0)
+			_berm(b, Vector3(x1 - 8.0, 0.0, (bz0 + z1) * 0.5),
+				z1 - bz0, 0.0)
 	if z1 >= 2860.0:
 		_berm(b, Vector3((x0 + x1) * 0.5, 0.0, z1 - 8.0), x1 - x0, 90.0)
 
@@ -1137,6 +1145,8 @@ func _scatter_desert(b: Dictionary, z0: float, z1: float,
 			continue # gas station
 		if px > -700.0 and px < -540.0 and pz > 2040.0 and pz < 2350.0:
 			continue # motel / rest stop
+		if px > -740.0 and pz > 1800.0 and pz < 2010.0:
+			continue # WS-D Canyon Road corridor
 		if Vector2(px, pz).distance_to(Data.TURN_CENTRE) < 78.0:
 			continue
 		var roll := rng.randf()
@@ -1227,7 +1237,9 @@ func _highway(b: Dictionary, z0: float, z1: float,
 			_guardrail(b, east_x, z0, z1)
 		else:
 			_guardrail(b, west_x, maxf(z0, 1860.0), minf(z1, 1990.0))
-			_guardrail(b, east_x, z0, minf(z1, 1990.0))
+			# WS-D: gap in the east rail for the Canyon Road turnoff.
+			_guardrail(b, east_x, z0, minf(z1, 1870.0))
+			_guardrail(b, east_x, maxf(z0, 1930.0), minf(z1, 1990.0))
 		# Median lamps.
 		var lz := z0 + 40.0
 		while lz < div_z1:

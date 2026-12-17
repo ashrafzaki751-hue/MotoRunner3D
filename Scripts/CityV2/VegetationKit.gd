@@ -274,6 +274,8 @@ func _zone(px: float, pz: float) -> bool:
 			return false
 		if px > -710.0 and px < -530.0 and pz > 2030.0 and pz < 2360.0:
 			return false
+		if px > -740.0 and pz > 1800.0 and pz < 2010.0:
+			return false # WS-D Canyon Road
 		var tdx := px + 750.0
 		var tdz := pz - 2760.0
 		if tdx * tdx + tdz * tdz < 3844.0: # 62 m turnaround
@@ -281,6 +283,30 @@ func _zone(px: float, pz: float) -> bool:
 		_zone_y = 0.0
 		_zone_tint = Color(1.65, 1.28, 0.42)
 		_zone_dens = 0.34
+		return true
+	# WS-D Pinewood Forest + canyon scrub (clear of loop roads).
+	if pz > 1040.0 and pz < 2120.0 and px > -820.0 and px < 980.0:
+		if absf(px - 650.0) < 10.0 and pz > 1150.0:
+			return false
+		if absf(pz - 1560.0) < 10.0 and px > 200.0:
+			return false
+		if absf(px - 900.0) < 10.0 and pz > 1530.0:
+			return false
+		if absf(pz - 1980.0) < 10.0 and px > 620.0:
+			return false
+		if px > 260.0 and px < 440.0 and pz < 1820.0:
+			return false # river gorge
+		if pz > 1660.0 and pz < 1840.0 and px > -300.0 and px < 200.0:
+			return false # serpentine road band
+		if pz > 1820.0 and pz < 1990.0 and px > -760.0 and px < -220.0:
+			return false # canyon road band
+		_zone_y = 0.05
+		if px > 520.0:
+			_zone_tint = Color(0.85, 1.10, 0.80)
+			_zone_dens = 1.0
+		else:
+			_zone_tint = Color(1.15, 1.02, 0.62)
+			_zone_dens = 0.45
 		return true
 	# Harbor Island: lawns inside the sand rim, clear of loop/landing.
 	var idx := (px + 50.0) / 300.0

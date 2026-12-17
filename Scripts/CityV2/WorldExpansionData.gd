@@ -67,6 +67,9 @@ static func in_expansion(pos: Vector3) -> bool:
 		return true # bridge + island corridor
 	if pos.z > 640.0 and pos.x < -560.0 and pos.x > -1320.0:
 		return true # desert highway corridor
+	if pos.z > 1000.0 and pos.z < 2200.0 and pos.x > -850.0 \
+			and pos.x < 1020.0:
+		return true # WS-D canyon/serpentine/bridge/forest loop
 	return false
 
 static func zone_name(pos: Vector3) -> Array:
@@ -86,6 +89,18 @@ static func zone_name(pos: Vector3) -> Array:
 		return ["The Desert", ""]
 	if pos.z > 700.0 and pos.x < -560.0:
 		return ["Desert Highway", ""]
+	# WS-D adventure loop zones.
+	if pos.x > 540.0 and pos.z > 1040.0 and pos.z < 2120.0:
+		return ["Pinewood Forest", ""]
+	if pos.x > 230.0 and pos.x < 560.0 and pos.z > 1480.0 \
+			and pos.z < 1640.0:
+		return ["Pinewood River Bridge", ""]
+	if pos.x > -300.0 and pos.x < 230.0 and pos.z > 1620.0 \
+			and pos.z < 1900.0:
+		return ["Serpentine Pass", ""]
+	if pos.x > -760.0 and pos.x < -280.0 and pos.z > 1760.0 \
+			and pos.z < 2020.0:
+		return ["Canyon Road", ""]
 	return []
 
 # ---------------------------------------------------------------- routes
@@ -203,11 +218,35 @@ static func map_lines() -> Array:
 	for i in range(17):
 		var a := TAU * float(i) / 16.0
 		turn.append(TURN_CENTRE + Vector2(cos(a), sin(a)) * TURN_R)
+	# WS-D: canyon curves + serpentine + river bridge + forest loop.
+	# Points match DesertForestBridgeModule.LOOP_CTRL so the map,
+	# the GPS graph and the built road cannot disagree.
+	var canyon: Array[Vector2] = [
+		Vector2(-750, 1900), Vector2(-680, 1902), Vector2(-590, 1922),
+		Vector2(-500, 1938), Vector2(-415, 1912), Vector2(-345, 1855),
+		Vector2(-290, 1785), Vector2(-250, 1715), Vector2(-165, 1785),
+		Vector2(-95, 1710), Vector2(-20, 1780), Vector2(55, 1715),
+		Vector2(120, 1770), Vector2(170, 1685), Vector2(205, 1605),
+		Vector2(240, 1560)]
+	var river_bridge: Array[Vector2] = [
+		Vector2(240, 1560), Vector2(350, 1560), Vector2(460, 1560),
+		Vector2(540, 1560), Vector2(600, 1560), Vector2(650, 1560)]
+	var forest_ns: Array[Vector2] = [
+		Vector2(650, 1195), Vector2(650, 1400), Vector2(650, 1560),
+		Vector2(650, 1750), Vector2(650, 1980)]
+	var forest_loop: Array[Vector2] = [
+		Vector2(650, 1560), Vector2(780, 1560), Vector2(900, 1560),
+		Vector2(900, 1780), Vector2(900, 1980), Vector2(780, 1980),
+		Vector2(650, 1980)]
 	return [
 		{"pts": bridge, "kind": "bridge"},
 		{"pts": loop, "kind": "road"},
 		{"pts": desert, "kind": "highway"},
 		{"pts": turn, "kind": "road"},
+		{"pts": canyon, "kind": "highway"},
+		{"pts": river_bridge, "kind": "bridge"},
+		{"pts": forest_ns, "kind": "road"},
+		{"pts": forest_loop, "kind": "road"},
 	]
 
 ## World bounds for the full map (city + expansion + Port Umbra).

@@ -23,6 +23,14 @@ var _joy_touch_idx: int = -1
 var _joy_vec: Vector2 = Vector2.ZERO
 
 var _foot_btns: Array[Button] = []
+# FIX WS-B contextual combat discs (KICK/GRAB/BLOCK/DODGE): visible
+# ONLY with fists/bat out AND a foe/ped within 9 m or a combo live
+# (MeleeSystem.contextual_visible) -- Ashraf: screen must not be
+# cluttered, so these never add permanent HUD. WS-C owns the wider
+# declutter pass; visibility rule documented in wsB_report.md.
+var _combat_btns: Array[Button] = []
+var _combat_context: bool = false
+var _director: Node = null
 var _veh_btns: Array[Button] = []
 var _in_vehicle: bool = false
 var _fire_held: bool = false
@@ -173,6 +181,19 @@ func _build_buttons() -> void:
 		var flow := get_tree().get_first_node_in_group("game_flow_ui")
 		if flow and flow.has_method("take_photo"):
 			flow.call("take_photo"))
+	# ---- FIX WS-B contextual wrestler discs (see _combat_btns note)
+	var kick := _add_disc("TouchKick", "KICK", 36, 14, false, "")
+	kick.pressed.connect(func() -> void: _melee_move("kick"))
+	var grab := _add_disc("TouchGrab", "GRAB", 36, 14, false, "")
+	grab.pressed.connect(func() -> void: _melee_move("grab"))
+	var block := _add_disc("TouchBlock", "BLOCK", 36, 13, false, "")
+	block.button_down.connect(func() -> void: _melee_move("block_on"))
+	block.button_up.connect(func() -> void: _melee_move("block_off"))
+	var dodge := _add_disc("TouchDodge", "DODGE", 36, 13, false, "")
+	dodge.pressed.connect(func() -> void: _melee_move("dodge"))
+	for b in [kick, grab, block, dodge]:
+		_foot_btns.erase(b)
+		_combat_btns.append(b)
 	# ---- driving cluster
 	var steer_l := _add_disc("TouchSteerLeft", "◀", 52, 28, true)
 	steer_l.button_down.connect(func() -> void: _steer_held = -1.0)
@@ -292,6 +313,9 @@ func _update_weapon_disc() -> void:
 	if weapons is Array and wid >= 0 and wid < weapons.size():
 		wname = str((weapons[wid] as Dictionary).get("name", wname))
 	_weapon_btn.text = "WEAPON\n" + wname
+	var fire_b := get_node_or_null("TouchFire") as Button
+	if fire_b:
+		fire_b.text = "◎\nPUNCH" if wid == 0 else ("◎\nSWING" if wid == 4 else "◎\nFIRE")
 	var oa2: float = OPACITY_STEPS[touch_opacity_idx]
 	_weapon_btn.modulate = Color(1, 1, 1, oa2 *
 		(0.72 + 0.28 * sin(Time.get_ticks_msec() * 0.006))) if wid == 0 \
@@ -337,6 +361,10 @@ func _layout() -> void:
 		"TouchReload": Vector2(w - 196, 206),
 		"TouchPhoto": Vector2(w - 196, 282),
 		"TouchEnterDoor": Vector2(w - 452, h - 196),
+		"TouchKick": Vector2(w - 320, h - 308),
+		"TouchGrab": Vector2(w - 452, h - 308),
+		"TouchBlock": Vector2(w - 208, h - 308),
+		"TouchDodge": Vector2(w - 88, h - 344),
 	}
 	for btn_name in foot:
 		var b := get_node_or_null(btn_name) as Button
@@ -385,7 +413,7 @@ func _joy_home() -> Vector2:
 func _apply_touch_scale() -> void:
 	var k: float = SIZE_STEPS[touch_size_idx]
 	var alpha: float = OPACITY_STEPS[touch_opacity_idx]
-	for b in _foot_btns + _veh_btns:
+	for b in _foot_btns + _veh_btns + _combat_btns:
 		if b.name in ["TouchGas", "TouchBrake"]:
 			pass # pedal rects sized in _layout
 		elif b.has_meta("base_radius"):
@@ -448,6 +476,28 @@ func _apply_visibility() -> void:
 		b.visible = _touch_enabled and not _in_vehicle
 	for b in _veh_btns:
 		b.visible = _touch_enabled and _in_vehicle
+	for b in _combat_btns:
+		b.visible = _touch_enabled and not _in_vehicle and _combat_context
+
+## FIX WS-B: route a combat disc to the director's melee delegate.
+func _melee_move(move: String) -> void:
+	if _director == null or not is_instance_valid(_director):
+		_director = get_tree().get_first_node_in_group("gameplay_director")
+	if _director and _director.has_method("try_melee_move"):
+		_director.call("try_melee_move", move)
+
+## FIX WS-B: poll the contextual rule on the existing 0.25 s tick.
+func _update_combat_context() -> void:
+	if _director == null or not is_instance_valid(_director):
+		_director = get_tree().get_first_node_in_group("gameplay_director")
+	var ctx := false
+	if _director:
+		var melee = _director.get("melee")
+		if melee and melee.has_method("contextual_visible"):
+			ctx = bool(melee.call("contextual_visible"))
+	if ctx != _combat_context:
+		_combat_context = ctx
+		_apply_visibility()
 
 func _send_rmb(pressed: bool) -> void:
 	var ev := InputEventMouseButton.new()
@@ -486,6 +536,7 @@ func _process(delta: float) -> void:
 		_shop_tick_t = 0.25
 		_update_shop_bar()
 		_update_weapon_disc()
+		_update_combat_context()
 	if _fire_held and _crime_sys:
 		_fire_t -= delta
 		if _fire_t <= 0.0:
@@ -529,8 +580,8 @@ func _push_vehicle_input() -> void:
 func is_touch_button_at(pos: Vector2) -> bool:
 	if not _touch_enabled:
 		return false
-	for b in _foot_btns + _veh_btns:
-		if b.visible and b.get_global_rect().has_point(pos):
+	for b in _foot_btns + _veh_btns + _combat_btns:
+		if b.is_visible_in_tree() and b.get_global_rect().has_point(pos):
 			return true
 	return false
 
@@ -551,7 +602,8 @@ func is_touch_button_at(pos: Vector2) -> bool:
 const _DISC_NAMES := ["TouchFire", "TouchRun", "TouchJump", "TouchAim",
 	"TouchEnter", "TouchInteract", "TouchWeapon", "TouchReload",
 	"TouchPhoto", "TouchEnterDoor", "TouchSteerLeft", "TouchSteerRight",
-	"TouchGas", "TouchBrake", "TouchDrift", "TouchExit"]
+	"TouchGas", "TouchBrake", "TouchDrift", "TouchExit",
+	"TouchKick", "TouchGrab", "TouchBlock", "TouchDodge"]
 
 func _install_gui_touch_bridge() -> void:
 	if not _touch_enabled:
@@ -601,12 +653,17 @@ func _on_bridged_gui_input(event: InputEvent, b: BaseButton) -> void:
 func _input(event: InputEvent) -> void:
 	if not _touch_enabled:
 		return
+	# INTEGRATION FIX: discs hit-test in _input, so a hidden touch
+	# layer (menu / cinematic intro) must not claim taps meant for
+	# overlay buttons (SKIP over FIRE fired the pistol at spawn).
+	if not is_visible_in_tree():
+		return
 	# P13 WS3 multitouch discs (see header note in apply script):
 	# direct ScreenTouch hit-test so FIRE works while AIM is held.
 	if event is InputEventScreenTouch:
 		if event.pressed:
-			for b in _foot_btns + _veh_btns:
-				if b.visible and b.get_global_rect().has_point(event.position):
+			for b in _foot_btns + _veh_btns + _combat_btns:
+				if b.is_visible_in_tree() and b.get_global_rect().has_point(event.position):
 					_disc_touches[event.index] = b
 					b.button_down.emit()
 					b.pressed.emit()

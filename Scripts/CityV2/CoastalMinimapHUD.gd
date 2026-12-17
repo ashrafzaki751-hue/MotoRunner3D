@@ -449,6 +449,18 @@ func _draw_markers(c: Vector2, r: float) -> void:
 			p + Vector2(7, -0.5), p + Vector2(1.5, -0.5),
 			p + Vector2(3, 6), p + Vector2(-1, 6),
 			p + Vector2(-2.5, -0.5), p + Vector2(-7, -0.5)]), Color.WHITE)
+		# FIX WS-C: name + distance under the gun-shop disc so the
+		# red icon reads as WEAPONS, not a mystery blip.
+		if _font:
+			var shop_d := int(round(Vector2(_shop_pos.x - _player_pos.x,
+				_shop_pos.z - _player_pos.z).length()))
+			var shop_txt := "GUN %dm" % shop_d
+			var shop_w := _font.get_string_size(shop_txt,
+				HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+			draw_rect(Rect2(p + Vector2(-shop_w * 0.5 - 3, 11),
+				Vector2(shop_w + 6, 15)), Color(0.35, 0.06, 0.05, 0.88))
+			draw_string(_font, p + Vector2(-shop_w * 0.5, 23), shop_txt,
+				HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 0.85, 0.75))
 	# P8-B1 ALL mission givers: gold star = available (pulsing, rim
 	# clamped), grey = locked, green = done. No mission is hidden.
 	var drew_givers := false

@@ -1,8 +1,16 @@
 class_name PedestrianController
 extends Node3D
 
-## Lightweight pooled pedestrian agent for CityGen v2.
-## Moves along sidewalks, pauses briefly at corners/spots, avoids vehicles/bike without heavy Physics.
+## Pooled street pedestrian agent for CityGen v2.
+## FIX WS-A: was a procedural box figure (box torso/legs/arms,
+## sphere head) whose limbs swung around their centres while the
+## body snapped instantly to each new heading at constant speed --
+## Ashraf: "people move like chess pieces". Now every pool slot is
+## a real rigged body (CharacterBodies: male + female Emma/Laura)
+## driven by the shared CharacterAnimGraph BlendSpace, so the walk
+## cycle is a real clip foot-synced to ground speed, and movement
+## is steering-based: acceleration/deceleration, rate-limited
+## turning with speed easing into corners, lean into turns.
 
 enum State {
 	IDLE,
@@ -13,6 +21,8 @@ enum State {
 	RUN
 }
 
+const _Bodies := preload("res://Scripts/Animation/CharacterBodies.gd")
+
 var ped_id: int = 0
 var is_active: bool = false
 var state: int = State.IDLE
@@ -20,18 +30,17 @@ var walk_speed: float = 1.45
 var target_pos: Vector3 = Vector3.ZERO
 var move_dir: Vector3 = Vector3.FORWARD
 var _state_timer: float = 0.0
-var _walk_phase: float = 0.0
 var _is_crossing: bool = false
 
-# Visual limbs for subtle procedural walk cycle
-var _visual_root: Node3D
-var _torso_mesh: MeshInstance3D
-var _head_mesh: MeshInstance3D
-var _hair_mesh: MeshInstance3D
-var _leg_l: MeshInstance3D
-var _leg_r: MeshInstance3D
-var _arm_l: MeshInstance3D
-var _arm_r: MeshInstance3D
+# Real body + animation graph (built once per pool slot).
+var body_kind: String = ""
+var _body: Node3D = null
+var _graph = null # CharacterAnimGraph
+var _vel := Vector3.ZERO # current steering velocity (m/s)
+var _yaw: float = 0.0
+var _yaw_rate: float = 0.0
+var _lean: float = 0.0
+var _phase_seed: float = 0.0
 var style_hash: int = 0
 var talk_events: int = 0
 
@@ -41,94 +50,45 @@ var intersection_turns: int = 0
 var vehicle_avoids: int = 0
 var wait_events: int = 0
 
-func setup_visuals(
-	torso_mesh: Mesh,
-	head_mesh: Mesh,
-	leg_mesh: Mesh,
-	arm_mesh: Mesh,
-	hair_mesh: Mesh,
-	skin_mat: Material,
-	pants_mat: Material,
-	hair_mat: Material
-) -> void:
-	if _visual_root != null:
+## Build the real body for this pool slot (called once by the pool
+## at boot, while the loading screen is up). kind rotates through
+## male/female bodies; palette = [top, bottom, skin_mul, hair].
+func setup_body(kind: String, palette: Array, height_scale: float) -> void:
+	if _body != null:
 		return
-	_visual_root = Node3D.new()
-	_visual_root.name = "VisualRoot"
-	add_child(_visual_root)
+	body_kind = kind
+	set_meta("body_kind", kind)
+	_phase_seed = float((ped_id * 37) % 100) / 100.0
+	var built: Dictionary = _Bodies.build(kind, self, 0.80)
+	if built.is_empty():
+		return
+	_body = built["node"]
+	add_child(_body)
+	_graph = built["graph"]
+	_Bodies.dress(_body, palette[0], palette[1], palette[2], palette[3])
+	if height_scale != 1.0:
+		_body.scale *= height_scale
+	for n in _body.find_children("*", "MeshInstance3D", true, false):
+		# 75 m: bodies are ~10 surfaces each; beyond this the
+		# ped is a few pixels and culling saves draw calls.
+		(n as MeshInstance3D).visibility_range_end = 75.0
+		(n as MeshInstance3D).cast_shadow = \
+				GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if _graph:
+		_graph.set_active(false)
 
-	_leg_l = MeshInstance3D.new()
-	_leg_l.mesh = leg_mesh
-	_leg_l.material_override = pants_mat
-	_leg_l.position = Vector3(-0.11, 0.42, 0.0)
-	_leg_l.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_leg_l.visibility_range_end = 95.0
-	_visual_root.add_child(_leg_l)
-
-	_leg_r = MeshInstance3D.new()
-	_leg_r.mesh = leg_mesh
-	_leg_r.material_override = pants_mat
-	_leg_r.position = Vector3(0.11, 0.42, 0.0)
-	_leg_r.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_leg_r.visibility_range_end = 95.0
-	_visual_root.add_child(_leg_r)
-
-	_arm_l = MeshInstance3D.new()
-	_arm_l.mesh = arm_mesh
-	_arm_l.material_override = skin_mat
-	_arm_l.position = Vector3(-0.30, 1.12, 0.0)
-	_arm_l.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_arm_l.visibility_range_end = 85.0
-	_visual_root.add_child(_arm_l)
-
-	_arm_r = MeshInstance3D.new()
-	_arm_r.mesh = arm_mesh
-	_arm_r.material_override = skin_mat
-	_arm_r.position = Vector3(0.30, 1.12, 0.0)
-	_arm_r.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_arm_r.visibility_range_end = 85.0
-	_visual_root.add_child(_arm_r)
-
-	_torso_mesh = MeshInstance3D.new()
-	_torso_mesh.mesh = torso_mesh
-	_torso_mesh.position = Vector3(0.0, 1.12, 0.0)
-	_torso_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_torso_mesh.visibility_range_end = 95.0
-	_visual_root.add_child(_torso_mesh)
-
-	_head_mesh = MeshInstance3D.new()
-	_head_mesh.mesh = head_mesh
-	_head_mesh.material_override = skin_mat
-	_head_mesh.position = Vector3(0.0, 1.58, 0.0)
-	_head_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_head_mesh.visibility_range_end = 95.0
-	_visual_root.add_child(_head_mesh)
-
-	_hair_mesh = MeshInstance3D.new()
-	_hair_mesh.mesh = hair_mesh
-	_hair_mesh.material_override = hair_mat
-	_hair_mesh.position = Vector3(0.0, 1.67, 0.01)
-	_hair_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_hair_mesh.visibility_range_end = 75.0
-	_visual_root.add_child(_hair_mesh)
-
-func apply_appearance(shirt_mat: Material, skin_mat: Material, pants_mat: Material, hair_mat: Material, p_hash: int) -> void:
+## Outfit re-tint on acquire (district shirt colour etc.).
+func apply_appearance(top: Color, bottom: Color, skin: Color,
+		hair: Color, p_hash: int) -> void:
 	style_hash = p_hash
-	if _torso_mesh: _torso_mesh.material_override = shirt_mat
-	if _head_mesh: _head_mesh.material_override = skin_mat
-	if _leg_l: _leg_l.material_override = pants_mat
-	if _leg_r: _leg_r.material_override = pants_mat
-	if _arm_l: _arm_l.material_override = shirt_mat
-	if _arm_r: _arm_r.material_override = shirt_mat
-	if _hair_mesh: _hair_mesh.material_override = hair_mat
+	if _body:
+		_Bodies.dress(_body, top, bottom, skin, hair)
 
 func apply_shirt_material(shirt_mat: Material) -> void:
-	if _torso_mesh:
-		_torso_mesh.material_override = shirt_mat
-	if _arm_l:
-		_arm_l.material_override = shirt_mat
-	if _arm_r:
-		_arm_r.material_override = shirt_mat
+	if shirt_mat is StandardMaterial3D and _body:
+		apply_appearance((shirt_mat as StandardMaterial3D).albedo_color,
+				Color(0.18, 0.20, 0.26), Color.WHITE, Color(0.16, 0.12, 0.09),
+				style_hash)
 
 func activate(spawn_pos: Vector3, p_target: Vector3, p_speed: float) -> void:
 	is_active = true
@@ -143,50 +103,138 @@ func activate(spawn_pos: Vector3, p_target: Vector3, p_speed: float) -> void:
 	diff.y = 0.0
 	if diff.length_squared() > 0.001:
 		move_dir = diff.normalized()
-		look_at(global_position + move_dir, Vector3.UP)
+	# Spawn already walking at speed, facing travel (spawn is
+	# 12 m+ from the player, never seen popping in).
+	_yaw = atan2(-move_dir.x, -move_dir.z)
+	rotation.y = _yaw
+	_vel = move_dir * walk_speed
+	_yaw_rate = 0.0
+	_lean = 0.0
+	if _graph:
+		_graph.set_active(true)
+		_graph.set_action_loop("", 0.0)
+		_graph.reset_state(Vector2(0.0, walk_speed))
+		# Desync walk phase per ped so the crowd never marches
+		# in lockstep.
+		if _graph.tree:
+			_graph.tree.advance(_phase_seed * 1.33)
 
 func deactivate() -> void:
 	is_active = false
 	visible = false
 	state = State.IDLE
+	_vel = Vector3.ZERO
+	if _graph:
+		_graph.set_active(false)
 	position = Vector3(0.0, -50.0, 0.0)
 
-## Called every frame for smooth movement, while AI decisions run in time-sliced ticks.
+## Animation LOD from the manager: far peds advance their graph
+## time-sliced instead of every physics tick.
+func set_anim_lod(manual: bool) -> void:
+	if _graph:
+		_graph.set_manual_lod(manual)
+
+func advance_anim(delta: float) -> void:
+	if _graph and is_active:
+		_graph.advance_lod(delta)
+
+func current_speed() -> float:
+	return Vector2(_vel.x, _vel.z).length()
+
+## Called every frame: steering movement + graph locomotion.
 func step_movement(delta: float) -> void:
 	if not is_active:
 		return
+	if delta <= 0.0:
+		return
 
 	if state == State.IDLE or state == State.WAIT_CROSSING:
-		_reset_limbs(delta)
+		_vel = _vel.move_toward(Vector3.ZERO, 3.2 * delta)
+		_apply_motion(delta, 0.0)
+		_drive_graph(0.0, false)
 		return
 	if state == State.TALK_SOCIAL:
-		_walk_phase += delta * 4.2
-		if _leg_l: _leg_l.rotation.x = lerpf(_leg_l.rotation.x, 0.0, minf(delta * 10.0, 1.0))
-		if _leg_r: _leg_r.rotation.x = lerpf(_leg_r.rotation.x, 0.0, minf(delta * 10.0, 1.0))
-		if _arm_l: _arm_l.rotation.x = sin(_walk_phase) * 0.18 - 0.15
-		if _arm_r: _arm_r.rotation.x = cos(_walk_phase * 0.8) * 0.22 - 0.2
-		if _head_mesh: _head_mesh.rotation.x = sin(_walk_phase * 0.6) * 0.08
+		_vel = _vel.move_toward(Vector3.ZERO, 3.2 * delta)
+		_apply_motion(delta, 0.0)
+		_drive_graph(0.0, true)
 		return
 
-	var step_spd := walk_speed * (1.85 if state == State.AVOID_VEHICLE else (1.55 if state == State.RUN else 1.0))
+	var speed_mul := 1.85 if state == State.AVOID_VEHICLE \
+			else (1.55 if state == State.RUN else 1.0)
 	var to_target := target_pos - global_position
 	to_target.y = 0.0
 	var dist := to_target.length()
+	if dist <= 0.05:
+		_vel = _vel.move_toward(Vector3.ZERO, 3.2 * delta)
+		_apply_motion(delta, 0.0)
+		_drive_graph(current_speed(), false)
+		return
 
-	if dist > 0.05:
-		move_dir = to_target / dist
-		var move_vec := move_dir * minf(step_spd * delta, dist)
-		global_position += move_vec
-		global_position.y = PedestrianNavigation.SIDEWALK_Y
-		distance_walked += move_vec.length()
+	var desired_dir := to_target / dist
+	# Ease speed into sharp turns instead of pivoting at full
+	# pace (the chess-piece corner snap): a 90-degree corner is
+	# taken at ~62% speed, a reversal at ~45%, then accelerates
+	# back out. Waypoint approach keeps a floor so peds do not
+	# stop-start at every segment end.
+	var heading := Vector3(-sin(_yaw), 0.0, -cos(_yaw))
+	var turn_cos := clampf(heading.dot(desired_dir), -1.0, 1.0)
+	var turn_k := lerpf(0.45, 1.0, smoothstep(-1.0, 0.35, turn_cos))
+	var desired_speed := walk_speed * speed_mul * turn_k
+	var desired_vel := desired_dir * desired_speed
+	# Steering acceleration: velocity chases the desired vector,
+	# so direction changes arc over ~0.4 s instead of snapping.
+	var accel := 4.2 if state == State.AVOID_VEHICLE else 2.6
+	_vel = _vel.move_toward(desired_vel, accel * delta)
+	move_dir = desired_dir
+	_apply_motion(delta, desired_speed)
+	_drive_graph(current_speed(), false)
 
-		var look_tgt := global_position + move_dir
-		if global_position.distance_squared_to(look_tgt) > 0.001:
-			look_at(look_tgt, Vector3.UP)
-
-		_animate_walk(delta, step_spd)
+func _apply_motion(delta: float, _desired_speed: float) -> void:
+	var step := _vel * delta
+	global_position += step
+	global_position.y = PedestrianNavigation.SIDEWALK_Y
+	distance_walked += Vector2(step.x, step.z).length()
+	# Facing follows velocity with a capped turn rate (walkers
+	# turn at ~140 deg/s max, easing as they align).
+	var spd := current_speed()
+	if spd > 0.12:
+		var target_yaw := atan2(-_vel.x, -_vel.z)
+		var diff := angle_difference(_yaw, target_yaw)
+		var max_rate := lerpf(2.6, 1.7, clampf(spd / 2.6, 0.0, 1.0))
+		var want_rate := clampf(diff * 6.0, -max_rate, max_rate)
+		_yaw_rate = move_toward(_yaw_rate, want_rate, 14.0 * delta)
+		var dyaw := _yaw_rate * delta
+		if absf(dyaw) > absf(diff):
+			dyaw = diff
+			_yaw_rate = 0.0
+		_yaw = wrapf(_yaw + dyaw, -PI, PI)
 	else:
-		_reset_limbs(delta)
+		_yaw_rate = move_toward(_yaw_rate, 0.0, 14.0 * delta)
+	rotation.y = _yaw
+	# Lean into the turn + slight forward lean at speed, on the
+	# body node so the graph pose stays clean.
+	var want_lean := clampf(-_yaw_rate * spd * 0.055, -0.14, 0.14)
+	_lean = lerpf(_lean, want_lean, clampf(6.0 * delta, 0.0, 1.0))
+	if _body:
+		_body.rotation.z = _lean
+		_body.rotation.x = -0.03 * clampf(spd / 1.6, 0.0, 1.0)
+
+func _drive_graph(spd: float, talking: bool) -> void:
+	if _graph == null:
+		return
+	if talking:
+		_graph.set_locomotion(Vector2.ZERO)
+		_graph.set_action_loop("wsb/Idle_Talking_Loop", 0.9)
+		return
+	_graph.set_action_loop("", 0.0)
+	# Local velocity in facing space: the BlendSpace foot-syncs
+	# the walk clip to this exact ground speed (no skating),
+	# including the slow-down through corners.
+	var fwd2 := Vector2(-sin(_yaw), -cos(_yaw))
+	var right2 := Vector2(cos(_yaw), -sin(_yaw))
+	var vel2 := Vector2(_vel.x, _vel.z)
+	_graph.set_locomotion(
+			Vector2(vel2.dot(right2), vel2.dot(fwd2)), _yaw_rate)
 
 ## Time-sliced AI tick (called every N frames by PedestrianManager).
 func step_ai(slice_dt: float, grid: CityGridData, rng: RandomNumberGenerator, vehicles: Array, bike_pos: Vector3) -> void:
@@ -266,24 +314,3 @@ func _find_nearest_vehicle(vehicles: Array, bike_pos: Vector3, radius: float) ->
 				best = v.global_position
 	return best
 
-func _animate_walk(delta: float, spd: float) -> void:
-	_walk_phase += delta * spd * 5.5
-	var swing := sin(_walk_phase) * 0.45
-	if _leg_l:
-		_leg_l.rotation.x = swing
-	if _leg_r:
-		_leg_r.rotation.x = -swing
-	if _arm_l:
-		_arm_l.rotation.x = -swing * 0.85
-	if _arm_r:
-		_arm_r.rotation.x = swing * 0.85
-	if _head_mesh:
-		_head_mesh.rotation.x = lerpf(_head_mesh.rotation.x, 0.0, minf(delta * 8.0, 1.0))
-
-func _reset_limbs(delta: float) -> void:
-	var t := minf(delta * 10.0, 1.0)
-	if _leg_l: _leg_l.rotation.x = lerpf(_leg_l.rotation.x, 0.0, t)
-	if _leg_r: _leg_r.rotation.x = lerpf(_leg_r.rotation.x, 0.0, t)
-	if _arm_l: _arm_l.rotation.x = lerpf(_arm_l.rotation.x, 0.0, t)
-	if _arm_r: _arm_r.rotation.x = lerpf(_arm_r.rotation.x, 0.0, t)
-	if _head_mesh: _head_mesh.rotation.x = lerpf(_head_mesh.rotation.x, 0.0, t)

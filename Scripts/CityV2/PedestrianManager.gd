@@ -54,16 +54,26 @@ func _process(delta: float) -> void:
 	var player_pos := _focus_anchor.global_position if is_instance_valid(_focus_anchor) else (_bike.global_position if is_instance_valid(_bike) else Vector3.ZERO)
 	var vehicles := _get_active_vehicles()
 
-	# 1. Smooth per-frame movement + distant recycling
+	# 1. Smooth per-frame movement + distant recycling.
+	# FIX WS-A anim LOD: real skeletal bodies cost more than boxes,
+	# so graphs beyond 38 m advance time-sliced (1/3 of far peds
+	# per frame, delta x3) instead of every physics tick; near
+	# peds (the ones Ashraf judges) always animate full-rate.
 	var all_peds := _pool.get_all()
-	for ped in all_peds:
+	for i in range(all_peds.size()):
+		var ped = all_peds[i]
 		if not ped.is_active:
 			continue
-		if ped.global_position.distance_squared_to(player_pos) > RECYCLE_RADIUS * RECYCLE_RADIUS:
+		var d_sq: float = ped.global_position.distance_squared_to(player_pos)
+		if d_sq > RECYCLE_RADIUS * RECYCLE_RADIUS:
 			_pool.release(ped)
 			total_recycles += 1
 			continue
 		ped.step_movement(delta)
+		var far := d_sq > 38.0 * 38.0
+		ped.set_anim_lod(far)
+		if far and i % AI_SLICE_GROUPS == _slice_index:
+			ped.advance_anim(delta * float(AI_SLICE_GROUPS))
 
 	# 2. Time-sliced AI decisions (half the pool per frame)
 	_slice_index = (_slice_index + 1) % AI_SLICE_GROUPS
@@ -123,7 +133,9 @@ func _try_spawn_near(player_pos: Vector3) -> bool:
 		var ped = _pool.acquire(cell.district, _rng)
 		if ped == null:
 			return false
-		var spd := _rng.randf_range(1.25, 1.65)
+		# Varied natural pace (stroll to brisk), foot-synced by
+		# the graph at whatever speed is rolled.
+		var spd := _rng.randf_range(1.05, 1.78)
 		ped.activate(spawn_pos, seg["target"], spd)
 		total_spawns += 1
 		return true
