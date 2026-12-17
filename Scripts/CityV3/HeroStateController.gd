@@ -40,6 +40,7 @@ var car_seat_anchor: Marker3D = null
 var _hijack_car: TrafficVehicleV4 = null
 var _hijack_timer: float = 0.0
 var _hijack_ejected: bool = false
+var _hijack_was_occupied: bool = false # FIX WS-E
 var _car_cam_yaw: float = 0.0
 # P10-2A car camera feel: touch-drag look-around while driving (was
 # rigidly locked behind the car -- no way to check mirrors/traffic on
@@ -85,6 +86,10 @@ const SEQ_SETTLE_DUR := 0.16
 var _mount_settle_yaw: float = 0.0
 var _mount_settle_started: bool = false
 const ENTRY_REACH_DUR := 0.14
+const ENTRY_PULLOUT_DUR := 0.85 # FIX WS-E drag-driver-out phase
+const CARJACK_MAX_SPEED := 3.5 # m/s: stop/block the car first (GTA feel)
+var _cam_touch_btn: Button = null
+var _cam_last_toggle_ms: int = 0 # FIX WS-E: touch+emulated-mouse double-fire guard
 const ENTRY_SIT_DUR := 0.36
 const SCOOTER_SEAT_LOCAL := Vector3(0.0, -0.20, 0.16)
 
@@ -144,6 +149,36 @@ func _ready() -> void:
 	if bike.global_position.distance_to(Vector3(564.0, 0.5, -176.0)) < 2.0:
 		bike.global_position = BIKE_PARK_POS
 	_setup_bike_anchors()
+	# FIX WS-E touch-only: interior/chase camera was V-key only, so a
+	# phone player could never see the cockpit. CAM disc, ON_CAR only,
+	# stacked above the EXIT disc (MobileTouchControls owns EXIT).
+	var layer := CanvasLayer.new()
+	layer.name = "CarCamTouchLayer"
+	layer.layer = 30
+	add_child(layer)
+	_cam_touch_btn = Button.new()
+	_cam_touch_btn.name = "TouchCarCam"
+	_cam_touch_btn.text = "CAM"
+	_cam_touch_btn.custom_minimum_size = Vector2(76, 76)
+	_cam_touch_btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_cam_touch_btn.position = Vector2(-130, -430)
+	_cam_touch_btn.add_theme_font_size_override("font_size", 17)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.05, 0.08, 0.12, 0.62)
+	sb.corner_radius_top_left = 38; sb.corner_radius_top_right = 38
+	sb.corner_radius_bottom_left = 38; sb.corner_radius_bottom_right = 38
+	sb.border_color = Color(1, 1, 1, 0.55)
+	sb.set_border_width_all(2)
+	_cam_touch_btn.add_theme_stylebox_override("normal", sb)
+	_cam_touch_btn.add_theme_stylebox_override("hover", sb)
+	_cam_touch_btn.add_theme_stylebox_override("pressed", sb)
+	_cam_touch_btn.visible = false
+	_cam_touch_btn.pressed.connect(func() -> void:
+		var now := Time.get_ticks_msec()
+		if state == HeroState.ON_CAR and now - _cam_last_toggle_ms > 450:
+			_cam_last_toggle_ms = now
+			toggle_car_camera())
+	layer.add_child(_cam_touch_btn)
 	_apply_state(HeroState.ON_FOOT)
 
 func _setup_bike_anchors() -> void:
@@ -245,6 +280,9 @@ func _physics_process(delta: float) -> void:
 			_frame_entry_camera(_exit_car_ref, delta)
 
 func _process(_delta: float) -> void:
+	if _cam_touch_btn:
+		_cam_touch_btn.visible = state == HeroState.ON_CAR
+		_cam_touch_btn.text = "CHASE" if car_interior_cam else "CAM"
 	if hero == null or bike == null:
 		return
 	# Scooter is assigned by CoastalTestRoot after _ready at 10 m from
@@ -439,8 +477,12 @@ func _update_car_camera(delta: float) -> void:
 		var want_d := desired.distance_to(pivot_world)
 		var rate := 16.0 if want_d < cur_d else 7.0
 		car_cam.global_position = car_cam.global_position.lerp(desired, clampf(rate * delta, 0.0, 1.0))
-		car_cam.look_at(active_car.global_position + Vector3(0.0, 1.25, 0.0), Vector3.UP)
-		car_cam.fov = lerpf(car_cam.fov, 62.0, clampf(10.0 * delta, 0.0, 1.0))
+		# FIX WS-E smooth chase: look slightly ahead of travel and
+		# widen FOV with speed (sense of speed, no snap).
+		var spd2 := absf(active_car.current_speed)
+		var ahead := -active_car.global_transform.basis.z * clampf(spd2 * 0.10, 0.0, 2.4)
+		car_cam.look_at(active_car.global_position + Vector3(0.0, 1.25, 0.0) + ahead, Vector3.UP)
+		car_cam.fov = lerpf(car_cam.fov, clampf(62.0 + spd2 * 0.28, 62.0, 72.0), clampf(4.0 * delta, 0.0, 1.0))
 
 ## --- Polish items 2+6: scripted presentation helpers ---
 func _smooth(t: float) -> float:
@@ -850,9 +892,15 @@ func try_begin_car_enter() -> bool:
 			car = traffic_mgr.promote_static_car_to_driveable(sc)
 	if car == null:
 		return false
+	# FIX WS-E: no teleport-jacking a car at speed. Block it / wait
+	# for a stop (traffic yields to the hero in the lane), then pull
+	# the driver out. Empty parked cars enter at any (zero) speed.
+	if car.is_occupied_by_npc() and absf(car.current_speed) > CARJACK_MAX_SPEED:
+		return false
 	_hijack_car = car
 	_hijack_timer = 0.0
 	_hijack_ejected = false
+	_hijack_was_occupied = car.is_occupied_by_npc()
 	# Round 6: reserve the car for the whole enter sequence. Until
 	# enter_player_control() runs (~0.74 s), is_player_controlled is
 	# still false and the traffic manager could recycle/despawn this
@@ -907,18 +955,6 @@ func _step_hijack_sequence(delta: float) -> void:
 		_walk_path_at(car, _hijack_timer, delta)
 		return
 	var t2 := _hijack_timer - _seq_walk_dur
-	if not _hijack_ejected:
-		_hijack_ejected = true
-		_seq_captured = false
-		if car.is_occupied_by_npc():
-			var reaction := car.eject_npc_driver()
-			car_hijack_count += 1
-			if crime_sys == null:
-				crime_sys = get_node_or_null(NodePath("../CrimePoliceWeaponSystem"))
-			if crime_sys and crime_sys.has_method("on_vehicle_hijacked"):
-				crime_sys.on_vehicle_hijacked(car, car.get_driver_door_world_pos(), reaction)
-		else:
-			car_enter_count += 1
 	# Phase 2: face the door, reach for the handle, door swings open
 	# in sync with the reach (not while he is still walking up).
 	if t2 < ENTRY_REACH_DUR:
@@ -931,10 +967,37 @@ func _step_hijack_sequence(delta: float) -> void:
 		car.set_door_open_amount(_smooth(t2 / ENTRY_REACH_DUR) * 0.9)
 		hero.global_position = car.global_transform * _entry_stage_local
 		return
+	# FIX WS-E Phase 2b: pull the driver out. Door fully open, hero
+	# hauls him from the seat to the ground beside the car (visible
+	# drag + stumble, Sitting_Exit on the real body); only then does
+	# the ejected actor spawn, exactly where the drag ends.
+	var pull_dur := ENTRY_PULLOUT_DUR if (car.is_occupied_by_npc() or not _hijack_ejected and _hijack_was_occupied) else 0.0
+	if t2 < ENTRY_REACH_DUR + pull_dur:
+		var pt := (t2 - ENTRY_REACH_DUR) / maxf(pull_dur, 0.001)
+		_face_vehicle(delta)
+		hero.apply_door_reach_pose_blend(1.0)
+		car.set_door_open_amount(1.0)
+		car.set_driver_pullout(pt)
+		var haul := _entry_stage_local + Vector3(-0.55 * _smooth(pt), 0.0, 0.35 * _smooth(pt))
+		hero.global_position = car.global_transform * haul
+		return
+	if not _hijack_ejected:
+		_hijack_ejected = true
+		_seq_captured = false
+		if _hijack_was_occupied:
+			var ground_pos: Vector3 = car.get_pullout_ground_pos()
+			var reaction := car.eject_npc_driver()
+			car_hijack_count += 1
+			if crime_sys == null:
+				crime_sys = get_node_or_null(NodePath("../CrimePoliceWeaponSystem"))
+			if crime_sys and crime_sys.has_method("on_vehicle_hijacked"):
+				crime_sys.on_vehicle_hijacked(car, ground_pos, reaction)
+		else:
+			car_enter_count += 1
 	# Phase 3: step in and sit — position, facing and bone pose ease
 	# together from standing-at-door to seated-driver; door finishes
 	# opening, then closes over the last stretch once he is seated.
-	var t3 := (t2 - ENTRY_REACH_DUR) / ENTRY_SIT_DUR
+	var t3 := (t2 - ENTRY_REACH_DUR - pull_dur) / ENTRY_SIT_DUR
 	if t3 < 1.0:
 		if _seq_captured:
 			_seq_captured = false
@@ -1099,9 +1162,9 @@ func get_nearest_interact_prompt() -> String:
 		# A nearer car door still wins over a farther bike.
 		if traffic_mgr and traffic_mgr.has_method("get_nearest_interactable_vehicle"):
 			var near_car: TrafficVehicleV4 = traffic_mgr.get_nearest_interactable_vehicle(hero.global_position, CAR_INTERACT_RADIUS)
-			if near_car != null and _prompt_target_visible(near_car.global_position) and hero.global_position.distance_to(near_car.global_position) < prompt_d - 0.5:
+			if near_car != null and _prompt_target_visible(near_car.get_driver_door_world_pos()) and hero.global_position.distance_to(near_car.get_driver_door_world_pos()) < prompt_d - 0.5:
 				if near_car.is_occupied_by_npc():
-					return "Hijack %s" % near_car.vehicle_display_name
+					return _carjack_prompt(near_car)
 				return "Enter %s" % near_car.vehicle_display_name
 		return prompt
 	if is_hero_near_boat():
@@ -1111,14 +1174,23 @@ func get_nearest_interact_prompt() -> String:
 		traffic_mgr = get_node_or_null(traffic_path)
 	if traffic_mgr and traffic_mgr.has_method("get_nearest_interactable_vehicle"):
 		var car: TrafficVehicleV4 = traffic_mgr.get_nearest_interactable_vehicle(hero.global_position, CAR_PROMPT_RADIUS)
-		if car != null and _prompt_target_visible(car.global_position):
+		if car != null and _prompt_target_visible(car.get_driver_door_world_pos()): # FIX WS-E door, not centre (long vehicles)
 			if car.is_occupied_by_npc():
-				return "Hijack %s" % car.vehicle_display_name
+				return _carjack_prompt(car)
 			return "Enter %s" % car.vehicle_display_name
 	var static_car: StaticBody3D = _find_nearest_static_car(hero.global_position, CAR_PROMPT_RADIUS)
 	if static_car != null and _prompt_target_visible(static_car.global_position):
 		return "Enter %s" % str(static_car.get_meta("car_name", "Vehicle"))
 	return ""
+
+## FIX WS-E clear GTA prompt: what will happen, and what to do first
+## when the car is still moving.
+func _carjack_prompt(car: TrafficVehicleV4) -> String:
+	if absf(car.current_speed) > CARJACK_MAX_SPEED:
+		return "Block the %s to stop it" % car.vehicle_display_name
+	if car.vehicle_category == "police":
+		return "STEAL POLICE CAR"
+	return "CARJACK %s" % car.vehicle_display_name
 
 func _find_nearest_static_car(world_pos: Vector3, max_dist: float) -> StaticBody3D:
 	if not is_inside_tree():

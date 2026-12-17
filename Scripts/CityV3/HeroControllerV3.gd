@@ -31,9 +31,11 @@ enum JumpPhase {
 @export var walk_speed: float = 3.2
 @export var jog_speed: float = 7.0
 @export var run_speed: float = 10.6
-@export var jump_velocity: float = 4.75
-@export var gravity: float = 13.0 # rise gravity; fall multiplied below
-@export var fall_gravity_mult: float = 1.35
+# FIX WS-A jump feel: snappier arc (apex ~0.83 m, air ~0.61 s vs
+# 0.87 m / 0.68 s floaty), fall clearly faster than rise.
+@export var jump_velocity: float = 4.9
+@export var gravity: float = 14.5 # rise gravity; fall multiplied below
+@export var fall_gravity_mult: float = 1.5
 @export var turn_speed: float = 22.0
 
 # Locomotion sync (Phase 6): measured native ground speeds of the in-place
@@ -59,7 +61,7 @@ const AIR_ACCEL := 13.0 # steerable in air, momentum mostly preserved
 const TERMINAL_FALL_SPEED := 26.0
 const COYOTE_TIME := 0.09
 const JUMP_BUFFER_TIME := 0.16
-const JUMP_ANTICIPATION_TIME := 0.070
+const JUMP_ANTICIPATION_TIME := 0.09
 const LANDING_TIME := 0.14 # dip pose only; movement never blocked
 
 ## Late-process camera rig: runs at priority 90, after MeleeSystem's
@@ -662,6 +664,10 @@ func _physics_process(delta: float) -> void:
 	if (not on_floor or jump_phase == JumpPhase.AIRBORNE) and target_hv.length() > 0.01 and hv.length() > target_hv.length():
 		target_hv = target_hv.normalized() * minf(hv.length(), run_speed + 1.6)
 	var accel := AIR_ACCEL
+	if not on_floor and target_hv.length_squared() < 0.0001:
+		# FIX WS-A: airborne with no input keeps launch momentum;
+		# only input steers (air control), gravity owns the arc.
+		target_hv = hv
 	if on_floor and jump_phase != JumpPhase.AIRBORNE:
 		# P10-2A accel/decel curves (was one flat rate = robotic):
 		# launch eager then ease into top speed; stopping bites hard
@@ -866,17 +872,58 @@ func _update_locomotion_and_jump_pose(delta: float) -> void:
 		model_root.rotation.z = lerpf(model_root.rotation.z, roll, clampf(7.0 * delta, 0.0, 1.0))
 
 	if jump_phase != JumpPhase.NONE:
-		# WS-B: airborne uses the real Jump_Loop clip on the graph
-		# action layer; anticipation/landing keep the tuned pose
-		# blends with the graph gated off so it cannot overwrite them.
+		# FIX WS-A jump animation: the library has real takeoff /
+		# airborne / landing clips (Jump_Start / Jump_Loop /
+		# Jump_Land) but only Jump_Loop was used, at timescale 1
+		# (2.5 s clip crawled through a 0.68 s arc) with a slow
+		# 3.2/s weight ramp, while anticipation/landing gated the
+		# graph OFF and pose-blended -- three pose owners per jump
+		# = the funny/unrealistic jump Ashraf saw. Now the graph
+		# stays active for the whole jump: Jump_Start crouch ->
+		# Jump_Loop at 2.1x -> Jump_Land one-shot at 2.6x over
+		# live locomotion, fast action ramps.
 		if anim_graph:
-			if jump_phase == JumpPhase.AIRBORNE:
-				anim_graph.set_active(true)
-				anim_graph.set_action_loop("wsb/Jump_Loop", 1.0)
+			anim_graph.set_active(true)
+			if jump_phase == JumpPhase.ANTICIPATION:
+				anim_graph.set_action_loop("wsb/Jump_Start", 1.0, 0.55, 10.0)
 				anim_graph.set_locomotion(Vector2.ZERO)
-			else:
-				anim_graph.set_action_loop("", 0.0)
-				anim_graph.set_active(false)
+				_current_anim = "Jump_Start"
+				if model_root:
+					model_root.position.y = 0.0
+			elif jump_phase == JumpPhase.AIRBORNE:
+				anim_graph.set_action_loop("wsb/Jump_Loop", 1.0, 2.1, 9.0)
+				anim_graph.set_locomotion(Vector2.ZERO)
+				_current_anim = "Jump_Loop"
+				if model_root:
+					model_root.position.y = 0.0
+			else: # LANDING
+				if jump_phase != _prev_jump_phase:
+					anim_graph.oneshot_full("wsb/Jump_Land", 2.6)
+					anims_played["Jump_Land"] = anims_played.get("Jump_Land", 0) + 1
+				anim_graph.set_action_loop("", 0.0, 1.0, 9.0)
+				var yaw_l := model_root.rotation.y if model_root else 0.0
+				var fwd_l := Vector2(-sin(yaw_l), -cos(yaw_l))
+				var right_l := Vector2(cos(yaw_l), -sin(yaw_l))
+				var vel_l := Vector2(velocity.x, velocity.z)
+				anim_graph.set_locomotion(
+						Vector2(vel_l.dot(right_l), vel_l.dot(fwd_l)), _yaw_vel)
+				# Label coherence: landing one-shot plays over
+				# locomotion; at run speed the gait is the label.
+				var hspd_l := Vector2(velocity.x, velocity.z).length()
+				_current_anim = "Jump_Land" if hspd_l < 3.6 else \
+						("Sprint" if hspd_l > 8.7 else "Jog")
+				if model_root:
+					var dur_l := LANDING_TIME * (0.65 + 0.55 * _land_strength)
+					var k_l := clampf(_pose_blend_t / maxf(dur_l, 0.001), 0.0, 1.0)
+					model_root.position.y = -0.05 * _land_strength * sin(PI * k_l)
+			if jump_phase != _prev_jump_phase:
+				_pose_blend_t = 0.0
+				if jump_phase == JumpPhase.AIRBORNE:
+					_peak_fall_speed = 0.0
+					anims_played["Jump_Loop"] = anims_played.get("Jump_Loop", 0) + 1
+			_prev_jump_phase = jump_phase
+			_pose_blend_t += delta
+			return
 		if jump_phase != _prev_jump_phase:
 			# Blend FROM the live pose (locomotion/crouch/air) — no snaps.
 			capture_pose_blend_start()
@@ -885,12 +932,6 @@ func _update_locomotion_and_jump_pose(delta: float) -> void:
 				_peak_fall_speed = 0.0
 		_prev_jump_phase = jump_phase
 		_pose_blend_t += delta
-		if jump_phase == JumpPhase.AIRBORNE and anim_graph \
-				and anim_graph.is_active_graph():
-			# Real Jump_Loop clip owns the airborne pose (WS-B).
-			if model_root:
-				model_root.position.y = 0.0
-			return
 		if _anim_player and _anim_player.is_playing():
 			_anim_player.pause()
 		if jump_phase == JumpPhase.ANTICIPATION:
@@ -963,8 +1004,9 @@ func _update_locomotion_and_jump_pose(delta: float) -> void:
 		var vel2 := Vector2(velocity.x, velocity.z)
 		anim_graph.set_locomotion(
 				Vector2(vel2.dot(right2), vel2.dot(fwd2)), _yaw_vel)
+		if _current_anim != target_anim:
+			anims_played[target_anim] = anims_played.get(target_anim, 0) + 1
 		_current_anim = target_anim
-		anims_played[target_anim] = anims_played.get(target_anim, 0) + 1
 	elif _anim_player:
 		if target_anim == "Idle":
 			_anim_player.speed_scale = 1.0
