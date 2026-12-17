@@ -83,11 +83,14 @@ func _init() -> void:
 	model_scale = 1.0
 
 func _ready() -> void:
-	# Polish2 item1: walk 3.0 (partial tilt) / jog 5.8 (default full
-	# input) / sprint 10.6; jump/gravity from base class defaults.
-	walk_speed = 3.2
-	jog_speed = 7.0
-	run_speed = 10.6
+	# ANIMATION OVERHAUL WS-A gait speeds (integration fix: this
+	# adapter was overriding them back to 3.2/7.0/10.6, defeating
+	# the foot-sync anchors set in super._ready from these vars).
+	# 2.6/5.3/8.7 are the speeds the mocap clips foot-sync at human
+	# cadence; Ashraf's playtest judges slow-vs-planted.
+	walk_speed = 2.6
+	jog_speed = 5.3
+	run_speed = 8.7
 	turn_speed = 22.0
 	control_enabled = true
 	is_seated = false

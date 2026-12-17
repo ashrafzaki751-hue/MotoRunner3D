@@ -59,6 +59,7 @@ var _shop_panel: PanelContainer = null
 var _shop_btns: Dictionary = {} # keycode -> {btn, wid, price, label}
 var _shop_tick_t: float = 0.0
 var _weapon_btn: Button = null
+var _crouch_btn: Button = null # ANIMATION OVERHAUL crouch disc
 # P10-2C adjustable touch controls (persisted): size / opacity /
 # left-right swap for left-handed players. Cycled from Settings.
 const TOUCH_CFG := "user://motorunner_touch.cfg"
@@ -152,6 +153,16 @@ func _build_buttons() -> void:
 	var jump := _add_disc("TouchJump", "JUMP", 40, 16, false, "")
 	jump.button_down.connect(func() -> void:
 		if _hero: _hero.touch_jump = true)
+	# ANIMATION OVERHAUL: CROUCH toggle disc (WS-A graph crouch state
+	# had no touch path). Contextual = on-foot cluster only (hidden
+	# driving, like JUMP/RUN); label flips CROUCH/STAND and the disc
+	# brightens while crouched, synced from the hero each tick so a
+	# sprint/jump cancel never leaves a stale state. English only.
+	var crouch := _add_disc("TouchCrouch", "CROUCH", 36, 12, false, "")
+	_crouch_btn = crouch
+	crouch.pressed.connect(func() -> void:
+		if _hero:
+			_hero.touch_crouch = not bool(_hero.get("is_crouching")))
 	var aim := _add_disc("TouchAim", "AIM", 38, 15, false, "")
 	aim.button_down.connect(func() -> void: touch_aim_held = true)
 	aim.button_up.connect(func() -> void: touch_aim_held = false)
@@ -356,6 +367,7 @@ func _layout() -> void:
 		"TouchJump": Vector2(w - 88, h - 232),
 		"TouchAim": Vector2(w - 208, h - 196),
 		"TouchEnter": Vector2(w - 324, h - 88),
+		"TouchCrouch": Vector2(w - 448, h - 88),
 		"TouchInteract": Vector2(w - 320, h - 196),
 		"TouchWeapon": Vector2(w - 196, 118),
 		"TouchReload": Vector2(w - 196, 206),
@@ -479,6 +491,17 @@ func _apply_visibility() -> void:
 	for b in _combat_btns:
 		b.visible = _touch_enabled and not _in_vehicle and _combat_context
 
+## Crouch disc state sync: label + brightness follow the hero's real
+## crouch state (sprint/jump/seated cancel it in HeroControllerV3).
+func _update_crouch_disc() -> void:
+	if _crouch_btn == null or _hero == null:
+		return
+	var on := bool(_hero.get("is_crouching"))
+	_crouch_btn.text = "STAND" if on else "CROUCH"
+	var oa: float = OPACITY_STEPS[touch_opacity_idx]
+	_crouch_btn.modulate = Color(1.25, 1.15, 0.75, 1.0) if on \
+			else Color(1, 1, 1, oa)
+
 ## FIX WS-B: route a combat disc to the director's melee delegate.
 func _melee_move(move: String) -> void:
 	if _director == null or not is_instance_valid(_director):
@@ -537,6 +560,7 @@ func _process(delta: float) -> void:
 		_update_shop_bar()
 		_update_weapon_disc()
 		_update_combat_context()
+		_update_crouch_disc()
 	if _fire_held and _crime_sys:
 		_fire_t -= delta
 		if _fire_t <= 0.0:
@@ -603,7 +627,7 @@ const _DISC_NAMES := ["TouchFire", "TouchRun", "TouchJump", "TouchAim",
 	"TouchEnter", "TouchInteract", "TouchWeapon", "TouchReload",
 	"TouchPhoto", "TouchEnterDoor", "TouchSteerLeft", "TouchSteerRight",
 	"TouchGas", "TouchBrake", "TouchDrift", "TouchExit",
-	"TouchKick", "TouchGrab", "TouchBlock", "TouchDodge"]
+	"TouchKick", "TouchGrab", "TouchBlock", "TouchDodge", "TouchCrouch"]
 
 func _install_gui_touch_bridge() -> void:
 	if not _touch_enabled:

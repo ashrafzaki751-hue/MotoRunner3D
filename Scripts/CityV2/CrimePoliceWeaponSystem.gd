@@ -61,6 +61,12 @@ class FactionNPC extends Node3D:
 	var stumble_t: float = 0.0 # FIX WS-E pulled-out driver stagger
 	var stumble_fired: bool = false
 	var is_ejected_driver: bool = false
+	# WS-C directional hit reaction / knockdown / get-up state.
+	var hit_dir: Vector3 = Vector3(0, 0, 1) # world dir the blow travels
+	var fall_t: float = -1.0 # knockdown clock (<0 not falling)
+	var getup_fired: bool = false
+	var react_count: int = 0 # Hit_React2 clips fired (telemetry)
+	var talk_facing: bool = false
 
 var _hero: Node3D = null
 var _hero_state: Node = null
@@ -107,6 +113,7 @@ var weapons: Array[Dictionary] = [
 ]
 var _fire_cd: float = 0.0
 var _reloading: bool = false
+var _reload_notified: bool = false # WS-C rig reload-pose notify
 var _reload_timer: float = 0.0
 
 var _npcs: Array[FactionNPC] = []
@@ -367,7 +374,21 @@ func try_reload() -> void:
 		return
 	_reloading = true
 	_reload_timer = float(w.get("reload_s", 1.05))
+	_notify_rig_reload(_reload_timer)
 	InteriorMgrScript.show_feedback(_t("Reloading %s...", "%s...") % weapon_display_name(current_weapon))
+
+## WS-C: start the WeaponRig reload pose on its own clock. Polling
+## _reloading from the rig misses the whole reload when one low-fps
+## frame delta exceeds the reload duration (crime processes first).
+func _notify_rig_reload(dur: float) -> void:
+	_reload_notified = true
+	if not is_inside_tree():
+		return
+	var director := get_tree().get_first_node_in_group("gameplay_director")
+	if director != null and "rig" in director:
+		var rig = director.get("rig")
+		if rig != null and is_instance_valid(rig) and rig.has_method("play_reload"):
+			rig.call("play_reload", dur)
 
 func try_dodge() -> void:
 	if _hero == null or _dodge_cd > 0.0 or is_jailed:
@@ -478,20 +499,43 @@ func try_attack() -> bool:
 
 func _damage_npc(npc: FactionNPC, dmg: float) -> void:
 	npc.hp -= dmg
-	npc.flinch_t = 1.0 # Program 4: visible stagger (decayed in _update_npcs)
+	npc.flinch_t = 1.0 # visible stagger (decayed in _update_npcs)
+	# WS-C: blow direction (attacker approx = hero; director resolves
+	# damage without passing a vector). Drives flinch tilt axis,
+	# stagger step and the knockdown fall direction for gang, police
+	# and civilian paths alike -- was one fixed +Z tilt for everyone.
+	if _hero != null and is_instance_valid(_hero):
+		var hd: Vector3 = npc.global_position - _hero.global_position
+		hd.y = 0.0
+		if hd.length_squared() > 0.04:
+			npc.hit_dir = hd.normalized()
 	if npc.hp <= 0.0:
 		npc.ai_state = NpcState.KNOCKDOWN
 		npc.state_timer = 10.0
+		npc.fall_t = 0.0
+		npc.getup_fired = false
 		npc_knockdowns += 1
-		if npc.skel_root:
-			npc.skel_root.visible = false
-		if npc.visual_mesh:
-			npc.visual_mesh.visible = true
-			npc.visual_mesh.rotation_degrees.x = 85.0
-			npc.visual_mesh.position.y = 0.28
-		if npc.head_mesh:
-			npc.head_mesh.visible = true
-			npc.head_mesh.position = Vector3(0.0, 0.30, -0.85)
+		if npc.skel_root != null and is_instance_valid(npc.skel_root):
+			# WS-C ragdoll-lite: the REAL body falls (Death01 clip +
+			# directional root tilt/settle in _update_npcs) instead of
+			# vanishing and snapping to a flat capsule.
+			npc.skel_root.visible = true
+			if npc.visual_mesh: npc.visual_mesh.visible = false
+			if npc.head_mesh: npc.head_mesh.visible = false
+			if npc.anim_graph:
+				npc.anim_graph.set_locomotion(Vector2.ZERO)
+				npc.anim_graph.set_action_loop("", 0.0)
+				npc.anim_graph.oneshot_full("wsd/Hit_Knockback", 1.05) # WS-D knockdown fall
+		else:
+			# Far LOD capsule: director animates the fall; get-up
+			# rise is animated in _update_npcs (was a snap upright).
+			if npc.visual_mesh:
+				npc.visual_mesh.visible = true
+				npc.visual_mesh.rotation_degrees.x = 85.0
+				npc.visual_mesh.position.y = 0.28
+			if npc.head_mesh:
+				npc.head_mesh.visible = true
+				npc.head_mesh.position = Vector3(0.0, 0.30, -0.85)
 		if npc.faction in [NpcFaction.GANG_EASTSIDE, NpcFaction.GANG_HARBOR, NpcFaction.GANG_FINANCIAL]:
 			if _svc_mgr and "_player_cash" in _svc_mgr:
 				_svc_mgr._player_cash += 75
@@ -499,6 +543,14 @@ func _damage_npc(npc: FactionNPC, dmg: float) -> void:
 	else:
 		npc.ai_state = NpcState.ATTACK
 		_alert_nearby_allies(npc.faction, npc.global_position)
+		# WS-C: real hit-reaction clip on the skeletal body (the clip
+		# existed in the library; faction NPCs never played it).
+		if npc.anim_graph and npc.skel_root != null and npc.skel_root.visible:
+			# WS-D: alternate the two hit-reaction clips.
+			npc.anim_graph.oneshot_full(
+					"wsd/Hit_React1" if npc.react_count % 2 == 0
+					else "wsb/Hit_React2", 1.35)
+			npc.react_count += 1
 	npc_damaged.emit(npc, dmg, npc.ai_state == NpcState.KNOCKDOWN)
 
 func _ensure_npc_skeletal_lod(npc: FactionNPC, use_skel: bool) -> void:
@@ -533,15 +585,28 @@ func _ensure_npc_skeletal_lod(npc: FactionNPC, use_skel: bool) -> void:
 		if npc.anim_graph:
 			npc.anim_graph.set_active(true)
 			var spd := 0.0
-			if npc.ai_state == NpcState.ATTACK or npc.ai_state == NpcState.FLEE:
+			if npc.talk_facing:
+				# WS-C talk gesture + WS-D gesture variety by variant.
+				npc.anim_graph.set_locomotion(Vector2.ZERO)
+				npc.anim_graph.set_action_loop(
+						["wsb/Idle_Talking_Loop", "wsd/Gesture_Yes",
+						"wsd/Gesture_No"][absi(npc.body_variant) % 3], 0.9)
+				npc.cur_anim = "Talk"
+				spd = -1.0
+			elif npc.ai_state == NpcState.ATTACK or npc.ai_state == NpcState.FLEE:
 				spd = npc.speed
 			elif npc.speed > 0.1:
 				spd = npc.speed * 0.65
-			npc.anim_graph.set_locomotion(Vector2(0.0, spd))
-			if spd < 0.1:
-				npc.anim_graph.set_action_loop("wsb/Idle_Talking_Loop", 0.9)
+			if spd >= 0.0:
+				npc.anim_graph.set_locomotion(Vector2(0.0, spd))
+			if spd >= 0.0 and spd < 0.1:
+				# WS-D standing idle variety (was: everyone talking).
+				npc.anim_graph.set_action_loop(
+						["wsd/Idle_FoldArms_Loop", "wsd/Idle_Neutral_Loop",
+						"wsd/Idle_Rail_Loop", "wsb/Idle_Talking_Loop"]
+						[absi(npc.body_variant) % 4], 0.88)
 				npc.cur_anim = "Idle"
-			else:
+			elif spd >= 0.0:
 				npc.anim_graph.set_action_loop("", 0.0)
 				npc.cur_anim = "Run" if spd > 3.0 else "Walk"
 	else:
@@ -604,9 +669,13 @@ func _process(delta: float) -> void:
 			if _flash_timer <= 0.0:
 				_muzzle_flash.visible = false
 	if _reloading:
+		if not _reload_notified:
+			# Director-armed reload (sets _reloading directly).
+			_notify_rig_reload(maxf(_reload_timer, 0.2))
 		_reload_timer -= delta
 		if _reload_timer <= 0.0:
 			_reloading = false
+			_reload_notified = false
 			var w := weapons[current_weapon]
 			var need := int(w["mag_size"]) - int(w["mag"])
 			var take := mini(need, int(w["reserve"]))
@@ -651,26 +720,79 @@ func _update_npcs(delta: float) -> void:
 		if npc.flinch_t > 0.0:
 			npc.flinch_t = maxf(0.0, npc.flinch_t - delta * 4.5)
 			if npc.ai_state != NpcState.KNOCKDOWN:
-				var tilt := 16.0 * npc.flinch_t
+				# WS-C directional flinch: tilt away along the blow
+				# (front hit leans back, side hit rolls), plus a
+				# decaying stagger step in the blow direction.
+				var local_hit: Vector3 = npc.global_transform.basis.inverse() * npc.hit_dir
+				var env := npc.flinch_t * npc.flinch_t
+				var tilt_x := -17.0 * env * clampf(local_hit.z, -1.0, 1.0)
+				var tilt_z := 15.0 * env * clampf(local_hit.x, -1.0, 1.0)
 				if npc.visual_mesh:
-					npc.visual_mesh.rotation_degrees.z = tilt
+					npc.visual_mesh.rotation_degrees.x = tilt_x
+					npc.visual_mesh.rotation_degrees.z = tilt_z
 				if npc.skel_root:
-					npc.skel_root.rotation_degrees.z = tilt
+					npc.skel_root.rotation_degrees.x = tilt_x
+					npc.skel_root.rotation_degrees.z = tilt_z
+				if npc.ai_state != NpcState.ATTACK:
+					npc.global_position += npc.hit_dir * env * 0.55 * delta
 				if npc.flinch_t <= 0.0:
 					if npc.visual_mesh:
+						npc.visual_mesh.rotation_degrees.x = 0.0
 						npc.visual_mesh.rotation_degrees.z = 0.0
 					if npc.skel_root:
+						npc.skel_root.rotation_degrees.x = 0.0
 						npc.skel_root.rotation_degrees.z = 0.0
 		if npc.ai_state == NpcState.KNOCKDOWN:
 			npc.state_timer -= delta
+			if npc.fall_t >= 0.0:
+				npc.fall_t += delta
+			# WS-C fall settle + get-up recovery. Fall: directional
+			# root tilt easing in with a small ground bounce. Get-up
+			# (last 1.15 s): Push_Loop arms + root rises back to
+			# standing instead of snapping upright at timer end.
+			var getup_k := clampf(1.0 - npc.state_timer / 1.15, 0.0, 1.0) \
+				if npc.state_timer < 1.15 else 0.0
+			var rise := getup_k * getup_k * (3.0 - 2.0 * getup_k)
+			if npc.skel_root != null and is_instance_valid(npc.skel_root) \
+					and npc.skel_root.visible:
+				var local_hit2: Vector3 = npc.global_transform.basis.inverse() * npc.hit_dir
+				var fk := clampf(npc.fall_t / 0.55, 0.0, 1.0) if npc.fall_t >= 0.0 else 1.0
+				var fall_ease := fk * fk
+				var settle := sin(clampf(npc.fall_t / 0.8, 0.0, 1.0) * PI) * 0.04 \
+					if npc.fall_t >= 0.0 else 0.0
+				npc.skel_root.rotation_degrees.x = -16.0 * fall_ease \
+					* clampf(local_hit2.z, -1.0, 1.0) * (1.0 - rise)
+				npc.skel_root.rotation_degrees.z = 13.0 * fall_ease \
+					* clampf(local_hit2.x, -1.0, 1.0) * (1.0 - rise)
+				npc.skel_root.position.y = -settle * (1.0 - rise) \
+					- sin(rise * PI) * 0.10
+				if getup_k > 0.0 and not npc.getup_fired:
+					npc.getup_fired = true
+					if npc.anim_graph:
+						npc.anim_graph.set_action_loop("wsd/GetUp_FromGround", 0.95, 1.35, 6.0) # WS-D
+			elif npc.visual_mesh and getup_k > 0.0:
+				# Capsule LOD get-up: rise from flat, head follows.
+				npc.visual_mesh.rotation_degrees.x = lerpf(85.0, 0.0, rise)
+				npc.visual_mesh.position.y = lerpf(0.28, 0.85, rise)
+				if npc.head_mesh:
+					npc.head_mesh.position = Vector3(0.0,
+						lerpf(0.30, 1.72, rise), lerpf(-0.85, 0.0, rise))
 			if npc.state_timer <= 0.0:
 				npc.hp = npc.max_hp
 				npc.ai_state = NpcState.PATROL
+				npc.fall_t = -1.0
 				if npc.visual_mesh:
 					npc.visual_mesh.rotation_degrees.x = 0.0
+					npc.visual_mesh.rotation_degrees.z = 0.0
 					npc.visual_mesh.position.y = 0.85
 				if npc.head_mesh:
 					npc.head_mesh.position = Vector3(0.0, 1.72, 0.0)
+				if npc.skel_root:
+					npc.skel_root.rotation_degrees.x = 0.0
+					npc.skel_root.rotation_degrees.z = 0.0
+					npc.skel_root.position.y = 0.0
+				if npc.anim_graph:
+					npc.anim_graph.set_action_loop("", 0.0)
 			continue
 
 		var d2 := npc.global_position.distance_squared_to(ppos)
@@ -685,7 +807,7 @@ func _update_npcs(delta: float) -> void:
 			npc.stumble_t -= delta
 			if npc.anim_graph and not npc.stumble_fired:
 				npc.stumble_fired = true
-				npc.anim_graph.oneshot_full("wsb/Hit_React2", 1.2)
+				npc.anim_graph.oneshot_full("wsd/Hit_React1", 1.2) # WS-D
 			if npc.skel_root:
 				npc.skel_root.rotation_degrees.z = 10.0 * clampf(npc.stumble_t, 0.0, 1.0)
 			continue
@@ -693,6 +815,30 @@ func _update_npcs(delta: float) -> void:
 			npc.skel_root.rotation_degrees.z = 0.0
 
 		if npc.ai_state == NpcState.PATROL:
+			# WS-C talk/trade gesture: a patrolling civilian/officer
+			# near the hero stops, turns to face him and talks with
+			# his hands (Idle_Talking_Loop) instead of walking through
+			# the conversation. Gang aggro below still takes over.
+			if npc.faction in [NpcFaction.CIVILIAN, NpcFaction.POLICE] \
+					and d2 < 12.25 and npc.skel_root != null \
+					and npc.skel_root.visible:
+				var to_h2 := ppos - npc.global_position
+				to_h2.y = 0.0
+				if to_h2.length_squared() > 0.04:
+					npc.rotation.y = lerp_angle(npc.rotation.y,
+						atan2(-to_h2.x, -to_h2.z), clampf(5.0 * delta, 0.0, 1.0))
+				if not npc.talk_facing:
+					npc.talk_facing = true
+					if npc.anim_graph:
+						npc.anim_graph.set_locomotion(Vector2.ZERO)
+						npc.anim_graph.set_action_loop(
+								["wsb/Idle_Talking_Loop", "wsd/Gesture_Yes",
+								"wsd/Wave_Mocap"][absi(npc.body_variant) % 3], 0.9)
+				continue
+			elif npc.talk_facing:
+				npc.talk_facing = false
+				if npc.anim_graph:
+					npc.anim_graph.set_action_loop("", 0.0)
 			# Gang territory aggro check
 			if not gang_aggro_external and npc.faction in [NpcFaction.GANG_EASTSIDE, NpcFaction.GANG_HARBOR, NpcFaction.GANG_FINANCIAL] and d2 < 225.0:
 				npc.ai_state = NpcState.ATTACK

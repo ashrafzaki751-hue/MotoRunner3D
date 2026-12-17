@@ -1241,9 +1241,13 @@ func _build_npc() -> void:
 		if kind in ["police", "garage"]:
 			graph.set_action_loop("wsb/Pistol_Idle_Loop", 0.85)
 		elif h % 3 == 0:
-			graph.set_action_loop("wsb/Idle_Loop", 0.9)
+			# WS-D staff idle variety (fold-arms/phone/rail/lady...).
+			graph.set_action_loop(["wsd/Idle_FoldArms_Loop",
+					"wsd/Idle_TalkingPhone_Loop", "wsd/Idle_Rail_Loop",
+					"wsd/Idle_Lady_Loop", "wsd/Idle_Neutral_Loop"][h % 5], 0.9)
 		else:
-			graph.set_action_loop("wsb/Idle_Talking_Loop", 0.92)
+			graph.set_action_loop(["wsb/Idle_Talking_Loop",
+					"wsd/Gesture_Yes"][h % 2], 0.92)
 		if kind in ["police", "garage"]:
 			_Bodies.add_cap(built["skeleton"],
 				Color(def["accent"]).darkened(0.25), "NPCHeadwear")

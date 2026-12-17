@@ -85,3 +85,20 @@ func get_active_count() -> int:
 		if ped.is_active:
 			c += 1
 	return c
+
+## WS-B census: female/male split of pool slots + active peds.
+func gender_census() -> Dictionary:
+	var female_pool := 0
+	var female_active := 0
+	var active := 0
+	for ped in _pool:
+		var is_f: bool = ped.body_kind in ["emma", "laura"]
+		if is_f:
+			female_pool += 1
+		if ped.is_active:
+			active += 1
+			if is_f:
+				female_active += 1
+	return {"pool": _pool.size(), "female_pool": female_pool,
+		"male_pool": _pool.size() - female_pool, "active": active,
+		"female_active": female_active, "male_active": active - female_active}

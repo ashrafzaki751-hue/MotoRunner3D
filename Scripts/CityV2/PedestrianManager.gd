@@ -5,6 +5,7 @@ extends Node3D
 ## Uses CityStreamerV2's CityGridData and reads TrafficManagerV2 vehicles for avoidance.
 
 const PedestrianPoolScript := preload("res://Scripts/CityV2/PedestrianPool.gd")
+const _Life := preload("res://Scripts/CityV2/NpcLifeSystem.gd")
 
 const MAX_ACTIVE_PEDESTRIANS: int = 24
 const SPAWN_MIN_DIST: float = 12.0
@@ -29,6 +30,9 @@ var _spawn_cooldown: float = 0.0
 # Telemetry counters
 var total_spawns: int = 0
 var total_recycles: int = 0
+var total_bumps: int = 0
+var _prev_player_pos: Vector3 = Vector3.ZERO
+var _player_vel: Vector3 = Vector3.ZERO
 
 var _focus_anchor: Node3D = null
 
@@ -59,7 +63,26 @@ func _process(delta: float) -> void:
 	# so graphs beyond 38 m advance time-sliced (1/3 of far peds
 	# per frame, delta x3) instead of every physics tick; near
 	# peds (the ones Ashraf judges) always animate full-rate.
+	# WS-B separation + player personal space / bump (near peds).
+	if delta > 0.0 and _prev_player_pos != Vector3.ZERO:
+		var raw := (player_pos - _prev_player_pos) / delta
+		if raw.length() < 40.0:
+			_player_vel = _player_vel.lerp(raw, clampf(6.0 * delta, 0.0, 1.0))
+	_prev_player_pos = player_pos
 	var all_peds := _pool.get_all()
+	for ped in all_peds:
+		ped.avoid_vec = Vector3.ZERO
+		if not ped.is_active or ped.global_position.distance_squared_to(player_pos) > 2025.0:
+			continue
+		var neighbours: Array = [[player_pos, _player_vel, 0.55]]
+		for other in all_peds:
+			if other != ped and other.is_active:
+				neighbours.append([other.global_position, other._vel, 0.42])
+		ped.avoid_vec = _Life.separation(ped.global_position, ped._vel, neighbours, ped.personal_space)
+		var pd: float = ped.global_position.distance_to(player_pos)
+		if pd < 0.68 and Vector2(_player_vel.x, _player_vel.z).length() > 1.1:
+			if ped.react_bump(player_pos, _player_vel.length()):
+				total_bumps += 1
 	for i in range(all_peds.size()):
 		var ped = all_peds[i]
 		if not ped.is_active:

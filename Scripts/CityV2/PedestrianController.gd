@@ -18,10 +18,13 @@ enum State {
 	WAIT_CROSSING,
 	AVOID_VEHICLE,
 	TALK_SOCIAL,
-	RUN
+	RUN,
+	DUCK, # WS-B gunfire crouch
+	STUMBLE # WS-B bumped reaction
 }
 
 const _Bodies := preload("res://Scripts/Animation/CharacterBodies.gd")
+const _Life := preload("res://Scripts/CityV2/NpcLifeSystem.gd")
 
 var ped_id: int = 0
 var is_active: bool = false
@@ -43,6 +46,21 @@ var _lean: float = 0.0
 var _phase_seed: float = 0.0
 var style_hash: int = 0
 var talk_events: int = 0
+# WS-B gait profile + separation/reaction state (NpcLifeSystem).
+var stride_k: float = 1.0
+var arm_amp_k: float = 1.0
+var posture_lean: float = 0.0
+var sway_k: float = 1.0
+var turn_k: float = 1.0
+var personal_space: float = 0.95
+var idle_kind: int = 0
+var gait_style: String = "standard" # WS-D variety style
+var avoid_vec: Vector3 = Vector3.ZERO
+var bump_cd: float = 0.0
+var look_target: Vector3 = Vector3.ZERO
+var look_weight: float = 0.0
+var _spawn_serial: int = 0
+var _duck_k: float = 0.0
 
 # Telemetry for automated verification
 var distance_walked: float = 0.0
@@ -91,11 +109,24 @@ func apply_shirt_material(shirt_mat: Material) -> void:
 				style_hash)
 
 func activate(spawn_pos: Vector3, p_target: Vector3, p_speed: float) -> void:
+	_spawn_serial += 1
+	var gait: Dictionary = _Life.gait_profile(ped_id * 131 + _spawn_serial * 17)
+	stride_k = float(gait["stride_k"]); arm_amp_k = float(gait["arm_amp"])
+	posture_lean = float(gait["posture_lean"]); sway_k = float(gait["sway"])
+	turn_k = float(gait["turn_k"]); personal_space = float(gait["space"])
+	idle_kind = int(gait["idle_kind"]); _phase_seed = float(gait["phase"])
+	avoid_vec = Vector3.ZERO; bump_cd = 0.0; _duck_k = 0.0
 	is_active = true
 	visible = true
 	global_position = spawn_pos
 	target_pos = p_target
-	walk_speed = p_speed
+	# WS-D gait variety per spawn (female mocap, hurry/casual/sad/
+	# slow/limp...) with ground speed matched to the gait.
+	var vv: Dictionary = _Bodies.apply_variety(_graph,
+			ped_id * 131 + _spawn_serial * 17,
+			str(_Bodies.spec(body_kind).get("gender", "male")))
+	gait_style = str(vv["style"])
+	walk_speed = p_speed * float(vv["speed_mul"])
 	_is_crossing = false
 	state = State.WALK
 	_state_timer = 0.0
@@ -111,6 +142,7 @@ func activate(spawn_pos: Vector3, p_target: Vector3, p_speed: float) -> void:
 	_yaw_rate = 0.0
 	_lean = 0.0
 	if _graph:
+		_graph.speed_k = 0.80 * float(_Life.gait_profile(ped_id * 131 + _spawn_serial * 17)["tempo"]) * stride_k
 		_graph.set_active(true)
 		_graph.set_action_loop("", 0.0)
 		_graph.reset_state(Vector2(0.0, walk_speed))
@@ -148,10 +180,14 @@ func step_movement(delta: float) -> void:
 	if delta <= 0.0:
 		return
 
-	if state == State.IDLE or state == State.WAIT_CROSSING:
-		_vel = _vel.move_toward(Vector3.ZERO, 3.2 * delta)
+	bump_cd = maxf(0.0, bump_cd - delta)
+	_duck_k = move_toward(_duck_k, 1.0 if state == State.DUCK else 0.0, 5.0 * delta)
+	if state == State.IDLE or state == State.WAIT_CROSSING or state == State.DUCK or state == State.STUMBLE:
+		# Personal-space shuffle while standing (yield, don't clip).
+		var shuffle := avoid_vec * 0.55 if state == State.IDLE else Vector3.ZERO
+		_vel = _vel.move_toward(shuffle, 5.0 * delta)
 		_apply_motion(delta, 0.0)
-		_drive_graph(0.0, false)
+		_drive_graph(current_speed(), false)
 		return
 	if state == State.TALK_SOCIAL:
 		_vel = _vel.move_toward(Vector3.ZERO, 3.2 * delta)
@@ -180,7 +216,7 @@ func step_movement(delta: float) -> void:
 	var turn_cos := clampf(heading.dot(desired_dir), -1.0, 1.0)
 	var turn_k := lerpf(0.45, 1.0, smoothstep(-1.0, 0.35, turn_cos))
 	var desired_speed := walk_speed * speed_mul * turn_k
-	var desired_vel := desired_dir * desired_speed
+	var desired_vel := desired_dir * desired_speed + avoid_vec
 	# Steering acceleration: velocity chases the desired vector,
 	# so direction changes arc over ~0.4 s instead of snapping.
 	var accel := 4.2 if state == State.AVOID_VEHICLE else 2.6
@@ -200,7 +236,7 @@ func _apply_motion(delta: float, _desired_speed: float) -> void:
 	if spd > 0.12:
 		var target_yaw := atan2(-_vel.x, -_vel.z)
 		var diff := angle_difference(_yaw, target_yaw)
-		var max_rate := lerpf(2.6, 1.7, clampf(spd / 2.6, 0.0, 1.0))
+		var max_rate := lerpf(2.6, 1.7, clampf(spd / 2.6, 0.0, 1.0)) * turn_k
 		var want_rate := clampf(diff * 6.0, -max_rate, max_rate)
 		_yaw_rate = move_toward(_yaw_rate, want_rate, 14.0 * delta)
 		var dyaw := _yaw_rate * delta
@@ -216,15 +252,38 @@ func _apply_motion(delta: float, _desired_speed: float) -> void:
 	var want_lean := clampf(-_yaw_rate * spd * 0.055, -0.14, 0.14)
 	_lean = lerpf(_lean, want_lean, clampf(6.0 * delta, 0.0, 1.0))
 	if _body:
-		_body.rotation.z = _lean
-		_body.rotation.x = -0.03 * clampf(spd / 1.6, 0.0, 1.0)
+		_body.rotation.z = _lean + sin(Time.get_ticks_msec() * 0.004 + _phase_seed * TAU) * 0.02 * sway_k * clampf(spd, 0.0, 1.0)
+		_body.rotation.x = -(0.03 + posture_lean) * clampf(spd / 1.6, 0.0, 1.0) - 0.55 * _duck_k
+		_body.position.y = -0.42 * _duck_k
 
 func _drive_graph(spd: float, talking: bool) -> void:
 	if _graph == null:
 		return
 	if talking:
 		_graph.set_locomotion(Vector2.ZERO)
-		_graph.set_action_loop("wsb/Idle_Talking_Loop", 0.9)
+		var talker := _Life.chat_talker(float(Time.get_ticks_msec()) * 0.001, ped_id)
+		if talker:
+			var bucket := int(Time.get_ticks_msec() / 5600) + ped_id
+			var gclip := "wsb/Idle_Talking_Loop"
+			if bucket % 3 == 1:
+				gclip = "wsd/Gesture_Yes"
+			elif bucket % 3 == 2:
+				gclip = "wsd/Gesture_No"
+			_graph.set_action_loop(gclip, 0.92, 0.9 + arm_amp_k * 0.15)
+		else:
+			_graph.set_action_loop("wsd/Idle_FoldArms_Loop", 0.55, 0.9)
+		return
+	if state == State.IDLE and current_speed() < 0.15:
+		# Idle repertoire by per-spawn kind: talk/phone-look/stretch
+		# read through existing CC0 loops at personal rates.
+		# WS-D idle repertoire: fold-arms / phone / rail / lady...
+		if idle_kind == 5:
+			_graph.set_action_loop("wsb/Wave", 0.5, 0.45) # slow stretch-wave
+		else:
+			_graph.set_action_loop(_Life.idle_variant(idle_kind,
+					str(_Bodies.spec(body_kind).get("gender", "male"))),
+					0.85, 0.85 + sway_k * 0.15)
+		_graph.set_locomotion(Vector2.ZERO)
 		return
 	_graph.set_action_loop("", 0.0)
 	# Local velocity in facing space: the BlendSpace foot-syncs
@@ -263,7 +322,7 @@ func step_ai(slice_dt: float, grid: CityGridData, rng: RandomNumberGenerator, ve
 		return
 
 	# 2. Handle timers for IDLE / WAIT_CROSSING / AVOID_VEHICLE / TALK_SOCIAL
-	if state == State.IDLE or state == State.WAIT_CROSSING or state == State.AVOID_VEHICLE or state == State.TALK_SOCIAL:
+	if state == State.IDLE or state == State.WAIT_CROSSING or state == State.AVOID_VEHICLE or state == State.TALK_SOCIAL or state == State.DUCK or state == State.STUMBLE:
 		_state_timer -= slice_dt
 		if _state_timer <= 0.0:
 			state = State.RUN if (_is_crossing or rng.randf() < 0.12) else State.WALK
@@ -285,6 +344,43 @@ func step_ai(slice_dt: float, grid: CityGridData, rng: RandomNumberGenerator, ve
 				wait_events += 1
 			return
 		_advance_waypoint(grid, rng, vehicles, bike_pos)
+
+## WS-B reactions (manager/director callable, same names as the
+## realistic agent so callers need no per-system branching).
+func react_bump(from_pos: Vector3, _strength: float = 1.0) -> bool:
+	if not is_active or bump_cd > 0.0 or state == State.AVOID_VEHICLE:
+		return false
+	bump_cd = 1.6
+	state = State.STUMBLE
+	_state_timer = 1.2
+	var away := global_position - from_pos
+	away.y = 0.0
+	_vel = (away.normalized() if away.length_squared() > 0.01 else -move_dir) * 1.4
+	_yaw = atan2(-(from_pos.x - global_position.x), -(from_pos.z - global_position.z))
+	look_target = from_pos
+	if _graph:
+		_graph.oneshot_full("wsb/Hit_Chest", 1.35)
+	return true
+
+func react_duck(_threat: Vector3, dur: float = 2.0) -> bool:
+	if not is_active or state == State.AVOID_VEHICLE:
+		return false
+	state = State.DUCK
+	_state_timer = dur
+	if _graph:
+		_graph.oneshot_full("wsb/Hit_Head", 1.2)
+	return true
+
+func react_step_back(from_pos: Vector3) -> bool:
+	if not is_active:
+		return false
+	state = State.AVOID_VEHICLE
+	_state_timer = 1.1
+	var away := global_position - from_pos
+	away.y = 0.0
+	target_pos = global_position + (away.normalized() if away.length_squared() > 0.01 else -move_dir) * 1.6
+	target_pos.y = PedestrianNavigation.SIDEWALK_Y
+	return true
 
 func _advance_waypoint(grid: CityGridData, rng: RandomNumberGenerator, vehicles: Array, bike_pos: Vector3) -> void:
 	var nxt := PedestrianNavigation.pick_next_waypoint(global_position, move_dir, grid, rng, vehicles, bike_pos)
