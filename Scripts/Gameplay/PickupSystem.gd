@@ -79,9 +79,16 @@ const SPAWNS := [
 	["heart", Vector3(374.0, 0.0, -54.0), 60.0, 0],     # red gang streets
 	["heart", Vector3(836.0, 0.0, -326.0), 60.0, 0],    # harbor gang edge
 	["heart", Vector3(-338.0, 0.0, -912.0), 60.0, 0],   # corniche promenade
+	# --- FIX WS-C Vice-City lineup placements (visible, colour-coded)
+	["weapon", Vector3(565.0, 0.0, -184.0), 90.0, 1],  # pistol, spawn avenue east sidewalk (in spawn view)
+	["weapon", Vector3(557.0, 0.0, -198.0), 90.0, 4],  # bat, spawn avenue west sidewalk
+	["weapon", Vector3(563.0, 0.0, -153.0), 120.0, 2], # SMG, gun-shop front
+	["armor", Vector3(563.0, 0.0, -163.0), 90.0, 0],   # armour vest, gun-shop approach
+	["weapon", Vector3(-126.0, 0.0, -150.0), 120.0, 3], # shotgun, police precinct front
+	["weapon", Vector3(378.0, 0.0, -38.0), 150.0, 5],  # rifle, red gang streets
 ]
-const LABELS := {"health": "", "armor": "", "bribe": "",
-	"ammo": "", "cash": "", "heart": ""}
+const LABELS := {"health": "HEART +60", "armor": "ARMOR", "bribe": "BRIBE ★",
+	"ammo": "AMMO", "cash": "CASH", "heart": "HEART +60"}
 const WEAPON_AR := ["Fists", "Pistol", "SMG", "Shotgun", "", ""]
 const WEAPON_EN := ["Fists", "Pistol", "Compact SMG", "Shotgun", "Bat", "Assault Rifle"]
 # Vice City colour coding: ring/glow colour per kind, per weapon.
@@ -327,8 +334,8 @@ func _ring_mesh() -> TorusMesh:
 	if not _mesh_cache.has("ring"):
 		var tm := TorusMesh.new()
 		# P8-8: was inner 0.98/outer 1.20 (2.4 m cartoon ring).
-		tm.inner_radius = 0.54
-		tm.outer_radius = 0.67
+		tm.inner_radius = 0.68
+		tm.outer_radius = 0.86
 		tm.rings = 40
 		tm.ring_segments = 6
 		_mesh_cache["ring"] = tm
@@ -368,8 +375,8 @@ func _item_color(kind: String, wid: int) -> Color:
 ## read as a giant bubble hiding a tiny box (Ashraf photo); removed.
 func _add_ring_glow(parent: Node3D, color: Color) -> MeshInstance3D:
 	# y offsets clear sidewalk slabs (~0.15) so glow is never buried.
-	_part(parent, _disc_mesh(0.86), _glow_mat(color, 0.05, true), Vector3(0, 0.17, 0))
-	_part(parent, _disc_mesh(0.60), _glow_mat(color, 0.09, true), Vector3(0, 0.19, 0))
+	_part(parent, _disc_mesh(1.05), _glow_mat(color, 0.07, true), Vector3(0, 0.17, 0))
+	_part(parent, _disc_mesh(0.74), _glow_mat(color, 0.13, true), Vector3(0, 0.19, 0))
 	var ring := _part(parent, _ring_mesh(), _glow_mat(color, 0.92), Vector3(0, 0.22, 0))
 	return ring
 
@@ -560,7 +567,7 @@ func _add_item(kind: String, pos: Vector3, respawn_s: float, wid: int) -> void:
 	node.visible = false
 	add_child(node)
 	var ring := _add_ring_glow(node, color)
-	if kind in ["weapon", "heart"]:
+	if kind in ["weapon", "heart", "armor", "ammo", "health"]:
 		_add_weapon_beam(node, color)
 	var spinner := _build_silhouette(kind, wid, color)
 	spinner.position.y = 0.95
@@ -570,13 +577,13 @@ func _add_item(kind: String, pos: Vector3, respawn_s: float, wid: int) -> void:
 	var lbl := Label3D.new()
 	lbl.text = label_text
 	lbl.position = Vector3(0, 1.72, 0)
-	lbl.font_size = 56 if kind in ["weapon", "heart", "health"] else 48
-	lbl.pixel_size = 0.0035 if kind in ["weapon", "heart", "health"] else 0.0030
+	lbl.font_size = 64 if kind in ["weapon", "heart", "health", "armor"] else 52
+	lbl.pixel_size = 0.0042 if kind in ["weapon", "heart", "health", "armor"] else 0.0034
 	lbl.modulate = color
 	lbl.outline_size = 12
 	lbl.outline_modulate = Color(0, 0, 0, 0.85)
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	lbl.visibility_range_end = 50.0 if kind in ["weapon", "heart", "health"] else 25.0
+	lbl.visibility_range_end = 80.0 if kind in ["weapon", "heart", "health", "armor"] else 40.0
 	node.add_child(lbl)
 	_items.append({"kind": kind, "wid": wid, "pos": pos, "node": node,
 		"spinner": spinner, "ring": ring, "active": true, "respawn": 0.0,
@@ -614,7 +621,7 @@ func _decorate_director_pickups() -> void:
 		holder.name = "Item8Ring"
 		(node as Node3D).add_child(holder)
 		var ring := _add_ring_glow(holder, color)
-		if kind == "weapon":
+		if kind in ["weapon", "armor", "ammo", "health", "heart"]:
 			_add_weapon_beam(holder, color)
 		var spinner := _build_silhouette(kind, wid, color)
 		spinner.position.y = 0.95
@@ -1124,7 +1131,7 @@ func _process(delta: float) -> void:
 			var pop_e := 1.0 - pow(1.0 - float(it["pop"]), 3.0)
 			(it["ring"] as MeshInstance3D).scale = \
 				Vector3(pulse, 1.0, pulse) * maxf(pop_e, 0.01)
-			spinner.scale = Vector3.ONE * 1.45 * maxf(pop_e, 0.01)
+			spinner.scale = Vector3.ONE * 1.75 * maxf(pop_e, 0.01)
 		if d < 2.4 and absf(fp.y - pos.y) < 2.6:
 			_collect(it)
 	# Decorated director pickups: spin/bob/pulse in sync.

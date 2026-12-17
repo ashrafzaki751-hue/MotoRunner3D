@@ -647,14 +647,15 @@ func _apply_vfx_tier(level: int) -> void:
 	_vfx_tier = clampi(level, 0, 2)
 	_vfx_ratio = [0.32, 0.58, 1.0][_vfx_tier]
 	for p in _vfx_emitters:
-		if is_instance_valid(p):
+		# FIX WS-A guard: amount_ratio exists only on GPUParticles3D.
+		if is_instance_valid(p) and p is GPUParticles3D:
 			(p as GPUParticles3D).amount_ratio = _vfx_ratio
 
 ## Harness/report introspection: tier, live-count scale, pool sizes.
 func vfx_debug() -> Dictionary:
 	var max_particles := 0
 	for p in _vfx_emitters:
-		if is_instance_valid(p):
+		if is_instance_valid(p) and p is GPUParticles3D:
 			max_particles += int(round(float((p as GPUParticles3D).amount) \
 				* (p as GPUParticles3D).amount_ratio))
 	return {"tier": _vfx_tier, "ratio": _vfx_ratio,

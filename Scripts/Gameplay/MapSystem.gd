@@ -1087,6 +1087,17 @@ func _draw_map(c: Control) -> void:
 					c.draw_line(ctr, ctr + Vector2(-cell_px * 0.5, 0), rc, wdt)
 				if cell.road_mask & CityGridData.DIR_E:
 					c.draw_line(ctr, ctr + Vector2(cell_px * 0.5, 0), rc, wdt)
+	# WS-D: Pinewood Forest land + river gorge under the loop roads.
+	if not _map_zoom_city:
+		var f0 := _w2m2(Vector2(240, 1060), rect)
+		var f1 := _w2m2(Vector2(965, 2090), rect)
+		c.draw_rect(Rect2(f0, f1 - f0), Color(0.16, 0.38, 0.20))
+		var c0 := _w2m2(Vector2(-780, 1590), rect)
+		var c1 := _w2m2(Vector2(240, 2070), rect)
+		c.draw_rect(Rect2(c0, c1 - c0), Color(0.58, 0.47, 0.30))
+		c.draw_line(_w2m2(Vector2(350, 1090), rect),
+			_w2m2(Vector2(350, 2060), rect),
+			Color(0.25, 0.55, 0.85), 4.0)
 	# P8-B2: expansion roads (bridge, island loop, desert highway).
 	for line in ExpansionData.map_lines():
 		var pts := PackedVector2Array()
@@ -1118,6 +1129,22 @@ func _draw_map(c: Control) -> void:
 	_pin(c, rect, Vector3(-750, 0, 790), Color(0.30, 0.75, 1.0),
 		Localization.t("🏁 Harbor Sprint Race", "🏁 Harbor Sprint Race"),
 		font, Vector2(10, 5))
+	# WS-D pins: race / serpentine / bridge / forest (tap = GPS).
+	_pin(c, rect, Vector3(-760, 0, 860), Color(0.95, 0.55, 0.15),
+		Localization.t("🏁 Desert Canyon Race", "🏁 Desert Canyon Race"),
+		font, Vector2(10, -14))
+	_pin(c, rect, Vector3(20, 24, 1780), Color(0.95, 0.75, 0.25),
+		Localization.t("Serpentine Pass", "Serpentine Pass"),
+		font, Vector2(-118, 16))
+	_pin(c, rect, Vector3(350, 18, 1560), Color(0.30, 0.75, 1.0),
+		Localization.t("Pinewood River Bridge", "Pinewood River Bridge"),
+		font, Vector2(-70, -14))
+	_pin(c, rect, Vector3(650, 0, 1560), Color(0.30, 0.90, 0.40),
+		Localization.t("🌲 Pinewood Forest", "🌲 Pinewood Forest"),
+		font, Vector2(10, 5))
+	_pin(c, rect, Vector3(760, 0, 1750), Color(0.45, 0.95, 0.55),
+		Localization.t("Forest Clearing + Pond", "Forest Clearing + Pond"),
+		font, Vector2(10, 14))
 	_pin(c, rect, Vector3(909, 0, -322), Color(1.0, 0.62, 0.20),
 		Localization.t("📦 Courier Jobs", "📦 Courier Jobs"), font,
 		Vector2(10, 14))
@@ -1137,6 +1164,8 @@ func _draw_map(c: Control) -> void:
 		["Desert Highway", "", Vector3(-560, 0, 1450)],
 		["The Desert", "", Vector3(-1050, 0, 2400)],
 		["🌫 Port Umbra", "", Vector3(1780, 0, -585)],
+		["Pinewood Forest", "", Vector3(775, 0, 1380)],
+		["Canyon Road", "", Vector3(-470, 0, 2010)],
 	]
 	for item in labels:
 		var p := _w2m(item[2], rect)
@@ -1351,6 +1380,7 @@ func _draw_map(c: Control) -> void:
 		[Color(0.95, 0.55, 0.15), Localization.t("Desert Highway → Gas • Motel (south-west)", "Desert Highway → Gas • Motel (south-west)")],
 		[Color(0.45, 0.85, 1.0), Localization.t("⛵ Boat route → Port Umbra (east, swim too!)", "⛵ Boat route → Port Umbra (east, swim too!)")],
 		[Color(0.30, 0.75, 1.0), Localization.t("🏁 Harbor Sprint race start", "🏁 Harbor Sprint race start")],
+		[Color(0.95, 0.55, 0.15), Localization.t("🏁 Desert Canyon Race → Forest", "🏁 Desert Canyon Race → Forest")],
 		[Color(0.95, 0.45, 0.90), Localization.t("📸 Photo spots + ✨ hidden secrets", "📸 Photo spots + ✨ hidden secrets")],
 		[Color(0.25, 0.85, 1.0), Localization.t("GPS route — follows the roads", "GPS route — follows the roads")],
 	]

@@ -587,6 +587,38 @@ func try_attack() -> bool:
 		return bool(melee.call("try_swing", wid)) if melee else false
 	return _shoot(wid)
 
+## FIX WS-B wrestler moves: touch KICK/GRAB/BLOCK/DODGE discs route
+## here (additive; WS-C weapon HUD untouched). Kick/grab need fists
+## or bat out; block/dodge work with any weapon.
+func try_melee_move(move: String) -> bool:
+	if melee == null:
+		return false
+	match move:
+		"kick", "grab":
+			# Wrestler move with a gun out: holster to fists first
+			# (WS-C pistol-in-hand spawn must not hide melee).
+			if current_weapon() not in [W_FIST, W_BAT]:
+				crime.set("current_weapon", W_FIST)
+			return bool(melee.call("try_kick" if move == "kick" else "try_grapple"))
+		"dodge":
+			return bool(melee.call("try_dodge"))
+		"block_on":
+			melee.call("set_touch_block", true)
+			return true
+		"block_off":
+			melee.call("set_touch_block", false)
+			return true
+	return false
+
+## FIX WS-B: HP of a melee target before/after a blow (KO detection
+## for slow-mo + K.O. label in MeleeSystem).
+func melee_target_hp(node, is_ped: bool) -> float:
+	if node == null or not is_instance_valid(node):
+		return 0.0
+	if is_ped:
+		return float(_ped_entry(node).get("hp", 0.0))
+	return float(node.get("hp"))
+
 ## Nearest melee target in the hero's arc (ped or faction NPC), used
 ## by MeleeSystem twice per swing: generous scan at press for the
 ## step-in magnet, honest scan at the contact frame for the hit.

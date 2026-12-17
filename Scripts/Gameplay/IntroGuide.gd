@@ -39,6 +39,7 @@ var _panel_sb: StyleBoxFlat = null
 var _gold_trail: Array = [] # [{mi, mat, i}]
 var _red_trail: Array = []
 var _shop_ring: MeshInstance3D = null
+var _shop_label: Label3D = null
 
 func setup(director: Node3D, missions: Node3D) -> void:
 	_d = director
@@ -192,7 +193,7 @@ func _step_text() -> String:
 		nav = "  %s %d m" % [_bearing_arrow(target), _dist_m(target)]
 	match step:
 		0:
-			return "1/5  Drag the left stick to move — follow the gold ★" + nav
+			return "1/5  🔫 Pistol ready — drag the left stick, follow the gold ★" + nav
 		1:
 			# P12-WS1: who Victor Hale is + touch START, always.
 			if _dist_m(GIVER_POS) <= 4:
@@ -208,8 +209,8 @@ func _step_text() -> String:
 			return "3/5  ★ Go back to Victor Hale — tap RETRY JOB" + nav
 		3:
 			if _current_weapon() == 0:
-				return "4/5  🔫 Tap WEAPON for your Pistol — Gun Shop sells more" + nav
-			return "4/5  🔫 Gun Shop — buy a stronger weapon (Bat 100 CR)" + nav
+				return "4/5  🔫 Tap WEAPON for your Pistol — red GUN SHOP sells more" + nav
+			return "4/5  🔫 GUN SHOP: Bat 100 · SMG 450 · Shotgun 600 CR" + nav
 		4:
 			return "5/5  ⚠ Coloured zones = gang turf · crime brings police ★"
 	return ""
@@ -227,6 +228,8 @@ func _advance() -> void:
 
 func _process(delta: float) -> void:
 	_pulse_trails()
+	if _shop_label:
+		_shop_label.text = "🔫 GUN SHOP  %d m" % _dist_m(SHOP_POS)
 	if _shop_ring:
 		var p := 1.0 + sin(Time.get_ticks_msec() * 0.004) * 0.12
 		_shop_ring.scale = Vector3(p, 1.0, p)
@@ -391,18 +394,18 @@ func _build_world_guidance() -> void:
 	var beam := MeshInstance3D.new()
 	beam.name = "GunShopBeam"
 	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.16
-	cyl.bottom_radius = 0.30
-	cyl.height = 30.0
+	cyl.top_radius = 0.22
+	cyl.bottom_radius = 0.45
+	cyl.height = 44.0
 	cyl.radial_segments = 12
 	beam.mesh = cyl
-	beam.material_override = _mat(RED, 0.10, 1.1)
-	beam.position = Vector3(SHOP_POS.x - 0.8, 15.0, SHOP_POS.z)
+	beam.material_override = _mat(RED, 0.16, 1.3)
+	beam.position = Vector3(SHOP_POS.x - 0.8, 22.0, SHOP_POS.z)
 	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	beam.visibility_range_end = 600.0
 	root.add_child(beam)
-	_label3d(root, "🔫 GUN SHOP", Vector3(SHOP_POS.x - 0.8, 5.4, SHOP_POS.z),
-		Color(1.0, 0.55, 0.40), 80, 0.006, 130.0)
+	_shop_label = _label3d(root, "🔫 GUN SHOP", Vector3(SHOP_POS.x - 0.8, 6.2, SHOP_POS.z),
+		Color(1.0, 0.55, 0.40), 96, 0.0075, 220.0)
 	_shop_ring = MeshInstance3D.new()
 	_shop_ring.name = "GunShopRing"
 	var tor := TorusMesh.new()
@@ -504,8 +507,10 @@ func _build_trail_polyline(parent: Node3D, points: Array,
 	return out
 
 func _update_trail_visibility() -> void:
-	var gold_on := step < 99 and not _mission_active() and not _delivery_done()
-	var red_on := step < 99 and not _has_bought_weapon()
+	# FIX WS-C: trails stay until each goal is first reached, even
+	# if the pill was skipped — findability must not expire.
+	var gold_on := not _mission_active() and not _delivery_done()
+	var red_on := not _has_bought_weapon()
 	for e in _gold_trail:
 		(e["mi"] as MeshInstance3D).visible = gold_on
 	for e in _red_trail:

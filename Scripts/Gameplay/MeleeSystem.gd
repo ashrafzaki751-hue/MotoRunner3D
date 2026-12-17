@@ -37,6 +37,20 @@ extends Node3D
 ## ragdoll-lite fall, delayed flee/fight decision) live in
 ## GameplayDirector's ped overlay, driven by the power values here.
 ##
+## FIX WS-B wrestler moveset (Ashraf: hero must fight like a wrestler,
+## varied moves + varied combat effects): punch chain jab -> cross ->
+## hook -> uppercut, KICK, GRAB/THROW-lite, BLOCK with timed PARRY,
+## DODGE/roll, and a FINISHER unlocked at x6 combo. Touch discs are
+## contextual (fists/bat + foe near) so the HUD stays uncluttered.
+## Clips from the Phase 1/2 CC0 library (Punch_Jab/Cross, Kick_Left/
+## Right, Roll, Push_Loop accent); no throw clip exists in the
+## library, so grapple/throw/uppercut are procedural poses layered
+## over clip accents -- stated plainly, not faked as mocap. VFX:
+## per-move GPUParticles3D bursts (amount fixed at build; amount_ratio
+## is NEVER touched -- Phase 6 CPUParticles bug), shockwave rings on
+## finisher/throw/KO, brief slow-mo on KO/parry, combo counter +
+## move-name + K.O. labels. Nothing downloaded.
+##
 ## Process priority 55: after AnimationPlayer (0) + director input (50),
 ## before WeaponRig pose (60); rig pose is disabled while melee owns
 ## the arms (director sets swing_active from is_active()).
@@ -49,6 +63,12 @@ const K_JAB := 0
 const K_CROSS := 1
 const K_HOOK := 2
 const K_BAT := 3
+const K_UPPER := 4 # wrestler chain finisher-of-chain (procedural)
+const K_KICK := 5
+const K_FINISHER := 6 # unlocked at FINISHER_COMBO landed hits
+const K_GRAB := 7 # grapple -> throw-lite (procedural, Push accent)
+const FINISHER_COMBO := 6
+const COMBO_HOLD := 2.4 # s to keep the combo counter alive
 
 ## Per-strike tuning. Times in seconds; contact = wind + strike.
 ## dmg/kb = damage / knockback impulse (m/s) fed to the reaction
@@ -70,6 +90,23 @@ const STRIKES := [
 		"name": "bat", "wind": 0.21, "strike": 0.12, "hold": 0.05,
 		"recover": 0.40, "dmg": 34.0, "kb": 4.6, "reach": 2.90,
 		"heavy": true, "stop_ms": 85, "shake": 0.042},
+	{ # uppercut — crouch load, rising fist, launches the stagger
+		"name": "uppercut", "wind": 0.15, "strike": 0.10, "hold": 0.05,
+		"recover": 0.32, "dmg": 22.0, "kb": 3.4, "reach": 2.40,
+		"heavy": true, "stop_ms": 64, "shake": 0.030},
+	{ # kick — long reach, big knockback, dust burst at the boot
+		"name": "kick", "wind": 0.16, "strike": 0.12, "hold": 0.05,
+		"recover": 0.38, "dmg": 20.0, "kb": 4.6, "reach": 2.80,
+		"heavy": true, "stop_ms": 60, "shake": 0.032},
+	{ # finisher — spinning heel kick, shockwave + KO slow-mo
+		"name": "finisher", "wind": 0.20, "strike": 0.13, "hold": 0.08,
+		"recover": 0.50, "dmg": 42.0, "kb": 6.8, "reach": 2.65,
+		"heavy": true, "stop_ms": 90, "shake": 0.046},
+	{ # grab — contact attaches, hold pins, release throws (dmg/kb
+		# resolve at the throw, not at the grab)
+		"name": "grab", "wind": 0.12, "strike": 0.10, "hold": 0.40,
+		"recover": 0.34, "dmg": 24.0, "kb": 7.6, "reach": 2.30,
+		"heavy": true, "stop_ms": 70, "shake": 0.038},
 ]
 
 const COMBO_WINDOW := 1.15 # s after a swing to keep the chain alive
@@ -94,6 +131,17 @@ var dodges: int = 0
 var enemy_swings: int = 0
 var enemy_contacts: int = 0
 # Phase 5 WS-A ranged-tactics telemetry (gang/police shooters).
+# FIX WS-B wrestler telemetry.
+var kicks: int = 0
+var grabs: int = 0
+var throws: int = 0
+var finishers: int = 0
+var kos: int = 0
+var parries: int = 0
+var combo_hits: int = 0
+var combo_best: int = 0
+var shockwaves: int = 0
+var dust_bursts: int = 0
 var cover_moves: int = 0
 var retreats: int = 0
 var flank_moves: int = 0
@@ -106,6 +154,14 @@ var _swing_kind: int = -1 # -1 idle
 var _swing_t: float = 0.0
 var _contact_done: bool = false
 var _buffered: bool = false
+var _buffered_kind: int = -1 # -1 = punch chain, else K_KICK/K_GRAB
+var _combo_timer: float = 0.0
+var _grab_node: Node3D = null
+var _grab_is_ped: bool = false
+var _grab_thrown: bool = false
+var touch_block_held: bool = false
+var _block_pressed_msec: int = -100000
+var _parry_cd_until: int = 0
 var _combo_step: int = 0 # next fist strike index in jab/cross/hook
 var _combo_window: float = 0.0
 var _lunge_left: float = 0.0 # metres of step-in still to travel
@@ -125,8 +181,20 @@ var _stop_until_msec: int = 0
 var _stop_active: bool = false
 var _shake: float = 0.0
 var _shake_dir: float = 1.0 # P10-2A directional kick sign per strike
-var _impact_fx: CPUParticles3D = null # pooled contact burst (one system)
 var impact_fx_count: int = 0
+# FIX WS-B pooled VFX (built once, restarted; zero per-hit allocs).
+var _fx_spark: GPUParticles3D = null # gold impact sparks (punches)
+var _fx_dust: GPUParticles3D = null # tan dust (kick/throw/landing)
+var _fx_burst: GPUParticles3D = null # orange burst (finisher/KO)
+var _rings: Array = [] # {node, mat, t, dur, max_r}
+var _pending_dust: Array = [] # {t, pos} landing dust after a throw
+# Combo / move-name / K.O. labels (own CanvasLayer, no HUD clutter:
+# visible only while a combo is live or a KO just landed).
+var _combo_label: Label = null
+var _move_label: Label = null
+var _ko_label: Label = null
+var _move_label_t: float = 0.0
+var _ko_label_t: float = 0.0
 var _rng := RandomNumberGenerator.new()
 
 # Enemy overlay state: instance id -> Dictionary.
@@ -138,6 +206,8 @@ func setup(director: Node) -> void:
 	_skel = director.get("_skeleton")
 	_rng.seed = 20261212
 	process_priority = 55
+	_build_combat_hud()
+	_ensure_fx()
 	if _skel:
 		for b in ["Hips", "Spine", "Spine1", "Spine2", "Neck", "Head",
 				"LeftArm", "RightArm", "LeftForeArm", "RightForeArm",
@@ -173,7 +243,7 @@ func swing_phase() -> String:
 # ------------------------------------------------------------ player input
 ## Director try_attack() routes fist/bat here. Returns true if a swing
 ## started or was buffered into the combo chain.
-func try_swing(wid: int) -> bool:
+func try_swing(wid: int, forced_kind: int = -1) -> bool:
 	if _dir == null or not bool(_dir.call("can_act")):
 		return false
 	if _dodge_t > 0.0 or is_blocking():
@@ -186,22 +256,65 @@ func try_swing(wid: int) -> bool:
 		var rec_len := float(s["recover"])
 		if _swing_t >= rec_start + rec_len * BUFFER_AT:
 			_buffered = true
+			_buffered_kind = forced_kind
 			return true
 		return false
-	_start_swing(wid)
+	_start_swing(wid, forced_kind)
 	return true
 
-func _start_swing(wid: int) -> void:
+## FIX WS-B touch KICK disc.
+func try_kick() -> bool:
+	return try_swing(W_FIST, K_KICK)
+
+## FIX WS-B touch GRAB disc (grapple -> throw-lite).
+func try_grapple() -> bool:
+	return try_swing(W_FIST, K_GRAB)
+
+## FIX WS-B touch BLOCK disc (hold). Rising edge arms the parry window.
+func set_touch_block(held: bool) -> void:
+	if held and not touch_block_held:
+		_block_pressed_msec = Time.get_ticks_msec()
+	touch_block_held = held
+
+## Contextual-disc rule (Ashraf: screen must not be cluttered): the
+## combat discs show only with fists/bat out AND a fight actually
+## near (foe/ped within 9 m, combo live, or guard up).
+func contextual_visible() -> bool:
+	if _dir == null or not bool(_dir.call("on_foot")):
+		return false
+	# Any weapon: WS-C spawns pistol-in-hand, so the discs must be
+	# discoverable with a gun out (KICK/GRAB auto-equip fists).
+	if combo_hits > 0 or _swing_kind >= 0 or _guard_hold > 0.0:
+		return true
+	if _foes_near(9.0):
+		return true
+	return _dir.call("nearest_ped", 6.0) != null
+
+func _start_swing(wid: int, forced_kind: int = -1) -> void:
 	if _combo_window <= 0.0:
 		_combo_step = 0
-	if wid == W_BAT:
+	if forced_kind >= 0:
+		_swing_kind = forced_kind
+	elif wid == W_BAT:
 		_swing_kind = K_BAT
+	elif combo_hits >= FINISHER_COMBO:
+		# x6 combo banked: the next punch IS the finisher.
+		_swing_kind = K_FINISHER
+		finishers += 1
+		combo_hits = 0 # bank spent; rebuild from the finisher hit
+		_combo_step = 0
 	else:
-		_swing_kind = [K_JAB, K_CROSS, K_HOOK][_combo_step]
-		_combo_step = (_combo_step + 1) % 3
+		_swing_kind = [K_JAB, K_CROSS, K_HOOK, K_UPPER][_combo_step]
+		_combo_step = (_combo_step + 1) % 4
+	if _swing_kind == K_KICK:
+		kicks += 1
+	_grab_node = null
+	_grab_thrown = false
+	_show_move_label(str(STRIKES[_swing_kind]["name"]).to_upper() + "!")
 	_swing_t = 0.0
 	_contact_done = false
 	_buffered = false
+	_buffered_kind = -1
 	_combo_window = COMBO_WINDOW
 	_guard_hold = GUARD_HOLD
 	swings += 1
@@ -230,8 +343,10 @@ func _start_swing(wid: int) -> void:
 	# overlay below becomes a 0.35 accent instead of the whole pose.
 	if _hero.has_method("anim_oneshot_full"):
 		var clip: String = ["wsb/Punch_Jab", "wsb/Punch_Cross",
-				"wsb/Punch_Cross", "wsb/Sword_Attack"][_swing_kind]
-		var clip_len: float = [0.867, 1.0, 1.0, 1.533][_swing_kind]
+				"wsb/Punch_Cross", "wsb/Sword_Attack", "wsb/Punch_Jab",
+				"wsb/Kick_Right", "wsb/Kick_Left", "wsb/Push_Loop"][_swing_kind]
+		var clip_len: float = [0.867, 1.0, 1.0, 1.533, 0.867,
+				0.917, 0.917, 1.15][_swing_kind]
 		var st: Dictionary = STRIKES[_swing_kind]
 		var total := float(st["wind"]) + float(st["strike"]) \
 				+ float(st["hold"]) + float(st["recover"])
@@ -249,10 +364,15 @@ func try_dodge() -> bool:
 	if "camera_pivot" in _hero and _hero.get("camera_pivot") != null:
 		cam_yaw = (_hero.get("camera_pivot") as Node3D).rotation.y
 	var input := Vector2.ZERO
-	if Input.is_key_pressed(KEY_W): input.y -= 1.0
-	if Input.is_key_pressed(KEY_S): input.y += 1.0
-	if Input.is_key_pressed(KEY_A): input.x -= 1.0
-	if Input.is_key_pressed(KEY_D): input.x += 1.0
+	# Touch joystick first (Android is the target); keys are desktop QA.
+	if "touch_move_input" in _hero:
+		input = _hero.get("touch_move_input")
+	if input.length_squared() < 0.04:
+		input = Vector2.ZERO
+		if Input.is_key_pressed(KEY_W): input.y -= 1.0
+		if Input.is_key_pressed(KEY_S): input.y += 1.0
+		if Input.is_key_pressed(KEY_A): input.x -= 1.0
+		if Input.is_key_pressed(KEY_D): input.x += 1.0
 	if input.length_squared() < 0.01:
 		input = Vector2(0, 1) # back-step
 	var dir := (Basis(Vector3.UP, cam_yaw) * Vector3(input.x, 0, input.y))
@@ -274,16 +394,36 @@ func _resolve_contact() -> void:
 	var reach := float(s["reach"])
 	var tgt: Dictionary = _dir.call("melee_target_scan", reach + 0.30, 0.18)
 	var hit := false
+	if _swing_kind == K_GRAB:
+		# Grapple contact only ATTACHES; damage resolves at the throw.
+		if not tgt.is_empty():
+			hit = true
+			grabs += 1
+			_grab_node = tgt["node"]
+			_grab_is_ped = bool(tgt["is_ped"])
+			_show_move_label("GRAB!")
+			_dir.call("snd_punch_at", _dir.call("player_pos"), false)
+			_shake = maxf(_shake, 0.014)
+			_shake_dir = 0.0
+		else:
+			whiffs += 1
+		_dir.call("_log", "melee grab attached=%s" % str(hit))
+		return
 	if not tgt.is_empty():
 		hit = true
 		var fwd: Vector3 = _dir.call("hero_forward")
 		_dir.call("_show_hitmarker")
+		var hp_before := float(_dir.call("melee_target_hp",
+			tgt["node"], bool(tgt["is_ped"])))
 		if bool(tgt["is_ped"]):
 			_dir.call("damage_ped", tgt["node"], float(s["dmg"]), fwd,
 				"melee", bool(s["heavy"]), float(s["kb"]))
 		else:
 			_dir.call("damage_faction_npc", tgt["node"], float(s["dmg"]),
 				"melee", fwd, float(s["kb"]))
+		var hp_after := float(_dir.call("melee_target_hp",
+			tgt["node"], bool(tgt["is_ped"])))
+		_register_landed_hit(tgt["pos"], hp_before, hp_after)
 	else:
 		# Fist/bat vs police car bodywork (existing hook).
 		var police = _dir.get("police")
@@ -303,11 +443,11 @@ func _resolve_contact() -> void:
 		# P10-2A: kick direction follows the blow (jab/hook push right,
 		# cross left, bat drops) + a pooled impact puff at the contact
 		# point so the hit reads even with sound off / on a phone.
-		_shake_dir = [1.0, -1.0, 1.0, 0.3][_swing_kind]
+		_shake_dir = [1.0, -1.0, 1.0, 0.3, 0.0, 0.6, 0.0, 0.0][_swing_kind]
 		var cp: Vector3 = _dir.call("player_pos") \
 			+ (_dir.call("hero_forward") as Vector3) * float(s["reach"]) * 0.82
-		cp.y += 1.35
-		_spawn_impact_fx(cp, bool(s["heavy"]))
+		cp.y += 0.75 if _swing_kind in [K_KICK, K_FINISHER] else 1.35
+		_spawn_move_fx(cp)
 	else:
 		whiffs += 1
 		# No contact sound on a whiff. (Whoosh requested from audio item.)
@@ -315,11 +455,78 @@ func _resolve_contact() -> void:
 	_dir.call("_log", "melee contact %s hit=%s press->contact=%dms" % [
 		last_strike_name, str(hit), Time.get_ticks_msec() - last_press_msec])
 
+## Landed-hit bookkeeping: combo counter, finisher bank, KO moment.
+func _register_landed_hit(target_pos: Vector3, hp_before: float,
+		hp_after: float) -> void:
+	combo_hits += 1
+	combo_best = maxi(combo_best, combo_hits)
+	_combo_timer = COMBO_HOLD
+	if combo_hits == FINISHER_COMBO:
+		_show_move_label("FINISHER READY!")
+	if hp_before > 0.0 and hp_after <= 0.0:
+		_on_ko(target_pos)
+
+func _on_ko(target_pos: Vector3) -> void:
+	kos += 1
+	combo_hits = 0
+	_combo_timer = 0.0
+	# Brief slow-mo so the fall reads; real-time restore in _process.
+	_slowmo(0.32, 480)
+	_spawn_ring(target_pos + Vector3(0, 0.12, 0), 3.4, Color(1.0, 0.55, 0.2, 0.85))
+	_burst(_fx_burst, target_pos + Vector3(0, 1.0, 0))
+	_burst(_fx_dust, target_pos + Vector3(0, 0.25, 0))
+	dust_bursts += 1
+	_ko_label_t = 1.15
+	if _ko_label:
+		_ko_label.visible = true
+		_ko_label.modulate = Color(1, 1, 1, 1)
+		_ko_label.scale = Vector2(1.6, 1.6)
+	_dir.call("_log", "melee KO slow-mo + ring")
+
+## Throw release at the end of the grab hold: the enemy is hurled
+## forward with big knockback (ped stumble / foe stagger + slide),
+## dust where he lands, ring at the hero's feet.
+func _throw_release() -> void:
+	_grab_thrown = true
+	if _grab_node == null or not is_instance_valid(_grab_node):
+		return
+	throws += 1
+	var s: Dictionary = STRIKES[K_GRAB]
+	var fwd: Vector3 = _dir.call("hero_forward")
+	var node := _grab_node
+	var hp_before := float(_dir.call("melee_target_hp", node, _grab_is_ped))
+	_dir.call("_show_hitmarker")
+	if _grab_is_ped:
+		_dir.call("damage_ped", node, float(s["dmg"]), fwd,
+			"melee", true, float(s["kb"]))
+	else:
+		_dir.call("damage_faction_npc", node, float(s["dmg"]),
+			"melee", fwd, float(s["kb"]))
+	var hp_after := float(_dir.call("melee_target_hp", node, _grab_is_ped))
+	_show_move_label("THROW!")
+	_dir.call("snd_punch_at", _dir.call("player_pos"), true)
+	_hit_stop(int(s["stop_ms"]))
+	_shake = maxf(_shake, float(s["shake"]))
+	_shake_dir = 0.0
+	_spawn_ring(_dir.call("player_pos") + Vector3(0, 0.12, 0), 2.6,
+		Color(0.95, 0.85, 0.6, 0.7))
+	_burst(_fx_dust, node.global_position + Vector3(0, 0.4, 0))
+	dust_bursts += 1
+	_pending_dust.append({"t": 0.45,
+		"pos": node.global_position + fwd * 2.6 + Vector3(0, 0.2, 0)})
+	_register_landed_hit(node.global_position, hp_before, hp_after)
+	_grab_node = null
+	_dir.call("_log", "melee throw released")
+
 func _hit_stop(ms: int) -> void:
-	# Never fight the stunt-jump slow-mo (PickupSystem owns 0.35).
+	_slowmo(0.07, ms)
+
+## One slow-mo owner for hit-stop / KO / parry. Never fights the
+## stunt-jump slow-mo (PickupSystem owns 0.35); restore is real-time.
+func _slowmo(scale: float, ms: int) -> void:
 	if Engine.time_scale < 0.99 and not _stop_active:
 		return
-	Engine.time_scale = 0.07
+	Engine.time_scale = scale
 	_stop_active = true
 	_stop_until_msec = Time.get_ticks_msec() + ms
 
@@ -337,6 +544,28 @@ func hurt_player(amount: float, from_pos: Vector3, heavy: bool) -> float:
 	away.y = 0.0
 	away = away.normalized() if away.length_squared() > 0.01 else Vector3(0, 0, 1)
 	if is_blocking():
+		var now_ms := Time.get_ticks_msec()
+		if now_ms - _block_pressed_msec < 220 and now_ms >= _parry_cd_until:
+			# Timed block = PARRY: no damage, attacker staggered back,
+			# spark burst + brief slow-mo. Skill move, 1.2 s cooldown.
+			_parry_cd_until = now_ms + 1200
+			parries += 1
+			blocks += 1
+			_dir.call("snd_block", from_pos)
+			_show_move_label("PARRIED!")
+			_slowmo(0.45, 190)
+			_shake = maxf(_shake, 0.010)
+			_burst(_fx_spark, _dir.call("player_pos") + Vector3(0, 1.35, 0))
+			impact_fx_count += 1
+			for id in _foes:
+				var fn = (_foes[id] as Dictionary).get("node")
+				if fn != null and is_instance_valid(fn) \
+						and (fn as Node3D).global_position.distance_to(from_pos) < 1.2:
+					foe_kb(fn, ((fn as Node3D).global_position
+						- _dir.call("player_pos")), 2.6, 0.85)
+					break
+			_dir.call("_log", "melee PARRY")
+			return 0.0
 		blocks += 1
 		_dir.call("snd_block", from_pos)
 		_shake = maxf(_shake, 0.008)
@@ -363,6 +592,13 @@ func _process(delta: float) -> void:
 		Engine.time_scale = 1.0
 		_stop_active = false
 	_combo_window = maxf(0.0, _combo_window - delta)
+	if _combo_timer > 0.0:
+		_combo_timer -= delta
+		if _combo_timer <= 0.0:
+			combo_hits = 0
+	_update_grab_pin(delta)
+	_update_vfx(delta)
+	_update_combat_hud(delta)
 	_guard_hold = maxf(0.0, _guard_hold - delta)
 	_dodge_cd = maxf(0.0, _dodge_cd - delta)
 	_hurt_t = maxf(0.0, _hurt_t - delta * 3.2)
@@ -392,12 +628,15 @@ func _update_swing(delta: float) -> void:
 		_lunge_left -= step
 	if not _contact_done and _swing_t >= contact_t:
 		_resolve_contact()
+	if _swing_kind == K_GRAB and _grab_node != null and not _grab_thrown \
+			and _swing_t >= contact_t + float(s["hold"]):
+		_throw_release()
 	if _swing_t >= total:
 		var wid := int(_dir.call("current_weapon"))
 		_swing_kind = -1
 		_swing_t = 0.0
 		if _buffered and wid in [W_FIST, W_BAT] and bool(_dir.call("can_act")):
-			_start_swing(wid) # chained combo blow, no dead frame
+			_start_swing(wid, _buffered_kind) # chained blow, no dead frame
 		else:
 			_buffered = false
 
@@ -418,7 +657,7 @@ func _update_guard(delta: float) -> void:
 		if _swing_kind >= 0 or _guard_hold > 0.0 or _foes_near(7.0):
 			want_guard = 1.0
 	_guard_w = move_toward(_guard_w, want_guard, delta * 5.0)
-	var want_block := 1.0 if (Input.is_key_pressed(KEY_K) \
+	var want_block := 1.0 if ((touch_block_held or Input.is_key_pressed(KEY_K)) \
 		and bool(_dir.call("can_act")) and _swing_kind < 0 \
 		and _dodge_t <= 0.0) else 0.0
 	_block_w = move_toward(_block_w, want_block, delta * 9.0)
@@ -561,6 +800,93 @@ func _pose_strike(kind: int, extended: bool) -> Dictionary:
 				"RightArm": Vector3(0.60, -0.05, -0.22),
 				"RightForeArm": Vector3(1.90, 0.0, 0.0),
 			}
+		K_UPPER:
+			if extended:
+				return {
+					"Hips": Vector3(-0.06, 0.30, 0.0),
+					"Spine": Vector3(-0.18, 0.34, 0.0),
+					"Spine1": Vector3(-0.10, 0.20, 0.0),
+					"Head": Vector3(0.10, -0.42, 0.0),
+					"RightArm": Vector3(2.05, -0.05, -0.10),
+					"RightForeArm": Vector3(0.55, 0.0, 0.0),
+					"LeftArm": Vector3(0.80, 0.15, 0.20),
+					"LeftForeArm": Vector3(1.95, 0.0, 0.0),
+					"LeftUpLeg": Vector3(0.10, 0.0, 0.04),
+					"RightUpLeg": Vector3(-0.34, 0.0, -0.04),
+					"LeftLeg": Vector3(-0.20, 0.0, 0.0),
+					"RightLeg": Vector3(-0.10, 0.0, 0.0),
+					"RightFoot": Vector3(0.60, 0.50, 0.0),
+				}
+			return { # deep crouch load — wrestler telegraph
+				"Hips": Vector3(0.42, -0.20, 0.0),
+				"Spine": Vector3(0.48, -0.26, 0.0),
+				"Spine1": Vector3(0.24, -0.14, 0.0),
+				"Head": Vector3(-0.30, 0.30, 0.0),
+				"RightArm": Vector3(0.05, -0.20, -0.35),
+				"RightForeArm": Vector3(2.20, 0.0, 0.0),
+				"LeftArm": Vector3(0.90, 0.10, 0.18),
+				"LeftForeArm": Vector3(1.60, 0.0, 0.0),
+				"LeftUpLeg": Vector3(0.55, 0.0, 0.05),
+				"RightUpLeg": Vector3(0.35, 0.0, -0.05),
+				"LeftLeg": Vector3(-0.85, 0.0, 0.0),
+				"RightLeg": Vector3(-0.80, 0.0, 0.0),
+			}
+		K_KICK, K_FINISHER:
+			if extended:
+				return {
+					"Hips": Vector3(0.10, 0.55, 0.10),
+					"Spine": Vector3(0.16, 0.45, 0.08),
+					"Head": Vector3(-0.12, -0.55, 0.0),
+					"LeftArm": Vector3(0.40, 0.30, 0.75),
+					"LeftForeArm": Vector3(1.40, 0.0, 0.0),
+					"RightArm": Vector3(0.40, -0.30, -0.75),
+					"RightForeArm": Vector3(1.40, 0.0, 0.0),
+					"RightUpLeg": Vector3(1.45, 0.0, -0.08),
+					"RightLeg": Vector3(-0.08, 0.0, 0.0),
+					"LeftUpLeg": Vector3(-0.10, 0.0, 0.05),
+					"LeftLeg": Vector3(-0.25, 0.0, 0.0),
+				}
+			return {
+				"Hips": Vector3(0.06, -0.35, -0.05),
+				"Spine": Vector3(0.10, -0.30, 0.0),
+				"Head": Vector3(-0.10, 0.35, 0.0),
+				"LeftArm": Vector3(0.85, 0.10, 0.18),
+				"LeftForeArm": Vector3(1.55, 0.0, 0.0),
+				"RightArm": Vector3(0.55, -0.05, -0.22),
+				"RightForeArm": Vector3(1.85, 0.0, 0.0),
+				"RightUpLeg": Vector3(0.85, 0.0, -0.05),
+				"RightLeg": Vector3(-1.55, 0.0, 0.0),
+				"LeftLeg": Vector3(-0.35, 0.0, 0.0),
+			}
+		K_GRAB:
+			if extended: # both hands on the collar, hauling him in
+				return {
+					"Hips": Vector3(0.20, 0.0, 0.0),
+					"Spine": Vector3(0.30, 0.0, 0.0),
+					"Spine1": Vector3(0.16, 0.0, 0.0),
+					"Head": Vector3(-0.18, 0.0, 0.0),
+					"LeftArm": Vector3(1.35, 0.28, 0.12),
+					"LeftForeArm": Vector3(0.45, 0.0, 0.0),
+					"RightArm": Vector3(1.35, -0.28, -0.12),
+					"RightForeArm": Vector3(0.45, 0.0, 0.0),
+					"LeftUpLeg": Vector3(0.38, 0.0, 0.06),
+					"RightUpLeg": Vector3(-0.28, 0.0, -0.06),
+					"LeftLeg": Vector3(-0.55, 0.0, 0.0),
+					"RightLeg": Vector3(-0.25, 0.0, 0.0),
+				}
+			return { # reach-out wind-up
+				"Hips": Vector3(0.08, 0.0, 0.0),
+				"Spine": Vector3(0.12, 0.0, 0.0),
+				"Head": Vector3(-0.10, 0.0, 0.0),
+				"LeftArm": Vector3(0.95, 0.35, 0.30),
+				"LeftForeArm": Vector3(0.90, 0.0, 0.0),
+				"RightArm": Vector3(0.95, -0.35, -0.30),
+				"RightForeArm": Vector3(0.90, 0.0, 0.0),
+				"LeftUpLeg": Vector3(0.20, 0.0, 0.05),
+				"RightUpLeg": Vector3(-0.16, 0.0, -0.05),
+				"LeftLeg": Vector3(-0.35, 0.0, 0.0),
+				"RightLeg": Vector3(-0.35, 0.0, 0.0),
+			}
 		_: # K_BAT — two hands, overhead diagonal chop
 			if extended:
 				return {
@@ -670,7 +996,10 @@ func _apply_pose(_delta: float) -> void:
 	# WS-B: clip owns the swing/dodge pose; overlay accents at 0.35.
 	if (_swing_kind >= 0 or _dodge_t > 0.0) and _hero.has_method("anim_graph_active") \
 			and bool(_hero.call("anim_graph_active")):
-		weight *= 0.35
+		# Clip-owned moves accent lightly; procedural moves (hook /
+		# uppercut / grab, no dedicated clip) carry more pose weight.
+		weight *= [0.35, 0.35, 0.55, 0.35, 0.60, 0.30, 0.45, 0.65][_swing_kind] \
+			if _swing_kind >= 0 else 0.35
 	# Crouch dip: guard/swing lowers the hips a touch (weight sits in
 	# the legs). Bone-pose offset, rewritten by the clip each frame,
 	# so it can never accumulate between physics frames.
@@ -689,39 +1018,254 @@ func _apply_pose(_delta: float) -> void:
 		_skel.set_bone_pose_rotation(idx,
 			_skel.get_bone_pose_rotation(idx) * offset_q)
 
-## P10-2A pooled impact burst: ONE CPUParticles3D reused for every
-## contact (restart at the hit point), untextured soft quads, no
-## shadow, ~14 particles -- phone-cheap, zero residency.
-func _spawn_impact_fx(pos: Vector3, heavy: bool) -> void:
-	if _impact_fx == null or not is_instance_valid(_impact_fx):
-		_impact_fx = CPUParticles3D.new()
-		_impact_fx.name = "MeleeImpactFX"
-		_impact_fx.amount = 16
-		_impact_fx.lifetime = 0.38
-		_impact_fx.one_shot = true
-		_impact_fx.explosiveness = 0.92
-		_impact_fx.direction = Vector3(0, 0.35, 0)
-		_impact_fx.spread = 62.0
-		_impact_fx.initial_velocity_min = 1.1
-		_impact_fx.initial_velocity_max = 2.6
-		_impact_fx.gravity = Vector3(0, -3.2, 0)
-		_impact_fx.scale_amount_min = 0.5
-		_impact_fx.scale_amount_max = 1.15
-		_impact_fx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var quad := QuadMesh.new()
-		quad.size = Vector2(0.16, 0.16)
-		var m := StandardMaterial3D.new()
-		m.albedo_color = Color(0.98, 0.90, 0.74, 0.55)
-		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-		quad.material = m
-		_impact_fx.mesh = quad
-		add_child(_impact_fx)
-	_impact_fx.global_position = pos
-	_impact_fx.amount = 22 if heavy else 13
-	_impact_fx.restart()
+## FIX WS-B pooled combat VFX. Three GPUParticles3D systems built
+## once (spark / dust / burst), amount fixed at build and NEVER
+## scaled via amount_ratio (Phase 6 bug); per-move character comes
+## from which pool fires, where, and the ring/shake/slow-mo layer.
+func _make_burst(name_: String, amount: int, color: Color, size: float,
+		vel: float, gravity: float, lifetime: float) -> GPUParticles3D:
+	var fx := GPUParticles3D.new()
+	fx.name = name_
+	fx.amount = amount
+	fx.lifetime = lifetime
+	fx.one_shot = true
+	fx.explosiveness = 0.92
+	fx.local_coords = false
+	fx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	fx.visibility_aabb = AABB(Vector3(-4, -4, -4), Vector3(8, 8, 8))
+	var pm := ParticleProcessMaterial.new()
+	pm.direction = Vector3(0, 0.45, 0)
+	pm.spread = 68.0
+	pm.initial_velocity_min = vel * 0.45
+	pm.initial_velocity_max = vel
+	pm.gravity = Vector3(0, gravity, 0)
+	pm.damping_min = 1.2
+	pm.damping_max = 2.4
+	pm.scale_min = 0.55
+	pm.scale_max = 1.25
+	pm.color = color
+	fx.process_material = pm
+	var quad := QuadMesh.new()
+	quad.size = Vector2(size, size)
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.vertex_color_use_as_albedo = true
+	quad.material = m
+	fx.draw_pass_1 = quad
+	add_child(fx)
+	return fx
+
+func _ensure_fx() -> void:
+	if _fx_spark != null and is_instance_valid(_fx_spark):
+		return
+	_fx_spark = _make_burst("MeleeSparkFX", 18,
+		Color(1.0, 0.82, 0.38, 0.85), 0.13, 3.4, -2.6, 0.34)
+	_fx_dust = _make_burst("MeleeDustFX", 22,
+		Color(0.82, 0.72, 0.55, 0.42), 0.34, 2.2, -0.7, 0.62)
+	_fx_burst = _make_burst("MeleeBurstFX", 30,
+		Color(1.0, 0.52, 0.18, 0.9), 0.17, 4.6, -3.0, 0.45)
+
+func _burst(fx: GPUParticles3D, pos: Vector3) -> void:
+	_ensure_fx()
+	var use := fx
+	if use == null or not is_instance_valid(use):
+		use = _fx_spark
+	use.global_position = pos
+	use.restart()
+
+## Per-move impact character: jab = tight gold tick, cross = bigger
+## gold, hook/uppercut = orange burst, kick/finisher = boot dust +
+## burst (finisher adds the shockwave ring), bat = dust + gold.
+func _spawn_move_fx(pos: Vector3) -> void:
+	_ensure_fx()
 	impact_fx_count += 1
+	match _swing_kind:
+		K_JAB:
+			_burst(_fx_spark, pos)
+		K_CROSS, K_BAT:
+			_burst(_fx_spark, pos)
+			_burst(_fx_dust, pos + Vector3(0, -0.5, 0))
+			dust_bursts += 1
+		K_HOOK, K_UPPER:
+			_burst(_fx_burst, pos)
+			_burst(_fx_spark, pos)
+		K_KICK:
+			_burst(_fx_dust, pos)
+			_burst(_fx_spark, pos)
+			dust_bursts += 1
+		K_FINISHER:
+			_burst(_fx_burst, pos)
+			_burst(_fx_dust, pos + Vector3(0, -0.45, 0))
+			dust_bursts += 1
+			_spawn_ring(_dir.call("player_pos") + Vector3(0, 0.12, 0),
+				3.8, Color(1.0, 0.55, 0.2, 0.9))
+		_:
+			_burst(_fx_spark, pos)
+
+## Shockwave ring: pooled flat torus scaling out + fading (finisher,
+## throw, KO). 3 rings max, reused round-robin by oldest.
+func _spawn_ring(pos: Vector3, max_r: float, color: Color) -> void:
+	shockwaves += 1
+	var entry: Dictionary = {}
+	for e in _rings:
+		if float(e["t"]) >= float(e["dur"]):
+			entry = e
+			break
+	if entry.is_empty():
+		if _rings.size() >= 3:
+			entry = _rings[0]
+		else:
+			var mi := MeshInstance3D.new()
+			mi.name = "MeleeShockwave"
+			var torus := TorusMesh.new()
+			torus.inner_radius = 0.86
+			torus.outer_radius = 1.0
+			torus.rings = 40
+			torus.ring_segments = 6
+			mi.mesh = torus
+			var mat := StandardMaterial3D.new()
+			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			mat.no_depth_test = false
+			mi.material_override = mat
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(mi)
+			entry = {"node": mi, "mat": mat, "t": 9.0, "dur": 0.45,
+				"max_r": 3.0, "color": color}
+			_rings.append(entry)
+	entry["t"] = 0.0
+	entry["dur"] = 0.45
+	entry["max_r"] = max_r
+	entry["color"] = color
+	var node := entry["node"] as MeshInstance3D
+	node.global_position = pos
+	node.scale = Vector3(0.25, 0.35, 0.25)
+	node.visible = true
+
+func _update_vfx(delta: float) -> void:
+	for e in _rings:
+		if float(e["t"]) >= float(e["dur"]):
+			continue
+		e["t"] = float(e["t"]) + delta
+		var k := clampf(float(e["t"]) / float(e["dur"]), 0.0, 1.0)
+		var r := lerpf(0.25, float(e["max_r"]), 1.0 - pow(1.0 - k, 2.5))
+		var node := e["node"] as MeshInstance3D
+		node.scale = Vector3(r, 0.35, r)
+		var c: Color = e["color"]
+		c.a *= (1.0 - k)
+		(e["mat"] as StandardMaterial3D).albedo_color = c
+		if k >= 1.0:
+			node.visible = false
+	if not _pending_dust.is_empty():
+		var keep: Array = []
+		for d in _pending_dust:
+			d["t"] = float(d["t"]) - delta
+			if float(d["t"]) <= 0.0:
+				_burst(_fx_dust, d["pos"])
+				dust_bursts += 1
+			else:
+				keep.append(d)
+		_pending_dust = keep
+
+## While grabbed, the enemy is pinned in front of the hero (collar
+## grip) and turned to face him; the throw releases the pin.
+func _update_grab_pin(_delta: float) -> void:
+	if _grab_node == null or not is_instance_valid(_grab_node) \
+			or _grab_thrown or _swing_kind != K_GRAB:
+		return
+	var fwd: Vector3 = _dir.call("hero_forward")
+	var pin: Vector3 = _dir.call("player_pos") + fwd * 1.02
+	pin.y = _grab_node.global_position.y
+	_grab_node.global_position = _grab_node.global_position.lerp(pin, 0.55)
+	var to_hero: Vector3 = _dir.call("player_pos") - _grab_node.global_position
+	to_hero.y = 0.0
+	if to_hero.length_squared() > 0.01:
+		_grab_node.rotation.y = atan2(-to_hero.x, -to_hero.z)
+
+# ------------------------------------------------------- combat HUD
+## Combo counter + move name + K.O. — visible only in the moment,
+## never permanent screen furniture (Ashraf: no clutter).
+func _build_combat_hud() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "MeleeCombatHUD"
+	layer.layer = 40
+	add_child(layer)
+	_combo_label = _hud_label(layer, 36, Color(1.0, 0.78, 0.30))
+	_combo_label.anchor_left = 1.0
+	_combo_label.anchor_right = 1.0
+	_combo_label.offset_left = -330
+	_combo_label.offset_right = -36
+	_combo_label.offset_top = 150
+	_combo_label.offset_bottom = 200
+	_combo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_move_label = _hud_label(layer, 30, Color(1, 1, 1))
+	_move_label.anchor_left = 0.5
+	_move_label.anchor_right = 0.5
+	_move_label.offset_left = -220
+	_move_label.offset_right = 220
+	_move_label.offset_top = 104
+	_move_label.offset_bottom = 146
+	_move_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_ko_label = _hud_label(layer, 88, Color(1.0, 0.30, 0.18))
+	_ko_label.anchor_left = 0.5
+	_ko_label.anchor_right = 0.5
+	_ko_label.anchor_top = 0.5
+	_ko_label.anchor_bottom = 0.5
+	_ko_label.offset_left = -260
+	_ko_label.offset_right = 260
+	_ko_label.offset_top = -150
+	_ko_label.offset_bottom = -40
+	_ko_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_ko_label.text = "K.O.!"
+	_ko_label.pivot_offset = Vector2(260, 55)
+	for l in [_combo_label, _move_label, _ko_label]:
+		l.visible = false
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+func _hud_label(parent: Node, size_: int, color: Color) -> Label:
+	var l := Label.new()
+	l.add_theme_font_size_override("font_size", size_)
+	l.add_theme_color_override("font_color", color)
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	l.add_theme_constant_override("outline_size", 8)
+	parent.add_child(l)
+	return l
+
+func _show_move_label(text: String) -> void:
+	if _move_label == null:
+		return
+	_move_label.text = text
+	_move_label.visible = true
+	_move_label.modulate = Color(1, 1, 1, 1)
+	_move_label_t = 0.85
+
+func _update_combat_hud(delta: float) -> void:
+	if _combo_label == null:
+		return
+	if combo_hits >= 2:
+		_combo_label.visible = true
+		_combo_label.text = ("x%d FINISHER READY!" % combo_hits) \
+			if combo_hits >= FINISHER_COMBO else ("x%d COMBO" % combo_hits)
+		_combo_label.modulate = Color(1, 1, 1,
+			clampf(_combo_timer / 0.5, 0.25, 1.0))
+	else:
+		_combo_label.visible = false
+	if _move_label_t > 0.0:
+		_move_label_t -= delta
+		_move_label.modulate = Color(1, 1, 1,
+			clampf(_move_label_t / 0.35, 0.0, 1.0))
+		if _move_label_t <= 0.0:
+			_move_label.visible = false
+	if _ko_label_t > 0.0:
+		_ko_label_t -= delta
+		var k := clampf(_ko_label_t / 1.15, 0.0, 1.0)
+		_ko_label.scale = Vector2.ONE * lerpf(1.0, 1.6, k)
+		_ko_label.modulate = Color(1, 1, 1, clampf(k / 0.35, 0.0, 1.0))
+		if _ko_label_t <= 0.0:
+			_ko_label.visible = false
 
 func _apply_shake(delta: float) -> void:
 	var cam = _hero.get("camera")
@@ -1087,6 +1631,11 @@ func foe_forget(npc: Node3D) -> void:
 func reset() -> void:
 	_swing_kind = -1
 	_buffered = false
+	_buffered_kind = -1
+	combo_hits = 0
+	_combo_timer = 0.0
+	_grab_node = null
+	touch_block_held = false
 	_combo_step = 0
 	_guard_w = 0.0
 	_block_w = 0.0
