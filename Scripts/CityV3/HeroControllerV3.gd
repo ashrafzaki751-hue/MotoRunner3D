@@ -2,6 +2,7 @@ class_name HeroControllerV3
 extends CharacterBody3D
 
 const _AnimGraph := preload("res://Scripts/Animation/CharacterAnimGraph.gd")
+const _ProceduralBody := preload("res://Scripts/Animation/ProceduralBody.gd")
 
 ## Independent Third-Person Human Hero Controller (CharacterBody3D).
 ## Features natural velocity/gravity jump arc (anticipation -> airborne -> landing recovery),
@@ -28,9 +29,16 @@ enum JumpPhase {
 # backward with hyperextended knees; poses rebuilt + blended below.
 # Program 3 A3 (Ashraf: still not fast; jump short/funny): gaits raised
 # again WITH longer strides (variant amps below), jump apex ~0.87 m.
-@export var walk_speed: float = 3.2
-@export var jog_speed: float = 7.0
-@export var run_speed: float = 10.6
+# WS-A anim overhaul: gaits lowered to speeds the mocap clips can
+# actually foot-sync (old 3.2/7.0/10.6 forced a flat 2.15x timescale
+# = 6.4 steps/s sprint churn + skating, the robotic look). With
+# stride-amplified variants + speed anchors cadence is walk ~2.0,
+# jog ~3.1, sprint ~4.6 steps/s and feet plant. FOV/camera/lean
+# sell the speed; sprint 9.0 m/s is still 32 km/h.
+@export var walk_speed: float = 2.6
+@export var jog_speed: float = 5.3
+@export var run_speed: float = 8.7
+@export var crouch_speed: float = 1.7
 # FIX WS-A jump feel: snappier arc (apex ~0.83 m, air ~0.61 s vs
 # 0.87 m / 0.68 s floaty), fall clearly faster than rise.
 @export var jump_velocity: float = 4.9
@@ -55,14 +63,18 @@ const WALK_SCALE_MIN := 0.65
 const WALK_SCALE_MAX := 1.60
 const RUN_SCALE_MIN := 0.65
 const RUN_SCALE_MAX := 2.55 # sprint cap: cadence ~6.7 steps/s max
-const GROUND_ACCEL := 58.0 # full jog in ~0.13 s, no sluggish ramp
-const GROUND_DECEL := 74.0 # crisp stop, no ice-skating
-const AIR_ACCEL := 13.0 # steerable in air, momentum mostly preserved
+# WS-A weight/momentum: old 58/74 m/s^2 reached jog in 0.12 s and
+# stopped in 0.07 s (measured) — instant velocity, the core of the
+# robotic feel. Now launch is eager then tapers (curve in physics),
+# stops take a settling step, reversals scrub through an arc.
+const GROUND_ACCEL := 15.5
+const GROUND_DECEL := 30.0
+const AIR_ACCEL := 10.0 # steerable in air, momentum mostly preserved
 const TERMINAL_FALL_SPEED := 26.0
 const COYOTE_TIME := 0.09
 const JUMP_BUFFER_TIME := 0.16
 const JUMP_ANTICIPATION_TIME := 0.09
-const LANDING_TIME := 0.14 # dip pose only; movement never blocked
+const LANDING_TIME := 0.20 # WS-A recovery base; scales with impact, movement never fully blocked
 
 ## Late-process camera rig: runs at priority 90, after MeleeSystem's
 ## shake writer (55), so nothing can zero the camera into the hero.
@@ -172,6 +184,17 @@ var auto_jump: bool = false
 var touch_move_input: Vector2 = Vector2.ZERO
 var touch_sprint: bool = false
 var touch_jump: bool = false
+# WS-A crouch: touch disc does not exist yet in MobileTouchControls
+# (read-only for WS-A; flagged in report for its owner). The hero API
+# is ready: a CROUCH disc only needs to set touch_crouch / call
+# set_crouch(). Desktop test: C key toggles.
+var touch_crouch: bool = false
+var is_crouching: bool = false
+var _crouch_blend: float = 0.0 # 0 stand, 1 crouch (capsule/camera)
+var _crouch_key_prev: bool = false
+var _touch_crouch_prev: bool = false
+var procedural_body = null # ProceduralBody (foot IK/head/hand APIs)
+var _cam_pivot_h: float = CAM_PIVOT_H
 var camera_sensitivity: float = 1.0
 var action_pose: String = ""
 var action_pose_timer: float = 0.0
@@ -191,6 +214,8 @@ const SWIM_SPRINT_SPEED := 5.4
 func set_swim_mode(on: bool) -> void:
 	if swim_mode == on:
 		return
+	if on:
+		set_crouch(false)
 	swim_mode = on
 	jump_phase = JumpPhase.NONE
 	_was_in_air = false
@@ -211,6 +236,37 @@ func set_swim_mode(on: bool) -> void:
 			_skeleton.reset_bone_poses()
 		if anim_graph: anim_graph.set_active(true)
 		_play_anim("Idle", true)
+
+## WS-A crouch (graph Crouch state + capsule/camera settle).
+## Touch disc pending in MobileTouchControls; callers may set
+## touch_crouch or call this directly. Sprint/jump/seated cancel it.
+func set_crouch(on: bool) -> void:
+	if on and (is_seated or swim_mode):
+		on = false
+	if on == is_crouching:
+		return
+	is_crouching = on
+	if anim_graph:
+		anim_graph.set_crouch(on)
+
+## WS-A head tracking API for WS-B/C (NPC faces, pickups, threats).
+func look_at_point(world_pos: Vector3, weight: float = 1.0) -> void:
+	if procedural_body:
+		procedural_body.set_look_target(world_pos, weight)
+
+func clear_look() -> void:
+	if procedural_body:
+		procedural_body.clear_look_target()
+
+## WS-A hand IK hooks for WS-C (carry/door/grip). side left/right.
+func set_hand_ik_target(side: String, world_pos: Vector3,
+		weight: float = 1.0) -> void:
+	if procedural_body:
+		procedural_body.set_hand_target(side, world_pos, weight)
+
+func clear_hand_ik_target(side: String) -> void:
+	if procedural_body:
+		procedural_body.clear_hand_target(side)
 
 # Telemetry
 var walk_distance: float = 0.0
@@ -304,17 +360,52 @@ func _load_hero_model(path: String) -> void:
 		# at runtime so faster gaits lengthen the stride instead of
 		# only spinning the legs faster (the treadmill look).
 		_anim_player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_PHYSICS
+		_AnimGraph.ensure_library(_anim_player) # wsb clips must exist before varianting them
 		_make_stride_variant("Walk", "WalkFast", 1.34, 1.20, 1.18)
 		_make_stride_variant("Run", "Jog", 1.78, 2.15, 1.38)
 		_make_stride_variant("Run", "Sprint", 2.02, 2.55, 1.55)
+		# WS-A: stride-amplified variants of the wsb mocap clips so
+		# gait anchors sit on real blend points at human cadence.
+		# Native speeds (excursion-measured, unscaled): Walk_Loop
+		# 1.75 x1.28 amp -> 2.24, Jog_Fwd 3.44 x1.35 -> 4.64,
+		# Sprint 4.94 x1.28 -> 6.32.
+		_make_stride_variant("wsb/Walk_Loop", "HeroWalk", 1.28, 1.18, 1.10)
+		_make_stride_variant("wsb/Jog_Fwd_Loop", "HeroJog", 1.35, 1.30, 1.15)
+		_make_stride_variant("wsb/Sprint_Loop", "HeroSprint", 1.28, 1.35, 1.18)
 		_graph_model_inst = inst
 		if anim_graph == null:
 			anim_graph = _AnimGraph.new()
 			anim_graph.name = "HeroAnimGraph"
 			add_child(anim_graph)
-		# Hero gameplay speeds are superhuman (walk 3.2/jog 7/sprint
-		# 10.6); speed_k maps them onto measured clip native speeds.
-		anim_graph.setup(inst, _anim_player, 0.466)
+		anim_graph.setup(inst, _anim_player, 0.466, "Idle",
+				"wsb/Walk_Loop", "", [
+			["Idle", Vector2(0.0, 0.0)],
+			# Walk/jog points are the hero's own stride variants:
+			# measured stance-foot natives WalkFast 2.15 / Jog 5.68
+			# m/s vs Quaternius Walk/Jog 0.85/5.48 with long
+			# double-support — the wsb walk skated 46% at gait speed.
+			["WalkFast", Vector2(0.0, 2.40)],
+			["Jog", Vector2(0.0, 4.64)],
+			["HeroSprint", Vector2(0.0, 6.32)],
+			["wsb/Strafe_Left", Vector2(-2.97, 0.0)],
+			["wsb/Strafe_Right", Vector2(2.97, 0.0)],
+			["wsb/Run_Back", Vector2(0.0, -2.70)],
+			["Jog", Vector2(-2.6, 3.4)],
+			["Jog", Vector2(2.6, 3.4)],
+		])
+		# [gameplay speed, blend Y, TimeScale] — TimeScale from
+		# measured stance speed: walk 2.8/2.15, jog 6.0/5.68,
+		# sprint 9.0/(6.32*0.9) (slide measured 8.5%).
+		anim_graph.set_speed_anchors(
+				[[0.0, 0.0, 1.0], [walk_speed, 2.40, 1.42],
+				[jog_speed, 4.64, 1.60], [run_speed, 6.32, 1.62]],
+				model_scale)
+		if procedural_body == null:
+			procedural_body = _ProceduralBody.new()
+			procedural_body.name = "ProceduralBody"
+			add_child(procedural_body)
+		if _skeleton:
+			procedural_body.setup(self, _skeleton, model_root)
 		_play_anim("Idle")
 
 ## Duplicate `base` amplifying limb-swing deviation from each track's
@@ -593,6 +684,13 @@ func _physics_process(delta: float) -> void:
 				input_vec.x += 1.0
 			sprinting = Input.is_key_pressed(KEY_SHIFT) or touch_sprint
 			want_jump = Input.is_key_pressed(KEY_SPACE) or touch_jump
+			var crouch_key := Input.is_key_pressed(KEY_C)
+			if crouch_key and not _crouch_key_prev:
+				set_crouch(not is_crouching)
+			_crouch_key_prev = crouch_key
+			if touch_crouch != _touch_crouch_prev:
+				set_crouch(touch_crouch)
+			_touch_crouch_prev = touch_crouch
 			touch_jump = false
 			if input_vec.length_squared() < 0.01 and touch_move_input.length_squared() > 0.01:
 				input_vec = touch_move_input
@@ -620,6 +718,10 @@ func _physics_process(delta: float) -> void:
 	var land_ready := jump_phase == JumpPhase.NONE or (jump_phase == JumpPhase.LANDING \
 			and _jump_timer < LANDING_TIME * (0.65 + 0.55 * _land_strength) * 0.35)
 	if _jump_buffer_timer > 0.0 and (on_floor or _coyote_timer > 0.0) and land_ready:
+		if is_crouching:
+			set_crouch(false)
+			touch_crouch = false
+			_touch_crouch_prev = false
 		_jump_buffer_timer = 0.0
 		_coyote_timer = 0.0
 		jump_phase = JumpPhase.ANTICIPATION
@@ -651,9 +753,38 @@ func _physics_process(delta: float) -> void:
 		var cam_basis := Basis(Vector3.UP, _cam_yaw)
 		move_dir = (cam_basis * Vector3(input_vec.x, 0.0, input_vec.y)).normalized()
 
-	# Analog magnitude matters: partial tilt walks (3.0), full input
-	# jogs (5.8), Shift sprints (8.8). Keyboard W is full magnitude.
+	# WS-A crouch settle: capsule + camera pivot ease with the graph
+	# crossfade; sprinting or jumping stands him back up.
+	if sprinting and is_crouching:
+		set_crouch(false)
+		touch_crouch = false
+		_touch_crouch_prev = false
+	_crouch_blend = move_toward(_crouch_blend,
+			1.0 if is_crouching else 0.0, 3.6 * delta)
+	if _col_shape and _col_shape.shape is CapsuleShape3D:
+		var cap := _col_shape.shape as CapsuleShape3D
+		cap.height = lerpf(1.78, 1.22, _crouch_blend)
+		_col_shape.position.y = cap.height * 0.5
+	_cam_pivot_h = lerpf(CAM_PIVOT_H, 1.02, _crouch_blend)
+	if camera_pivot:
+		camera_pivot.position.y = _cam_pivot_h
+
+	# Analog magnitude matters: partial tilt walks, full input jogs,
+	# RUN disc sprints, crouch caps at a careful shuffle.
 	var gait_spd := run_speed if sprinting else lerpf(walk_speed, jog_speed, smoothstep(0.45, 0.95, input_mag))
+	if is_crouching:
+		gait_spd = crouch_speed * clampf(input_mag * 1.6, 0.0, 1.0)
+	# WS-A strafe/backpedal caps: when facing is locked by aim and
+	# travel diverges from facing, sideways/backward speed is capped
+	# (was full jog sideways = skating strafe blend).
+	if _face_lock_t > 0.0 and move_dir.length_squared() > 0.01 and model_root:
+		var facing := Vector3(-sin(model_root.rotation.y), 0.0,
+				-cos(model_root.rotation.y))
+		var diverge := facing.dot(move_dir)
+		if diverge < -0.35:
+			gait_spd = minf(gait_spd, 2.6) # backpedal
+		elif diverge < 0.45:
+			gait_spd = minf(gait_spd, 3.4) # strafe
 	var target_spd := gait_spd if move_dir.length_squared() > 0.01 else 0.0
 	# Vector accel (per-axis move_toward skewed diagonals): snappy
 	# start, harder stop, reversals scrub speed instead of skating.
@@ -669,14 +800,22 @@ func _physics_process(delta: float) -> void:
 		# only input steers (air control), gravity owns the arc.
 		target_hv = hv
 	if on_floor and jump_phase != JumpPhase.AIRBORNE:
-		# P10-2A accel/decel curves (was one flat rate = robotic):
-		# launch eager then ease into top speed; stopping bites hard
-		# at speed then settles, instead of a linear slide to zero.
+		# WS-A weight curves: launch eager (first step drives), then
+		# taper into top speed; stopping bites then settles into a
+		# final step instead of a linear slide; a reversal scrubs
+		# speed through a wide arc (momentum), never a snap flip.
 		var spd_ratio := clampf(hv.length() / maxf(run_speed, 0.01), 0.0, 1.0)
 		if target_hv.length() < hv.length():
-			accel = GROUND_DECEL * lerpf(0.72, 1.30, spd_ratio)
+			accel = GROUND_DECEL * lerpf(0.85, 1.25, spd_ratio)
 		else:
-			accel = GROUND_ACCEL * lerpf(1.18, 0.52, spd_ratio)
+			accel = GROUND_ACCEL * lerpf(1.05, 0.55, spd_ratio)
+		if hv.length() > 1.2 and target_hv.length() > 0.01 \
+				and hv.normalized().dot(target_hv.normalized()) < -0.25:
+			accel *= 1.45 # reversal scrub
+		if jump_phase == JumpPhase.LANDING:
+			# Landing recovery: impact absorbs momentum, harder
+			# falls scrub more; input still steers out of it.
+			accel *= lerpf(1.35, 0.85, _land_strength)
 	# P10-2A soft-body slide velocity (around NPCs/vehicles, below).
 	if _soft_slide_vel.length_squared() > 0.001:
 		hv += _soft_slide_vel
@@ -770,8 +909,8 @@ func _physics_process(delta: float) -> void:
 		if move_dir.length_squared() > 0.01 and _face_lock_t <= 0.0:
 			var target_yaw := atan2(-move_dir.x, -move_dir.z)
 			var diff := angle_difference(model_root.rotation.y, target_yaw)
-			var max_rate := lerpf(6.8, 3.9, smoothstep(walk_speed, run_speed, hspd_now))
-			var want_vel := clampf(diff * 11.0, -max_rate, max_rate)
+			var max_rate := lerpf(5.6, 3.1, smoothstep(walk_speed, run_speed, hspd_now)) # WS-A: no snap rotation; sprint turns are wide arcs
+			var want_vel := clampf(diff * 8.5, -max_rate, max_rate)
 			_yaw_vel = move_toward(_yaw_vel, want_vel, 30.0 * delta)
 			var step := _yaw_vel * delta
 			if absf(step) > absf(diff):
@@ -789,6 +928,12 @@ func _physics_process(delta: float) -> void:
 		_yaw_rate_smooth = lerpf(_yaw_rate_smooth, clampf(yaw_rate, -6.0, 6.0), clampf(10.0 * delta, 0.0, 1.0))
 
 	_update_locomotion_and_jump_pose(delta)
+	if procedural_body:
+		procedural_body.set_body_state(hspd_now, on_floor,
+				not is_seated and not swim_mode
+				and jump_phase != JumpPhase.AIRBORNE)
+		if anim_graph:
+			procedural_body.set_gait(anim_graph.gait_phase())
 	if action_pose_timer > 0.0:
 		action_pose_timer -= delta
 		_apply_action_pose_overlay()
@@ -910,8 +1055,8 @@ func _update_locomotion_and_jump_pose(delta: float) -> void:
 				# Label coherence: landing one-shot plays over
 				# locomotion; at run speed the gait is the label.
 				var hspd_l := Vector2(velocity.x, velocity.z).length()
-				_current_anim = "Jump_Land" if hspd_l < 3.6 else \
-						("Sprint" if hspd_l > 8.7 else "Jog")
+				_current_anim = "Jump_Land" if hspd_l < 3.4 else \
+						("Sprint" if hspd_l > 7.7 else "Jog")
 				if model_root:
 					var dur_l := LANDING_TIME * (0.65 + 0.55 * _land_strength)
 					var k_l := clampf(_pose_blend_t / maxf(dur_l, 0.001), 0.0, 1.0)
@@ -975,8 +1120,8 @@ func _update_locomotion_and_jump_pose(delta: float) -> void:
 	var target_anim := "Idle"
 	var native := 1.0
 	var scale_cap := 1.0
-	var jog_lo := 3.6 if _current_anim in ["Jog", "Sprint"] else 4.0
-	var sprint_lo := 8.0 if _current_anim == "Sprint" else 8.7
+	var jog_lo := 4.0 if _current_anim in ["Jog", "Sprint"] else 4.4
+	var sprint_lo := 7.3 if _current_anim == "Sprint" else 7.7
 	if horiz_spd <= 0.35 and _turn_amount > 0.22:
 		# Item 7: feet step through the turn instead of pivoting frozen
 		# in Idle. Cadence follows yaw rate.
@@ -1004,6 +1149,10 @@ func _update_locomotion_and_jump_pose(delta: float) -> void:
 		var vel2 := Vector2(velocity.x, velocity.z)
 		anim_graph.set_locomotion(
 				Vector2(vel2.dot(right2), vel2.dot(fwd2)), _yaw_vel)
+		# WS-A label coherence: the label IS the blend state
+		# (Walk/Jog/Sprint/Strafe/Backpedal/Crouch/TurnInPlace),
+		# never a separate threshold table that can disagree.
+		target_anim = anim_graph.gait_label()
 		if _current_anim != target_anim:
 			anims_played[target_anim] = anims_played.get(target_anim, 0) + 1
 		_current_anim = target_anim
@@ -1082,7 +1231,7 @@ func _update_hero_camera(delta: float) -> void:
 	# stride-synced bob (phase from the locomotion clip, so the bob
 	# lands with the feet -- footstep-sync feel without new audio).
 	var pivot_target := global_position + Vector3(0.0,
-		0.42 if swim_mode else CAM_PIVOT_H, 0.0)
+		0.42 if swim_mode else _cam_pivot_h, 0.0)
 	if not _cam_pivot_init or _cam_pivot_smooth.distance_to(pivot_target) > 5.0:
 		_cam_pivot_smooth = pivot_target
 		_cam_pivot_init = true
@@ -1094,10 +1243,9 @@ func _update_hero_camera(delta: float) -> void:
 			clampf(24.0 * delta, 0.0, 1.0))
 	var pivot_world := _cam_pivot_smooth
 	pivot_world.y -= _land_dip
-	if not swim_mode and is_on_floor() and hspd > 1.0 and _anim_player \
-			and _anim_player.current_animation != "" and _anim_player.current_animation_length > 0.0:
-		var phase := _anim_player.current_animation_position \
-			/ _anim_player.current_animation_length
+	if not swim_mode and is_on_floor() and hspd > 1.0 and anim_graph \
+			and anim_graph.is_active_graph():
+		var phase: float = anim_graph.gait_phase()
 		pivot_world.y += sin(phase * TAU * 2.0) * 0.012 * \
 			clampf(hspd / jog_speed, 0.0, 1.0)
 	var desired := pivot_world + basis_cam * Vector3(_cam_shoulder_smooth, 0.0, want_dist)
@@ -1186,7 +1334,9 @@ func _process(delta: float) -> void:
 	# arm swing is already stride-amplified; this adds the torso twist
 	# that sells it), head leads toward travel/aim direction.
 	var phase := 0.0
-	if _anim_player and _anim_player.current_animation != "" and _anim_player.current_animation_length > 0.0:
+	if anim_graph and anim_graph.is_active_graph():
+		phase = anim_graph.gait_phase() # WS-A: legacy player is empty under the graph
+	elif _anim_player and _anim_player.current_animation != "" and _anim_player.current_animation_length > 0.0:
 		phase = _anim_player.current_animation_position / _anim_player.current_animation_length
 	var stride := sin(phase * TAU)
 	var k := smoothstep(0.4, 6.5, horiz_spd)
@@ -1226,6 +1376,10 @@ func reset_on_foot_after_exit(facing_yaw: float) -> void:
 	_was_in_air = false
 	_peak_fall_speed = 0.0
 	_jump_timer = 0.0
+	set_crouch(false)
+	touch_crouch = false
+	_touch_crouch_prev = false
+	clear_look()
 	action_pose = ""
 	action_pose_timer = 0.0
 	_yaw_vel = 0.0
@@ -1256,6 +1410,10 @@ func reset_on_foot_after_exit(facing_yaw: float) -> void:
 func set_seated_mode(seated: bool, seat_anchor: Node3D = null) -> void:
 	if seated and swim_mode:
 		set_swim_mode(false)
+	if seated:
+		set_crouch(false)
+		touch_crouch = false
+		_touch_crouch_prev = false
 	is_seated = seated
 	if anim_graph:
 		anim_graph.set_action_loop("", 0.0)

@@ -1246,6 +1246,12 @@ func get_state_name() -> String:
 
 func _apply_state(new_state: int) -> void:
 	state = new_state
+	# WS-A: crouch/head-track are on-foot states; never carry them
+	# into a seat (foot IK fades via hero seated state).
+	if state != HeroState.ON_FOOT and hero:
+		hero.set_crouch(false)
+		hero.touch_crouch = false
+		hero.clear_look()
 	if bike:
 		bike.current_speed = 0.0; bike.velocity = Vector3.ZERO; bike.set_physics_process(false)
 		if bike.chase_cam: bike.chase_cam.current = false
