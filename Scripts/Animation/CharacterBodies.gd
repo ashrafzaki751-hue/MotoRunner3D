@@ -24,6 +24,7 @@ extends RefCounted
 ## skin/hair*/eyebrow/eye* — dressers tint by these keys.
 
 const _AnimGraph := preload("res://Scripts/Animation/CharacterAnimGraph.gd")
+const _Life := preload("res://Scripts/CityV2/NpcLifeSystem.gd")
 
 const WSB_LIB := "res://Assets/Animations/wsb_character_animations.res"
 const MH_LIB := "res://Assets/Animations/mh_character_animations.res"
@@ -87,7 +88,8 @@ static func _measure_aabb(root: Node3D) -> AABB:
 ## body; usually the NPC root). Body faces +Z natively; rotated PI so
 ## game forward (-Z) matches, same convention as ped/faction code.
 static func build(kind: String, parent_for_graph: Node,
-		speed_k: float = 0.80, rotate_y_deg: float = 180.0) -> Dictionary:
+		speed_k: float = 0.80, rotate_y_deg: float = 180.0,
+		variety_seed: int = -1, style_override: String = "") -> Dictionary:
 	var sp := spec(kind)
 	var packed := _scene(str(sp["path"]))
 	if packed == null:
@@ -119,13 +121,55 @@ static func build(kind: String, parent_for_graph: Node,
 	graph.name = "BodyAnimGraph"
 	parent_for_graph.add_child(graph)
 	var idle_clip := "Idle" if bool(sp["own_idle"]) else "wsb/Idle_Loop"
+	# Integration: NPC graphs opt into WS-D turn-in-place clips, and
+	# every built body gets a gait/idle variety assignment (female
+	# mocap for Emma/Laura, casual/hurry/sad/... for males, SWAT gait
+	# for officers via style_override) instead of one shared walk.
 	graph.setup(inst, player, speed_k, idle_clip, "wsb/Walk_Loop",
-		str(sp["lib"]))
+		str(sp["lib"]), [], true)
+	var vseed := variety_seed
+	if vseed < 0:
+		vseed = int(parent_for_graph.get_instance_id() % 100000) * 31 \
+				+ absi(hash(kind)) % 997
+	apply_variety(graph, vseed, str(sp.get("gender", "male")),
+			style_override)
 	for n in inst.find_children("*", "MeshInstance3D", true, false):
 		(n as MeshInstance3D).cast_shadow = \
 			GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return {"node": inst, "anim_player": player, "graph": graph,
 		"skeleton": skeleton, "kind": kind}
+
+## WS-D variety on an already-built graph (also used by ped systems
+## per spawn). style_override: "swat" (officers), "limp" (injured /
+## patient), "carry" (shopper with bags), "drunk" (bar patrons),
+## "zombie" (Port Umbra). Empty = seeded personality variety.
+static func apply_variety(graph, seed_value: int, gender: String,
+		style_override: String = "") -> Dictionary:
+	var v: Dictionary = _Life.walk_variety(seed_value, gender)
+	match style_override:
+		"swat":
+			v = {"walk": "wsd/Walk_Swat_Loop", "walk_native": 1.28,
+				"run": "wsd/Run_Swat_Loop", "run_native": 2.50,
+				"idle": "wsd/Idle_Neutral_Loop", "speed_mul": 1.05,
+				"style": "swat"}
+		"limp":
+			v["walk"] = "wsd/Walk_Limp_Loop"; v["walk_native"] = 1.15
+			v["speed_mul"] = 0.62; v["style"] = "limp"
+		"carry":
+			v["walk"] = "wsd/Walk_Carry_Loop"; v["walk_native"] = 1.03
+			v["speed_mul"] = 0.82; v["style"] = "carry"
+		"drunk":
+			v["walk"] = "wsd/Walk_Drunk_Loop"; v["walk_native"] = 1.88
+			v["speed_mul"] = 0.88; v["style"] = "drunk"
+		"zombie":
+			v = {"walk": "wsd/Walk_Zombie_Loop", "walk_native": 1.52,
+				"run": "wsd/Walk_Zombie_Loop", "run_native": 1.52,
+				"idle": "wsd/Idle_Zombie_Loop", "speed_mul": 0.80,
+				"style": "zombie"}
+	if graph != null and graph.has_method("set_walk_variety"):
+		graph.set_walk_variety(str(v["walk"]), float(v["walk_native"]),
+				str(v["run"]), float(v["run_native"]), str(v["idle"]))
+	return v
 
 static func fabric() -> ImageTexture:
 	if _fabric_tex == null:

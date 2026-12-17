@@ -28,11 +28,33 @@ extends Node
 ## speeds are superhuman — walk 3.2 / jog 7.0 / sprint 10.6 — hence
 ## hero speed_k 0.466; pedestrians use 0.80).
 ##
+## ANIMATION OVERHAUL WS-A: the locomotion node is now an
+## AnimationNodeStateMachine (Locomotion BlendSpace2D <-> Crouch
+## BlendSpace2D, 0.28 s crossfades) so crouch is a real graph state,
+## not a pose hack. Callers may also opt into piecewise speed anchors
+## (set_speed_anchors): gameplay speed -> blend position through
+## measured gait anchors, TimeScale = speed/(blend*model_scale), so
+## cadence stays human (walk ~2.0, jog ~3.1, sprint ~4.6 steps/s)
+## instead of the old flat 2.15x timescale churn, and the hero's
+## 0.90 model scale no longer leaks ~10% foot slide. Characters that
+## never call set_speed_anchors keep the legacy speed_k mapping
+## exactly (pedestrians/NPCs unchanged). Source clips are IN-PLACE
+## (hips horizontal range ~0 in every locomotion clip, measured
+## WS-A): there is no root motion to extract, so velocity-from-clip
+## stride matching above is the foot-sync mechanism.
+##
 ## LOD: near characters advance on the physics callback; far
 ## pedestrians switch to manual advance (manager time-slices them),
 ## which keeps the blend but cuts AnimationTree evaluation cost.
 
 const LIB_PATH := "res://Assets/Animations/wsb_character_animations.res"
+# ANIMATION OVERHAUL integration (WS-D variety): 50 extra clips per rig
+# (Quaternius UAL2 CC0 + CMU mocap + SWAT CC0, see CREDITS.md), loaded
+# as library "wsd" beside "wsb" on EVERY character graph (hero, peds,
+# faction/interior/event NPCs, drivers, officers) so wsd/* clips are
+# playable everywhere a graph exists. Missing file = wsb-only fallback.
+const WSD_LIB_PATH := "res://Assets/Animation/wsd_variety_animations.res"
+const WSD_MH_LIB_PATH := "res://Assets/Animation/wsd_variety_mh_animations.res"
 const UPPER_BONES := ["Spine", "Spine1", "Spine2", "Neck", "Head",
 	"LeftShoulder", "LeftArm", "LeftForeArm", "LeftHand",
 	"RightShoulder", "RightArm", "RightForeArm", "RightHand",
@@ -49,6 +71,21 @@ const UPPER_BONES := ["Spine", "Spine1", "Spine2", "Neck", "Head",
 
 static var _shared_lib: AnimationLibrary = null
 static var _lib_cache: Dictionary = {} # Phase 2 WS-C: per-body libraries
+# Integration clip census: clip name -> times actually driven (one-shot
+# fired, action loop engaged, or locomotion blend point weighted).
+# Verification reads this to prove wired clips play in the full game,
+# not merely exist in a library.
+static var _clip_census: Dictionary = {}
+
+static func clip_census() -> Dictionary:
+	return _clip_census.duplicate()
+
+static func reset_clip_census() -> void:
+	_clip_census.clear()
+
+static func _census(clip: String) -> void:
+	if clip != "":
+		_clip_census[clip] = int(_clip_census.get(clip, 0)) + 1
 
 var tree: AnimationTree = null
 var speed_k: float = 0.80
@@ -66,6 +103,21 @@ var _manual: bool = false
 var _ready_done: bool = false
 var last_oneshot: String = ""
 var oneshots_fired: int = 0
+# WS-A speed anchors (opt-in): [[gameplay_speed, blend_y], ...]
+var _anchors: Array = []
+var _anchor_model_scale: float = 1.0
+var _crouch_on: bool = false
+var _gait_phase: float = 0.0
+var _last_speed_local := Vector2.ZERO
+var _last_turn_rate: float = 0.0
+# WS-D variety wiring state.
+var _loco_bs: AnimationNodeBlendSpace2D = null
+var _point_clips: Array = [] # blend point index -> clip name
+var _action_clip: String = ""
+var _census_seen: Dictionary = {} # per-graph locomotion census dedupe
+var turn_clips_enabled: bool = false # ped/NPC graphs opt in (setup)
+var _turn_cd: float = 0.0
+var walk_variety_clip: String = "" # applied walk blend clip (telemetry)
 
 static func shared_library() -> AnimationLibrary:
 	if _shared_lib == null:
@@ -92,41 +144,203 @@ static func ensure_library(player: AnimationPlayer,
 		if lib == null:
 			return false
 		player.add_animation_library("wsb", lib)
+	# WS-D variety library, rig-matched: MH bodies (mh_* lib) get the
+	# MH retarget, Ara bodies (hero/CHR/police) the Ara retarget.
+	if not player.has_animation_library("wsd"):
+		var wsd_path := WSD_MH_LIB_PATH if "mh_" in lib_path else WSD_LIB_PATH
+		var wsd := library_for(wsd_path)
+		if wsd != null:
+			player.add_animation_library("wsd", wsd)
 	return true
+
+## True when this graph's player really has the clip (fallback gate:
+## every variety call site keeps its wsb clip when this is false).
+func has_clip(clip: String) -> bool:
+	return _pending_player != null and _pending_player.has_animation(clip)
+
+## Swap locomotion blend points to variety clips (WS-D): walk point
+## (index 1), jog/run point (index 2) and idle point (index 0) in
+## both the default and hero custom layouts. Blend point Y moves to
+## the clip's measured native ground speed so the existing
+## speed_k/TimeScale foot-sync construction stays honest. Any clip
+## the player lacks is skipped (previous clip kept). Returns the
+## walk clip actually applied.
+func set_walk_variety(walk_clip: String, walk_native: float,
+		run_clip: String = "", run_native: float = 0.0,
+		idle_clip: String = "") -> String:
+	if _loco_bs == null:
+		return ""
+	if idle_clip != "" and has_clip(idle_clip) and _point_clips.size() > 0:
+		(_loco_bs.get_blend_point_node(0) as AnimationNodeAnimation).animation = idle_clip
+		_point_clips[0] = idle_clip
+	if walk_clip != "" and has_clip(walk_clip) and _point_clips.size() > 1:
+		(_loco_bs.get_blend_point_node(1) as AnimationNodeAnimation).animation = walk_clip
+		if walk_native > 0.2 and _loco_bs.has_method("set_blend_point_position"):
+			_loco_bs.set_blend_point_position(1, Vector2(0.0, walk_native))
+		_point_clips[1] = walk_clip
+		walk_variety_clip = walk_clip
+		_census_seen.erase(walk_clip)
+	if run_clip != "" and has_clip(run_clip) and _point_clips.size() > 2:
+		(_loco_bs.get_blend_point_node(2) as AnimationNodeAnimation).animation = run_clip
+		if run_native > 0.2 and _loco_bs.has_method("set_blend_point_position"):
+			_loco_bs.set_blend_point_position(2, Vector2(0.0, run_native))
+		_point_clips[2] = run_clip
+		_census_seen.erase(run_clip)
+	return walk_variety_clip
+
+func _make_blend_space(points: Array) -> AnimationNodeBlendSpace2D:
+	var bs := AnimationNodeBlendSpace2D.new()
+	var mn := Vector2(1e9, 1e9)
+	var mx := Vector2(-1e9, -1e9)
+	for p in points:
+		mn = mn.min(p[1])
+		mx = mx.max(p[1])
+	bs.min_space = mn - Vector2(0.35, 0.35)
+	bs.max_space = mx + Vector2(0.35, 0.35)
+	bs.sync = true
+	bs.x_label = "strafe"
+	bs.y_label = "forward"
+	for i in points.size():
+		var n := AnimationNodeAnimation.new()
+		n.animation = points[i][0]
+		bs.add_blend_point(n, points[i][1], i)
+	return bs
+
+## WS-A opt-in piecewise speed mapping. anchors: [[gameplay m/s,
+## blend-space Y at that gait], ...] ascending, first [0, 0].
+## model_scale = world scale of the skeleton (hero 0.90): foot
+## excursion in world space shrinks by it, so it belongs in the
+## TimeScale or every step slides by (1 - scale).
+func set_speed_anchors(anchors: Array, model_scale: float) -> void:
+	_anchors = anchors
+	_anchor_model_scale = maxf(model_scale, 0.05)
+
+func _anchor_blend_y(speed: float) -> float:
+	if _anchors.is_empty():
+		return speed * speed_k
+	if speed <= float(_anchors[0][0]):
+		return float(_anchors[0][1])
+	for i in range(1, _anchors.size()):
+		var s1 := float(_anchors[i][0])
+		if speed <= s1:
+			var s0 := float(_anchors[i - 1][0])
+			var b0 := float(_anchors[i - 1][1])
+			var b1 := float(_anchors[i][1])
+			return lerpf(b0, b1, (speed - s0) / maxf(s1 - s0, 0.001))
+	# Beyond top anchor: extrapolate at the last segment's slope.
+	var n := _anchors.size()
+	var slope := (float(_anchors[n - 1][1]) - float(_anchors[n - 2][1])) \
+			/ maxf(float(_anchors[n - 1][0]) - float(_anchors[n - 2][0]), 0.001)
+	return float(_anchors[n - 1][1]) + (speed - float(_anchors[n - 1][0])) * slope
+
+func _anchor_ts(speed: float) -> float:
+	if _anchors.is_empty() or (_anchors[0] as Array).size() < 3:
+		return -1.0
+	if speed <= float(_anchors[0][0]):
+		return float(_anchors[0][2])
+	for i in range(1, _anchors.size()):
+		var s1 := float(_anchors[i][0])
+		if speed <= s1:
+			var s0 := float(_anchors[i - 1][0])
+			return lerpf(float(_anchors[i - 1][2]),
+					float(_anchors[i][2]),
+					(speed - s0) / maxf(s1 - s0, 0.001))
+	return float(_anchors[_anchors.size() - 1][2])
+
+## WS-A crouch graph state (0.28 s crossfade in the StateMachine).
+func set_crouch(on: bool) -> void:
+	if on == _crouch_on:
+		return
+	_crouch_on = on
+	if tree != null:
+		var playback = tree.get("parameters/loco_sm/playback")
+		if playback != null:
+			playback.travel("Crouch" if on else "Locomotion")
+
+func is_crouching() -> bool:
+	return _crouch_on
+
+## Gait cycle phase 0..1, integrated from blend cadence. Procedural
+## overlays (torso twist, arm swing, bob) sync to this instead of
+## the legacy AnimationPlayer, which is empty under the graph.
+func gait_phase() -> float:
+	return _gait_phase
+
+## Label coherent with the actual blend position (assessment defect:
+## "Idle" label at sprint speed). Derived from blend space, never
+## from a separate speed threshold table.
+func gait_label() -> String:
+	if _crouch_on:
+		return "CrouchMove" if _blend_pos.length() > 0.25 else "CrouchIdle"
+	var b := _blend_pos
+	if b.length() < 0.30:
+		return "TurnInPlace" if absf(_last_turn_rate) > 0.35 else "Idle"
+	if b.y < -0.55 and absf(b.y) >= absf(b.x):
+		return "Backpedal"
+	if absf(b.x) > absf(b.y) * 1.15:
+		return "StrafeLeft" if b.x < 0.0 else "StrafeRight"
+	# Forward bands split at midpoints between blend points; with
+	# hero anchors (2.24/4.64/6.32) these read Walk<3.4<Jog<5.5<Sprint.
+	var top := float(_anchors[_anchors.size() - 1][1]) if not _anchors.is_empty() else 4.94
+	if b.y > top * 0.86:
+		return "Sprint"
+	if b.y > top * 0.52:
+		return "Jog"
+	return "Walk"
 
 ## model_root is the GLB instance root (the AnimationPlayer's root_node
 ## target); track paths in every clip are "Armature/Skeleton3D:<bone>".
 func setup(model_root: Node3D, player: AnimationPlayer,
 		p_speed_k: float = 0.80, idle_clip: String = "Idle",
 		walk_clip: String = "wsb/Walk_Loop",
-		lib_path: String = "") -> bool:
+		lib_path: String = "",
+		custom_points: Array = [],
+		p_turn_clips: bool = false) -> bool:
+	turn_clips_enabled = p_turn_clips
 	if model_root == null or not ensure_library(player, lib_path):
 		return false
 	speed_k = p_speed_k
 	_ts_target = 1.0 / maxf(speed_k, 0.05)
 	var bt := AnimationNodeBlendTree.new()
-	var loco := AnimationNodeBlendSpace2D.new()
-	loco.min_space = Vector2(-3.3, -3.0)
-	loco.max_space = Vector2(3.3, 5.3)
-	loco.sync = true
-	loco.x_label = "strafe"
-	loco.y_label = "forward"
-	var points := [
-		[idle_clip, Vector2(0.0, 0.0)],
-		[walk_clip, Vector2(0.0, 1.75)],
-		["wsb/Jog_Fwd_Loop", Vector2(0.0, 3.44)],
-		["wsb/Sprint_Loop", Vector2(0.0, 4.94)],
-		["wsb/Strafe_Left", Vector2(-2.97, 0.0)],
-		["wsb/Strafe_Right", Vector2(2.97, 0.0)],
-		["wsb/Run_Back", Vector2(0.0, -2.70)],
-		["wsb/Jog_Fwd_Loop", Vector2(-2.2, 2.4)],
-		["wsb/Jog_Fwd_Loop", Vector2(2.2, 2.4)],
-	]
-	for i in points.size():
-		var n := AnimationNodeAnimation.new()
-		n.animation = points[i][0]
-		loco.add_blend_point(n, points[i][1], i)
-	bt.add_node("loco", loco, Vector2(0, 0))
+	var points := custom_points
+	if points.is_empty():
+		points = [
+			[idle_clip, Vector2(0.0, 0.0)],
+			[walk_clip, Vector2(0.0, 1.75)],
+			["wsb/Jog_Fwd_Loop", Vector2(0.0, 3.44)],
+			["wsb/Sprint_Loop", Vector2(0.0, 4.94)],
+			["wsb/Strafe_Left", Vector2(-2.97, 0.0)],
+			["wsb/Strafe_Right", Vector2(2.97, 0.0)],
+			["wsb/Run_Back", Vector2(0.0, -2.70)],
+			["wsb/Jog_Fwd_Loop", Vector2(-2.2, 2.4)],
+			["wsb/Jog_Fwd_Loop", Vector2(2.2, 2.4)],
+		]
+	var loco := _make_blend_space(points)
+	_loco_bs = loco
+	_point_clips.clear()
+	for pt in points:
+		_point_clips.append(str(pt[0]))
+	# WS-A crouch state: real Crouch_Idle/Crouch_Fwd CC0 clips.
+	var crouch := _make_blend_space([
+		["wsb/Crouch_Idle_Loop", Vector2(0.0, 0.0)],
+		["wsb/Crouch_Fwd_Loop", Vector2(0.0, 1.20)],
+		["wsb/Crouch_Fwd_Loop", Vector2(-0.85, 0.55)],
+		["wsb/Crouch_Fwd_Loop", Vector2(0.85, 0.55)],
+		["wsb/Crouch_Idle_Loop", Vector2(0.0, -0.70)],
+	])
+	var sm := AnimationNodeStateMachine.new()
+	sm.add_node("Locomotion", loco, Vector2(0, 0))
+	sm.add_node("Crouch", crouch, Vector2(0, 220))
+	var tr := AnimationNodeStateMachineTransition.new()
+	tr.xfade_time = 0.28
+	sm.add_transition("Locomotion", "Crouch", tr)
+	var tr2 := AnimationNodeStateMachineTransition.new()
+	tr2.xfade_time = 0.28
+	sm.add_transition("Crouch", "Locomotion", tr2)
+	var tr0 := AnimationNodeStateMachineTransition.new()
+	tr0.advance_mode = AnimationNodeStateMachineTransition.ADVANCE_MODE_AUTO
+	sm.add_transition("Start", "Locomotion", tr0)
+	bt.add_node("loco_sm", sm, Vector2(0, 0))
 	bt.add_node("loco_ts", AnimationNodeTimeScale.new(), Vector2(220, 0))
 	_add_anim_node(bt, "action_anim", "wsb/Idle_Talking_Loop", Vector2(220, 220))
 	bt.add_node("action_blend", AnimationNodeBlend2.new(), Vector2(440, 0))
@@ -148,7 +362,7 @@ func setup(model_root: Node3D, player: AnimationPlayer,
 	full_shot.fadein_time = 0.07
 	full_shot.fadeout_time = 0.18
 	bt.add_node("full_shot", full_shot, Vector2(1100, 0))
-	bt.connect_node("loco_ts", 0, "loco")
+	bt.connect_node("loco_ts", 0, "loco_sm")
 	bt.connect_node("action_blend", 0, "loco_ts")
 	bt.connect_node("action_ts", 0, "action_anim")
 	bt.connect_node("action_blend", 1, "action_ts")
@@ -182,7 +396,8 @@ func setup(model_root: Node3D, player: AnimationPlayer,
 	tree.callback_mode_process = \
 			AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_PHYSICS
 	tree.active = true
-	tree.set("parameters/loco/blend_position", Vector2.ZERO)
+	tree.set("parameters/loco_sm/Locomotion/blend_position", Vector2.ZERO)
+	tree.set("parameters/loco_sm/Crouch/blend_position", Vector2.ZERO)
 	tree.set("parameters/loco_ts/scale", _ts_target)
 	tree.set("parameters/action_blend/blend_amount", 0.0)
 	tree.set("parameters/upper_blend/blend_amount", 0.0)
@@ -235,15 +450,61 @@ func advance_lod(delta: float) -> void:
 ## speed_local: x = strafe right m/s, y = forward m/s (character space).
 ## turn_rate: rad/s yaw while (nearly) stationary -> stepping turn.
 func set_locomotion(speed_local: Vector2, turn_rate: float = 0.0) -> void:
-	_blend_target = speed_local * speed_k
-	_ts_target = 1.0 / maxf(speed_k, 0.05)
+	_last_speed_local = speed_local
+	_last_turn_rate = turn_rate
+	if _crouch_on:
+		# Crouch blend space is in clip-native units (fwd 1.20);
+		# TimeScale matches foot speed to ground the same way.
+		_blend_target = Vector2(clampf(speed_local.x * 0.45, -0.85, 0.85),
+				clampf(speed_local.y * 0.72, -0.70, 1.20))
+		var cs := speed_local.length()
+		_ts_target = clampf(cs / maxf(_blend_target.length()
+				* _anchor_model_scale, 0.05), 0.55, 1.65) if cs > 0.08 else 1.0
+		return
+	if _anchors.is_empty():
+		_blend_target = speed_local * speed_k
+		_ts_target = 1.0 / maxf(speed_k, 0.05)
+	else:
+		# WS-A anchors: forward through the gait anchors, lateral /
+		# backpedal at their measured native ratios (strafe native
+		# 2.97 at ~3.2 m/s aim-strafe, back 2.70 at ~2.6 m/s).
+		var by := _anchor_blend_y(absf(speed_local.y)) \
+				* signf(speed_local.y) if speed_local.y >= 0.0 \
+				else -absf(speed_local.y) * 1.04
+		_blend_target = Vector2(speed_local.x * 0.93, by)
+		var spd := speed_local.length()
+		if spd > 0.08 and _blend_target.length() > 0.05:
+			# Anchors may carry an explicit TimeScale (3rd element)
+			# tuned from measured stance-foot speed; the formula is
+			# the fallback. Excursion-based natives overestimate
+			# walk/jog stance speed (long double-support), which is
+			# exactly the skating WS-A measured.
+			var ats := _anchor_ts(spd)
+			_ts_target = ats if ats > 0.0 else clampf(spd
+					/ (_blend_target.length() * _anchor_model_scale),
+					0.55, 1.85)
+		else:
+			_ts_target = 1.0
+	# WS-D turn-in-place mocap (ped/NPC graphs): a decisive stationary
+	# turn plays Turn_Left/Right_90 instead of the stepping blend.
+	# Node yaw rotates during the clip and the one-shot fade-out
+	# blends the hips' 90-degree end pose back to locomotion facing,
+	# so no node snap is needed. Hero keeps WS-A stepping turn (his
+	# yaw cap is fast enough that clip+node would double-turn).
+	if turn_clips_enabled and not _crouch_on \
+			and speed_local.length() < 0.35 and absf(turn_rate) > 1.1 \
+			and _turn_cd <= 0.0 and _action_w_target < 0.3:
+		var tclip := "wsd/Turn_Left_90" if turn_rate > 0.0 else "wsd/Turn_Right_90"
+		if has_clip(tclip):
+			oneshot_full(tclip, 2.6)
+			_turn_cd = 1.15
 	if speed_local.length() < 0.35 and absf(turn_rate) > 0.35:
-		# No dedicated turn-in-place clip exists in the free CC0
-		# libraries (stated plainly in the WS-B report); step through
-		# the walk blend at a cadence matched to the yaw rate instead
-		# of pivoting frozen in Idle.
-		_blend_target = Vector2(0.0, 0.95)
-		_ts_target = clampf(absf(turn_rate) * 0.62, 0.75, 1.9)
+		# Turn-in-place: no dedicated turn clip exists in the free
+		# CC0 libraries (stated plainly); step sideways-forward in
+		# the turn direction at a cadence matched to yaw rate
+		# instead of pivoting frozen or marching forward.
+		_blend_target = Vector2(signf(turn_rate) * 0.85, 0.55)
+		_ts_target = clampf(absf(turn_rate) * 0.55, 0.70, 1.80)
 
 func blend_position() -> Vector2:
 	return _blend_pos
@@ -256,7 +517,7 @@ func reset_state(speed_local: Vector2) -> void:
 	_action_w = 0.0
 	_action_w_target = 0.0
 	if tree != null:
-		tree.set("parameters/loco/blend_position", _blend_pos)
+		tree.set("parameters/loco_sm/Locomotion/blend_position", _blend_pos)
 		tree.set("parameters/action_blend/blend_amount", 0.0)
 
 ## Full-body looping action layer (talk/sit/swim/driving/dance...).
@@ -274,11 +535,17 @@ func set_action_loop(clip: String, weight: float,
 				.get_node("action_anim") as AnimationNodeAnimation
 		if node.animation != clip:
 			node.animation = clip
+		if weight > 0.05 and _action_clip != clip:
+			_action_clip = clip
+			_census(clip)
+	elif weight <= 0.05:
+		_action_clip = ""
 	tree.set("parameters/action_ts/scale", time_scale)
 	_action_rate = blend_rate
 	_action_w_target = clampf(weight, 0.0, 1.0)
 
 ## Upper-body looping layer (aim/carry) over locomotion legs.
+var _upper_clip: String = ""
 func set_upper_loop(clip: String, weight: float) -> void:
 	if tree == null:
 		return
@@ -287,6 +554,11 @@ func set_upper_loop(clip: String, weight: float) -> void:
 				.get_node("upper_anim") as AnimationNodeAnimation
 		if node.animation != clip:
 			node.animation = clip
+		if weight > 0.05 and _upper_clip != clip:
+			_upper_clip = clip
+			_census(clip)
+	elif weight <= 0.05:
+		_upper_clip = ""
 	_upper_w_target = clampf(weight, 0.0, 1.0)
 
 func oneshot_upper(clip: String, time_scale: float = 1.0) -> void:
@@ -299,6 +571,9 @@ func _fire(anim_node: String, ts_node: String, shot_node: String,
 		clip: String, time_scale: float) -> void:
 	if tree == null or not tree.active:
 		return
+	if not has_clip(clip):
+		return # variety fallback: never fire a missing clip (T-pose)
+	_census(clip)
 	var bt := tree.tree_root as AnimationNodeBlendTree
 	var node := bt.get_node(anim_node) as AnimationNodeAnimation
 	node.animation = clip
@@ -309,14 +584,31 @@ func _fire(anim_node: String, ts_node: String, shot_node: String,
 	oneshots_fired += 1
 
 func _process(delta: float) -> void:
+	_turn_cd = maxf(0.0, _turn_cd - delta)
 	if tree == null or not tree.active:
 		return
+	# Locomotion census: record idle/walk/run blend clips once per
+	# graph when the blend actually weights them (proof of play).
+	if _point_clips.size() > 2 and _action_w < 0.5:
+		var by := _blend_pos.y
+		var idx := -1
+		if by < 0.30 and absf(_blend_pos.x) < 0.30:
+			idx = 0
+		elif by >= 0.55 and by < 2.9:
+			idx = 1
+		elif by >= 2.9:
+			idx = 2
+		if idx >= 0:
+			var c := str(_point_clips[idx])
+			if not _census_seen.has(c):
+				_census_seen[c] = true
+				_census(c)
 	# Smooth blend travel: gait changes crossfade through the
 	# BlendSpace instead of snapping between clips; synced points
 	# keep foot phase aligned while travelling.
 	var rate := clampf(7.5 * delta, 0.0, 1.0)
 	_blend_pos = _blend_pos.lerp(_blend_target, rate)
-	tree.set("parameters/loco/blend_position", _blend_pos)
+	tree.set("parameters/loco_sm/Locomotion/blend_position", _blend_pos)
 	var cur_ts := float(tree.get("parameters/loco_ts/scale"))
 	tree.set("parameters/loco_ts/scale",
 			lerpf(cur_ts, _ts_target, clampf(9.0 * delta, 0.0, 1.0)))
