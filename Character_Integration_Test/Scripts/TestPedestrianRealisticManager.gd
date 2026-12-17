@@ -65,7 +65,8 @@ var _last_gunshot_seen: int = -100000
 var _last_honk_seen: int = -100000
 var _ambient_event_timer: float = 9.0
 var living_stats: Dictionary = {"aware": 0, "reactions": 0, "bubbles": 0,
-	"greets": 0, "anchors": 0, "films": 0, "hands_up": 0, "startles": 0}
+	"greets": 0, "anchors": 0, "films": 0, "hands_up": 0, "startles": 0,
+	"bumps": 0, "ducks": 0, "step_backs": 0, "glances": 0, "cover_flees": 0}
 # Phase 5 WS-B counters + witness/interaction/props state.
 var wsb_stats: Dictionary = {"talks": 0, "trades": 0, "helps": 0,
 	"police_calls": 0, "witness_reactions": 0, "witness_helps": 0,
@@ -114,6 +115,7 @@ const _LINE_EN := {
 const _Localization := preload("res://Scripts/Gameplay/Localization.gd")
 const _AnimGraph := preload("res://Scripts/Animation/CharacterAnimGraph.gd")
 const _Bodies := preload("res://Scripts/Animation/CharacterBodies.gd")
+const _Life := preload("res://Scripts/CityV2/NpcLifeSystem.gd")
 
 class RealisticPedAgent extends Node3D:
 	# Program 10 WS1 people variety. Root cause of the unchanged look:
@@ -269,6 +271,30 @@ class RealisticPedAgent extends Node3D:
 	var bubble_cd: float = 0.0
 	var prop_allowed: bool = false # manager prop budget slot (near peds only)
 	var sit_blend: float = 0.0
+	# ANIMATION OVERHAUL WS-B: per-spawn gait profile (NpcLifeSystem)
+	# + separation/bump/duck/glance state. Behaviors 26 duck-cover,
+	# 27 bumped-stumble, 28 stretch, 29 near-miss step-back.
+	var stride_k: float = 1.0
+	var arm_amp_k: float = 1.0
+	var posture_lean: float = 0.0
+	var sway_k: float = 1.0
+	var turn_k: float = 1.0
+	var personal_space: float = 0.95
+	var idle_kind: int = 0
+	# Integration WS-D variety: per-spawn gait style + speed multiplier.
+	var gait_style: String = "standard"
+	var _variety_mul: float = 1.0
+	var _variety_seed: int = 0
+	var _getup_fired: bool = false
+	var avoid_vec: Vector3 = Vector3.ZERO # manager separation pass
+	var vel_vec: Vector3 = Vector3.ZERO # smoothed steering velocity
+	var bump_cd: float = 0.0
+	var stumble_dir: Vector3 = Vector3.ZERO
+	var step_target: Vector3 = Vector3.ZERO
+	var cover_duck: bool = false # crouch at end of a cover flee
+	var look_hold: float = 0.0 # glance timer (awareness respects it)
+	var glance_cd: float = 0.0
+	var duck_k: float = 0.0
 	var _model_node: Node3D = null
 	var _phone_prop: MeshInstance3D = null
 	var _bag_prop: Node3D = null # P8-11 assembled bag (body/rim/handles/stripe)
@@ -363,7 +389,8 @@ class RealisticPedAgent extends Node3D:
 			var walk_clip := "wsb/Walk_Formal_Loop" if ped_id % 4 == 1 \
 					else "wsb/Walk_Loop"
 			anim_graph.setup(inst, anim_player, 0.80, idle_clip, walk_clip,
-				str(sp.get("lib", "")))
+				str(sp.get("lib", "")), [], true)
+			_Bodies.apply_variety(anim_graph, ped_id * 131 + 7, gender)
 			anim_graph.set_active(false) # until activate()
 		_configure_meshes(inst, opt_tex)
 		width_scale = 0.90 + 0.24 * _hash01(ped_id * 37 + 11, 77)
@@ -817,9 +844,36 @@ class RealisticPedAgent extends Node3D:
 		var h1 := _hash01(ped_id * 131 + spawn_serial * 17, 41)
 		var h2 := _hash01(ped_id * 57 + spawn_serial * 29, 42)
 		var h3 := _hash01(ped_id * 91 + spawn_serial * 7, 43)
-		tempo = 0.88 + h1 * 0.26
 		bravery = h2
 		sociability = h3
+		# WS-B gait profile: stride/arm/posture/sway/phase/turn/space
+		# all vary per spawn so no two neighbours walk alike and the
+		# crowd never marches in lockstep (was tempo-only, same phase).
+		var gait: Dictionary = _Life.gait_profile(ped_id * 131 + spawn_serial * 17)
+		tempo = float(gait["tempo"])
+		stride_k = float(gait["stride_k"])
+		arm_amp_k = float(gait["arm_amp"])
+		posture_lean = float(gait["posture_lean"])
+		sway_k = float(gait["sway"])
+		turn_k = float(gait["turn_k"])
+		personal_space = float(gait["space"])
+		idle_kind = int(gait["idle_kind"])
+		_phase = float(gait["phase"]) * TAU
+		avoid_vec = Vector3.ZERO
+		vel_vec = Vector3.ZERO
+		bump_cd = 0.0
+		cover_duck = false
+		look_hold = 0.0
+		glance_cd = 1.0 + h1 * 4.0
+		# WS-D gait variety per spawn: female mocap / hurry / casual /
+		# happy / sad / slow / limp + idle variant, speed matched.
+		_variety_seed = ped_id * 131 + spawn_serial * 17
+		_getup_fired = false
+		if anim_graph:
+			var vv: Dictionary = _Bodies.apply_variety(anim_graph,
+					_variety_seed, gender)
+			gait_style = str(vv["style"])
+			_variety_mul = float(vv["speed_mul"])
 		# Routine role by personality + day phase: morning commuters/
 		# joggers, midday shoppers/vendors, afternoon tourists.
 		var rr := _hash01(ped_id * 73 + spawn_serial * 31, 44)
@@ -845,14 +899,17 @@ class RealisticPedAgent extends Node3D:
 			_model_node.position.y = 0.0
 		_cur_speed = 0.0
 		if anim_graph:
-			anim_graph.speed_k = 0.80 * tempo
+			anim_graph.speed_k = 0.80 * tempo * stride_k
 			anim_graph.set_active(true)
 			anim_graph.set_action_loop("", 0.0)
 			anim_graph.set_locomotion(Vector2.ZERO)
+			# WS-B phase desync: start mid-cycle at this ped's own
+			# offset (BlendSpace sync otherwise aligns every walker).
+			if anim_graph.tree:
+				anim_graph.tree.advance(_phase / TAU * 1.33)
 		_panic_age = 99.0
 		_prev_state = 0
 		_yaw_rate = 0.0
-		_phase = float(ped_id) * 1.618
 		rotation.x = 0.0
 		rotation.z = 0.0
 		if _model_node:
@@ -860,7 +917,7 @@ class RealisticPedAgent extends Node3D:
 		visible = true
 		global_position = spawn_pos
 		target_pos = p_target
-		walk_speed = p_speed
+		walk_speed = p_speed * _variety_mul
 		_is_crossing = false
 		_fade_in_timer = 0.40
 		scale = Vector3(width_scale, 1.0, width_scale) * 0.05 * height_scale
@@ -975,10 +1032,16 @@ class RealisticPedAgent extends Node3D:
 		greet_cd = maxf(0.0, greet_cd - delta)
 		bubble_cd = maxf(0.0, bubble_cd - delta)
 		look_weight = move_toward(look_weight, look_want, 2.6 * delta)
+		bump_cd = maxf(0.0, bump_cd - delta)
+		look_hold = maxf(0.0, look_hold - delta)
+		glance_cd = maxf(0.0, glance_cd - delta)
+		duck_k = move_toward(duck_k, 1.0 if behavior == 26 and state == 9 else 0.0, 4.5 * delta)
 		var want_sit := 1.0 if (behavior == 5 and state == 8) else 0.0
 		sit_blend = move_toward(sit_blend, want_sit, 1.8 * delta)
 		if _model_node:
 			_model_node.position.y = 0.0 if anim_graph else -0.44 * sit_blend
+			if behavior == 26 and state == 9:
+				_model_node.position.y = -0.27 * duck_k # duck: hips drop with bent knees
 		_update_props()
 		# Item 7: gunfire/KO flee arrives from GameplayDirector as
 		# state 5 with walk_speed 3.4 — detect the transition and play
@@ -999,10 +1062,19 @@ class RealisticPedAgent extends Node3D:
 			global_position.y = ground_y if on_district_ground else PedestrianNavigation.SIDEWALK_Y
 			knock_vel = knock_vel.move_toward(Vector3.ZERO, 6.5 * delta)
 			_cur_speed = 0.0
+			if knock_t > 2.45 and not _getup_fired:
+				_getup_fired = true
+				if anim_graph and anim_graph.is_active_graph():
+					# WS-D get-up mocap instead of root-tip reversal.
+					anim_graph.set_action_loop("wsd/GetUp_FromGround",
+							0.95, 1.7, 6.0)
 			if _model_node:
 				var fall := clampf(knock_t / 0.38, 0.0, 1.0)
 				var rise := clampf((knock_t - 2.6) / 0.7, 0.0, 1.0)
-				var tip := -1.32 * fall * (1.0 - rise)
+				# Hit_Knockback clip owns the fall to the back now;
+				# root tip is only a directional accent (was -1.32,
+				# which with the clip would rotate through the floor).
+				var tip := -0.30 * fall * (1.0 - rise)
 				_model_node.rotation.x = tip
 				_model_node.position.y = 0.16 * sin(fall * PI) * (1.0 - rise)
 			if knock_t > 3.4:
@@ -1018,10 +1090,45 @@ class RealisticPedAgent extends Node3D:
 			_cur_speed = move_toward(_cur_speed, 0.0, 7.0 * delta)
 			_play("Idle")
 			_update_graph_action()
-			# Ease facing toward the anchor / reaction facing.
-			if state == 8 or state == 9:
+			# WS-B: chat partners keep facing each other (was fixed
+			# spawn facing; reactions/turns left them talking past
+			# each other), reactions face their anchor/threat.
+			if state == 4 and partner != null and is_instance_valid(partner):
+				var to_p: Vector3 = partner.global_position - global_position
+				to_p.y = 0.0
+				if to_p.length_squared() > 0.04:
+					anchor_yaw = atan2(-to_p.x, -to_p.z)
+			if state == 4 or state == 8 or state == 9:
 				var dyaw := angle_difference(rotation.y, anchor_yaw)
-				rotation.y += clampf(dyaw, -2.2 * delta, 2.2 * delta)
+				var step_yaw := clampf(dyaw, -2.4 * turn_k * delta, 2.4 * turn_k * delta)
+				rotation.y += step_yaw
+				# Feed real yaw rate so the graph can play WS-D
+				# Turn_Left/Right_90 on decisive stationary turns.
+				_yaw_rate = step_yaw / maxf(delta, 0.001)
+				if anim_graph and anim_graph.is_active_graph() and absf(_yaw_rate) > 1.1:
+					anim_graph.set_locomotion(Vector2.ZERO, _yaw_rate)
+			# WS-B personal-space shuffle / step-back / stumble travel:
+			# a standing ped yields ground instead of letting the
+			# player (or another ped) clip through them.
+			var shuffle := Vector3.ZERO
+			if behavior == 29: # near-miss step-back to a clear point
+				var to_s := step_target - global_position
+				to_s.y = 0.0
+				if to_s.length() > 0.08:
+					shuffle = to_s.normalized() * minf(2.2, to_s.length() * 4.0)
+			elif behavior == 27: # bumped: stumble away, decaying
+				shuffle = stumble_dir * clampf(_state_timer, 0.0, 1.0) * 1.5
+			elif avoid_vec.length_squared() > 0.30 and state != 2:
+				shuffle = avoid_vec * 0.55
+			vel_vec = vel_vec.move_toward(shuffle, 9.0 * delta)
+			if vel_vec.length_squared() > 0.0004:
+				global_position += vel_vec * delta
+				global_position.y = ground_y if on_district_ground else PedestrianNavigation.SIDEWALK_Y
+				if anim_graph and anim_graph.is_active_graph():
+					var f2 := Vector2(-sin(rotation.y), -cos(rotation.y))
+					var r2 := Vector2(cos(rotation.y), -sin(rotation.y))
+					var v2 := Vector2(vel_vec.x, vel_vec.z)
+					anim_graph.set_locomotion(Vector2(v2.dot(r2), v2.dot(f2)), 0.0)
 			return
 		var spd := walk_speed * (1.75 if state == 3 else (1.45 if state == 5 else 1.0))
 		if state == 6:
@@ -1037,7 +1144,19 @@ class RealisticPedAgent extends Node3D:
 		var dist := to_t.length()
 		if dist > 0.05:
 			move_dir = to_t / dist
-			var mv := move_dir * minf(_cur_speed * delta, dist)
+			# WS-B steering: velocity vector chases desired velocity
+			# (target dir * speed + separation veer), so peds arc
+			# around each other / props / the player instead of
+			# walking through them on rails. Corner easing: sharp
+			# heading changes bleed speed instead of pivoting.
+			var heading := Vector3(-sin(rotation.y), 0.0, -cos(rotation.y))
+			var turn_cos := clampf(heading.dot(move_dir), -1.0, 1.0)
+			var corner_k := lerpf(0.55, 1.0, smoothstep(-1.0, 0.4, turn_cos))
+			var desired_vel := move_dir * _cur_speed * corner_k + avoid_vec
+			vel_vec = vel_vec.move_toward(desired_vel, (7.0 if fleeing else 4.6) * delta)
+			var mv := vel_vec * delta
+			if mv.length() > dist + 0.35:
+				mv = mv.normalized() * (dist + 0.35)
 			global_position += mv
 			# Round-10 Fix 4: district peds stand on the module deck, not on
 			# the grid sidewalk height.
@@ -1045,9 +1164,10 @@ class RealisticPedAgent extends Node3D:
 			distance_walked += mv.length()
 			# Rate-limited turning (was look_at snap): stroll turns are
 			# lazy, panic turns whip around; ease-out near heading.
-			var target_yaw := atan2(-move_dir.x, -move_dir.z)
+			var face_dir := vel_vec.normalized() if vel_vec.length_squared() > 0.04 else move_dir
+			var target_yaw := atan2(-face_dir.x, -face_dir.z)
 			var diff := angle_difference(rotation.y, target_yaw)
-			var max_rate := 6.5 if (state == 6 or fleeing) else (4.5 if state == 3 else 2.9)
+			var max_rate := (6.5 if (state == 6 or fleeing) else (4.5 if state == 3 else 2.9)) * turn_k
 			var want_rate := clampf(diff * 7.0, -max_rate, max_rate)
 			_yaw_rate = move_toward(_yaw_rate, want_rate, 18.0 * delta)
 			var step := clampf(_yaw_rate * delta, -absf(diff), absf(diff)) * signf(diff) if diff != 0.0 else 0.0
@@ -1055,7 +1175,19 @@ class RealisticPedAgent extends Node3D:
 			_play("Run" if (state == 3 or state == 5 or state == 6 or behavior == 10) else "Walk")
 			if anim_graph and anim_graph.is_active_graph():
 				anim_graph.set_action_loop("", 0.0)
-				anim_graph.set_locomotion(Vector2(0.0, _cur_speed), _yaw_rate)
+				# WS-D: phone-talk walkers hold the phone (upper body
+				# over the gait); bag carriers already walk Carry via
+				# roll_walk_variant variety swap.
+				if behavior == 3:
+					anim_graph.set_upper_loop("wsd/Idle_TalkingPhone_Loop", 0.85)
+				else:
+					anim_graph.set_upper_loop("", 0.0)
+				# Local velocity incl. strafe: sidesteps around people
+				# read as real steps (BlendSpace strafe), not sliding.
+				var fwd2 := Vector2(-sin(rotation.y), -cos(rotation.y))
+				var right2 := Vector2(cos(rotation.y), -sin(rotation.y))
+				var vel2 := Vector2(vel_vec.x, vel_vec.z)
+				anim_graph.set_locomotion(Vector2(vel2.dot(right2), vel2.dot(fwd2)), _yaw_rate)
 			# Cadence follows actual (smoothed) speed, not target speed.
 			if anim_player and spd > 0.01 and anim_graph == null:
 				anim_player.speed_scale *= clampf(_cur_speed / spd, 0.35, 1.12)
@@ -1063,7 +1195,7 @@ class RealisticPedAgent extends Node3D:
 	## Item 7: panic flee from a threat (fast car, gunfire via manager
 	## API). Scatter: each ped breaks at its own angle, biased
 	## perpendicular to a vehicle's path so crowds split both ways.
-	func trigger_panic(threat: Vector3, threat_dir: Vector3 = Vector3.ZERO) -> void:
+	func trigger_panic(threat: Vector3, threat_dir: Vector3 = Vector3.ZERO, cover: bool = false) -> void:
 		if not is_active or state == 6:
 			return
 		behavior = 0
@@ -1084,10 +1216,11 @@ class RealisticPedAgent extends Node3D:
 			flee = (perp * 0.85 + away * 0.5).normalized()
 		var scatter := sin(float(ped_id) * 2.399) * 0.55 # golden-angle spread
 		flee = flee.rotated(Vector3.UP, scatter)
-		target_pos = global_position + flee * 15.0
+		target_pos = global_position + flee * (19.0 if cover else 15.0)
 		target_pos.y = global_position.y
+		cover_duck = cover # crouch behind cover at the end of the run
 		state = 6
-		_state_timer = 3.2
+		_state_timer = 3.8 if cover else 3.2
 		_is_crossing = false
 
 	## Phase 5 WS-B vehicle-ped knockdown (ragdoll-lite). Director KO
@@ -1107,8 +1240,75 @@ class RealisticPedAgent extends Node3D:
 		state = 10
 		_state_timer = 3.4
 		_is_crossing = false
+		_getup_fired = false
 		if anim_graph and anim_graph.is_active_graph():
-			anim_graph.oneshot_full("wsb/Hit_Chest", 1.6)
+			# WS-D: real knockback fall (ends on back), paired with
+			# GetUp_FromGround in step_movement. Fallback inside the
+			# graph if the clip is missing.
+			anim_graph.oneshot_full("wsd/Hit_Knockback", 1.15)
+		return true
+
+	## WS-B bumped by the player on foot: stumble away, turn to face
+	## them, hands half-up gesture, annoyed look. Not a knockdown.
+	func react_bump(from_pos: Vector3, strength: float) -> bool:
+		if not is_active or state in [6, 10] or bump_cd > 0.0:
+			return false
+		bump_cd = 1.6
+		partner = null
+		behavior = 27
+		state = 9
+		_state_timer = 1.35
+		var away := global_position - from_pos
+		away.y = 0.0
+		stumble_dir = away.normalized() if away.length_squared() > 0.01 else -move_dir
+		anchor_yaw = atan2(-(from_pos.x - global_position.x), -(from_pos.z - global_position.z))
+		look_target = from_pos + Vector3(0, 1.5, 0)
+		look_want = 0.95
+		look_hold = 1.3
+		_panic_age = 0.85 # arms half-up flinch, melts into gesture
+		if anim_graph and anim_graph.is_active_graph():
+			anim_graph.oneshot_full("wsb/Hit_Chest", 1.35)
+		return true
+
+	## WS-B duck/cover crouch where they stand (point-blank danger).
+	func react_duck(threat: Vector3, dur: float = 2.0) -> bool:
+		if not is_active or state in [6, 10]:
+			return false
+		partner = null
+		behavior = 26
+		state = 9
+		_state_timer = dur
+		var to_t := threat - global_position
+		to_t.y = 0.0
+		if to_t.length_squared() > 0.04:
+			anchor_yaw = atan2(-to_t.x, -to_t.z)
+		look_target = threat + Vector3(0, 1.2, 0)
+		look_want = 0.9
+		look_hold = dur
+		_panic_age = 1.15 # brief flinch, then duck pose owns the body
+		return true
+
+	## WS-B near-miss / honk step-back: hop clear, stare at vehicle.
+	func react_step_back(from_pos: Vector3) -> bool:
+		if not is_active or state in [6, 10] or behavior == 29:
+			return false
+		partner = null
+		behavior = 29
+		state = 9
+		_state_timer = 1.15
+		var away := global_position - from_pos
+		away.y = 0.0
+		away = away.normalized() if away.length_squared() > 0.01 else -move_dir
+		step_target = global_position + away * 1.35
+		step_target.y = global_position.y
+		var to_f := from_pos - global_position
+		to_f.y = 0.0
+		if to_f.length_squared() > 0.04:
+			anchor_yaw = atan2(-to_f.x, -to_f.z)
+		look_target = from_pos + Vector3(0, 1.0, 0)
+		look_want = 0.95
+		look_hold = 1.1
+		_panic_age = 0.55
 		return true
 
 	func routine_name() -> String:
@@ -1197,19 +1397,19 @@ class RealisticPedAgent extends Node3D:
 			phase = anim_player.current_animation_position / anim_player.current_animation_length
 		var stride := sin(phase * TAU + _phase * 0.0)
 		var k := clampf(_cur_speed / 3.6, 0.0, 1.0)
-		var lean := 0.05 + 0.16 * k + (0.10 if fleeing else 0.0)
-		_offset("Spine", Vector3(lean, stride * 0.05 * k, clampf(-_yaw_rate * 0.03, -0.10, 0.10)))
-		_offset("Spine1", Vector3(lean * 0.5, stride * 0.075 * k, 0.0))
-		_offset("Hips", Vector3(0.0, -stride * 0.03 * k, -stride * 0.02 * k))
+		var lean := 0.05 + posture_lean + 0.16 * k + (0.10 if fleeing else 0.0)
+		_offset("Spine", Vector3(lean, stride * 0.05 * k * sway_k, clampf(-_yaw_rate * 0.03, -0.10, 0.10)))
+		_offset("Spine1", Vector3(lean * 0.5, stride * 0.075 * k * sway_k, stride * 0.02 * k * sway_k))
+		_offset("Hips", Vector3(0.0, -stride * 0.03 * k * sway_k, -stride * 0.02 * k * sway_k))
 		_offset("LeftShoulder", Vector3(stride * (0.10 if fleeing else 0.045) * k, 0.0, 0.0))
 		_offset("RightShoulder", Vector3(-stride * (0.10 if fleeing else 0.045) * k, 0.0, 0.0))
 		# P6-10 arm-swing variation: per-ped amplitude/asymmetry, jog pump,
 		# bag arm pinned, phone-to-ear arm, couple hand-swing toward partner.
-		var swing_amp := (0.10 + sociability * 0.16) * k
+		var swing_amp := (0.10 + sociability * 0.16) * arm_amp_k * k
 		if behavior == 10:
 			swing_amp = 0.42 * k
 			_offset("Spine", Vector3(0.14, 0.0, 0.0))
-		_offset("LeftArm", Vector3(stride * swing_amp, 0.0, 0.04))
+		_offset("LeftArm", Vector3(stride * swing_amp, 0.0, 0.04 + (0.05 if gender == "female" else 0.0)))
 		if behavior == 11:
 			_offset("RightArm", Vector3(-stride * 0.03, 0.0, -0.16))
 			_offset("RightForeArm", Vector3(0.22, 0.0, 0.0))
@@ -1436,6 +1636,42 @@ class RealisticPedAgent extends Node3D:
 				_offset("LeftUpLeg", Vector3(0.5 * fl2, 0.0, 0.15 * fl2))
 				_offset("RightUpLeg", Vector3(-0.3 * fl2, 0.0, -0.1 * fl2))
 				_offset("Head", Vector3(-0.3 * fl2, 0.3 * fl2, 0.0))
+			26: # duck/cover crouch: knees bent, torso down, arms guard head
+				var dk := duck_k
+				_offset("LeftUpLeg", Vector3(0.95 * dk, 0.0, 0.10))
+				_offset("RightUpLeg", Vector3(0.80 * dk, 0.0, -0.10))
+				_offset("LeftLeg", Vector3(-1.05 * dk, 0.0, 0.0))
+				_offset("RightLeg", Vector3(-0.92 * dk, 0.0, 0.0))
+				_offset("Spine", Vector3(0.52 * dk, sin(t * 1.4) * 0.05, 0.0))
+				_offset("Head", Vector3(-0.30 * dk, sin(t * 2.0) * 0.28, 0.0))
+				_offset("LeftArm", Vector3(2.15 * dk, 0.0, 0.55 * dk))
+				_offset("RightArm", Vector3(2.15 * dk, 0.0, -0.55 * dk))
+				_offset("LeftForeArm", Vector3(1.15 * dk, 0.0, 0.0))
+				_offset("RightForeArm", Vector3(1.15 * dk, 0.0, 0.0))
+			27: # bumped: recoil, palms-out "hey!", head shake, point
+				var rc := clampf(_state_timer / 1.35, 0.0, 1.0)
+				_offset("Spine", Vector3(-0.16 * rc + 0.08, sin(t * 3.0) * 0.06, 0.0))
+				_offset("Head", Vector3(-0.12, sin(t * 6.0) * 0.18 * rc, 0.0))
+				_offset("LeftArm", Vector3(1.05, 0.0, 0.45))
+				_offset("RightArm", Vector3(1.25 + sin(t * 5.0) * 0.12, 0.0, -0.30))
+				_offset("LeftForeArm", Vector3(0.35, 0.0, 0.0))
+				_offset("RightForeArm", Vector3(0.15, 0.0, 0.0))
+			29: # near-miss step-back: flinch + stare, hands raised
+				var sb2 := clampf(_state_timer / 1.15, 0.0, 1.0)
+				_offset("Spine", Vector3(-0.14 * sb2, 0.0, 0.0))
+				_offset("Head", Vector3(-0.18 * sb2, 0.0, 0.0))
+				_offset("LeftArm", Vector3(1.35 * sb2, 0.0, 0.55 * sb2))
+				_offset("RightArm", Vector3(1.35 * sb2, 0.0, -0.55 * sb2))
+			28: # stretch: slow arms overhead, arch, side bend, yawn nod
+				var env := 0.5 + 0.5 * sin(t * 0.9)
+				_offset("LeftArm", Vector3(2.95 * env, 0.0, 0.35 * env))
+				_offset("RightArm", Vector3(2.95 * env, 0.0, -0.35 * env))
+				_offset("LeftForeArm", Vector3(0.25 * env, 0.0, 0.0))
+				_offset("RightForeArm", Vector3(0.25 * env, 0.0, 0.0))
+				_offset("Spine", Vector3(-0.20 * env, 0.0, sin(t * 0.45) * 0.14 * env))
+				_offset("Head", Vector3(-0.32 * env, sin(t * 0.45) * 0.20, 0.0))
+				_offset("LeftShoulder", Vector3(0.0, 0.0, 0.30 * env))
+				_offset("RightShoulder", Vector3(0.0, 0.0, -0.30 * env))
 			_: # bag/jog/couple standing fallback = chat-lite idle
 				_apply_idle_overlay(t)
 
@@ -1443,7 +1679,7 @@ class RealisticPedAgent extends Node3D:
 		# Idle variety by ped_id: look-around / phone / chat gestures /
 		# weight-shift / hands-clasped. Social pairs (state 4) always
 		# gesture-chat. Pose only — no prop meshes (residency budget).
-		var kind := ped_id % 5
+		var kind := idle_kind # per-spawn, not fixed per pool slot
 		if state == 4:
 			kind = 2
 		var shift := sin(t * 0.55) + sin(t * 0.21 + 1.3) * 0.5
@@ -1472,6 +1708,12 @@ class RealisticPedAgent extends Node3D:
 				var look2 := sin(t * 0.85)
 				_offset("Head", Vector3(0.02, clampf(look2, -0.85, 0.85), 0.0))
 				_offset("Spine", Vector3(0.0, clampf(look2, -0.85, 0.85) * 0.22, 0.0))
+			5: # stretch + look around (occasional, slow envelope)
+				var env2 := pow(0.5 + 0.5 * sin(t * 0.55), 2.0)
+				_offset("LeftArm", Vector3(2.9 * env2, 0.0, 0.30 * env2))
+				_offset("RightArm", Vector3(2.9 * env2, 0.0, -0.30 * env2))
+				_offset("Spine", Vector3(-0.18 * env2, 0.0, sin(t * 0.3) * 0.10 * env2))
+				_offset("Head", Vector3(-0.28 * env2, sin(t * 0.4) * 0.35, 0.0))
 			4: # hands clasped in front, calm breathing, slow scan
 				_offset("LeftArm", Vector3(0.42, 0.0, -0.38))
 				_offset("RightArm", Vector3(0.42, 0.0, 0.38))
@@ -1482,7 +1724,7 @@ class RealisticPedAgent extends Node3D:
 	func _update_props() -> void:
 		var show_phone := (prop_allowed or behavior == 22) and (behavior in [2, 3, 16, 20, 22]
 				or (behavior in [5, 9] and ped_id % 2 == 0)
-				or (behavior == 0 and ped_id % 5 == 1 and state in [0, 2, 4]))
+				or (behavior == 0 and idle_kind == 1 and state in [0, 2, 4]))
 		if _phone_prop:
 			_phone_prop.visible = show_phone and state != 6
 			if _phone_prop.visible:
@@ -1593,10 +1835,20 @@ class RealisticPedAgent extends Node3D:
 		return true
 
 	## Walking-variant roll on (re)joining the flow: jog / bag / phone-talk.
+	## Bag-carry walk clip while behavior 11, seeded gait otherwise.
+	func _apply_carry_variety(carry: bool) -> void:
+		if anim_graph == null:
+			return
+		if carry:
+			_Bodies.apply_variety(anim_graph, _variety_seed, gender, "carry")
+		else:
+			_Bodies.apply_variety(anim_graph, _variety_seed, gender)
+
 	func roll_walk_variant(rng: RandomNumberGenerator) -> void:
 		if partner != null and is_instance_valid(partner):
 			behavior = 12
 			return
+		_apply_carry_variety(false)
 		# Phase 5 WS-B routine gaits: joggers jog, shoppers carry bags,
 		# commuters phone-talk, tourists stroll slowly.
 		var role_roll := rng.randf()
@@ -1606,15 +1858,16 @@ class RealisticPedAgent extends Node3D:
 			return
 		if routine_role == 1 and role_roll < 0.55:
 			behavior = 11
-			walk_speed = rng.randf_range(1.15, 1.45) * tempo
+			_apply_carry_variety(true)
+			walk_speed = rng.randf_range(1.15, 1.45) * tempo * _variety_mul
 			return
 		if routine_role == 0 and role_roll < 0.45:
 			behavior = 3
-			walk_speed = rng.randf_range(1.35, 1.65) * tempo
+			walk_speed = rng.randf_range(1.35, 1.65) * tempo * _variety_mul
 			return
 		if routine_role == 4 and role_roll < 0.6:
 			behavior = 0
-			walk_speed = rng.randf_range(1.0, 1.3) * tempo
+			walk_speed = rng.randf_range(1.0, 1.3) * tempo * _variety_mul
 			return
 		var r := rng.randf()
 		var jog_p := 0.13 if day_phase == 0 else 0.07
@@ -1623,13 +1876,14 @@ class RealisticPedAgent extends Node3D:
 			walk_speed = rng.randf_range(2.45, 2.85) * tempo
 		elif r < jog_p + 0.20:
 			behavior = 11
-			walk_speed = rng.randf_range(1.15, 1.45) * tempo
+			_apply_carry_variety(true)
+			walk_speed = rng.randf_range(1.15, 1.45) * tempo * _variety_mul
 		elif r < jog_p + 0.32:
 			behavior = 3
-			walk_speed = rng.randf_range(1.20, 1.50) * tempo
+			walk_speed = rng.randf_range(1.20, 1.50) * tempo * _variety_mul
 		else:
 			behavior = 0
-			walk_speed = rng.randf_range(1.22, 1.68) * tempo
+			walk_speed = rng.randf_range(1.22, 1.68) * tempo * _variety_mul
 
 	func step_ai(slice_dt: float, grid: CityGridData, rng: RandomNumberGenerator, vehicles: Array, bike_pos: Vector3) -> void:
 		if not is_active:
@@ -1674,6 +1928,12 @@ class RealisticPedAgent extends Node3D:
 				if state != 6:
 					trigger_panic(vnode.global_position, vfwd)
 				return
+			# WS-B near-miss: fast vehicle sweeping past within ~2.6 m
+			# (not in-path enough to panic) -> step back + stare.
+			if v_speed > 7.0 and along > -1.0 and along < 6.0 \
+					and lateral > 1.1 and lateral < 2.7 and state in [0, 1, 4, 8]:
+				if react_step_back(vnode.global_position):
+					return
 			if d2 < 23.04 and (in_path or d2 < 6.25): # in-path or point-blank: sidestep
 				if state != 3 and state != 6:
 					state = 3
@@ -1716,6 +1976,10 @@ class RealisticPedAgent extends Node3D:
 			return
 		if state == 0 or state == 2 or state == 3 or state == 4 or state == 6 or state == 8 or state == 9:
 			_state_timer -= slice_dt
+			if _state_timer <= 0.0 and state == 6 and cover_duck:
+				cover_duck = false
+				react_duck(_threat_pos, rng.randf_range(1.6, 2.6))
+				return
 			if _state_timer <= 0.0:
 				if state == 8 or state == 9 or state == 4:
 					# Finished an activity/reaction/chat: rejoin the flow
@@ -1753,7 +2017,7 @@ class RealisticPedAgent extends Node3D:
 				if try_anchor_behavior(grid, rng):
 					return
 				if rng.randf() < 0.62:
-					behavior = 1 if rng.randf() < 0.55 else (2 if rng.randf() < 0.5 else 4)
+					behavior = 1 if rng.randf() < 0.50 else (2 if rng.randf() < 0.42 else (28 if rng.randf() < 0.30 else 4))
 					state = 4 if behavior == 1 else 8
 					anchor_yaw = rotation.y + rng.randf_range(-0.7, 0.7)
 					_state_timer = rng.randf_range(3.0, 7.0)
@@ -1813,17 +2077,39 @@ class RealisticPedAgent extends Node3D:
 		_prev_behavior = behavior
 		match behavior:
 			1, 13, 14, 6, 7: # chat / laugh / argue / vendor / customer
-				anim_graph.set_action_loop("wsb/Idle_Talking_Loop", 0.92)
+				# WS-B turn-taking + WS-D gestures: talker alternates
+				# talking loop with Gesture_Yes/No by time bucket,
+				# listener fold-arms/neutral at low weight.
+				var talking_now := behavior != 1 or partner == null \
+						or _Life.chat_talker(float(Time.get_ticks_msec()) * 0.001, ped_id)
+				if talking_now:
+					var bucket := int(Time.get_ticks_msec() / 5600) + ped_id
+					var gclip := "wsb/Idle_Talking_Loop"
+					if bucket % 3 == 1:
+						gclip = "wsd/Gesture_Yes"
+					elif bucket % 3 == 2:
+						gclip = "wsd/Gesture_No"
+					anim_graph.set_action_loop(gclip, 0.92, tempo)
+				else:
+					anim_graph.set_action_loop(
+							"wsd/Idle_FoldArms_Loop" if ped_id % 2 == 0
+							else "wsd/Idle_Neutral_Loop", 0.55, tempo)
+			2, 3: # phone scroll / phone talk (standing)
+				anim_graph.set_action_loop("wsd/Idle_TalkingPhone_Loop", 0.92, tempo)
+			27: # bumped: annoyed gesture after the stumble flinch
+				anim_graph.set_action_loop("wsd/Gesture_No", 0.70, 1.15)
 			5: # sit (talking variant on even slots)
 				anim_graph.set_action_loop(
 						"wsb/Sitting_Talking_Loop" if ped_id % 2 == 0
 						else "wsb/Sitting_Idle_Loop", sit_blend)
-			15: # greet
-				anim_graph.set_action_loop("wsb/Wave", 0.92)
+			15: # greet: mocap wave on half the slots, UAL wave else
+				anim_graph.set_action_loop(
+						"wsd/Wave_Mocap" if ped_id % 2 == 0 else "wsb/Wave", 0.92)
 			21: # clap/cheer (dance loop reads as celebration)
 				anim_graph.set_action_loop("wsb/Dance_Loop", 0.85)
-			4, 18: # window-shop / watch: UAL idle variety
-				anim_graph.set_action_loop("wsb/Idle_Loop", 0.85)
+			4, 18, 8, 9: # window-shop / watch / wait: WS-D idle variety
+				anim_graph.set_action_loop(
+						_Life.idle_variant(idle_kind, gender), 0.88, tempo)
 			_:
 				anim_graph.set_action_loop("", 0.0)
 
@@ -2181,15 +2467,53 @@ func _awareness_tick(player_pos: Vector3) -> void:
 			notice = 0.5
 		elif dist < 20.0 and (armed or wanted > 0):
 			notice = 0.45
-		ped.look_target = player_pos + Vector3(0, 1.5, 0)
-		ped.look_want = notice
+		# WS-B natural glances: when the player is not the focus,
+		# peds glance at nearby people / passing vehicles for a
+		# couple of seconds (head limits in _apply_head_track).
+		if notice >= 0.5 or ped.look_hold <= 0.0:
+			ped.look_target = player_pos + Vector3(0, 1.5, 0)
+			ped.look_want = notice
+		if notice < 0.5 and ped.look_hold <= 0.0 and ped.glance_cd <= 0.0 \
+				and ped.state in [0, 1, 4, 8] and _rng.randf() < 0.30:
+			var glance_at := Vector3.INF
+			var best_gd := 100.0
+			for other in _pool.items:
+				if other == ped or not other.is_active:
+					continue
+				var gd: float = ped.global_position.distance_squared_to(other.global_position)
+				if gd > 6.25 and gd < best_gd:
+					best_gd = gd
+					glance_at = other.global_position + Vector3(0, 1.5, 0)
+			if glance_at == Vector3.INF and is_instance_valid(_traffic) and "_pool" in _traffic:
+				for v in _traffic._pool:
+					if is_instance_valid(v) and ped.global_position.distance_squared_to(v.global_position) < 225.0:
+						glance_at = v.global_position + Vector3(0, 1.0, 0)
+						break
+			if glance_at != Vector3.INF:
+				ped.look_target = glance_at
+				ped.look_want = 0.6
+				ped.look_hold = _rng.randf_range(1.1, 2.4)
+				ped.glance_cd = _rng.randf_range(2.5, 6.0)
+				living_stats["glances"] = int(living_stats["glances"]) + 1
 		# Reactions, strongest first.
 		if gunshot_fresh and ped.global_position.distance_squared_to(threat_pos) < 576.0:
-			if ped.bravery > 0.65 and dist > 8.0:
-				_set_react(ped, 16, 3.2, threat_pos) # brave ones film
-				living_stats["films"] = int(living_stats["films"]) + 1
-			else:
-				ped.trigger_panic(threat_pos)
+			# WS-B danger variety: point-blank duck, mid cover-flee
+			# (crouch at end), brave film, timid scatter.
+			var shot_dist: float = ped.global_position.distance_to(threat_pos)
+			match _Life.danger_reaction(shot_dist, ped.bravery, _rng.randf()):
+				"duck":
+					if ped.react_duck(threat_pos, _rng.randf_range(1.6, 2.6)):
+						living_stats["ducks"] = int(living_stats["ducks"]) + 1
+				"cover":
+					ped.trigger_panic(threat_pos, Vector3.ZERO, true)
+					living_stats["cover_flees"] = int(living_stats["cover_flees"]) + 1
+				"film":
+					_set_react(ped, 16, 3.2, threat_pos)
+					living_stats["films"] = int(living_stats["films"]) + 1
+				"watch":
+					_set_react(ped, 18, 2.6, threat_pos)
+				_:
+					ped.trigger_panic(threat_pos)
 			living_stats["reactions"] = int(living_stats["reactions"]) + 1
 			continue
 		if aiming and dist < 16.0:
@@ -2208,7 +2532,11 @@ func _awareness_tick(player_pos: Vector3) -> void:
 				living_stats["reactions"] = int(living_stats["reactions"]) + 1
 				continue
 		if honk_pos != Vector3.INF and ped.global_position.distance_squared_to(honk_pos) < 121.0:
-			_set_react(ped, 19, 0.9, honk_pos)
+			if ped.global_position.distance_squared_to(honk_pos) < 25.0 \
+					and ped.react_step_back(honk_pos):
+				living_stats["step_backs"] = int(living_stats["step_backs"]) + 1
+			else:
+				_set_react(ped, 19, 0.9, honk_pos)
 			living_stats["startles"] = int(living_stats["startles"]) + 1
 			continue
 		if fighting and dist < 22.0 and ped.state in [0, 1, 2, 4, 8]:
@@ -2281,6 +2609,49 @@ func _ambient_tick(player_pos: Vector3) -> void:
 	else:
 		say(ped, _CHATTER[_rng.randi() % _CHATTER.size()], 2.8)
 
+## WS-B separation pass (near peds only, pool is 30 so O(n^2) is
+## trivial): ped-ped predictive veer, prop avoidance, player
+## personal space, and on-foot bump reaction. Writes ped.avoid_vec
+## consumed by step_movement steering; far peds get zero (their
+## spacing is already guaranteed by spawn/waypoint separation).
+func _separation_pass(ppos: Vector3, player_in_vehicle: bool) -> void:
+	var near_peds: Array = []
+	for ped in _pool.items:
+		ped.avoid_vec = Vector3.ZERO
+		if ped.is_active and ped.global_position.distance_squared_to(ppos) < 2025.0:
+			near_peds.append(ped)
+	var prop_pts: Array = []
+	if _props_node != null and "_props" in _props_node:
+		for pr in _props_node.get("_props"):
+			if pr is Dictionary and pr.has("home"):
+				prop_pts.append(pr["home"])
+	for ped in near_peds:
+		if ped.state in [6, 10]:
+			continue # fleeing/knocked peds do not politely veer
+		var neighbours: Array = []
+		for other in near_peds:
+			if other != ped:
+				neighbours.append([other.global_position, other.vel_vec, 0.42])
+		for hp in prop_pts:
+			if ped.global_position.distance_squared_to(hp) < 9.0:
+				neighbours.append([hp, Vector3.ZERO, 0.45])
+		# Player personal space (on foot: yield; in vehicle the
+		# panic/knockdown path owns the reaction).
+		var to_player: Vector3 = ppos - ped.global_position
+		to_player.y = 0.0
+		var player_dist := to_player.length()
+		if not player_in_vehicle:
+			neighbours.append([ppos, _player_vel, 0.55])
+			# Bump: player walks/runs into the ped.
+			var player_spd := Vector2(_player_vel.x, _player_vel.z).length()
+			if player_dist < 0.68 and player_spd > 1.1 \
+					and _ped_director_mood(ped) == 0:
+				if ped.react_bump(ppos, player_spd):
+					living_stats["bumps"] = int(living_stats["bumps"]) + 1
+					say(ped, ["Hey! Watch it!", "Excuse you!", "Careful, friend!"][_rng.randi() % 3], 1.8)
+		ped.avoid_vec = _Life.separation(ped.global_position,
+				ped.vel_vec, neighbours, ped.personal_space)
+
 func _process(delta: float) -> void:
 	if not _boot_done:
 		_process_boot()
@@ -2325,6 +2696,7 @@ func _process(delta: float) -> void:
 	# consistency: a teleport step is far longer than speed*dt
 	var seg_valid := seg_len2 > 0.01 and seg_len2 < 1600.0 \
 			and sqrt(seg_len2) < player_spd * delta * 3.0 + 1.5
+	_separation_pass(ppos, player_in_vehicle)
 	var panic_check := player_spd > 12.5
 	var vel_n := _player_vel.normalized() if panic_check else Vector3.ZERO
 	var panic_range := clampf(player_spd * 1.1, 9.0, 22.0)
