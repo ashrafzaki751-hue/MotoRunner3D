@@ -86,13 +86,35 @@ static func material() -> StandardMaterial3D:
 static func variant_for_slot(slot_id: int) -> int:
 	return absi(slot_id * 7 + 3) % VARIANT_COUNT
 
-static func car_driver_mesh(variant: int) -> ArrayMesh:
-	var key := "car_%d" % variant
+static func car_driver_mesh(variant: int, police: bool = false) -> ArrayMesh:
+	var key := "car_%d_%s" % [variant, "p" if police else "c"]
 	if _mesh_cache.has(key):
 		return _mesh_cache[key]
-	var m := _build_car_driver(variant)
+	var m := _build_car_driver(variant, police)
 	_mesh_cache[key] = m
 	return m
+
+## FIX WS-E: driver identity shared by the far procedural figure, the
+## near real body (TrafficVehicleV4 LOD) and the ejected actor, so the
+## person pulled out is the person who was driving. Half the variants
+## are female (long hair, narrower shoulders, dress/top colours).
+static func is_female_variant(variant: int) -> bool:
+	return variant % 2 == 1
+
+static func body_kind_for_variant(variant: int, police: bool = false) -> String:
+	if police:
+		return "chr_c04"
+	if is_female_variant(variant):
+		return "emma" if variant % 4 == 1 else "laura"
+	return "mission" if variant % 4 == 0 else "chr_m02"
+
+static func outfit_for_variant(variant: int, police: bool = false) -> Dictionary:
+	var p := _palette(variant)
+	if police:
+		return {"top": Color(0.10, 0.16, 0.34), "bottom": Color(0.09, 0.12, 0.24),
+			"skin": Color(1, 1, 1), "hair": p["hair"]}
+	return {"top": p["shirt"], "bottom": p["pants"],
+		"skin": Color(1, 1, 1), "hair": p["hair"]}
 
 static func bike_rider_mesh(variant: int, police: bool) -> ArrayMesh:
 	var key := "bike_%d_%s" % [variant, "p" if police else "c"]
@@ -273,9 +295,10 @@ static func _palette(variant: int) -> Dictionary:
 		"head_yaw": [0.0, -0.28, 0.22, -0.12, 0.34, 0.0][variant % 6],
 		"hat": variant % 4, # 0 hair, 1 hair+glasses, 2 cap, 3 hair
 		"long_sleeve": variant % 3 == 0,
+		"female": is_female_variant(variant),
 	}
 
-static func _head(g: Geo, center: Vector3, yaw: float, skin: Color, hair: Color, hat: int, cap_col: Color) -> void:
+static func _head(g: Geo, center: Vector3, yaw: float, skin: Color, hair: Color, hat: int, cap_col: Color, long_hair: bool = false) -> void:
 	# Head parts built facing -Z, yawed about the neck pivot.
 	var pivot := center + Vector3(0.0, -0.10, 0.0)
 	var rot := Basis(Vector3.UP, yaw)
@@ -296,6 +319,12 @@ static func _head(g: Geo, center: Vector3, yaw: float, skin: Color, hair: Color,
 		# hair cap: tilted so the front hairline sits high, back low
 		g.sphere(xf.call(center + Vector3(0.0, 0.022, 0.018)), Vector3(0.113, 0.128, 0.123), hair, 10, 6, PI * 0.60,
 			rot * Basis(Vector3.RIGHT, 0.34))
+	if long_hair and hat != 2:
+		# FIX WS-E female driver: hair falls past the shoulders at the
+		# back/sides — reads instantly through glass and from behind.
+		g.box(xf.call(center + Vector3(0.0, -0.16, 0.085)), Vector3(0.20, 0.34, 0.07), hair, rot)
+		for sx2 in [-1.0, 1.0]:
+			g.box(xf.call(center + Vector3(sx2 * 0.105, -0.13, 0.01)), Vector3(0.045, 0.28, 0.13), hair, rot)
 	if hat == 1:
 		# sunglasses: dark band + temples
 		var dark := Color(0.05, 0.05, 0.07)
@@ -303,23 +332,29 @@ static func _head(g: Geo, center: Vector3, yaw: float, skin: Color, hair: Color,
 		for sx in [-1.0, 1.0]:
 			g.box(xf.call(center + Vector3(sx * 0.10, 0.03, -0.04)), Vector3(0.016, 0.016, 0.13), dark, rot)
 
-static func _build_car_driver(variant: int) -> ArrayMesh:
+static func _build_car_driver(variant: int, police: bool = false) -> ArrayMesh:
 	var p := _palette(variant)
-	var shirt: Color = p["shirt"]
+	var shirt: Color = Color(0.10, 0.16, 0.34) if police else p["shirt"]
 	var skin: Color = p["skin"]
-	var pants: Color = p["pants"]
+	var pants: Color = Color(0.09, 0.12, 0.24) if police else p["pants"]
 	var g := Geo.new()
-	# pelvis + torso (slight forward lean baked in)
+	var female: bool = bool(p["female"]) and not police
+	# pelvis + torso (slight forward lean baked in; female = narrower)
 	g.box(Vector3(0.0, 0.10, 0.03), Vector3(0.34, 0.20, 0.27), pants)
 	g.tapered(Vector3(0.0, 0.15, 0.04), Vector2(0.35, 0.25),
-		Vector3(0.0, 0.56, -0.03), Vector2(0.45, 0.27), shirt)
+		Vector3(0.0, 0.56, -0.03), Vector2(0.39 if female else 0.45, 0.27), shirt)
 	# neck + head (top = +0.88)
 	g.limb(Vector3(0.0, 0.54, -0.03), Vector3(0.0, 0.68, -0.04), 0.058, 0.052, skin, 7)
-	_head(g, Vector3(0.0, 0.75, -0.04), p["head_yaw"], skin, p["hair"], p["hat"], shirt.darkened(0.25))
+	_head(g, Vector3(0.0, 0.75, -0.04), p["head_yaw"], skin, p["hair"],
+		2 if police else p["hat"], Color(0.08, 0.12, 0.28) if police else shirt.darkened(0.25), female)
+	if police:
+		# FIX WS-E: officer vest + chest patch block (uniform read).
+		g.box(Vector3(0.0, 0.40, -0.045), Vector3(0.40, 0.34, 0.30), Color(0.07, 0.08, 0.11))
+		g.box(Vector3(0.0, 0.46, -0.20), Vector3(0.20, 0.055, 0.02), Color(0.90, 0.92, 0.96))
 	# arms to the wheel rim at 9 & 3 o'clock
 	var forearm_col: Color = shirt if p["long_sleeve"] else skin
 	for sx in [-1.0, 1.0]:
-		var shoulder := Vector3(sx * 0.235, 0.52, -0.03)
+		var shoulder := Vector3(sx * (0.205 if female else 0.235), 0.52, -0.03)
 		var elbow := Vector3(sx * 0.275, 0.27, -0.15)
 		var hand := Vector3(sx * 0.185, 0.40, -0.355)
 		g.sphere(shoulder, Vector3(0.075, 0.075, 0.075), shirt, 7, 5)

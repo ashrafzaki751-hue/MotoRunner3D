@@ -11,6 +11,7 @@ extends TrafficVehicleV3
 const FleetRegistry := preload("res://Scripts/CityV2/VehicleFleetRegistry.gd")
 const InteriorFX := preload("res://Scripts/CityV2/VehicleInteriorAndFX.gd")
 const DriverBuilder := preload("res://Scripts/CityV4/TrafficDriver.gd")
+const _Bodies := preload("res://Scripts/Animation/CharacterBodies.gd")
 const WheelRigScript := preload("res://Scripts/CityV2/WheelRig.gd")
 const WHEEL_NAMES := ["wheel-front-left", "wheel-front-right", "wheel-back-left", "wheel-back-right"]
 
@@ -133,6 +134,29 @@ var _key_prev: Dictionary = {}
 # lazily with the deferred model build — inactive slots cost nothing.
 var _driver_node: MeshInstance3D = null
 var _cabin_node: MeshInstance3D = null
+# FIX WS-E real-body driver LOD: nearest cars (<=30 m, global cap 4)
+# swap the procedural figure for a real MakeHuman/CHR body on the
+# Driving_Loop clip (hands on wheel); far cars keep the 1-draw figure.
+# Identity (variant/gender/outfit) is shared with the ejected actor.
+static var _real_driver_count: int = 0
+const REAL_DRIVER_MAX := 4
+const REAL_DRIVER_NEAR2 := 900.0 # 30 m
+const REAL_DRIVER_FAR2 := 2025.0 # 45 m release hysteresis
+var _real_driver: Node3D = null
+var _real_driver_graph = null
+var _driver_head_yaw: float = 0.0
+var _pullout_t: float = -1.0 # >=0 while hero drags driver out
+var driver_reaction: String = ""
+var carjack_count: int = 0
+
+func driver_variant() -> int:
+	return DriverBuilder.variant_for_slot(vehicle_id)
+func driver_is_police() -> bool:
+	return vehicle_category == "police"
+func driver_body_kind() -> String:
+	return DriverBuilder.body_kind_for_variant(driver_variant(), driver_is_police())
+func has_real_driver() -> bool:
+	return is_instance_valid(_real_driver) and _real_driver.visible
 
 func set_category_from_path(glb_path: String) -> void:
 	var low := glb_path.to_lower()
@@ -281,6 +305,7 @@ func apply_fleet_category(cat: String, rng: RandomNumberGenerator, adopt_visual:
 ## low roofs (sports coupe head clearance is only ~0.69 m above the
 ## cushion vs the figure's 0.88 m), with a matching forward lean.
 func _fresh_driver_nodes(with_cabin: bool) -> void:
+	_release_real_driver() # category rebuild: identity may change
 	# Old nodes may already be queue_free'd by the model rebuild;
 	# never reuse a node that is on its way out. Detach immediately
 	# so the fresh node keeps the canonical name (a still-attached
@@ -306,7 +331,7 @@ func _attach_driver_car(spec: Dictionary) -> void:
 	# through at scale 1.0, screenshot-verified) — keep a margin.
 	var height_scale := clampf((col_sz.y - 0.22 - _seat_local_offset.y) / 0.88, 0.72, 0.97)
 	var bulk := 0.94 + float(variant % 5) * 0.035
-	_driver_node.mesh = DriverBuilder.car_driver_mesh(variant)
+	_driver_node.mesh = DriverBuilder.car_driver_mesh(variant, driver_is_police())
 	_driver_node.position = _seat_local_offset
 	_driver_node.scale = Vector3(bulk, height_scale, 1.0)
 	_driver_node.rotation = Vector3(-0.42 * (1.0 - height_scale), 0.0, 0.0)
@@ -329,7 +354,9 @@ func _attach_driver_car(spec: Dictionary) -> void:
 func _refresh_driver_visibility() -> void:
 	var show := is_active and has_npc_driver and not is_player_controlled and not is_parked_empty
 	if is_instance_valid(_driver_node):
-		_driver_node.visible = show
+		_driver_node.visible = show and not has_real_driver()
+	if is_instance_valid(_real_driver):
+		_real_driver.visible = show
 	if is_instance_valid(_cabin_node):
 		_cabin_node.visible = show and not is_motorcycle and _cockpit.is_empty()
 
@@ -398,17 +425,122 @@ const DRIVER_ORIGIN_BELOW_SEAT := 0.99
 func get_driver_pose_world_pos() -> Vector3:
 	return global_transform * (_seat_local_offset + Vector3(0.0, -DRIVER_ORIGIN_BELOW_SEAT, 0.0))
 
+## FIX WS-E varied driver reaction (deterministic per slot+carjack so
+## it is testable, varied across cars): police always resist; tough
+## drivers fight, some shout then flee, most flee. The hero can beat
+## a resisting/fleeing driver after exiting (melee owns damage).
 func eject_npc_driver() -> String:
+	carjack_count += 1
+	var roll := absi(vehicle_id * 31 + carjack_count * 17) % 10
 	var reaction := "FLEE"
 	if vehicle_category == "police":
 		reaction = "RESIST"
-	elif vehicle_category == "sports" or vehicle_category == "suv":
-		reaction = "RESIST" if (vehicle_id % 3 == 0) else "FLEE"
+	elif roll < 3:
+		reaction = "RESIST"
+	elif roll < 5:
+		reaction = "SHOUT_FLEE"
+	driver_reaction = reaction
 	has_npc_driver = false
+	_pullout_t = -1.0
+	_release_real_driver()
 	_refresh_driver_visibility() # item 7: driver leaves with the eject
 	current_speed = 0.0
 	velocity = Vector3.ZERO
 	return reaction
+
+## FIX WS-E pull-out presentation: t 0..1 drags the visible driver
+## (real body if LOD-near, else procedural figure) from the seat out
+## of the open door to the ground beside the car, tipping as he
+## stumbles. HeroStateController drives t; eject spawns the actor at
+## get_pullout_ground_pos() so there is no pop/teleport.
+func set_driver_pullout(t: float) -> void:
+	_pullout_t = clampf(t, 0.0, 1.0)
+	var k := _pullout_t * _pullout_t * (3.0 - 2.0 * _pullout_t)
+	var seat := _seat_local_offset
+	var out_pos := Vector3(driver_door_offset.x - 0.55, 0.52, driver_door_offset.z + 0.55)
+	if is_instance_valid(_real_driver):
+		_real_driver.visible = true
+		_real_driver.position = seat.lerp(out_pos, k) + Vector3(0.0, -DRIVER_ORIGIN_BELOW_SEAT + sin(k * PI) * 0.10, 0.0)
+		_real_driver.rotation = Vector3(0.35 * sin(k * PI), PI - 0.9 * k, 0.28 * sin(k * PI))
+		if _real_driver_graph:
+			_real_driver_graph.set_action_loop("wsb/Sitting_Exit", 1.0, 1.4)
+	elif is_instance_valid(_driver_node):
+		_driver_node.visible = true
+		_driver_node.position = seat.lerp(out_pos, k) + Vector3(0.0, sin(k * PI) * 0.08, 0.0)
+		_driver_node.rotation = Vector3(-0.42 * (1.0 - _driver_node.scale.y) + 0.55 * sin(k * PI), -0.9 * k, 0.30 * sin(k * PI))
+
+func get_pullout_ground_pos() -> Vector3:
+	return global_transform * Vector3(driver_door_offset.x - 0.75, 0.05, driver_door_offset.z + 0.65)
+
+func _release_real_driver() -> void:
+	if is_instance_valid(_real_driver):
+		_real_driver.queue_free()
+		_real_driver_count = maxi(0, _real_driver_count - 1)
+	if is_instance_valid(_real_driver_graph):
+		(_real_driver_graph as Node).queue_free() # graph lives on vehicle
+	_real_driver = null
+	_real_driver_graph = null
+
+func _update_real_driver_lod() -> void:
+	if is_motorcycle or not is_active or not has_npc_driver or is_player_controlled or is_parked_empty:
+		if is_instance_valid(_real_driver):
+			_release_real_driver()
+			_refresh_driver_visibility()
+		return
+	if is_instance_valid(_real_driver):
+		if _dist2_to_player > REAL_DRIVER_FAR2 and _pullout_t < 0.0:
+			_release_real_driver()
+			_refresh_driver_visibility()
+		return
+	if _dist2_to_player > REAL_DRIVER_NEAR2 or _real_driver_count >= REAL_DRIVER_MAX:
+		return
+	if model_root == null:
+		return
+	var built: Dictionary = _Bodies.build(driver_body_kind(), self)
+	if built.is_empty():
+		return
+	var inst: Node3D = built["node"]
+	inst.name = "RealDriver"
+	model_root.add_child(inst)
+	inst.position = _seat_local_offset + Vector3(0.0, -DRIVER_ORIGIN_BELOW_SEAT, 0.0)
+	inst.rotation = Vector3(0.0, PI, 0.0) # body faces +Z natively (CharacterBodies)
+	_real_driver = inst
+	_real_driver_graph = built["graph"]
+	_real_driver_count += 1
+	if driver_is_police():
+		_Bodies.dress_officer(built, driver_variant())
+	else:
+		var outfit: Dictionary = DriverBuilder.outfit_for_variant(driver_variant())
+		_Bodies.dress(inst, outfit["top"], outfit["bottom"], outfit["skin"], outfit["hair"])
+	for n in inst.find_children("*", "MeshInstance3D", true, false):
+		(n as MeshInstance3D).visibility_range_end = 55.0
+	if _real_driver_graph:
+		_real_driver_graph.set_locomotion(Vector2.ZERO)
+		_real_driver_graph.set_action_loop("wsb/Driving_Loop", 1.0)
+	_refresh_driver_visibility()
+
+## FIX WS-E natural driver: head/shoulders turn toward the upcoming
+## turn (junction look), glance at the hero when blocked/stopped,
+## small idle sway otherwise. Applied to whichever figure is shown.
+func _update_driver_head(delta: float) -> void:
+	if not has_npc_driver or is_player_controlled:
+		return
+	var target := sin(Time.get_ticks_msec() * 0.00035 + float(vehicle_id) * 1.7) * 0.10
+	if wp_index >= 0 and wp_index < waypoints.size() and current_speed > 1.0:
+		var to_tgt := waypoints[wp_index] - global_position
+		to_tgt.y = 0.0
+		if to_tgt.length_squared() > 4.0:
+			var local_dir := global_transform.basis.inverse() * to_tgt.normalized()
+			target = clampf(atan2(-local_dir.x, -local_dir.z), -0.55, 0.55)
+	elif current_speed < 0.4 and _cached_must_yield:
+		target = 0.38 # look at whoever is blocking the car
+	_driver_head_yaw = lerpf(_driver_head_yaw, target, clampf(3.5 * delta, 0.0, 1.0))
+	if _pullout_t >= 0.0:
+		return
+	if is_instance_valid(_real_driver) and _real_driver.visible:
+		_real_driver.rotation.y = PI + _driver_head_yaw * 0.55
+	elif is_instance_valid(_driver_node) and _driver_node.visible:
+		_driver_node.rotation.y = _driver_head_yaw
 
 func ensure_cockpit_built() -> void:
 	if is_motorcycle:
@@ -433,10 +565,10 @@ func set_door_open_amount(t: float) -> void:
 func get_cockpit_cam_world_transform() -> Transform3D:
 	# Phase 3 WS-A: eye at the driver's head, not 12 cm behind the
 	# wheel (the old -0.22 z put the gauge cluster across the screen).
-	var eye_local := _seat_local_offset + Vector3(0.0, 0.60, 0.06)
+	var eye_local := _seat_local_offset + Vector3(0.0, 0.64, 0.10) # FIX WS-E: eye above dash line
 	var eye_world := global_transform * eye_local
 	var fwd := -global_transform.basis.z
-	var look_pt := eye_world + fwd * 8.0 + Vector3(0.0, -0.55, 0.0)
+	var look_pt := eye_world + fwd * 10.0 + Vector3(0.0, -0.85, 0.0)
 	return Transform3D(Basis.looking_at(look_pt - eye_world, Vector3.UP), eye_world)
 
 func set_interior_cam_active(active: bool) -> void:
@@ -453,7 +585,7 @@ func set_interior_cam_active(active: bool) -> void:
 func _update_cabin_dome() -> void:
 	var dome: OmniLight3D = _cockpit.get("dome_light", null)
 	if dome and is_instance_valid(dome):
-		dome.light_energy = 0.75 if (is_player_controlled and not _interior_cam_active) else 0.0
+		dome.light_energy = (0.55 if _interior_cam_active else 0.85) if is_player_controlled else 0.0 # FIX WS-E: cockpit readable in interior cam too
 
 func toggle_engine() -> bool:
 	engine_on = not engine_on
@@ -549,6 +681,7 @@ func get_interactive_hud_text() -> String:
 	return "Eng:%s | Lights:%s | Sig:%s | Radio:%s%s" % [eng, lgt, sig, rad, hrn]
 
 func enter_player_control() -> void:
+	_release_real_driver() # FIX WS-E: hero takes the seat
 	is_player_controlled = true
 	is_hijack_reserved = false
 	is_parked_empty = false
@@ -709,6 +842,7 @@ func set_active_in_pool(active: bool) -> void:
 	set_physics_process(active)
 	_refresh_driver_visibility()
 	if not active:
+		_release_real_driver()
 		current_speed = 0.0
 		velocity = Vector3.ZERO
 		position = Vector3(0.0, -60.0, 0.0)
@@ -818,6 +952,14 @@ func evaluate_ai_slice(grid: CityGridData, signals: TrafficLightController, peds
 	if p_d2 < 144.0 and p_d2 > 0.01: # 12.0m
 		var p_d := sqrt(p_d2)
 		if fwd.dot(to_player / p_d) > 0.70 and absf(fwd.cross(to_player).y) < 2.6:
+			must_stop = true
+	# FIX WS-E carjack window: hero at the driver door of a stopped/
+	# slow car holds it stopped (driver frozen) instead of it driving
+	# off the instant he steps out of the lane to reach the door.
+	if has_npc_driver and current_speed < 3.5:
+		var door_w := get_driver_door_world_pos()
+		var dd := Vector2(door_w.x - bike_pos.x, door_w.z - bike_pos.z).length_squared()
+		if dd < 12.25: # 3.5 m of the door
 			must_stop = true
 
 	# 3. Pedestrian right-of-way (wider cone for turning corners + crossing protection)
@@ -971,6 +1113,8 @@ func clear_route() -> void:
 func _physics_process(delta: float) -> void:
 	if not is_active:
 		return
+	_update_real_driver_lod()
+	_update_driver_head(delta)
 	if is_player_controlled:
 		_physics_process_player(delta)
 		return
