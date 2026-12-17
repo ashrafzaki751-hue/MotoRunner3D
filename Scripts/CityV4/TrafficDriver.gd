@@ -507,3 +507,32 @@ static func _build_cabin(width: float) -> ArrayMesh:
 	g.box(wheel_c, Vector3(0.11, 0.11, 0.06), WHEEL_CLOTH, tilt)
 	g.limb(wheel_c + Vector3(0.0, -0.02, 0.03), Vector3(0.0, 0.30, -0.55), 0.032, 0.038, WHEEL_CLOTH, 6)
 	return g.build()
+
+# ------------------------------------------------------------------
+# WS-C driver life pose helpers. The far driver is one baked mesh (no
+# skeleton -- see header for the VRAM reason), so life comes from
+# whole-figure lean/bob driven by the car's actual motion, computed
+# here so InteractionAnim and any future caller share one tuning.
+# Hands stay baked on the wheel rim; the near real body uses the
+# Driving_Loop clip. Stated plainly: no per-hand IK on the far mesh.
+# ------------------------------------------------------------------
+
+## Lean (roll, rad) + pitch + bob (m) for a driver figure.
+## yaw_rate rad/s (turn), accel m/s^2 (launch/brake), speed m/s,
+## phase = per-driver idle sway phase, t = seconds.
+static func driver_life_pose(yaw_rate: float, accel: float,
+		speed: float, phase: float, t: float) -> Vector3:
+	var lean := clampf(-yaw_rate * clampf(speed, 0.0, 14.0) * 0.006, -0.09, 0.09)
+	var pitch := clampf(accel * 0.012, -0.07, 0.07)
+	var bob := sin(t * 2.1 + phase) * 0.006 \
+		+ sin(t * 9.0 + phase * 2.0) * 0.0025 * clampf(speed / 10.0, 0.0, 1.0)
+	return Vector3(pitch, bob, lean)
+
+## Head glance yaw (rad) a driver makes before/during a turn, and the
+## shoulder follow-through. Near body: applied to Head/Spine1 bones;
+## far mesh: folded into figure yaw by the vehicle already.
+static func driver_glance(yaw_rate: float, blocked: bool) -> Vector2:
+	if blocked:
+		return Vector2(0.42, 0.16) # look at whoever blocks the car
+	var head := clampf(yaw_rate * 1.4, -0.55, 0.55)
+	return Vector2(head, head * 0.35)
