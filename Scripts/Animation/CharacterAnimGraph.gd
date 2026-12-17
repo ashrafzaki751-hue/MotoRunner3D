@@ -57,6 +57,9 @@ var _blend_pos := Vector2.ZERO
 var _ts_target: float = 1.25
 var _action_w: float = 0.0
 var _action_w_target: float = 0.0
+var _action_rate: float = 3.2 # blend speed; jump raises it (FIX WS-A)
+var _pending_player: AnimationPlayer = null # deferred path fix below
+var _pending_root: Node3D = null
 var _upper_w: float = 0.0
 var _upper_w_target: float = 0.0
 var _manual: bool = false
@@ -127,6 +130,7 @@ func setup(model_root: Node3D, player: AnimationPlayer,
 	bt.add_node("loco_ts", AnimationNodeTimeScale.new(), Vector2(220, 0))
 	_add_anim_node(bt, "action_anim", "wsb/Idle_Talking_Loop", Vector2(220, 220))
 	bt.add_node("action_blend", AnimationNodeBlend2.new(), Vector2(440, 0))
+	bt.add_node("action_ts", AnimationNodeTimeScale.new(), Vector2(330, 220))
 	_add_anim_node(bt, "upper_anim", "wsb/Pistol_Aim_Neutral", Vector2(440, 220))
 	var upper_blend := AnimationNodeBlend2.new()
 	_apply_upper_filter(upper_blend)
@@ -146,7 +150,8 @@ func setup(model_root: Node3D, player: AnimationPlayer,
 	bt.add_node("full_shot", full_shot, Vector2(1100, 0))
 	bt.connect_node("loco_ts", 0, "loco")
 	bt.connect_node("action_blend", 0, "loco_ts")
-	bt.connect_node("action_blend", 1, "action_anim")
+	bt.connect_node("action_ts", 0, "action_anim")
+	bt.connect_node("action_blend", 1, "action_ts")
 	bt.connect_node("upper_blend", 0, "action_blend")
 	bt.connect_node("upper_blend", 1, "upper_anim")
 	bt.connect_node("upper_shot", 0, "upper_blend")
@@ -161,8 +166,16 @@ func setup(model_root: Node3D, player: AnimationPlayer,
 	tree.name = "WSBAnimTree"
 	tree.tree_root = bt
 	add_child(tree)
-	tree.anim_player = tree.get_path_to(player)
-	tree.root_node = tree.get_path_to(model_root)
+	# FIX WS-A: callers (CharacterBodies.build) set up the graph
+	# BEFORE the body instance is added to the tree, so get_path_to
+	# raised "common_parent is null" and left anim_player/root_node
+	# unset (assessment error spam; body never animated by the
+	# graph). Defer path assignment until both share the tree.
+	_pending_player = player
+	_pending_root = model_root
+	_apply_tree_paths()
+	if not model_root.is_inside_tree():
+		model_root.tree_entered.connect(_apply_tree_paths)
 	# Physics callback: pose lands before the _process procedural
 	# overlays (ped 40 / director 50 / melee 55 / weapon rig 60),
 	# exactly where the AnimationPlayer used to write.
@@ -175,6 +188,14 @@ func setup(model_root: Node3D, player: AnimationPlayer,
 	tree.set("parameters/upper_blend/blend_amount", 0.0)
 	_ready_done = true
 	return true
+
+func _apply_tree_paths() -> void:
+	if tree == null or _pending_player == null or _pending_root == null:
+		return
+	if not is_inside_tree() or not _pending_root.is_inside_tree():
+		return
+	tree.anim_player = tree.get_path_to(_pending_player)
+	tree.root_node = tree.get_path_to(_pending_root)
 
 func _add_anim_node(bt: AnimationNodeBlendTree, node_name: String,
 		clip: String, pos: Vector2) -> void:
@@ -227,9 +248,25 @@ func set_locomotion(speed_local: Vector2, turn_rate: float = 0.0) -> void:
 func blend_position() -> Vector2:
 	return _blend_pos
 
+## Pooled characters: snap blend/action state on (re)spawn so the
+## first visible frames already walk instead of blending from idle.
+func reset_state(speed_local: Vector2) -> void:
+	_blend_target = speed_local * speed_k
+	_blend_pos = _blend_target
+	_action_w = 0.0
+	_action_w_target = 0.0
+	if tree != null:
+		tree.set("parameters/loco/blend_position", _blend_pos)
+		tree.set("parameters/action_blend/blend_amount", 0.0)
+
 ## Full-body looping action layer (talk/sit/swim/driving/dance...).
-## Empty clip or weight 0 releases back to locomotion.
-func set_action_loop(clip: String, weight: float) -> void:
+## Empty clip or weight 0 releases back to locomotion. time_scale
+## lets short physics phases (jump airborne ~0.6 s) play a long
+## clip (Jump_Loop 2.5 s) at a matching rate instead of crawling
+## through its first quarter (FIX WS-A funny jump); blend_rate
+## raises the weight ramp for those phases.
+func set_action_loop(clip: String, weight: float,
+		time_scale: float = 1.0, blend_rate: float = 3.2) -> void:
 	if tree == null:
 		return
 	if clip != "":
@@ -237,6 +274,8 @@ func set_action_loop(clip: String, weight: float) -> void:
 				.get_node("action_anim") as AnimationNodeAnimation
 		if node.animation != clip:
 			node.animation = clip
+	tree.set("parameters/action_ts/scale", time_scale)
+	_action_rate = blend_rate
 	_action_w_target = clampf(weight, 0.0, 1.0)
 
 ## Upper-body looping layer (aim/carry) over locomotion legs.
@@ -281,7 +320,7 @@ func _process(delta: float) -> void:
 	var cur_ts := float(tree.get("parameters/loco_ts/scale"))
 	tree.set("parameters/loco_ts/scale",
 			lerpf(cur_ts, _ts_target, clampf(9.0 * delta, 0.0, 1.0)))
-	_action_w = move_toward(_action_w, _action_w_target, 3.2 * delta)
+	_action_w = move_toward(_action_w, _action_w_target, _action_rate * delta)
 	tree.set("parameters/action_blend/blend_amount", _action_w)
 	_upper_w = move_toward(_upper_w, _upper_w_target, 6.0 * delta)
 	tree.set("parameters/upper_blend/blend_amount", _upper_w)
