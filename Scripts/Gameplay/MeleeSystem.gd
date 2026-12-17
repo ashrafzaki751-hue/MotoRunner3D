@@ -174,6 +174,14 @@ var _dodge_cd: float = 0.0
 var _dodge_dir: Vector3 = Vector3.ZERO
 var _hurt_t: float = 0.0 # player flinch envelope
 var _hurt_side: float = 1.0
+# WS-C: directional hit reaction. _hurt_local = blow direction in hero
+# space (x right, y forward): a front hit recoils back, a back hit
+# pitches forward, side hits roll away -- was a random side coin flip.
+var _hurt_local := Vector2(0.0, 1.0)
+var _stagger_vel := Vector3.ZERO # smooth shove travel (was a teleport step)
+var _chain_from_pose: Dictionary = {} # pose snapshot a chained blow blends FROM
+var _chain_pending: bool = false
+var chain_blends: int = 0 # telemetry: buffered blows chained mid-recovery
 var _bounce_t: float = 0.0
 
 # Hit-stop + camera shake.
@@ -202,6 +210,16 @@ var _foes: Dictionary = {}
 
 func setup(director: Node) -> void:
 	_dir = director
+	# WS-C interaction layer (vehicle door/seat accents, door push,
+	# talk gestures, driver life) rides as a child at priority 70.
+	if get_node_or_null("InteractionAnim") == null:
+		var ia_script := load("res://Scripts/Gameplay/InteractionAnim.gd")
+		if ia_script != null:
+			var ia := Node3D.new()
+			ia.name = "InteractionAnim"
+			ia.set_script(ia_script)
+			add_child(ia)
+			ia.call("setup", director)
 	_hero = director.get("hero")
 	_skel = director.get("_skeleton")
 	_rng.seed = 20261212
@@ -252,9 +270,10 @@ func try_swing(wid: int, forced_kind: int = -1) -> bool:
 		# Buffer the next combo blow if pressed late enough in recovery
 		# (early mashing doesn't queue — timing is part of the feel).
 		var s: Dictionary = STRIKES[_swing_kind]
-		var rec_start := float(s["wind"]) + float(s["strike"]) + float(s["hold"])
-		var rec_len := float(s["recover"])
-		if _swing_t >= rec_start + rec_len * BUFFER_AT:
+		# WS-C: buffer from mid-strike onward. The old recovery-only
+		# window ate touch taps at phone frame rates (a tap landing
+		# between sampled frames was rejected and the chain died).
+		if _swing_t >= float(s["wind"]) + float(s["strike"]) * 0.5:
 			_buffered = true
 			_buffered_kind = forced_kind
 			return true
@@ -274,6 +293,9 @@ func try_grapple() -> bool:
 func set_touch_block(held: bool) -> void:
 	if held and not touch_block_held:
 		_block_pressed_msec = Time.get_ticks_msec()
+		# WS-D Block clip (upper body) on the guard raise.
+		if _hero != null and _hero.has_method("anim_oneshot_upper"):
+			_hero.call("anim_oneshot_upper", "wsd/Block", 1.6)
 	touch_block_held = held
 
 ## Contextual-disc rule (Ashraf: screen must not be cluttered): the
@@ -291,6 +313,9 @@ func contextual_visible() -> bool:
 	return _dir.call("nearest_ped", 6.0) != null
 
 func _start_swing(wid: int, forced_kind: int = -1) -> void:
+	if not _chain_pending:
+		_chain_from_pose = {}
+	_chain_pending = false
 	if _combo_window <= 0.0:
 		_combo_step = 0
 	if forced_kind >= 0:
@@ -342,10 +367,13 @@ func _start_swing(wid: int, forced_kind: int = -1) -> void:
 	# timed to this strike's total duration; the procedural pose
 	# overlay below becomes a 0.35 accent instead of the whole pose.
 	if _hero.has_method("anim_oneshot_full"):
+		# WS-D: hook is a real Melee_Hook clip (was Punch_Cross
+		# reused), uppercut a real Punch_Right (was Punch_Jab reused).
+		# Kind order: jab/cross/hook/bat/upper/kick/finisher/grab.
 		var clip: String = ["wsb/Punch_Jab", "wsb/Punch_Cross",
-				"wsb/Punch_Cross", "wsb/Sword_Attack", "wsb/Punch_Jab",
+				"wsd/Melee_Hook", "wsb/Sword_Attack", "wsd/Punch_Right",
 				"wsb/Kick_Right", "wsb/Kick_Left", "wsb/Push_Loop"][_swing_kind]
-		var clip_len: float = [0.867, 1.0, 1.0, 1.533, 0.867,
+		var clip_len: float = [0.867, 1.0, 0.467, 1.533, 0.833,
 				0.917, 0.917, 1.15][_swing_kind]
 		var st: Dictionary = STRIKES[_swing_kind]
 		var total := float(st["wind"]) + float(st["strike"]) \
@@ -381,7 +409,17 @@ func try_dodge() -> bool:
 	_dodge_t = DODGE_TIME
 	_dodge_cd = DODGE_CD
 	if _hero.has_method("anim_oneshot_full"):
-		_hero.call("anim_oneshot_full", "wsb/Roll", 1.467 / DODGE_TIME)
+		# WS-D: a dodge thrown at sprint speed reads as a slide
+		# (Slide_Start), a standing dodge keeps the roll.
+		var hero_spd := 0.0
+		if _hero is CharacterBody3D:
+			var hv: Vector3 = (_hero as CharacterBody3D).velocity
+			hero_spd = Vector2(hv.x, hv.z).length()
+		if hero_spd > 4.2:
+			_hero.call("anim_oneshot_full", "wsd/Slide_Start",
+					0.833 / DODGE_TIME)
+		else:
+			_hero.call("anim_oneshot_full", "wsb/Roll", 1.467 / DODGE_TIME)
 	_guard_hold = GUARD_HOLD
 	dodges += 1
 	_dir.call("_log", "melee dodge dir=%s" % str(_dodge_dir))
@@ -571,17 +609,36 @@ func hurt_player(amount: float, from_pos: Vector3, heavy: bool) -> float:
 		_shake = maxf(_shake, 0.008)
 		_hurt_t = maxf(_hurt_t, 0.35)
 		_hurt_side = 0.0
-		_hero.global_position += away * 0.16 # shoved back a step
+		_set_hurt_direction(from_pos)
+		_stagger_vel = away * 1.1 # shoved back, travelled smoothly
 		_dir.call("damage_player", amount * BLOCK_DMG_MULT, "melee_blocked", from_pos)
 		return amount * BLOCK_DMG_MULT
 	_dir.call("snd_punch_at", from_pos, heavy)
 	_shake = maxf(_shake, 0.020 if heavy else 0.013)
 	_hurt_t = 1.0
-	_hurt_side = 1.0 if _rng.randf() < 0.5 else -1.0
+	_set_hurt_direction(from_pos)
 	_guard_hold = GUARD_HOLD
-	_hero.global_position += away * (0.22 if heavy else 0.13)
+	# Stagger travel over ~0.25 s with decay (was an instant 0.13-0.22 m
+	# teleport that read as a pop, especially at phone frame rates).
+	_stagger_vel = away * (1.9 if heavy else 1.15)
 	_dir.call("damage_player", amount, "melee", from_pos)
 	return amount
+
+## WS-C: blow direction in hero space for the flinch pose.
+func _set_hurt_direction(from_pos: Vector3) -> void:
+	var to_atk: Vector3 = from_pos - (_dir.call("player_pos") as Vector3)
+	to_atk.y = 0.0
+	if to_atk.length_squared() < 0.01:
+		_hurt_local = Vector2(0.0, 1.0)
+		_hurt_side = 1.0
+		return
+	to_atk = to_atk.normalized()
+	var fwd: Vector3 = _dir.call("hero_forward")
+	fwd.y = 0.0
+	fwd = fwd.normalized() if fwd.length_squared() > 0.01 else Vector3(0, 0, -1)
+	var right := Vector3(-fwd.z, 0.0, fwd.x)
+	_hurt_local = Vector2(to_atk.dot(right), to_atk.dot(fwd))
+	_hurt_side = 1.0 if _hurt_local.x >= 0.0 else -1.0
 
 # ------------------------------------------------------------------ frame
 func _process(delta: float) -> void:
@@ -603,6 +660,9 @@ func _process(delta: float) -> void:
 	_dodge_cd = maxf(0.0, _dodge_cd - delta)
 	_hurt_t = maxf(0.0, _hurt_t - delta * 3.2)
 	_bounce_t += delta
+	if _stagger_vel.length_squared() > 0.001 and bool(_dir.call("on_foot")):
+		_hero.global_position += _stagger_vel * delta
+		_stagger_vel *= exp(-7.0 * delta)
 	_update_swing(delta)
 	_update_dodge(delta)
 	_update_guard(delta)
@@ -631,6 +691,20 @@ func _update_swing(delta: float) -> void:
 	if _swing_kind == K_GRAB and _grab_node != null and not _grab_thrown \
 			and _swing_t >= contact_t + float(s["hold"]):
 		_throw_release()
+	# WS-C combo continuity: a buffered blow starts at 45% of recovery
+	# (not after a full return to guard + dead frame) and its wind-up
+	# blends from a snapshot of the CURRENT pose, so jab->cross->hook
+	# ->uppercut flows with no pose pop between moves.
+	var hold_end := contact_t + float(s["hold"])
+	if _buffered and _contact_done and _swing_kind != K_GRAB \
+			and _swing_t >= hold_end + float(s["recover"]) * 0.45:
+		var wid_c := int(_dir.call("current_weapon"))
+		if wid_c in [W_FIST, W_BAT] and bool(_dir.call("can_act")):
+			_chain_from_pose = _swing_pose()
+			_chain_pending = true
+			chain_blends += 1
+			_start_swing(wid_c, _buffered_kind)
+			return
 	if _swing_t >= total:
 		var wid := int(_dir.call("current_weapon"))
 		_swing_kind = -1
@@ -935,8 +1009,10 @@ func _swing_pose() -> Dictionary:
 	var extended := _pose_strike(_swing_kind, true)
 	if _swing_t < wind:
 		# Anticipation: ease INTO the load (slow start, coiled end).
+		# Chained blows blend from the previous move's live pose.
+		var from_pose: Dictionary = _chain_from_pose if not _chain_from_pose.is_empty() else guard
 		var k := _swing_t / wind
-		return _lerp_pose(guard, loaded, k * k * (3.0 - 2.0 * k))
+		return _lerp_pose(from_pose, loaded, k * k * (3.0 - 2.0 * k))
 	if _swing_t < contact_t:
 		# Strike: explosive ease-out — most travel in the first half.
 		var k := (_swing_t - wind) / float(s["strike"])
@@ -982,11 +1058,19 @@ func _apply_pose(_delta: float) -> void:
 	if _hurt_t > 0.0:
 		# Flinch layers over whatever else: head snaps, torso recoils.
 		var h := _hurt_t * _hurt_t
+		# Directional: front hit (local.y>0) recoils back, back hit
+		# pitches forward, side hit rolls + turns away from the blow.
+		var fx := _hurt_local.x
+		var fy := _hurt_local.y
 		var flinch := {
-			"Spine": Vector3(-0.22 * h, 0.30 * h * _hurt_side, 0.12 * h * _hurt_side),
-			"Head": Vector3(-0.42 * h, 0.45 * h * _hurt_side, 0.0),
+			"Hips": Vector3(-0.10 * h * fy, 0.14 * h * fx, -0.10 * h * fx),
+			"Spine": Vector3(-0.26 * h * fy, 0.32 * h * fx, -0.16 * h * fx),
+			"Spine1": Vector3(-0.18 * h * fy, 0.22 * h * fx, -0.10 * h * fx),
+			"Head": Vector3(-0.46 * h * fy, 0.50 * h * fx, -0.14 * h * fx),
 			"LeftArm": Vector3(0.55 * h, 0.0, 0.55 * h),
 			"RightArm": Vector3(0.55 * h, 0.0, -0.55 * h),
+			"LeftUpLeg": Vector3(0.22 * h * fy, 0.0, 0.06 * h * fx),
+			"RightUpLeg": Vector3(-0.18 * h * fy, 0.0, -0.06 * h * fx),
 		}
 		for bone in flinch:
 			pose[bone] = (pose.get(bone, Vector3.ZERO) as Vector3) + flinch[bone]
@@ -1322,7 +1406,9 @@ func foe_tick(npc: Node3D, delta: float, dmg: float, speed: float) -> void:
 	if float(f["stagger"]) > 0.0:
 		f["stagger"] = maxf(0.0, float(f["stagger"]) - delta)
 		f["state"] = "stagger"
-		_foe_pose(npc, -0.30, 0.0, f)
+		var kb_local: Vector3 = f.get("kb_local", Vector3(0, 0, 1))
+		_foe_pose(npc, -0.36 * clampf(kb_local.z, -1.0, 1.0),
+			0.34 * clampf(kb_local.x, -1.0, 1.0), f)
 		if float(f["stagger"]) <= 0.0:
 			f["state"] = "circle"
 			f["t"] = 0.0
@@ -1603,7 +1689,8 @@ func _foe_pose(npc: Node3D, lean_x: float, twist_z: float, f: Dictionary) -> voi
 		var v = npc.get(key)
 		if v != null and is_instance_valid(v) and (v as Node3D).visible:
 			var node := v as Node3D
-			node.rotation.x = lerpf(node.rotation.x, lean_x, 0.55)
+			if float(npc.get("flinch_t")) <= 0.0:
+				node.rotation.x = lerpf(node.rotation.x, lean_x, 0.55)
 			if float(npc.get("flinch_t")) <= 0.0:
 				node.rotation.z = lerpf(node.rotation.z, twist_z, 0.4)
 			if key == "skel_root":
@@ -1621,6 +1708,8 @@ func foe_kb(npc: Node3D, dir: Vector3, power: float, stagger_s: float) -> void:
 	d.y = 0.0
 	if d.length_squared() > 0.01:
 		f["kb_vel"] = d.normalized() * power
+		# Blow direction in NPC space drives the stagger lean/roll.
+		f["kb_local"] = npc.global_transform.basis.inverse() * d.normalized()
 	f["stagger"] = maxf(float(f["stagger"]), stagger_s)
 	f["state"] = "stagger"
 	f["t"] = 0.0

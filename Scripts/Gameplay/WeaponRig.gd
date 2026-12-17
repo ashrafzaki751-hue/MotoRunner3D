@@ -98,6 +98,25 @@ var _aim_blend: float = 0.0
 var _recoil: float = 0.0
 var _recoil_vel: float = 0.0 # spring recovery (kick + settle, not linear decay)
 var _bob_t: float = 0.0 # item 7: carry bob phase while moving
+# WS-C anim overhaul: draw/holster/switch transition + reload pose +
+# aim torso/head. _current is the TARGET weapon (director polls it
+# every frame); _shown_weapon is the model actually in the hand, so a
+# switch reads holster-dip -> swap -> draw-raise instead of a pop.
+var _shown_weapon: int = W_FIST
+var _trans_t: float = -1.0 # <0 idle; 0..0.38 transition clock
+var _trans_dip: float = 0.0 # 0 raised .. 1 fully lowered (holstered)
+var _model_base: Dictionary = {}
+var transitions_started: int = 0
+var transitions_completed: int = 0
+var reloading_anim: bool = false
+var reloads_seen: int = 0 # telemetry: reload poses started
+var _was_reloading: bool = false
+var reload_frac: float = 0.0 # 0 mag seated .. 1 reload complete
+var _reload_manual_t: float = -1.0
+var _reload_manual_dur: float = 1.0
+var _crime_ref: Node = null
+var _crime_poll_t: float = 0.0
+var aim_pitch_smooth: float = 0.0 # torso/head pitch toward crosshair
 
 # FX / projectile pools (fixed, no per-shot allocation).
 var _projectiles: Array = []
@@ -410,6 +429,7 @@ func _fill_models(parent: Node3D) -> void:
 		m.visible = false
 		parent.add_child(m)
 		_models[wid] = m
+		_model_base[wid] = m.transform
 	_muzzle = Marker3D.new()
 	_muzzle.name = "Muzzle"
 	parent.add_child(_muzzle)
@@ -878,9 +898,24 @@ func spawn_blood(pos: Vector3, dir: Vector3, target: Node3D = null,
 	blood_decals_placed += 1
 
 func set_weapon(wid: int) -> void:
+	if wid == _current and _trans_t < 0.0:
+		_shown_weapon = wid
+		_apply_weapon_visibility()
+		_set_muzzle(wid)
+		return
 	_current = wid
-	for k in _models.keys():
-		(_models[k] as Node3D).visible = (int(k) == wid) and _weapon_visible
+	_set_muzzle(wid)
+	if _models.is_empty():
+		_shown_weapon = wid
+		return
+	# WS-C: animated switch. Holster the shown weapon (dip toward the
+	# hip, muzzle down), swap models at the bottom, draw the new one
+	# up with a small overshoot settle. Fists count too: gun -> fist
+	# holsters, fist -> gun draws from the hip.
+	_trans_t = 0.0
+	transitions_started += 1
+
+func _set_muzzle(wid: int) -> void:
 	if _muzzle:
 		match wid:
 			W_PISTOL: _muzzle.position = Vector3(0, 0.048, -0.17)
@@ -889,9 +924,102 @@ func set_weapon(wid: int) -> void:
 			W_RIFLE: _muzzle.position = Vector3(0, 0.052, -0.67)
 			_: _muzzle.position = Vector3(0, 0, -0.2)
 
+func _apply_weapon_visibility() -> void:
+	for k in _models.keys():
+		(_models[k] as Node3D).visible = (int(k) == _shown_weapon) and _weapon_visible
+
+## WS-C transition clock, driven from _process. Returns via _trans_dip.
+func _update_weapon_transition(delta: float) -> void:
+	if _trans_t < 0.0:
+		_trans_dip = move_toward(_trans_dip, 0.0, delta * 8.0)
+		return
+	_trans_t += delta
+	const HOLSTER := 0.14
+	const DRAW := 0.24
+	if _trans_t < HOLSTER:
+		var k := _trans_t / HOLSTER
+		_trans_dip = k * k * (3.0 - 2.0 * k)
+	elif _trans_t < HOLSTER + DRAW:
+		if _shown_weapon != _current:
+			_shown_weapon = _current
+			_apply_weapon_visibility()
+		var k := (_trans_t - HOLSTER) / DRAW
+		# Fast raise, slight overshoot past ready, settle.
+		_trans_dip = clampf(1.0 - (1.0 - pow(1.0 - k, 3.0)) \
+			- sin(k * PI) * 0.08, 0.0, 1.0)
+	else:
+		_trans_t = -1.0
+		_trans_dip = 0.0
+		_shown_weapon = _current
+		_apply_weapon_visibility()
+		transitions_completed += 1
+	# Pose the shown model: lowered toward the hip + muzzle down while
+	# holstered, plus recoil travel back along the barrel axis.
+	if _models.has(_shown_weapon):
+		var m := _models[_shown_weapon] as Node3D
+		var base: Transform3D = _model_base.get(_shown_weapon, Transform3D.IDENTITY)
+		var off := Transform3D(Basis(Vector3.RIGHT, -0.85 * _trans_dip),
+			Vector3(0.0, -0.20 * _trans_dip, 0.10 * _trans_dip + _recoil * 0.035))
+		m.transform = base * off
+
+## WS-C public reload trigger (director/crime also auto-detected).
+func play_reload(dur: float) -> void:
+	_reload_manual_dur = maxf(dur, 0.2)
+	_reload_manual_t = 0.0
+	# Register immediately: one huge low-fps delta must not eat the
+	# whole pose before it is ever seen (measured in verification).
+	reloading_anim = true
+	reload_frac = 0.0
+	reloads_seen += 1
+	_was_reloading = true
+
+func _note_reloading() -> void:
+	if reloading_anim and not _was_reloading:
+		reloads_seen += 1
+	_was_reloading = reloading_anim
+
+func _update_reload_state(delta: float) -> void:
+	if _reload_manual_t >= 0.0:
+		_reload_manual_t += delta
+		reload_frac = clampf(_reload_manual_t / _reload_manual_dur, 0.0, 1.0)
+		reloading_anim = reload_frac < 1.0
+		if not reloading_anim:
+			_reload_manual_t = -1.0
+		return
+	# Auto-detect: crime system owns _reloading/_reload_timer (director
+	# arms it, crime completes it). Poll the sibling, throttled.
+	_crime_poll_t -= delta
+	if _crime_ref == null or not is_instance_valid(_crime_ref):
+		if _crime_poll_t > 0.0:
+			reloading_anim = false
+			return
+		_crime_poll_t = 0.5
+		# Crime system is the hero's sibling under the scene root
+		# (current_scene is null under test harnesses; sibling lookup
+		# is also cheaper than a recursive tree search).
+		if _hero != null and _hero.get_parent() != null:
+			_crime_ref = _hero.get_parent().get_node_or_null("CrimePoliceWeaponSystem")
+		if _crime_ref == null and is_inside_tree() and get_tree().current_scene != null:
+			_crime_ref = get_tree().current_scene.find_child(
+				"CrimePoliceWeaponSystem", true, false)
+		if _crime_ref == null:
+			reloading_anim = false
+			return
+	if "_reloading" in _crime_ref and bool(_crime_ref.get("_reloading")):
+		var timer := float(_crime_ref.get("_reload_timer"))
+		var dur := 1.05
+		var ws: Array = _crime_ref.get("weapons")
+		if _current >= 0 and _current < ws.size():
+			dur = maxf(float((ws[_current] as Dictionary).get("reload_s", 1.05)), 0.2)
+		reload_frac = clampf(1.0 - timer / dur, 0.0, 1.0)
+		reloading_anim = true
+	else:
+		reloading_anim = false
+		reload_frac = 0.0
+
 func set_weapon_visible(v: bool) -> void:
 	_weapon_visible = v
-	set_weapon(_current)
+	_apply_weapon_visibility()
 
 func current_weapon() -> int:
 	return _current
@@ -1051,6 +1179,9 @@ func _physics_process(delta: float) -> void:
 			mi.visible = false
 
 func _process(delta: float) -> void:
+	_update_weapon_transition(delta)
+	_update_reload_state(delta)
+	_note_reloading()
 	if not _vfx_hooked:
 		_vfx_hook_tier()
 	if _flash_t > 0.0:
@@ -1145,7 +1276,8 @@ func _apply_pose(delta: float) -> void:
 			_bob_t += delta * (3.0 + spd * 1.35)
 			var bk := clampf(spd / 7.0, 0.0, 1.0) * (1.0 - _aim_blend * 2.0)
 			bob = Vector3(sin(_bob_t) * 0.045, 0.0, cos(_bob_t) * 0.030) * bk
-	_blend_bone("RightArm", (carry[0] as Vector3).lerp(aim_r[0], _aim_blend) + Vector3(-kick, 0, kick * 0.4) + bob, _pose_weight)
+	var dip_arm := Vector3(-0.55 * _trans_dip, 0.0, 0.18 * _trans_dip)
+	_blend_bone("RightArm", (carry[0] as Vector3).lerp(aim_r[0], _aim_blend) + Vector3(-kick, 0, kick * 0.4) + bob + dip_arm, _pose_weight)
 	_blend_bone("RightForeArm", (carry[1] as Vector3).lerp(aim_r[1], _aim_blend) + Vector3(kick * 0.6, 0, 0), _pose_weight)
 	if is_long:
 		# Two-handed low-ready in carry, blending to the aim grip; chest
@@ -1157,6 +1289,9 @@ func _apply_pose(delta: float) -> void:
 		# Pistol: left hand joins only when aiming; in carry it swings.
 		_blend_bone("LeftArm", aim_l[0], _pose_weight * _aim_blend)
 		_blend_bone("LeftForeArm", aim_l[1], _pose_weight * _aim_blend)
+	_apply_aim_torso_head(delta)
+	if reloading_anim and pose_enabled:
+		_apply_reload_pose()
 
 func _blend_bone(bone_name: String, euler: Vector3, weight: float) -> void:
 	var idx := _skel.find_bone(bone_name)
@@ -1166,3 +1301,68 @@ func _blend_bone(bone_name: String, euler: Vector3, weight: float) -> void:
 	var target_q := rest_q * Quaternion.from_euler(euler)
 	var clip_q := _skel.get_bone_pose_rotation(idx)
 	_skel.set_bone_pose_rotation(idx, clip_q.slerp(target_q, clampf(weight, 0.0, 1.0)))
+
+## Additive bone offset over the live clip pose (locomotion keeps
+## animating underneath), unlike _blend_bone which targets rest.
+func _offset_bone(bone_name: String, euler: Vector3, weight: float) -> void:
+	if _skel == null or weight <= 0.001:
+		return
+	var idx := _skel.find_bone(bone_name)
+	if idx < 0:
+		return
+	_skel.set_bone_pose_rotation(idx,
+		_skel.get_bone_pose_rotation(idx) * Quaternion.from_euler(euler * weight))
+
+## WS-C: torso twists/pitches toward the crosshair and the head looks
+## where the gun points (was: arms only, head stayed level while the
+## camera pitched). Recoil also travels through spine/head, then the
+## spring settles it. Residual yaw covers the frames while the hero
+## is still turning onto the aim direction.
+func _apply_aim_torso_head(delta: float) -> void:
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	var pitch := 0.0
+	var yaw_resid := 0.0
+	if cam != null and _hero != null and is_instance_valid(_hero):
+		var fwd := -cam.global_transform.basis.z
+		pitch = asin(clampf(fwd.y, -1.0, 1.0))
+		var hf := -_hero.global_transform.basis.z
+		hf.y = 0.0
+		var cf := Vector3(fwd.x, 0.0, fwd.z)
+		if hf.length_squared() > 0.01 and cf.length_squared() > 0.01:
+			yaw_resid = clampf(hf.normalized().signed_angle_to(
+				cf.normalized(), Vector3.UP), -0.7, 0.7)
+	aim_pitch_smooth = lerpf(aim_pitch_smooth, pitch, clampf(10.0 * delta, 0.0, 1.0))
+	var w := _pose_weight * _aim_blend
+	if w > 0.01:
+		# Spine +X leans forward/down; aiming up leans back.
+		_offset_bone("Spine", Vector3(-aim_pitch_smooth * 0.38, yaw_resid * 0.35, 0.0), w)
+		_offset_bone("Spine1", Vector3(-aim_pitch_smooth * 0.30, yaw_resid * 0.30, 0.0), w)
+		_offset_bone("Neck", Vector3(-aim_pitch_smooth * 0.22, yaw_resid * 0.35, 0.0), w)
+		_offset_bone("Head", Vector3(-aim_pitch_smooth * 0.30, yaw_resid * 0.45, 0.0), w)
+	if _recoil > 0.01:
+		var rw := _pose_weight * clampf(_recoil, 0.0, 1.0)
+		_offset_bone("Spine1", Vector3(-0.07 * _recoil, 0.0, 0.02 * _recoil), rw)
+		_offset_bone("Head", Vector3(-0.10 * _recoil, 0.0, 0.0), rw)
+
+## WS-C reload upper-body layer over carry/aim: support hand pulls the
+## mag down to the belt, fresh mag up and in, gun cants, head glances
+## down at the mag well, then everything settles back to ready. The
+## Pistol_Reload clip (director) supplies the base; this guarantees
+## the read for long guns too and phases with the real reload timer.
+func _apply_reload_pose() -> void:
+	var f := reload_frac
+	var env := sin(PI * clampf(f, 0.0, 1.0))
+	var pull := _bump(f, 0.08, 0.42)   # mag out + down to belt
+	var insert := _bump(f, 0.48, 0.84) # fresh mag up + seat it
+	var w := _pose_weight
+	_offset_bone("LeftArm", Vector3(-1.05 * pull + 0.30 * insert, 0.0, 0.50 * pull - 0.10 * insert), w)
+	_offset_bone("LeftForeArm", Vector3(-0.85 * pull + 0.55 * insert, 0.0, 0.0), w)
+	_offset_bone("RightArm", Vector3(-0.18 * env, 0.0, -0.22 * env), w) # cant the gun in
+	_offset_bone("RightForeArm", Vector3(0.30 * env, 0.0, 0.0), w)
+	_offset_bone("Spine1", Vector3(0.16 * env, 0.20 * env, 0.0), w)
+	_offset_bone("Head", Vector3(0.42 * env, -0.18 * env, 0.0), w) # eyes on the mag well
+
+func _bump(f: float, a: float, b: float) -> float:
+	if f <= a or f >= b:
+		return 0.0
+	return sin(PI * (f - a) / (b - a))

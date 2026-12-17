@@ -46,8 +46,8 @@ class OfficerDriver:
 		if graph == null:
 			return
 		var map := {"Gun_Shoot": "wsb/Pistol_Shoot",
-			"HitRecieve": "wsb/Hit_Chest", "HitRecieve_2": "wsb/Hit_Head",
-			"Death": "wsb/Death01", "Wave": "wsb/Wave",
+			"HitRecieve": "wsd/Hit_React1", "HitRecieve_2": "wsb/Hit_Head",
+			"Death": "wsd/Hit_Knockback", "Wave": "wsd/Wave_Mocap",
 			"Kick_Left": "wsb/Punch_Cross", "Kick_Right": "wsb/Punch_Jab",
 			"Roll": "wsb/Roll"}
 		graph.oneshot_full(map.get(clip, "wsb/" + clip))
@@ -342,7 +342,9 @@ func build_officer() -> Dictionary:
 	_officer_variant += 1
 	var variant := _officer_variant
 	var kind := "chr_c04" if variant % 2 == 0 else "chr_m02"
-	var built: Dictionary = _Bodies.build(kind, node)
+	# WS-D officers walk/run with the SWAT gait clips.
+	var built: Dictionary = _Bodies.build(kind, node, 0.80, 180.0,
+			variant * 17 + 3, "swat")
 	if built.is_empty():
 		return {"node": node, "anim": null, "graph": null,
 			"downloaded": false}

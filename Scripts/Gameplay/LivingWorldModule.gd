@@ -1010,7 +1010,10 @@ func _person(shirt: Color, pants: Color, skin := Color(0.72, 0.52, 0.38),
 	_Bodies.dress(built["node"], shirt, pants, skin_mul,
 		Color(0.22, 0.15, 0.10))
 	built["graph"].set_locomotion(Vector2.ZERO)
-	built["graph"].set_action_loop("wsb/Idle_Talking_Loop", 0.9)
+	# WS-D event-person idle/gesture variety by spawn sequence.
+	built["graph"].set_action_loop(["wsb/Idle_Talking_Loop",
+			"wsd/Gesture_Yes", "wsd/Idle_FoldArms_Loop",
+			"wsd/Wave_Mocap"][_person_seq % 4], 0.9)
 	n.set_meta("body_graph", built["graph"])
 	return n
 
