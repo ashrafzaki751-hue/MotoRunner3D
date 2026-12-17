@@ -342,3 +342,46 @@ downscaled in-house to 512px, VRAM-compressed import):
 Hero and sedan models are the existing project models (MakeHuman hero,
 Vinish luxury sedan — credited above); WS-F adds material fidelity and
 in-house detail geometry only, no new character/vehicle model claimed.
+
+## Anim Overhaul WS-D — Clip variety library (2026-12-17)
+
+New baked libraries `Assets/Animation/wsd_variety_animations.res`
+(Ara rig) and `Assets/Animation/wsd_variety_mh_animations.res`
+(MakeHuman rig), 50 clips each, retargeted in-house by
+`Scripts/Animation/build_wsb_animation_library.gd --variety`.
+Source GLBs are NOT shipped; only the baked clips are.
+
+1. **Universal Animation Library 2 [Standard]** — Quaternius —
+   **CC0 1.0** (pack `License.txt`: "CC0 1.0 Universal (CC0 1.0)
+   Public Domain Dedication"; pack page
+   https://quaternius.com/packs/universalanimationlibrary2.html:
+   "Free to use in personal, educational and commercial projects.
+   (CC0 License)"). Downloaded 2026-12-17 from OpenGameArt
+   (https://opengameart.org/content/universal-animation-library-2,
+   uploader: quaternius, tagged CC0). 26 of its 43 Standard clips
+   retargeted (phone/fold-arms/rail idles, yes/no gestures, zombie
+   walk/idle/scratch, carry walk, knockback, get-up, climb-up,
+   slide trio, melee hook, ninja jump, throw, eat/drink, trunk
+   open, block, chopping, harvest). The paid Source tier was not
+   downloaded or used.
+2. **CMU Graphics Lab Motion Capture Database** — Carnegie Mellon
+   University — mocap terms (https://mocap.cs.cmu.edu/faqs.php):
+   "The motion capture data may be copied, modified, or
+   redistributed without permission"; commercial use allowed, the
+   data itself may not be resold. Credit as requested: "The data
+   used in this project was obtained from mocap.cs.cmu.edu. The
+   database was created with funding from NSF EIA-0196217."
+   Converted GLB form (UE bone names) obtained 2026-12-17 from
+   HuggingFace `codepawl/cmu-mocap-glb` (license_link points to the
+   CMU terms above). 16 takes trimmed/looped in-house: female
+   walk/run (113_25/113_07), hurry walk (132_19), casual/happy/
+   slow walks (104_19/104_11/104_35), sad walk (82_10), limp
+   (77_24), drunk walk (137_16), lady idle (137_23), 90-degree
+   turns L/R (16_27/16_30), wave (111_37), shake hands (141_23),
+   get up from chair (111_10), climb ladder (143_37).
+3. **SWAT officer clips** — Quaternius — **CC0** (already credited
+   above under Program 7). Eight further clips from the in-project
+   GLB retargeted (punch L/R, hit react, rifle shoot/idle, neutral
+   idle, walk, run); Phase 1 had used 11 of its 24.
+4. Mixamo was again evaluated and not used: downloads require
+   Ashraf's personal Adobe ID sign-in; no Mixamo files downloaded.
