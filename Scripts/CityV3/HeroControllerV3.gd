@@ -102,6 +102,15 @@ var _current_anim: String = ""
 
 var control_enabled: bool = true
 var is_seated: bool = false
+## WS-B carfix: which seated pose is authoritative while seated
+## ("car"/"bike"/"scooter"/"" = presentation sequence owns the pose).
+## Re-applied every physics frame in _physics_process: with the
+## AnimationTree off, additive per-frame bone offsets from overlay
+## systems (InteractionAnim driving/entering, ProceduralBody pelvis)
+## otherwise ACCUMULATE on the static pose — the torso twisted up
+## through the car roof while driving and the legs stayed locked
+## straight through the door while entering (car_enter_natural.mp4).
+var _seated_pose_kind: String = ""
 var jump_phase: int = JumpPhase.NONE
 var _jump_timer: float = 0.0
 var _coyote_timer: float = 0.0
@@ -633,6 +642,24 @@ func _swim_physics(delta: float) -> void:
 
 func _physics_process(delta: float) -> void:
 	if is_seated:
+		# WS-B carfix root cause: the procedural-body state feed lives
+		# at the END of the on-foot branch below, so once seated it was
+		# never told to deactivate. Foot IK kept ground-locking the
+		# legs (straight through the door sill) and its pelvis offset
+		# accumulated on the static seated pose every frame, lifting
+		# the hips/torso through the roof while driving. Feed inactive
+		# here and re-assert the authoritative seated pose so additive
+		# overlay offsets (InteractionAnim) apply once per frame on a
+		# clean base instead of accumulating.
+		if procedural_body:
+			procedural_body.set_body_state(0.0, false, false)
+		match _seated_pose_kind:
+			"car":
+				_apply_pose_full(POSE_CAR)
+			"scooter":
+				_apply_pose_full(POSE_SCOOTER)
+			"bike":
+				_apply_pose_full(POSE_BIKE)
 		return
 	if swim_mode:
 		_swim_physics(delta)
@@ -1415,6 +1442,15 @@ func set_seated_mode(seated: bool, seat_anchor: Node3D = null) -> void:
 		touch_crouch = false
 		_touch_crouch_prev = false
 	is_seated = seated
+	# WS-B carfix: default seated pose is the bike pose; car/scooter
+	# callers immediately override via apply_car/scooter_seated_pose().
+	_seated_pose_kind = "bike" if seated else ""
+	if procedural_body:
+		procedural_body.set_body_state(0.0, false, not seated)
+		if seated:
+			procedural_body.clear_look_target()
+			procedural_body.clear_hand_target("left")
+			procedural_body.clear_hand_target("right")
 	if anim_graph:
 		anim_graph.set_action_loop("", 0.0)
 		anim_graph.set_upper_loop("", 0.0)
@@ -1461,7 +1497,7 @@ func set_seated_mode(seated: bool, seat_anchor: Node3D = null) -> void:
 ## pose (the instant teleport-flip Ashraf read as "mounting backwards").
 const POSE_BIKE := {
 	"Hips": Vector3(0.15, 0.0, 0.0), "Spine": Vector3(0.30, 0.0, 0.0),
-	"Spine1": Vector3(0.20, 0.0, 0.0), "Head": Vector3(-0.38, 0.0, 0.0),
+	"Spine1": Vector3(0.20, 0.0, 0.0), "Neck": Vector3(-0.10, 0.0, 0.0), "Head": Vector3(-0.38, 0.0, 0.0),
 	"LeftUpLeg": Vector3(1.25, 0.0, 0.28), "RightUpLeg": Vector3(1.25, 0.0, -0.28),
 	"LeftLeg": Vector3(-1.55, 0.0, 0.0), "RightLeg": Vector3(-1.55, 0.0, 0.0),
 	"LeftFoot": Vector3(0.25, 0.0, 0.0), "RightFoot": Vector3(0.25, 0.0, 0.0),
@@ -1470,7 +1506,7 @@ const POSE_BIKE := {
 }
 const POSE_SCOOTER := {
 	"Hips": Vector3(0.06, 0.0, 0.0), "Spine": Vector3(0.14, 0.0, 0.0),
-	"Spine1": Vector3(0.08, 0.0, 0.0), "Head": Vector3(-0.14, 0.0, 0.0),
+	"Spine1": Vector3(0.08, 0.0, 0.0), "Neck": Vector3(-0.04, 0.0, 0.0), "Head": Vector3(-0.14, 0.0, 0.0),
 	"LeftUpLeg": Vector3(1.05, 0.0, 0.10), "RightUpLeg": Vector3(1.05, 0.0, -0.10),
 	"LeftLeg": Vector3(-1.05, 0.0, 0.0), "RightLeg": Vector3(-1.05, 0.0, 0.0),
 	"LeftFoot": Vector3(0.10, 0.0, 0.0), "RightFoot": Vector3(0.10, 0.0, 0.0),
@@ -1478,20 +1514,26 @@ const POSE_SCOOTER := {
 	"LeftForeArm": Vector3(0.08, 0.0, 0.0), "RightForeArm": Vector3(0.08, 0.0, 0.0),
 }
 const POSE_CAR := {
-	"Hips": Vector3(0.10, 0.0, 0.0), "Spine": Vector3(0.26, 0.0, 0.0),
-	"Spine1": Vector3(0.18, 0.0, 0.0), "Head": Vector3(-0.30, 0.0, 0.0),
+	# WS-B carfix: deeper recline than the old pose — head sits lower
+	# and further back under the roofline (sports/sedan clearance was
+	# ~3-12 cm before overlay accumulation pushed it through).
+	"Hips": Vector3(0.22, 0.0, 0.0), "Spine": Vector3(0.36, 0.0, 0.0),
+	"Spine1": Vector3(0.24, 0.0, 0.0), "Neck": Vector3(-0.14, 0.0, 0.0),
+	"Head": Vector3(-0.42, 0.0, 0.0),
 	# Knees up / shins folded so feet rest at pedal height instead of
 	# poking below the sill (old pose: feet 0.15 m under the floor).
-	"LeftUpLeg": Vector3(1.28, 0.0, 0.06), "RightUpLeg": Vector3(1.28, 0.0, -0.06),
-	"LeftLeg": Vector3(-1.50, 0.0, 0.0), "RightLeg": Vector3(-1.50, 0.0, 0.0),
+	"LeftUpLeg": Vector3(1.62, 0.0, 0.06), "RightUpLeg": Vector3(1.62, 0.0, -0.06),
+	"LeftLeg": Vector3(-1.15, 0.0, 0.0), "RightLeg": Vector3(-1.15, 0.0, 0.0),
 	"LeftFoot": Vector3(0.20, 0.0, 0.0), "RightFoot": Vector3(0.20, 0.0, 0.0),
-	"LeftArm": Vector3(0.85, 0.35, 0.35), "RightArm": Vector3(0.85, -0.35, -0.35),
-	"LeftForeArm": Vector3(0.15, 0.0, 0.0), "RightForeArm": Vector3(0.15, 0.0, 0.0),
+	# Hands up on the wheel rim (probe-measured vs cockpit wheel at
+	# seat+(0,0.39,-0.34); old arms left hands in his lap).
+	"LeftArm": Vector3(0.75, 0.28, 0.28), "RightArm": Vector3(0.75, -0.28, -0.28),
+	"LeftForeArm": Vector3(1.30, 0.0, 0.0), "RightForeArm": Vector3(1.30, 0.0, 0.0),
 }
 ## Standing pose target for dismount/exit blends (legs straight, arms down).
 const POSE_STAND := {
 	"Hips": Vector3.ZERO, "Spine": Vector3(0.04, 0.0, 0.0),
-	"Spine1": Vector3(0.02, 0.0, 0.0), "Head": Vector3.ZERO,
+	"Spine1": Vector3(0.02, 0.0, 0.0), "Neck": Vector3.ZERO, "Head": Vector3.ZERO,
 	"LeftUpLeg": Vector3(0.03, 0.0, 0.03), "RightUpLeg": Vector3(0.03, 0.0, -0.03),
 	"LeftLeg": Vector3(-0.05, 0.0, 0.0), "RightLeg": Vector3(-0.05, 0.0, 0.0),
 	"LeftFoot": Vector3.ZERO, "RightFoot": Vector3.ZERO,
@@ -1500,7 +1542,7 @@ const POSE_STAND := {
 }
 ## Standing door-reach (partial pose: unlisted bones keep captured pose).
 const POSE_DOOR_REACH := {
-	"Spine": Vector3(0.10, 0.0, 0.0), "Head": Vector3(-0.06, 0.0, 0.0),
+	"Spine": Vector3(0.10, 0.0, 0.0), "Neck": Vector3(-0.02, 0.0, 0.0), "Head": Vector3(-0.06, 0.0, 0.0),
 	"RightArm": Vector3(0.95, 0.0, -0.25), "RightForeArm": Vector3(0.10, 0.0, 0.0),
 	"LeftArm": Vector3(0.25, 0.0, 0.15),
 }
@@ -1511,7 +1553,7 @@ func capture_pose_blend_start() -> void:
 	_pose_blend_from.clear()
 	if _skeleton == null:
 		return
-	for bone_name in POSE_BIKE.keys():
+	for bone_name in POSE_CAR.keys():
 		var idx := _skeleton.find_bone(bone_name)
 		if idx >= 0:
 			_pose_blend_from[bone_name] = _skeleton.get_bone_pose_rotation(idx)
@@ -1547,6 +1589,39 @@ func apply_scooter_seated_pose_blend(t: float) -> void:
 func apply_car_seated_pose_blend(t: float) -> void:
 	apply_pose_blend(POSE_CAR, t)
 
+## WS-B carfix: car entry/exit pose blends with per-group timing.
+## Entry: legs fold FIRST (feet lift and tuck before the body slides
+## across the sill — the old single-k blend dragged straight legs
+## through the door/body), torso/arms settle onto the wheel after.
+## Exit: torso/arms release first, legs unfold LAST (feet stay tucked
+## until the hips are clear of the seat, then plant on the ground).
+const _LEG_BONES := ["LeftUpLeg", "RightUpLeg", "LeftLeg", "RightLeg",
+		"LeftFoot", "RightFoot"]
+func _apply_pose_blend_timed(targets: Dictionary, leg_t: float,
+		upper_t: float) -> void:
+	if _skeleton == null:
+		return
+	for bone_name in targets:
+		var idx := _skeleton.find_bone(bone_name)
+		if idx < 0:
+			continue
+		var k := clampf(leg_t if bone_name in _LEG_BONES else upper_t,
+				0.0, 1.0)
+		var rest_q := _skeleton.get_bone_rest(idx).basis.get_rotation_quaternion()
+		var target_q := rest_q * Quaternion.from_euler(targets[bone_name])
+		var from_q: Quaternion = _pose_blend_from.get(bone_name, rest_q)
+		_skeleton.set_bone_pose_rotation(idx, from_q.slerp(target_q, k))
+
+func apply_car_entry_pose_blend(t: float) -> void:
+	var leg := smoothstep(0.0, 0.55, clampf(t, 0.0, 1.0))
+	var upper := smoothstep(0.30, 1.0, clampf(t, 0.0, 1.0))
+	_apply_pose_blend_timed(POSE_CAR, leg, upper)
+
+func apply_car_exit_pose_blend(t: float) -> void:
+	var upper := smoothstep(0.0, 0.55, clampf(t, 0.0, 1.0))
+	var leg := smoothstep(0.40, 1.0, clampf(t, 0.0, 1.0))
+	_apply_pose_blend_timed(POSE_STAND, leg, upper)
+
 func apply_door_reach_pose_blend(t: float) -> void:
 	apply_pose_blend(POSE_DOOR_REACH, t)
 
@@ -1559,6 +1634,16 @@ func apply_stand_pose_blend(t: float) -> void:
 ## keep the walk/idle clip available for the approach leg.
 func begin_scripted_presentation() -> void:
 	is_seated = true
+	# WS-B carfix: the sequence (walk/reach/sit blends) owns the pose;
+	# no authoritative seated pose may be re-asserted over it, and the
+	# procedural foot-IK/pelvis layer must fade out NOW (it previously
+	# stayed active for the whole enter/drive — see _physics_process).
+	_seated_pose_kind = ""
+	if procedural_body:
+		procedural_body.set_body_state(0.0, false, false)
+		procedural_body.clear_look_target()
+		procedural_body.clear_hand_target("left")
+		procedural_body.clear_hand_target("right")
 	velocity = Vector3.ZERO
 	if model_root:
 		model_root.rotation.x = 0.0
@@ -1596,6 +1681,15 @@ func set_presentation_walk(speed_mps: float, model_yaw: float) -> void:
 func set_presentation_model_yaw(model_yaw: float) -> void:
 	if model_root:
 		model_root.rotation.y = model_yaw
+
+## WS-B carfix: resume the walk/idle graph after a paused pose-blend
+## beat (door reach) for the step into the doorway.
+func resume_presentation_anim() -> void:
+	if anim_graph:
+		anim_graph.set_active(true)
+		anim_graph.set_locomotion(Vector2.ZERO)
+	elif _anim_player and not _anim_player.is_playing():
+		_anim_player.play(_current_anim if _current_anim != "" else "Idle")
 
 func pause_presentation_anim() -> void:
 	if anim_graph:
@@ -1652,9 +1746,11 @@ func _apply_seated_pose(seated: bool) -> void:
 ## TrafficVehicleV4.get_driver_pose_world_pos() the driver's head
 ## clears even the lowest roof (sports, 1.205 m) with margin.
 func apply_car_seated_pose() -> void:
+	_seated_pose_kind = "car"
 	_apply_pose_full(POSE_CAR)
 
 func apply_scooter_seated_pose() -> void:
+	_seated_pose_kind = "scooter"
 	_apply_pose_full(POSE_SCOOTER)
 
 func _rotate_bone_local(bone_name: String, euler_rad: Vector3) -> void:

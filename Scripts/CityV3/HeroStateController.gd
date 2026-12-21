@@ -76,6 +76,14 @@ var _mount_seat_local: Vector3 = Vector3.ZERO
 var _mount_stage_local: Vector3 = Vector3.ZERO
 var _entry_stage_local: Vector3 = Vector3.ZERO
 var _entry_seat_local: Vector3 = Vector3.ZERO
+# WS-B carfix: sideways-sit entry geometry (car-local). Threshold =
+# standing spot in the open doorway facing OUT; edge = butt on the
+# seat edge, feet planted outside; seat = final driver pose origin.
+var _entry_thresh_local: Vector3 = Vector3.ZERO
+var _entry_edge_local: Vector3 = Vector3.ZERO
+var _entry_cushion_local: Vector3 = Vector3.ZERO
+var _entry_hw: float = 1.0
+var _sit_captured: bool = false
 var _entry_cam_start_local: Vector3 = Vector3.ZERO
 var _entry_cam_t: float = 1.0
 const SEQ_SWING_DUR := 0.45
@@ -85,12 +93,20 @@ const SEQ_SWING_DUR := 0.45
 const SEQ_SETTLE_DUR := 0.16
 var _mount_settle_yaw: float = 0.0
 var _mount_settle_started: bool = false
-const ENTRY_REACH_DUR := 0.14
+# WS-B carfix: reach/door-swing and sit were 0.14 s / 0.36 s — the
+# door blinked open and the hero slid diagonally through the
+# B-pillar with straight legs (car_enter_natural.mp4). Now the door
+# swings visibly over the reach, then a GTA-style sideways sit:
+# step to the doorway facing out, sit on the seat edge with feet
+# planted, swing legs in while turning forward, pull door shut.
+const ENTRY_REACH_DUR := 0.50
 const ENTRY_PULLOUT_DUR := 0.85 # FIX WS-E drag-driver-out phase
 const CARJACK_MAX_SPEED := 3.5 # m/s: stop/block the car first (GTA feel)
 var _cam_touch_btn: Button = null
 var _cam_last_toggle_ms: int = 0 # FIX WS-E: touch+emulated-mouse double-fire guard
-const ENTRY_SIT_DUR := 0.36
+const ENTRY_SIT_DUR := 1.15
+const EXIT_DOOR_DUR := 0.35
+const EXIT_SIT_DUR := 1.15
 const SCOOTER_SEAT_LOCAL := Vector3(0.0, -0.20, 0.16)
 
 var _hero_in_mount_zone: bool = false
@@ -267,7 +283,7 @@ func _physics_process(delta: float) -> void:
 	elif state == HeroState.ON_BOAT and hero != null and boat != null and "seat_anchor" in boat and boat.seat_anchor != null:
 		hero.global_transform = boat.seat_anchor.global_transform
 	elif state == HeroState.ON_CAR and hero != null and is_instance_valid(active_car):
-		hero.global_position = active_car.get_driver_pose_world_pos()
+		hero.global_position = _driver_pose_world(active_car)
 		hero.rotation.y = active_car.rotation.y
 		_update_car_camera(delta)
 	elif state == HeroState.ENTERING_CAR:
@@ -306,7 +322,7 @@ func _process(_delta: float) -> void:
 		# seat by one physics tick of travel (~0.55 m at 33 m/s); this
 		# pass runs after the tick and pins him exactly.
 		if hero != null:
-			hero.global_position = active_car.get_driver_pose_world_pos()
+			hero.global_position = _driver_pose_world(active_car)
 			hero.rotation.y = active_car.rotation.y
 		# Only the V-key camera toggle is polled at render rate. Camera
 		# POSITIONING moved to _update_car_camera(), driven from
@@ -878,6 +894,54 @@ func try_exit_boat() -> bool:
 	_begin_mount(boat, false, true, true)
 	return true
 
+## WS-B carfix: extra seat sink for low-roof categories. The driver
+## pose origin puts the pelvis on the cushion with only ~3 cm (sports)
+## to ~12 cm (sedan) of head clearance; sinking a few cm into the
+## cushion (soft seat) plus the deeper POSE_CAR recline keeps the
+## head below the roofline on every enterable car.
+func _seat_sink(car: TrafficVehicleV4) -> float:
+	match car.vehicle_category:
+		"sports", "supercar":
+			return 0.10
+		"pickup":
+			return 0.09
+		"sedan":
+			return 0.09
+		"taxi":
+			return 0.07
+		"economy", "luxury", "police":
+			return 0.06
+		"delivery":
+			return 0.03
+		_:
+			return 0.02
+
+func _driver_pose_world(car: TrafficVehicleV4) -> Vector3:
+	return car.get_driver_pose_world_pos() \
+			- car.global_transform.basis.y * _seat_sink(car)
+
+## WS-B carfix: plan stage/threshold/edge/seat points in car-local
+## space from the car's own seat anchor + collider half-width, so the
+## same sequence works for every category. Stage sits behind the
+## door's swing arc; threshold is in the open doorway; edge puts the
+## butt on the seat edge with feet still planted outside the sill.
+func _plan_entry_geometry(car: TrafficVehicleV4) -> void:
+	var inv := car.global_transform.affine_inverse()
+	_entry_cushion_local = inv * car.get_seat_world_pos()
+	_entry_seat_local = inv * _driver_pose_world(car)
+	var hw := 1.0
+	var col := car.get_node_or_null("CollisionShape3D") as CollisionShape3D
+	if col and col.shape is BoxShape3D:
+		hw = (col.shape as BoxShape3D).size.x * 0.5
+	_entry_hw = hw
+	var cz := _entry_cushion_local.z
+	_entry_stage_local = Vector3(-(hw + 0.72), 0.0, cz + 0.82)
+	_entry_thresh_local = Vector3(-(hw + 0.40), 0.0, cz + 0.04)
+	_entry_edge_local = Vector3(
+			maxf(_entry_seat_local.x - 0.30, -(hw - 0.16)),
+			_entry_seat_local.y, cz)
+	_sit_captured = false
+
 func try_begin_car_enter() -> bool:
 	if state != HeroState.ON_FOOT or hero == null:
 		return false
@@ -908,20 +972,16 @@ func try_begin_car_enter() -> bool:
 	# and the car itself holds still instead of driving its route).
 	car.is_hijack_reserved = true
 	car.current_speed = 0.0
-	# Polish item 6: plan the approach in car-local space. Staging is
-	# beside the rear edge of the driver door (clear of its swing);
-	# the walk routes around the body from front/rear/passenger side.
-	var inv := car.global_transform.affine_inverse()
-	var door_local: Vector3 = inv * car.get_driver_door_world_pos()
-	_entry_seat_local = inv * car.get_driver_pose_world_pos()
-	_entry_stage_local = Vector3(door_local.x - 0.38, 0.0, door_local.z + 0.88)
-	var hw := absf(door_local.x) - 0.30
+	# Polish item 6 + WS-B carfix: plan the approach in car-local
+	# space (stage behind the door swing, doorway threshold, seat
+	# edge, seat); the walk routes around the body from
+	# front/rear/passenger side.
+	_plan_entry_geometry(car)
+	var hw := _entry_hw
 	var hl := 2.5
 	var col := car.get_node_or_null("CollisionShape3D") as CollisionShape3D
 	if col and col.shape is BoxShape3D:
-		var sz := (col.shape as BoxShape3D).size
-		hw = sz.x * 0.5
-		hl = sz.z * 0.5
+		hl = (col.shape as BoxShape3D).size.z * 0.5
 	_begin_presentation(car)
 	_plan_walk_path(car, _entry_stage_local, hw, hl)
 	car.set_door_open_amount(0.0)
@@ -963,9 +1023,14 @@ func _step_hijack_sequence(delta: float) -> void:
 			hero.capture_pose_blend_start()
 			hero.pause_presentation_anim()
 		_face_vehicle(delta)
-		hero.apply_door_reach_pose_blend(_smooth(t2 / ENTRY_REACH_DUR))
-		car.set_door_open_amount(_smooth(t2 / ENTRY_REACH_DUR) * 0.9)
-		hero.global_position = car.global_transform * _entry_stage_local
+		var rk := _smooth(t2 / ENTRY_REACH_DUR)
+		hero.apply_door_reach_pose_blend(rk)
+		# WS-B carfix: door swings fully open over the reach (was
+		# 0.14 s to 0.9 — invisible), hero steps back/up-stage as the
+		# panel arcs toward him so it never sweeps through his legs.
+		car.set_door_open_amount(rk)
+		var back := _entry_stage_local + Vector3(-0.10, 0.0, 0.16) * rk
+		hero.global_position = car.global_transform * back
 		return
 	# FIX WS-E Phase 2b: pull the driver out. Door fully open, hero
 	# hauls him from the seat to the ground beside the car (visible
@@ -994,29 +1059,62 @@ func _step_hijack_sequence(delta: float) -> void:
 				crime_sys.on_vehicle_hijacked(car, ground_pos, reaction)
 		else:
 			car_enter_count += 1
-	# Phase 3: step in and sit — position, facing and bone pose ease
-	# together from standing-at-door to seated-driver; door finishes
-	# opening, then closes over the last stretch once he is seated.
+	# Phase 3 (WS-B carfix): GTA-style sideways sit in three beats.
+	# A: step from staging into the open doorway, turning to face OUT
+	#    (back to the seat) with the walk clip.
+	# B: sit back onto the seat edge — hips descend to cushion height
+	#    while legs fold (feet planted outside the sill, then lift).
+	# C: swing legs in over the sill while turning forward into the
+	#    seat, hands to the wheel, door pulled shut at the end.
+	# The old single diagonal lerp slid him through the B-pillar.
 	var t3 := (t2 - ENTRY_REACH_DUR - pull_dur) / ENTRY_SIT_DUR
 	if t3 < 1.0:
-		if _seq_captured:
-			_seq_captured = false
+		_wsb_clip_mode = false
+		var stage_back := _entry_stage_local + Vector3(-0.10, 0.0, 0.16)
+		if pull_dur > 0.0:
+			stage_back = _entry_stage_local + Vector3(-0.55, 0.0, 0.35)
+		if t3 < 0.30:
+			hero.resume_presentation_anim()
+			var ka := _smooth(t3 / 0.30)
+			var local_a := stage_back.lerp(_entry_thresh_local, ka)
+			hero.global_position = car.global_transform * local_a
+			# Face car (-PI/2) -> rear (-PI) -> out (-3PI/2 == PI/2):
+			# turn away from the car, back to the seat.
+			_seq_model_yaw = lerpf(-PI * 0.5, -PI * 1.5, ka)
+			hero.set_presentation_walk(1.4 * sin(ka * PI) + 0.01,
+					_seq_model_yaw)
+			car.set_door_open_amount(1.0)
+			return
+		if not _sit_captured:
+			_sit_captured = true
 			hero.capture_pose_blend_start()
-			_wsb_clip_mode = hero.has_method("play_mount_clip") \
-					and bool(hero.call("play_mount_clip", true, ENTRY_SIT_DUR))
-		var k := _smooth(t3)
-		var local := _entry_stage_local.lerp(_entry_seat_local, k)
-		# Descend late so feet clear the sill instead of sinking
-		# through the road plane mid-sit.
-		local.y = lerpf(_entry_stage_local.y, _entry_seat_local.y, _smooth(clampf((t3 - 0.25) / 0.75, 0.0, 1.0))) + sin(k * PI) * 0.05
-		hero.global_position = car.global_transform * local
-		hero.set_presentation_model_yaw(lerp_angle(_local_yaw(Vector3.RIGHT), 0.0, k))
-		if not _wsb_clip_mode:
-			hero.apply_car_seated_pose_blend(k)
-		if t3 < 0.35:
-			car.set_door_open_amount(lerpf(0.9, 1.0, t3 / 0.35))
-		elif t3 > 0.55:
-			car.set_door_open_amount(1.0 - _smooth((t3 - 0.55) / 0.45))
+			hero.pause_presentation_anim()
+		if t3 < 0.62:
+			var kb := _smooth((t3 - 0.30) / 0.32)
+			var local_b := _entry_thresh_local.lerp(_entry_edge_local, kb)
+			# Descend onto the cushion late; small lift so the folding
+			# feet clear the sill instead of dragging through it.
+			local_b.y = lerpf(0.0, _entry_edge_local.y,
+					_smooth(clampf((kb - 0.25) / 0.75, 0.0, 1.0))) \
+					+ sin(kb * PI) * 0.04
+			hero.global_position = car.global_transform * local_b
+			_seq_model_yaw = -PI * 1.5
+			hero.set_presentation_model_yaw(_seq_model_yaw)
+			hero.apply_car_entry_pose_blend(kb * 0.72)
+			car.set_door_open_amount(1.0)
+			return
+		var kc := _smooth((t3 - 0.62) / 0.38)
+		var local_c := _entry_edge_local.lerp(_entry_seat_local, kc)
+		local_c.y += sin(kc * PI) * 0.03 # feet swing over the sill
+		hero.global_position = car.global_transform * local_c
+		# Out (-3PI/2) -> forward (-2PI == 0): legs arc in through
+		# the rear half of the door opening, never through the pillar.
+		_seq_model_yaw = lerpf(-PI * 1.5, -PI * 2.0, kc)
+		hero.set_presentation_model_yaw(_seq_model_yaw)
+		hero.apply_car_entry_pose_blend(0.72 + kc * 0.28)
+		if t3 > 0.80:
+			car.set_door_open_amount(
+					1.0 - _smooth((t3 - 0.80) / 0.20))
 		else:
 			car.set_door_open_amount(1.0)
 		return
@@ -1059,14 +1157,11 @@ func try_exit_car() -> bool:
 	active_car.current_speed = 0.0
 	active_car.velocity = Vector3.ZERO
 	hero.visible = true
-	hero.global_position = active_car.get_driver_pose_world_pos()
-	# Polish item 6: exit mirrors entry — door opens first, hero
-	# stands out to the staging point behind the door swing, facing
-	# the car, pose blending seated -> standing.
-	var inv := active_car.global_transform.affine_inverse()
-	var door_local: Vector3 = inv * active_car.get_driver_door_world_pos()
-	_entry_stage_local = Vector3(door_local.x - 0.38, 0.0, door_local.z + 0.88)
-	_entry_seat_local = inv * active_car.get_driver_pose_world_pos()
+	hero.global_position = _driver_pose_world(active_car)
+	# Polish item 6 + WS-B carfix: exit mirrors the sideways-sit
+	# entry — door opens, legs swing out, stand from the seat edge
+	# facing out, step clear and shut the door.
+	_plan_entry_geometry(active_car)
 	_exit_target_pos = active_car.global_transform * _entry_stage_local
 	_seq_model_yaw = 0.0
 	_seq_captured = false
@@ -1082,29 +1177,54 @@ func _step_exit_car_sequence(delta: float) -> void:
 		_apply_state(HeroState.ON_FOOT)
 		return
 	_exit_timer += delta
-	if _exit_timer < 0.16:
-		# Door swings open while he is still seated.
-		_exit_car_ref.set_door_open_amount(_smooth(_exit_timer / 0.16))
-		hero.global_position = _exit_car_ref.get_driver_pose_world_pos()
+	if _exit_timer < EXIT_DOOR_DUR:
+		# Door swings open while he is still seated (visible swing).
+		_exit_car_ref.set_door_open_amount(
+				_smooth(_exit_timer / EXIT_DOOR_DUR))
+		hero.global_position = _driver_pose_world(_exit_car_ref)
 		return
-	var t := (_exit_timer - 0.16) / 0.42
+	# WS-B carfix exit beats, mirroring entry:
+	# A: turn out + slide to seat edge (legs swing over the sill).
+	# B: stand up from the edge facing out, legs unfold, feet plant.
+	# C: step back clear of the door arc, turning forward, door shut.
+	var t := (_exit_timer - EXIT_DOOR_DUR) / EXIT_SIT_DUR
 	if t < 1.0:
+		_wsb_clip_mode = false
 		if not _seq_captured:
 			_seq_captured = true
 			hero.capture_pose_blend_start()
-			_wsb_clip_mode = hero.has_method("play_mount_clip") \
-					and bool(hero.call("play_mount_clip", false, 0.42))
-			if not _wsb_clip_mode:
-				hero.pause_presentation_anim()
-		var k := _smooth(t)
-		var local := _entry_seat_local.lerp(_entry_stage_local, k)
-		local.y = lerpf(_entry_seat_local.y, _entry_stage_local.y, _smooth(clampf(t / 0.75, 0.0, 1.0))) + sin(k * PI) * 0.05
-		hero.global_position = _exit_car_ref.global_transform * local
-		hero.set_presentation_model_yaw(lerp_angle(0.0, _local_yaw(Vector3.RIGHT), k))
-		if not _wsb_clip_mode:
-			hero.apply_stand_pose_blend(k)
-		if t > 0.55:
-			_exit_car_ref.set_door_open_amount(1.0 - _smooth((t - 0.55) / 0.45))
+			hero.pause_presentation_anim()
+		if t < 0.38:
+			var ka := _smooth(t / 0.38)
+			var local_a := _entry_seat_local.lerp(_entry_edge_local, ka)
+			local_a.y += sin(ka * PI) * 0.03
+			hero.global_position = _exit_car_ref.global_transform * local_a
+			_seq_model_yaw = lerpf(0.0, PI * 0.5, ka) # forward -> out
+			hero.set_presentation_model_yaw(_seq_model_yaw)
+			hero.apply_car_exit_pose_blend(ka * 0.30)
+			_exit_car_ref.set_door_open_amount(1.0)
+			return
+		if t < 0.72:
+			var kb := _smooth((t - 0.38) / 0.34)
+			var local_b := _entry_edge_local.lerp(_entry_thresh_local, kb)
+			local_b.y = lerpf(_entry_edge_local.y, 0.0,
+					_smooth(clampf((kb - 0.20) / 0.80, 0.0, 1.0)))
+			hero.global_position = _exit_car_ref.global_transform * local_b
+			_seq_model_yaw = PI * 0.5
+			hero.set_presentation_model_yaw(_seq_model_yaw)
+			hero.apply_car_exit_pose_blend(0.30 + kb * 0.70)
+			_exit_car_ref.set_door_open_amount(1.0)
+			return
+		var kc := _smooth((t - 0.72) / 0.28)
+		hero.resume_presentation_anim()
+		var local_c := _entry_thresh_local.lerp(_entry_stage_local, kc)
+		hero.global_position = _exit_car_ref.global_transform * local_c
+		# Out (PI/2) -> forward (0) while stepping clear; door shuts
+		# behind him over the same beat.
+		_seq_model_yaw = lerpf(PI * 0.5, 0.0, kc)
+		hero.set_presentation_walk(1.2 * sin(kc * PI) + 0.01,
+				_seq_model_yaw)
+		_exit_car_ref.set_door_open_amount(1.0 - _smooth(kc))
 		return
 	_exit_car_ref.set_door_open_amount(0.0)
 	_exit_car_ref.exit_player_control()
@@ -1309,7 +1429,7 @@ func _apply_state(new_state: int) -> void:
 		hero.visible = not car_interior_cam
 		hero.control_enabled = false
 		if car_seat_anchor != null and is_instance_valid(active_car):
-			car_seat_anchor.global_transform = Transform3D(Basis(Vector3.UP, active_car.rotation.y), active_car.get_driver_pose_world_pos())
+			car_seat_anchor.global_transform = Transform3D(Basis(Vector3.UP, active_car.rotation.y), _driver_pose_world(active_car))
 			hero.set_seated_mode(true, car_seat_anchor)
 			if hero.has_method("apply_car_seated_pose"):
 				hero.apply_car_seated_pose()
