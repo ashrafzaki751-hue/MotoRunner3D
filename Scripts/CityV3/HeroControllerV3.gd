@@ -111,6 +111,16 @@ var is_seated: bool = false
 ## through the car roof while driving and the legs stayed locked
 ## straight through the door while entering (car_enter_natural.mp4).
 var _seated_pose_kind: String = ""
+# WS-B natural2: hand-IK targets (door handle/frame, wheel grips) +
+# live steering feed for seated wheel work. Targets are world-space,
+# set per-frame by HeroStateController during enter/exit; wheel grips
+# are solved here from the steering angle so both hands stay on the
+# rim and rotate with it (matching the cockpit wheel's 0.75 rad lock).
+var _hand_ik_targets: Dictionary = {} # side -> [world_pos, weight]
+var _presentation_pose_owned: bool = false # pose blends own bones; walk clip must not restart
+var _car_steer: float = 0.0
+var _car_steer_smooth: float = 0.0
+var _car_seat_sink: float = 0.06
 var jump_phase: int = JumpPhase.NONE
 var _jump_timer: float = 0.0
 var _coyote_timer: float = 0.0
@@ -653,9 +663,12 @@ func _physics_process(delta: float) -> void:
 		# clean base instead of accumulating.
 		if procedural_body:
 			procedural_body.set_body_state(0.0, false, false)
+		_car_steer_smooth = lerpf(_car_steer_smooth, _car_steer,
+				clampf(10.0 * delta, 0.0, 1.0))
 		match _seated_pose_kind:
 			"car":
 				_apply_pose_full(POSE_CAR)
+				_apply_wheel_grip_ik()
 			"scooter":
 				_apply_pose_full(POSE_SCOOTER)
 			"bike":
@@ -1314,7 +1327,30 @@ func _update_hero_camera(delta: float) -> void:
 		spring_arm.position.x = _cam_shoulder_smooth
 
 func _process(delta: float) -> void:
-	if is_seated or jump_phase != JumpPhase.NONE or _skeleton == null:
+	if is_seated:
+		# WS-B natural2 root cause: CoastalHeroAdapter._physics_process
+		# returns early while seated and never calls super, so the
+		# seated pose re-assert + wheel IK in _physics_process NEVER
+		# ran in the main scene (hands stayed at the static base pose,
+		# steering smooth stayed 0). Re-assert at render rate here:
+		# authoritative seated pose, both hands IK'd to the wheel grips
+		# rotating with steering; during enter/exit presentation
+		# (kind == "") the stored hand targets (handle/frame) are
+		# re-applied after the walk clip / pose blend writes bones.
+		_car_steer_smooth = lerpf(_car_steer_smooth, _car_steer,
+				clampf(10.0 * delta, 0.0, 1.0))
+		match _seated_pose_kind:
+			"car":
+				_apply_pose_full(POSE_CAR)
+				_apply_wheel_grip_ik()
+			"scooter":
+				_apply_pose_full(POSE_SCOOTER)
+			"bike":
+				_apply_pose_full(POSE_BIKE)
+			_:
+				_apply_hand_ik()
+		return
+	if jump_phase != JumpPhase.NONE or _skeleton == null:
 		return
 	if swim_mode:
 		# P8-B3 freestyle overlay: alternating arm windmill + head up,
@@ -1409,6 +1445,10 @@ func reset_on_foot_after_exit(facing_yaw: float) -> void:
 	clear_look()
 	action_pose = ""
 	action_pose_timer = 0.0
+	_hand_ik_targets.clear()
+	_presentation_pose_owned = false
+	_car_steer = 0.0
+	_car_steer_smooth = 0.0
 	_yaw_vel = 0.0
 	_turn_amount = 0.0
 	_lean_accel = Vector2.ZERO
@@ -1442,6 +1482,11 @@ func set_seated_mode(seated: bool, seat_anchor: Node3D = null) -> void:
 		touch_crouch = false
 		_touch_crouch_prev = false
 	is_seated = seated
+	if not seated:
+		_hand_ik_targets.clear()
+		_presentation_pose_owned = false
+		_car_steer = 0.0
+		_car_steer_smooth = 0.0
 	# WS-B carfix: default seated pose is the bike pose; car/scooter
 	# callers immediately override via apply_car/scooter_seated_pose().
 	_seated_pose_kind = "bike" if seated else ""
@@ -1527,8 +1572,8 @@ const POSE_CAR := {
 	"LeftFoot": Vector3(0.20, 0.0, 0.0), "RightFoot": Vector3(0.20, 0.0, 0.0),
 	# Hands up on the wheel rim (probe-measured vs cockpit wheel at
 	# seat+(0,0.39,-0.34); old arms left hands in his lap).
-	"LeftArm": Vector3(0.75, 0.28, 0.28), "RightArm": Vector3(0.75, -0.28, -0.28),
-	"LeftForeArm": Vector3(1.30, 0.0, 0.0), "RightForeArm": Vector3(1.30, 0.0, 0.0),
+	"LeftArm": Vector3(0.55, 0.30, 0.34), "RightArm": Vector3(0.55, -0.30, -0.34),
+	"LeftForeArm": Vector3(0.95, 0.0, 0.0), "RightForeArm": Vector3(0.95, 0.0, 0.0),
 }
 ## Standing pose target for dismount/exit blends (legs straight, arms down).
 const POSE_STAND := {
@@ -1542,9 +1587,15 @@ const POSE_STAND := {
 }
 ## Standing door-reach (partial pose: unlisted bones keep captured pose).
 const POSE_DOOR_REACH := {
-	"Spine": Vector3(0.10, 0.0, 0.0), "Neck": Vector3(-0.02, 0.0, 0.0), "Head": Vector3(-0.06, 0.0, 0.0),
-	"RightArm": Vector3(0.95, 0.0, -0.25), "RightForeArm": Vector3(0.10, 0.0, 0.0),
-	"LeftArm": Vector3(0.25, 0.0, 0.15),
+	# WS-B natural2: base pose only — the right hand itself is IK-pinned
+	# to the real handle (HeroStateController feeds the world target and
+	# it tracks the swinging panel), left arm rises to brace the frame,
+	# torso/head turn toward the handle instead of staring forward.
+	"Hips": Vector3(0.10, -0.10, 0.0),
+	"Spine": Vector3(0.24, -0.16, 0.0), "Spine1": Vector3(0.14, -0.10, 0.0),
+	"Neck": Vector3(0.04, -0.14, 0.0), "Head": Vector3(0.10, -0.18, 0.0),
+	"RightArm": Vector3(0.85, 0.0, -0.20), "RightForeArm": Vector3(0.25, 0.0, 0.0),
+	"LeftArm": Vector3(0.55, 0.0, 0.42), "LeftForeArm": Vector3(0.35, 0.0, 0.0),
 }
 
 var _pose_blend_from: Dictionary = {}
@@ -1572,6 +1623,7 @@ func apply_pose_blend(targets: Dictionary, t: float) -> void:
 		var target_q := rest_q * Quaternion.from_euler(targets[bone_name])
 		var from_q: Quaternion = _pose_blend_from.get(bone_name, rest_q)
 		_skeleton.set_bone_pose_rotation(idx, from_q.slerp(target_q, k))
+	_apply_hand_ik()
 
 func _apply_pose_full(targets: Dictionary) -> void:
 	if _skeleton == null:
@@ -1611,22 +1663,158 @@ func _apply_pose_blend_timed(targets: Dictionary, leg_t: float,
 		var target_q := rest_q * Quaternion.from_euler(targets[bone_name])
 		var from_q: Quaternion = _pose_blend_from.get(bone_name, rest_q)
 		_skeleton.set_bone_pose_rotation(idx, from_q.slerp(target_q, k))
+	_apply_hand_ik()
+
+## WS-B natural2 head-duck envelope: torso pitches and chin tucks as
+## the head passes under the roof rail, then releases once seated /
+## standing clear. Without it the head travelled at full seated height
+## through the door frame plane.
+func _apply_head_duck(env: float) -> void:
+	if env <= 0.01:
+		return
+	_add_bone_offset("Spine", Vector3(0.20, 0.0, 0.0) * env)
+	_add_bone_offset("Spine1", Vector3(0.15, 0.0, 0.0) * env)
+	_add_bone_offset("Neck", Vector3(0.12, 0.0, 0.0) * env)
+	_add_bone_offset("Head", Vector3(0.10, 0.0, 0.0) * env)
 
 func apply_car_entry_pose_blend(t: float) -> void:
-	var leg := smoothstep(0.0, 0.55, clampf(t, 0.0, 1.0))
-	var upper := smoothstep(0.30, 1.0, clampf(t, 0.0, 1.0))
+	var tc := clampf(t, 0.0, 1.0)
+	# Legs fold together first (both feet lift/tuck as one), torso and
+	# arms settle after; duck peaks while swinging under the rail.
+	var leg := smoothstep(0.0, 0.55, tc)
+	var upper := smoothstep(0.30, 1.0, tc)
 	_apply_pose_blend_timed(POSE_CAR, leg, upper)
+	_apply_head_duck(sin(PI * clampf((tc - 0.18) / 0.78, 0.0, 1.0)))
+	_apply_hand_ik()
 
 func apply_car_exit_pose_blend(t: float) -> void:
-	var upper := smoothstep(0.0, 0.55, clampf(t, 0.0, 1.0))
-	var leg := smoothstep(0.40, 1.0, clampf(t, 0.0, 1.0))
+	var tc := clampf(t, 0.0, 1.0)
+	# Reverse of entry: torso releases and ducks out first, legs stay
+	# tucked together until the hips clear, then unfold to plant.
+	var upper := smoothstep(0.0, 0.55, tc)
+	var leg := smoothstep(0.40, 1.0, tc)
 	_apply_pose_blend_timed(POSE_STAND, leg, upper)
+	_apply_head_duck(sin(PI * clampf(tc / 0.82, 0.0, 1.0)))
+	_apply_hand_ik()
 
 func apply_door_reach_pose_blend(t: float) -> void:
 	apply_pose_blend(POSE_DOOR_REACH, t)
 
 func apply_stand_pose_blend(t: float) -> void:
 	apply_pose_blend(POSE_STAND, t)
+
+## WS-B natural2 hand IK (analytic two-bone, elbow pole down/out/back).
+## Same deterministic approach as ProceduralBody's hand solver, but owned
+## here because that layer is inactive while seated/scripted — exactly
+## when door/wheel grips must hold. Targets are world-space.
+func set_presentation_hand(side: String, world_pos: Vector3,
+		weight: float) -> void:
+	if weight <= 0.01:
+		_hand_ik_targets.erase(side)
+	else:
+		_hand_ik_targets[side] = [world_pos, clampf(weight, 0.0, 1.0)]
+
+func clear_presentation_hands() -> void:
+	_hand_ik_targets.clear()
+
+## Apply stored hand targets immediately (walk-clip beats where no
+## pose blend runs this frame).
+func apply_hand_ik_now() -> void:
+	_apply_hand_ik()
+
+## Live steering feed from HeroStateController (ON_CAR). sink = seat
+## sink for this category, so grip height matches the glued origin.
+func set_car_steering(steer: float, sink: float) -> void:
+	_car_steer = clampf(steer, -1.0, 1.0)
+	_car_seat_sink = sink
+
+func _bone_world_pos(bone_name: String) -> Vector3:
+	var idx := _skeleton.find_bone(bone_name)
+	if idx < 0:
+		return global_position
+	return _skeleton.global_transform \
+			* _skeleton.get_bone_global_pose(idx).origin
+
+func _aim_arm_bone(bone_name: String, current_dir: Vector3,
+		desired_dir: Vector3, weight: float) -> Quaternion:
+	var idx := _skeleton.find_bone(bone_name)
+	if idx < 0 or current_dir.length_squared() < 0.001 \
+			or desired_dir.length_squared() < 0.001:
+		return Quaternion.IDENTITY
+	var rw := Quaternion(current_dir.normalized(),
+			desired_dir.normalized())
+	var rw_blend := Quaternion.IDENTITY.slerp(rw, weight)
+	var skel_basis := _skeleton.global_transform.basis.orthonormalized()
+	var global_basis := _skeleton.get_bone_global_pose(idx).basis \
+			.orthonormalized()
+	var new_global := (skel_basis.inverse() * Basis(rw_blend)
+			* skel_basis * global_basis).orthonormalized()
+	var parent := _skeleton.get_bone_parent(idx)
+	var parent_basis := _skeleton.get_bone_global_pose(parent).basis \
+			.orthonormalized() if parent >= 0 else Basis.IDENTITY
+	var local_basis := (parent_basis.inverse() * new_global).orthonormalized()
+	_skeleton.set_bone_pose_rotation(idx,
+			local_basis.get_rotation_quaternion())
+	return rw_blend
+
+func _solve_hand_ik(side: String, target: Vector3, weight: float) -> void:
+	var names := ["LeftArm", "LeftForeArm", "LeftHand"] if side == "left" \
+			else ["RightArm", "RightForeArm", "RightHand"]
+	var shoulder := _bone_world_pos(names[0])
+	var elbow := _bone_world_pos(names[1])
+	var hand := _bone_world_pos(names[2])
+	var len1 := shoulder.distance_to(elbow)
+	var len2 := elbow.distance_to(hand)
+	var to_target := target - shoulder
+	if to_target.length_squared() < 0.001 or len1 < 0.01 or len2 < 0.01:
+		return
+	var dist := clampf(to_target.length(), 0.05, len1 + len2 - 0.012)
+	var dir := to_target.normalized()
+	var clamped := shoulder + dir * dist
+	# Elbow pole: down + out + back in hero space (natural arm hang).
+	var b := global_transform.basis
+	var pole := b.z * 0.65 + b.x * (0.55 if side == "right" else -0.55) \
+			+ Vector3.DOWN * 0.45
+	var perp := pole - dir * pole.dot(dir)
+	if perp.length_squared() < 0.001:
+		perp = Vector3.DOWN - dir * dir.y
+	perp = perp.normalized()
+	var cos_a := clampf((len1 * len1 + dist * dist - len2 * len2)
+			/ (2.0 * len1 * dist), -1.0, 1.0)
+	var a1 := acos(cos_a)
+	var upper_dir := dir * cos(a1) + perp * sin(a1)
+	var rw := _aim_arm_bone(names[0], elbow - shoulder, upper_dir, weight)
+	var elbow_new := shoulder + (rw * (elbow - shoulder))
+	var fore_dir := (clamped - elbow_new).normalized()
+	_aim_arm_bone(names[1], rw * (hand - elbow), fore_dir, weight)
+
+func _apply_hand_ik() -> void:
+	if _skeleton == null or _hand_ik_targets.is_empty():
+		return
+	for side in _hand_ik_targets:
+		var entry: Array = _hand_ik_targets[side]
+		_solve_hand_ik(side, entry[0], float(entry[1]))
+
+## Both hands on the wheel rim at 9-and-3, rotating with steering.
+## Wheel centre rel. hero origin: seat+(0,0.39,-0.34) in car space,
+## origin glued at seat-(0,0.99+sink,0) -> (0,1.38+sink,-0.34).
+## Rim radius 0.165 (cockpit torus outer 0.17); grip angle matches the
+## cockpit wheel visual (rotation.z = steer*0.75, TrafficVehicleV4).
+func wheel_grip_local(side: String, steer: float) -> Vector3:
+	var centre := Vector3(0.0, 1.38 + _car_seat_sink, -0.34)
+	var ang := steer * 0.75
+	var r := 0.165
+	var gx := -r if side == "left" else r
+	return centre + Vector3(gx * cos(ang), gx * sin(ang),
+			-0.02 * cos(ang))
+
+func _apply_wheel_grip_ik() -> void:
+	if _skeleton == null:
+		return
+	for side in ["left", "right"]:
+		var grip := global_transform * wheel_grip_local(
+				side, _car_steer_smooth)
+		_solve_hand_ik(side, grip, 1.0)
 
 ## Scripted mount/entry presentation: gate locomotion physics (the
 ## state controller drives transform + pose), drop capsule collision so
@@ -1639,6 +1827,10 @@ func begin_scripted_presentation() -> void:
 	# procedural foot-IK/pelvis layer must fade out NOW (it previously
 	# stayed active for the whole enter/drive — see _physics_process).
 	_seated_pose_kind = ""
+	_hand_ik_targets.clear()
+	_presentation_pose_owned = false
+	_car_steer = 0.0
+	_car_steer_smooth = 0.0
 	if procedural_body:
 		procedural_body.set_body_state(0.0, false, false)
 		procedural_body.clear_look_target()
@@ -1662,6 +1854,15 @@ func begin_scripted_presentation() -> void:
 func set_presentation_walk(speed_mps: float, model_yaw: float) -> void:
 	if model_root:
 		model_root.rotation.y = model_yaw
+	# WS-B natural2 root cause (hand never reached handle): during the
+	# reach/sit beats _face_vehicle() called this every physics frame,
+	# and with the graph paused it fell through to _play_anim("Idle",
+	# force_resume) — restarting the Idle clip, which overwrote the
+	# pose blend + hand IK at render rate. Arms hung straight down
+	# through the whole reach. While a pose beat owns the bones, only
+	# the model yaw updates here.
+	if _presentation_pose_owned:
+		return
 	if anim_graph and anim_graph.is_active_graph():
 		anim_graph.set_locomotion(Vector2(0.0, speed_mps))
 		_current_anim = "WalkFast" if speed_mps > 0.4 else "Idle"
@@ -1685,6 +1886,7 @@ func set_presentation_model_yaw(model_yaw: float) -> void:
 ## WS-B carfix: resume the walk/idle graph after a paused pose-blend
 ## beat (door reach) for the step into the doorway.
 func resume_presentation_anim() -> void:
+	_presentation_pose_owned = false
 	if anim_graph:
 		anim_graph.set_active(true)
 		anim_graph.set_locomotion(Vector2.ZERO)
@@ -1692,6 +1894,7 @@ func resume_presentation_anim() -> void:
 		_anim_player.play(_current_anim if _current_anim != "" else "Idle")
 
 func pause_presentation_anim() -> void:
+	_presentation_pose_owned = true
 	if anim_graph:
 		anim_graph.set_active(false)
 	if _anim_player and _anim_player.is_playing():

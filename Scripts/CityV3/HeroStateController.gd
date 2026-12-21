@@ -83,6 +83,11 @@ var _entry_thresh_local: Vector3 = Vector3.ZERO
 var _entry_edge_local: Vector3 = Vector3.ZERO
 var _entry_cushion_local: Vector3 = Vector3.ZERO
 var _entry_hw: float = 1.0
+# WS-B natural2 hand targets (car-local): door handle (tracks the
+# swinging panel), B-pillar frame brace, A-pillar/roof-rail brace.
+var _door_pivot_local: Vector3 = Vector3.ZERO
+var _frame_rear_local: Vector3 = Vector3.ZERO
+var _frame_front_local: Vector3 = Vector3.ZERO
 var _sit_captured: bool = false
 var _entry_cam_start_local: Vector3 = Vector3.ZERO
 var _entry_cam_t: float = 1.0
@@ -285,6 +290,10 @@ func _physics_process(delta: float) -> void:
 	elif state == HeroState.ON_CAR and hero != null and is_instance_valid(active_car):
 		hero.global_position = _driver_pose_world(active_car)
 		hero.rotation.y = active_car.rotation.y
+		# WS-B natural2: both hands stay on the rim, turning with the
+		# actual steering (same _steer_smooth the cockpit wheel uses).
+		hero.set_car_steering(float(active_car.get("_steer_smooth")),
+				_seat_sink(active_car))
 		_update_car_camera(delta)
 	elif state == HeroState.ENTERING_CAR:
 		_step_hijack_sequence(delta)
@@ -935,12 +944,45 @@ func _plan_entry_geometry(car: TrafficVehicleV4) -> void:
 		hw = (col.shape as BoxShape3D).size.x * 0.5
 	_entry_hw = hw
 	var cz := _entry_cushion_local.z
-	_entry_stage_local = Vector3(-(hw + 0.72), 0.0, cz + 0.82)
+	# Stage within arm's reach of the handle (was 0.82 behind the seat
+	# centre — the reach pose pointed at empty air past the B-pillar).
+	# Still clear of the panel swing arc (panel end sweeps to
+	# z ~= cz-0.02 at full open; hero stands at cz+0.34 and steps back).
+	_entry_stage_local = Vector3(-(hw + 0.50), 0.0, cz + 0.12)
 	_entry_thresh_local = Vector3(-(hw + 0.40), 0.0, cz + 0.04)
+	# Cockpit door assembly geometry (VehicleInteriorAndFX): pivot at
+	# (-hw+0.04, cushion+0.18, cz-0.45), handle child at
+	# (-0.065, +0.16, +0.72), panel swings -62 deg about the pivot.
+	_door_pivot_local = Vector3(-hw + 0.04,
+			_entry_cushion_local.y + 0.18, cz - 0.45)
+	_frame_rear_local = Vector3(-hw + 0.02,
+			_entry_cushion_local.y + 0.44, cz + 0.46)
+	_frame_front_local = Vector3(-hw + 0.04,
+			_entry_cushion_local.y + 0.46, cz - 0.40)
 	_entry_edge_local = Vector3(
 			maxf(_entry_seat_local.x - 0.30, -(hw - 0.16)),
 			_entry_seat_local.y, cz)
 	_sit_captured = false
+
+## WS-B natural2: world position of the door handle at a given open
+## amount (0 closed, 1 = -62 deg), so the reaching/pulling hand stays
+## glued to the handle while the panel swings.
+func _door_handle_world(car: TrafficVehicleV4, open_amt: float) -> Vector3:
+	var local := _door_pivot_local + Basis(Vector3.UP,
+			deg_to_rad(-62.0) * clampf(open_amt, 0.0, 1.0)) \
+			* Vector3(-0.065, 0.16, 0.72)
+	return car.global_transform * local
+
+func _frame_world(car: TrafficVehicleV4, rear: bool) -> Vector3:
+	return car.global_transform * \
+			(_frame_rear_local if rear else _frame_front_local)
+
+## Wheel grip world target during the final entry / first exit beats,
+## so hands land on the rim before ON_CAR steering IK takes over.
+func _wheel_grip_world(car: TrafficVehicleV4, side: String) -> Vector3:
+	var centre := _entry_cushion_local + Vector3(0.0, 0.39, -0.34)
+	var gx := -0.165 if side == "left" else 0.165
+	return car.global_transform * (centre + Vector3(gx, 0.0, -0.02))
 
 func try_begin_car_enter() -> bool:
 	if state != HeroState.ON_FOOT or hero == null:
@@ -1024,13 +1066,38 @@ func _step_hijack_sequence(delta: float) -> void:
 			hero.pause_presentation_anim()
 		_face_vehicle(delta)
 		var rk := _smooth(t2 / ENTRY_REACH_DUR)
-		hero.apply_door_reach_pose_blend(rk)
-		# WS-B carfix: door swings fully open over the reach (was
-		# 0.14 s to 0.9 — invisible), hero steps back/up-stage as the
-		# panel arcs toward him so it never sweeps through his legs.
-		car.set_door_open_amount(rk)
-		var back := _entry_stage_local + Vector3(-0.10, 0.0, 0.16) * rk
+		# WS-B natural2: hand travels to the handle FIRST (grip by
+		# ~40%), only then does the panel swing, hand glued to the
+		# handle as it arcs; left hand braces the B-pillar frame.
+		# Hero steps back/up-stage as the panel arcs toward him so it
+		# never sweeps through his legs.
+		var door_amt := _smooth(clampf((rk - 0.38) / 0.62, 0.0, 1.0))
+		car.set_door_open_amount(door_amt)
+		# Step IN to the handle as the hand reaches (shoulder must get
+		# within ~0.2 m horizontal of it — handle is 0.51 m below the
+		# shoulder, near full arm extension), then step back/rear as
+		# the panel swings, hand glued to the handle throughout.
+		var step_in := _smooth(clampf(rk / 0.40, 0.0, 1.0))
+		var back := _entry_stage_local \
+				+ Vector3(0.26 * step_in, 0.0, -0.02 * step_in) \
+				+ Vector3(-0.28, 0.0, 0.14) * door_amt
 		hero.global_position = car.global_transform * back
+		# Grip + pull, then RELEASE as the handle arcs forward beyond
+		# arm reach (holding on would stretch the arm through the
+		# panel); right hand moves to brace the front door frame.
+		var grip_w := _smooth(clampf(rk / 0.40, 0.0, 1.0)) \
+				* (1.0 - _smooth(clampf((door_amt - 0.55) / 0.30, 0.0, 1.0)))
+		if grip_w > 0.05:
+			hero.set_presentation_hand("right",
+					_door_handle_world(car, door_amt), grip_w)
+		else:
+			hero.set_presentation_hand("right",
+					_frame_world(car, false), 0.9)
+		# Left hand stays free for balance during the reach (the rear
+		# frame is out of arm's reach while facing the car; it braces
+		# once he turns his back to the seat in the doorway).
+		hero.set_presentation_hand("left", _frame_world(car, true), 0.0)
+		hero.apply_door_reach_pose_blend(rk)
 		return
 	# FIX WS-E Phase 2b: pull the driver out. Door fully open, hero
 	# hauls him from the seat to the ground beside the car (visible
@@ -1040,10 +1107,18 @@ func _step_hijack_sequence(delta: float) -> void:
 	if t2 < ENTRY_REACH_DUR + pull_dur:
 		var pt := (t2 - ENTRY_REACH_DUR) / maxf(pull_dur, 0.001)
 		_face_vehicle(delta)
-		hero.apply_door_reach_pose_blend(1.0)
 		car.set_door_open_amount(1.0)
+		# WS-B natural2: haul with a braced left hand on the frame and
+		# step well back/rear, so the ejected driver lands clear of the
+		# hero with room for a natural step-back stumble (his balance
+		# arms are InteractionAnim's layer — see report flag).
+		hero.set_presentation_hand("left", _frame_world(car, true), 0.9)
+		hero.set_presentation_hand("right",
+				_door_handle_world(car, 1.0), 0.0)
+		hero.apply_door_reach_pose_blend(1.0)
 		car.set_driver_pullout(pt)
-		var haul := _entry_stage_local + Vector3(-0.55 * _smooth(pt), 0.0, 0.35 * _smooth(pt))
+		var haul := _entry_stage_local + Vector3(-0.02, 0.0, 0.12) \
+				+ Vector3(-0.62 * _smooth(pt), 0.0, 0.42 * _smooth(pt))
 		hero.global_position = car.global_transform * haul
 		return
 	if not _hijack_ejected:
@@ -1070,9 +1145,9 @@ func _step_hijack_sequence(delta: float) -> void:
 	var t3 := (t2 - ENTRY_REACH_DUR - pull_dur) / ENTRY_SIT_DUR
 	if t3 < 1.0:
 		_wsb_clip_mode = false
-		var stage_back := _entry_stage_local + Vector3(-0.10, 0.0, 0.16)
+		var stage_back := _entry_stage_local + Vector3(-0.02, 0.0, 0.12)
 		if pull_dur > 0.0:
-			stage_back = _entry_stage_local + Vector3(-0.55, 0.0, 0.35)
+			stage_back = _entry_stage_local + Vector3(-0.78, 0.0, 0.62)
 		if t3 < 0.30:
 			hero.resume_presentation_anim()
 			var ka := _smooth(t3 / 0.30)
@@ -1083,6 +1158,13 @@ func _step_hijack_sequence(delta: float) -> void:
 			_seq_model_yaw = lerpf(-PI * 0.5, -PI * 1.5, ka)
 			hero.set_presentation_walk(1.4 * sin(ka * PI) + 0.01,
 					_seq_model_yaw)
+			# Left hand keeps the B-pillar frame as he turns his back
+			# to the seat (support while stepping into the doorway).
+			hero.set_presentation_hand("left",
+					_frame_world(car, true), 0.9)
+			hero.set_presentation_hand("right",
+					_frame_world(car, false), 0.9)
+			hero.apply_hand_ik_now()
 			car.set_door_open_amount(1.0)
 			return
 		if not _sit_captured:
@@ -1100,23 +1182,49 @@ func _step_hijack_sequence(delta: float) -> void:
 			hero.global_position = car.global_transform * local_b
 			_seq_model_yaw = -PI * 1.5
 			hero.set_presentation_model_yaw(_seq_model_yaw)
+			# Both hands brace the door frame (left rear pillar,
+			# right front pillar) while the hips lower to the cushion
+			# edge — weight through the arms, feet planted outside.
+			hero.set_presentation_hand("left",
+					_frame_world(car, true), 0.95)
+			hero.set_presentation_hand("right",
+					_frame_world(car, false), 0.95)
 			hero.apply_car_entry_pose_blend(kb * 0.72)
 			car.set_door_open_amount(1.0)
 			return
 		var kc := _smooth((t3 - 0.62) / 0.38)
-		var local_c := _entry_edge_local.lerp(_entry_seat_local, kc)
-		local_c.y += sin(kc * PI) * 0.03 # feet swing over the sill
+		# WS-B natural2 seat pivot: yaw (legs swinging in together)
+		# leads, hip translation follows — he pivots on the cushion
+		# edge instead of sliding diagonally, hips bow slightly out
+		# and feet lift over the sill, then he settles into the seat.
+		var trans := _smooth(clampf((kc - 0.18) / 0.82, 0.0, 1.0))
+		var local_c := _entry_edge_local.lerp(_entry_seat_local, trans)
+		local_c.x -= sin(kc * PI) * 0.07
+		local_c.z += sin(kc * PI) * 0.04
+		local_c.y += sin(kc * PI) * 0.05
 		hero.global_position = car.global_transform * local_c
 		# Out (-3PI/2) -> forward (-2PI == 0): legs arc in through
 		# the rear half of the door opening, never through the pillar.
 		_seq_model_yaw = lerpf(-PI * 1.5, -PI * 2.0, kc)
 		hero.set_presentation_model_yaw(_seq_model_yaw)
-		hero.apply_car_entry_pose_blend(0.72 + kc * 0.28)
-		if t3 > 0.80:
-			car.set_door_open_amount(
-					1.0 - _smooth((t3 - 0.80) / 0.20))
+		# Right hand pulls the door shut (glued to the handle as it
+		# closes), then both hands land on the wheel rim; left hand
+		# leaves the frame as the pivot completes.
+		var door_amt := 1.0 - _smooth(clampf((kc - 0.45) / 0.35, 0.0, 1.0))
+		car.set_door_open_amount(door_amt)
+		var wheel_k := _smooth(clampf((kc - 0.82) / 0.18, 0.0, 1.0))
+		if wheel_k > 0.0:
+			hero.set_presentation_hand("left",
+					_wheel_grip_world(car, "left"), wheel_k)
+			hero.set_presentation_hand("right",
+					_wheel_grip_world(car, "right"), wheel_k)
 		else:
-			car.set_door_open_amount(1.0)
+			hero.set_presentation_hand("left",
+					_frame_world(car, true), 0.95 * (1.0 - kc))
+			hero.set_presentation_hand("right",
+					_door_handle_world(car, door_amt),
+					_smooth(clampf((kc - 0.30) / 0.25, 0.0, 1.0)))
+		hero.apply_car_entry_pose_blend(0.72 + kc * 0.28)
 		return
 	# Phase 4: hand control to player in car (pose/pos already match
 	# the ON_CAR glue exactly, so there is no snap).
@@ -1178,10 +1286,20 @@ func _step_exit_car_sequence(delta: float) -> void:
 		return
 	_exit_timer += delta
 	if _exit_timer < EXIT_DOOR_DUR:
-		# Door swings open while he is still seated (visible swing).
-		_exit_car_ref.set_door_open_amount(
-				_smooth(_exit_timer / EXIT_DOOR_DUR))
+		# Door swings open while he is still seated (visible swing);
+		# right hand leaves the wheel for the handle, left braces.
+		var dk := _smooth(_exit_timer / EXIT_DOOR_DUR)
+		_exit_car_ref.set_door_open_amount(dk)
 		hero.global_position = _driver_pose_world(_exit_car_ref)
+		if not _seq_captured:
+			_seq_captured = true
+			hero.capture_pose_blend_start()
+			hero.pause_presentation_anim()
+		hero.set_presentation_hand("right",
+				_door_handle_world(_exit_car_ref, dk), dk)
+		hero.set_presentation_hand("left",
+				_frame_world(_exit_car_ref, true), 0.8 * dk)
+		hero.apply_car_exit_pose_blend(dk * 0.08)
 		return
 	# WS-B carfix exit beats, mirroring entry:
 	# A: turn out + slide to seat edge (legs swing over the sill).
@@ -1190,17 +1308,28 @@ func _step_exit_car_sequence(delta: float) -> void:
 	var t := (_exit_timer - EXIT_DOOR_DUR) / EXIT_SIT_DUR
 	if t < 1.0:
 		_wsb_clip_mode = false
+		if _seq_captured and t < 0.02:
+			_seq_captured = false # re-capture seated pose for swing-out
 		if not _seq_captured:
 			_seq_captured = true
 			hero.capture_pose_blend_start()
 			hero.pause_presentation_anim()
 		if t < 0.38:
 			var ka := _smooth(t / 0.38)
-			var local_a := _entry_seat_local.lerp(_entry_edge_local, ka)
-			local_a.y += sin(ka * PI) * 0.03
+			# Seat pivot in reverse: slide to the cushion edge first,
+			# then pivot out, legs swinging together over the sill.
+			var trans_a := _smooth(clampf(ka / 0.72, 0.0, 1.0))
+			var yaw_a := _smooth(clampf((ka - 0.22) / 0.78, 0.0, 1.0))
+			var local_a := _entry_seat_local.lerp(_entry_edge_local, trans_a)
+			local_a.x -= sin(ka * PI) * 0.06
+			local_a.y += sin(ka * PI) * 0.05
 			hero.global_position = _exit_car_ref.global_transform * local_a
-			_seq_model_yaw = lerpf(0.0, PI * 0.5, ka) # forward -> out
+			_seq_model_yaw = lerpf(0.0, PI * 0.5, yaw_a) # forward -> out
 			hero.set_presentation_model_yaw(_seq_model_yaw)
+			hero.set_presentation_hand("left",
+					_frame_world(_exit_car_ref, true), 0.95)
+			hero.set_presentation_hand("right",
+					_frame_world(_exit_car_ref, false), 0.95)
 			hero.apply_car_exit_pose_blend(ka * 0.30)
 			_exit_car_ref.set_door_open_amount(1.0)
 			return
@@ -1212,6 +1341,12 @@ func _step_exit_car_sequence(delta: float) -> void:
 			hero.global_position = _exit_car_ref.global_transform * local_b
 			_seq_model_yaw = PI * 0.5
 			hero.set_presentation_model_yaw(_seq_model_yaw)
+			# Hands push off the frame as he stands, releasing as the
+			# feet plant and weight comes onto the legs.
+			hero.set_presentation_hand("left",
+					_frame_world(_exit_car_ref, true), 0.95 * (1.0 - kb))
+			hero.set_presentation_hand("right",
+					_frame_world(_exit_car_ref, false), 0.95 * (1.0 - kb))
 			hero.apply_car_exit_pose_blend(0.30 + kb * 0.70)
 			_exit_car_ref.set_door_open_amount(1.0)
 			return
@@ -1224,7 +1359,16 @@ func _step_exit_car_sequence(delta: float) -> void:
 		_seq_model_yaw = lerpf(PI * 0.5, 0.0, kc)
 		hero.set_presentation_walk(1.2 * sin(kc * PI) + 0.01,
 				_seq_model_yaw)
-		_exit_car_ref.set_door_open_amount(1.0 - _smooth(kc))
+		var door_amt := 1.0 - _smooth(kc)
+		_exit_car_ref.set_door_open_amount(door_amt)
+		# Right hand pushes the panel shut, glued to the handle,
+		# releasing as he steps clear of the arc.
+		hero.set_presentation_hand("right",
+				_door_handle_world(_exit_car_ref, door_amt),
+				sin(clampf(kc, 0.0, 1.0) * PI))
+		hero.set_presentation_hand("left",
+				_frame_world(_exit_car_ref, true), 0.0)
+		hero.apply_hand_ik_now()
 		return
 	_exit_car_ref.set_door_open_amount(0.0)
 	_exit_car_ref.exit_player_control()
