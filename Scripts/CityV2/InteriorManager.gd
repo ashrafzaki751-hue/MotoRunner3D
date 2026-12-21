@@ -56,6 +56,7 @@ var _time := 0.0
 var _prompt_btn: Button = null
 var _feedback_label: Label = null
 var _feedback_timer: float = 0.0
+var _feedback_pending: String = "" # WS-A: queued behind WANTED
 
 static func register_interactable(obj: Object, prompt: String, radius: float = 4.5) -> void:
 	if instance:
@@ -801,10 +802,20 @@ func _create_hud_ui() -> void:
 	hud.add_child(_feedback_label)
 
 func _display_feedback(msg: String) -> void:
-	if _feedback_label:
-		_feedback_label.text = msg
-		_feedback_label.visible = true
-		_feedback_timer = 3.5
+	if _feedback_label == null:
+		return
+	# WS-A (Ashraf error 7): a live WANTED banner is never
+	# overwritten by a lower-priority toast (arrest warnings,
+	# equip/reload lines were burying it within a second).
+	# The newer message queues and shows right after instead.
+	if _feedback_timer > 0.0 and _feedback_label.visible \
+			and _feedback_label.text.begins_with("WANTED") \
+			and not msg.begins_with("WANTED"):
+		_feedback_pending = msg
+		return
+	_feedback_label.text = msg
+	_feedback_label.visible = true
+	_feedback_timer = 3.5
 
 ## -----------------------------------------------------------------------------
 ## 4. INPUT HANDLING (E Key & Touch Button)
@@ -985,4 +996,11 @@ func _process(delta: float) -> void:
 	if _feedback_timer > 0.0:
 		_feedback_timer -= delta
 		if _feedback_timer <= 0.0 and _feedback_label:
-			_feedback_label.visible = false
+			if _feedback_pending != "":
+				# WS-A: queued toast gets its turn after WANTED.
+				_feedback_label.text = _feedback_pending
+				_feedback_pending = ""
+				_feedback_label.visible = true
+				_feedback_timer = 2.5
+			else:
+				_feedback_label.visible = false

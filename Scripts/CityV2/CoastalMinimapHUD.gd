@@ -40,6 +40,35 @@ func _ready() -> void:
 	add_to_group("localization_changed") # Program 7: live EN/AR relabel
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_font = ThemeDB.fallback_font
+	# WS-A safe area: the disc must never clip off-screen at
+	# 1280x720 / 1560x720 or across a live resize between them.
+	get_viewport().size_changed.connect(_apply_safe_area)
+	_apply_safe_area.call_deferred()
+
+## Clamp own rect inside the viewport with a 10 px margin,
+## shrinking (staying square) only if the window is too small.
+func _apply_safe_area() -> void:
+	var vp := get_viewport_rect().size
+	if vp.x < 50.0 or vp.y < 50.0:
+		return
+	var side := minf(minf(size.x, size.y), minf(vp.x, vp.y) - 20.0)
+	if side > 40.0 and (absf(size.x - side) > 1.0 \
+			or absf(size.y - side) > 1.0) and size.x > vp.x - 20.0:
+		size = Vector2(side, side)
+	var r := get_global_rect()
+	var dx := 0.0
+	var dy := 0.0
+	if r.position.x < 10.0:
+		dx = 10.0 - r.position.x
+	elif r.end.x > vp.x - 10.0:
+		dx = vp.x - 10.0 - r.end.x
+	if r.position.y < 10.0:
+		dy = 10.0 - r.position.y
+	elif r.end.y > vp.y - 10.0:
+		dy = vp.y - 10.0 - r.end.y
+	if dx != 0.0 or dy != 0.0:
+		position += Vector2(dx, dy)
+	queue_redraw()
 
 func set_markers(stations: Array[Vector3], has_mission: bool, mission_target: Vector3) -> void:
 	_fuel_stations = stations

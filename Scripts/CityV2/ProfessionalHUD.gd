@@ -52,6 +52,14 @@ var _tut_show_t: float = 0.0
 var _touch_ui: bool = false
 var _intro_guide: Node = null # P10-WS3: banner yields to intro pill
 var _prompt_search_t: float = 0.0
+# WS-A HUD arbiter: one top-centre banner queue with priority
+# (mission > WANTED/feedback > turf > toast > call), safe-area
+# clamping and contextual bottom/left CTAs. See _arbiter_tick().
+var _arbiter_t: float = 0.0
+var _fb_sb: StyleBoxFlat
+var _fb_wanted_sb: StyleBoxFlat
+var _toast_sb: StyleBoxFlat
+var _miss_t: Dictionary = {} # name -> next retry msec (arbiter)
 
 func _ready() -> void:
 	process_priority = 60 # P10-WS3: after director (50) prompt writes
@@ -78,6 +86,11 @@ func _ready() -> void:
 	_banner_sb = _sb(COL_PANEL, 12)
 	_pill_sb = _sb(Color(0.04, 0.06, 0.09, 0.62), 999)
 	_disc_sb = _sb(Color(0.10, 0.16, 0.24, 0.55), 999)
+	_fb_sb = _sb(Color(0.04, 0.06, 0.09, 0.85), 999)
+	_fb_wanted_sb = _sb(Color(0.28, 0.04, 0.04, 0.92), 999)
+	_fb_wanted_sb.border_color = Color(1.0, 0.35, 0.30, 0.95)
+	_fb_wanted_sb.set_border_width_all(2)
+	_toast_sb = _sb(Color(0.04, 0.06, 0.09, 0.72), 999)
 	_title_lbl = _mk_label(18, Color.WHITE)
 	_desc_lbl = _mk_label(12, Color(0.88, 0.92, 0.98))
 	_desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -151,7 +164,9 @@ func set_state(s: Dictionary) -> void:
 			+ Localization.pick(s, "banner_desc")
 	if key != _banner_key:
 		_banner_key = key
-		_banner_full_t = 5.0 if key != "" else 0.0
+		# WS-A: full banner is a brief glance (3.5 s), then the
+		# one-line objective; it never sits big over play.
+		_banner_full_t = 3.5 if key != "" else 0.0
 	_layout_labels()
 	queue_redraw()
 
@@ -168,6 +183,13 @@ func _process(delta: float) -> void:
 	if _declutter_t <= 0.0:
 		_declutter_t = 0.4
 		_declutter_tick()
+	# WS-A arbiter runs faster than declutter so a banner that
+	# appears (WANTED, turf) is slotted within a frame or two,
+	# never painted over the mission line / centre first.
+	_arbiter_t -= delta
+	if _arbiter_t <= 0.0:
+		_arbiter_t = 0.1
+		_arbiter_tick()
 	_label_sweep_t -= delta
 	if _label_sweep_t <= 0.0:
 		_label_sweep_t = 2.5
@@ -197,17 +219,61 @@ func _process(delta: float) -> void:
 		queue_redraw()
 
 # ------------------------------------------------------------ layout
+## WS-A safe banner zone: between the left column (minimap / Map /
+## Pause / GPS / JOBS, ends x=226) and the right stack (weapon
+## disc / stars, starts ~size.x-170). Every top banner lives in
+## this zone at 1280x720 and 1560x720 alike, so nothing can clip
+## off-screen or cover the minimap/weapon disc. Narrow windows
+## fall back to a 10 px margin.
+func _zone() -> Rect2:
+	var left := 232.0 if size.x >= 1050.0 else 10.0
+	var right := size.x - (180.0 if size.x >= 1050.0 else 10.0)
+	return Rect2(left, 0.0, maxf(right - left, 200.0), size.y)
+
+func _zone_rect(want_w: float, y: float, h: float) -> Rect2:
+	var z := _zone()
+	var w := minf(want_w, z.size.x)
+	return Rect2(z.position.x + (z.size.x - w) * 0.5, y, w, h)
+
 func _banner_rect() -> Rect2:
-	# Full banner ~5 s, then a 30 px objective line (WS2).
-	var full := _banner_full_t > 0.0
-	var w := minf(520.0 if full else 460.0, size.x - 520.0)
-	w = maxf(w, 340.0)
-	var h := 66.0
+	# WS-A: full banner 52 px for 3.5 s, then a 30 px objective
+	# line, centred in the safe zone (never screen-centre wide).
+	var w := 540.0 if _banner_full_t > 0.0 else 500.0
+	var h := 52.0
 	if _banner_full_t <= 0.0:
 		h = 30.0
 	elif _banner_full_t < 0.6:
-		h = lerpf(30.0, 66.0, _banner_full_t / 0.6)
-	return Rect2((size.x - w) * 0.5, 10.0, w, h)
+		h = lerpf(30.0, 52.0, _banner_full_t / 0.6)
+	return _zone_rect(w, 8.0, h)
+
+## One mission text at a time: banner yields to the intro pill,
+## to the START JOB button at the giver, and to modal mission
+## cards (briefing / travel / return own the screen).
+func _mission_visible() -> bool:
+	return bool(_s.get("banner_show", false)) and not _intro_active() \
+		and not _start_job_visible() and not _modal_open()
+
+func _modal_open() -> bool:
+	for n in ["MissionTravelCard", "MissionReturnCard"]:
+		var c := _find_cached(n) as Control
+		if c != null and c.is_visible_in_tree():
+			return true
+	var director := get_tree().get_first_node_in_group("gameplay_director")
+	if director != null:
+		var missions: Node = director.get("missions")
+		if missions != null and is_instance_valid(missions) \
+				and str(missions.get("_briefing_id")) != "":
+			return true
+	# Pause / busted / main menu own the screen too.
+	var flow := get_tree().get_first_node_in_group("game_flow_ui")
+	if flow != null:
+		if bool(flow.get("is_paused")) \
+				or not bool(flow.get("game_started")):
+			return true
+		var over := flow.get("_game_over_menu") as Control
+		if over != null and is_instance_valid(over) and over.visible:
+			return true
+	return false
 
 func _weapon_centre() -> Vector2:
 	return Vector2(size.x - 70.0, 100.0)
@@ -224,10 +290,9 @@ func _start_job_visible() -> bool:
 	return b != null and b.is_visible_in_tree()
 
 func _layout_labels() -> void:
-	# FIX WS-C: one mission text at a time — banner yields to the
-	# intro pill AND to the START JOB button at the giver.
-	var show := bool(_s.get("banner_show", false)) and not _intro_active() \
-		and not _start_job_visible()
+	# FIX WS-C + WS-A: one mission text at a time (see
+	# _mission_visible: intro pill / START JOB / modal cards).
+	var show := _mission_visible()
 	var br := _banner_rect()
 	var full := _banner_full_t > 0.6
 	_title_lbl.visible = show
@@ -238,25 +303,26 @@ func _layout_labels() -> void:
 		_title_lbl.text = Localization.pick(_s, "banner_title")
 		_title_lbl.text_direction = Localization.text_direction()
 		_title_lbl.add_theme_font_size_override("font_size",
-			18 if full else 14)
-		_title_lbl.position = br.position + Vector2(48, 4 if full else 5)
+			16 if full else 14)
+		_title_lbl.position = br.position + Vector2(48, 3 if full else 5)
 		_title_lbl.size = Vector2(br.size.x - (130 if full else 175),
-			24 if full else 20)
+			22 if full else 20)
 		_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_title_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		_desc_lbl.text = Localization.pick(_s, "banner_desc")
 		_desc_lbl.text_direction = Localization.text_direction()
-		_desc_lbl.position = br.position + Vector2(48, 30)
-		_desc_lbl.size = Vector2(br.size.x - 130, 30)
+		_desc_lbl.add_theme_font_size_override("font_size", 11)
+		_desc_lbl.position = br.position + Vector2(48, 26)
+		_desc_lbl.size = Vector2(br.size.x - 130, 22)
 		_desc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_dist_lbl.text = Localization.t("%d m", "%d m") % int(_s.get("banner_dist", 0))
 		_dist_lbl.position = br.position + Vector2(
-			br.size.x - (76 if full else 122), 40 if full else 5)
-		_dist_lbl.size = Vector2(68, 20)
+			br.size.x - (76 if full else 122), 32 if full else 5)
+		_dist_lbl.size = Vector2(68, 18 if full else 20)
 		_dist_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		var t := int(maxf(float(_s.get("banner_timer", 0.0)), 0.0))
 		_timer_lbl.text = "%d:%02d" % [t / 60, t % 60]
-		_timer_lbl.position = br.position + Vector2(4, 36 if full else 5)
+		_timer_lbl.position = br.position + Vector2(4, 30 if full else 5)
 		_timer_lbl.size = Vector2(44, 20)
 		_timer_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_clock_lbl.text = str(_s.get("clock", ""))
@@ -321,8 +387,7 @@ func _draw() -> void:
 	if _s.is_empty() or size.x < 10.0:
 		return
 	_draw_low_hp() # FIX WS-C: district pill no longer drawn
-	if bool(_s.get("banner_show", false)) and not _intro_active() \
-			and not _start_job_visible():
+	if _mission_visible():
 		_draw_banner()
 	_draw_weapon_disc()
 	_draw_stars()
@@ -362,7 +427,7 @@ func _draw_banner() -> void:
 	draw_rect(Rect2(ic + Vector2(0, 8), Vector2(24, 3)), Color(0.55, 0.28, 0.05))
 	draw_circle(ic + Vector2(12, 9), 2.5, Color.WHITE)
 	# Direction arrow badge right: triangle rotated by relative bearing.
-	var badge := br.position + Vector2(br.size.x - 40, 24 if full else 15)
+	var badge := br.position + Vector2(br.size.x - 40, 26 if full else 15)
 	draw_circle(badge, 15.0, Color(0.10, 0.16, 0.24, 0.85))
 	draw_arc(badge, 15.0, 0, TAU, 32,
 		Color(COL_ORANGE.r, COL_ORANGE.g, COL_ORANGE.b, 0.8), 2.0, true)
@@ -523,6 +588,268 @@ func _arc_line(c: Vector2, r: float, a0: float, a1: float, frac: float,
 		prev = p
 	draw_circle(prev, width * 0.5, col)
 
+# ------------------------------------------------- WS-A HUD arbiter
+## Presentation-only banner queue + safe-area + contextual CTA
+## pass over HUD pieces owned by other systems (their files are
+## outside this workstream's boundary; same pattern as the WS2
+## declutter below). Priority, top-centre safe zone only, small
+## rows, centre of the screen always clear:
+##   1 mission objective line (own banner, _banner_rect)
+##   2 feedback pill — WANTED always here, red, readable, never
+##     behind the turf/mission banners (Ashraf error 7)
+##   3 turf-attack pill, compacted (was 660x~150 over centre)
+##   4 living-world toast / race labels / flow toast (transient)
+##   5 incoming-call banner (interactive, compact)
+## Bottom-centre is reserved for ONE call to action: START JOB,
+## else the random-event card, else ABANDON. JOBS and REPLAY live
+## in the left column under the GPS buttons, so they can never
+## stack over START JOB or the road centre (Ashraf error 1).
+## Modal mission cards suppress rows 3-5 (alpha, no visibility
+## fight with their owners); WANTED (row 2) stays visible.
+## Safe area: named edge controls are clamped inside the
+## viewport every tick, so 1280x720 and 1560x720 (and live
+## resizes between them) never clip minimap/GPS/discs (error 2).
+## Cached find with negative caching: absent foreign HUD pieces
+## must not trigger a full tree search 10x a second.
+func _find_arb(node_name: String) -> Node:
+	var n: Node = _dc.get(node_name)
+	if n != null and is_instance_valid(n):
+		return n
+	var now := Time.get_ticks_msec()
+	if now < int(_miss_t.get(node_name, 0)):
+		return null
+	n = get_tree().root.find_child(node_name, true, false)
+	if n != null:
+		_dc[node_name] = n
+	else:
+		_miss_t[node_name] = now + 2000
+	return n
+
+func _place(c: Control, r: Rect2) -> void:
+	# Absolute placement: owners set anchors once at build and
+	# never rewrite position, so zeroing anchors is stable.
+	if c.anchor_left != 0.0 or c.anchor_top != 0.0 \
+			or c.anchor_right != 0.0 or c.anchor_bottom != 0.0:
+		c.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	if c.position != r.position:
+		c.position = r.position
+	if c.size != r.size:
+		c.size = r.size
+
+func _clamp_inside(c: Control, margin: float = 8.0) -> void:
+	if c == null or not c.is_visible_in_tree() or size.x < 10.0:
+		return
+	var r := c.get_global_rect()
+	var dx := 0.0
+	var dy := 0.0
+	if r.position.x < margin:
+		dx = margin - r.position.x
+	elif r.end.x > size.x - margin:
+		dx = size.x - margin - r.end.x
+	if r.position.y < margin:
+		dy = margin - r.position.y
+	elif r.end.y > size.y - margin:
+		dy = size.y - margin - r.end.y
+	if dx != 0.0 or dy != 0.0:
+		c.position += Vector2(dx, dy)
+
+func _compact_panel(c: Control, label_font: int, btn_h: float,
+		btn_font: int) -> void:
+	# One-time shrink of a foreign banner panel (meta-flagged):
+	# smaller label, finger-sized but not giant button, tight
+	# margins. Owner keeps rewriting text/visibility only.
+	if c.has_meta("wsa_compact"):
+		return
+	c.set_meta("wsa_compact", true)
+	var sb := c.get_theme_stylebox("panel") as StyleBoxFlat
+	if sb != null:
+		var dup := sb.duplicate() as StyleBoxFlat
+		dup.set_content_margin_all(8.0)
+		dup.bg_color.a = minf(dup.bg_color.a, 0.90)
+		c.add_theme_stylebox_override("panel", dup)
+	for n in c.find_children("*", "Label", true, false):
+		(n as Label).add_theme_font_size_override("font_size", label_font)
+	for n in c.find_children("*", "Button", true, false):
+		var b := n as Button
+		b.custom_minimum_size.y = btn_h
+		b.add_theme_font_size_override("font_size", btn_font)
+	for n in c.find_children("*", "VBoxContainer", true, false):
+		(n as VBoxContainer).add_theme_constant_override("separation", 4)
+
+func _style_pill_label(l: Label, font: int) -> void:
+	if l.has_meta("wsa_pill"):
+		return
+	l.set_meta("wsa_pill", true)
+	l.add_theme_font_size_override("font_size", font)
+	l.add_theme_color_override("font_color", Color.WHITE)
+	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
+	l.add_theme_constant_override("shadow_offset_x", 1)
+	l.add_theme_constant_override("shadow_offset_y", 1)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	l.autowrap_mode = TextServer.AUTOWRAP_OFF
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l.z_index = 100
+
+func _arbiter_tick() -> void:
+	if not visible or size.x < 10.0:
+		return
+	# Modal opened/closed between state feeds: sync own banner
+	# labels immediately (no stale mission line over Busted).
+	if _title_lbl != null and _title_lbl.visible != _mission_visible():
+		_layout_labels()
+		queue_redraw()
+	var modal := _modal_open()
+	var y := 8.0
+	if _mission_visible():
+		y += _banner_rect().size.y + 6.0
+	# Row 2: feedback / WANTED pill. Reserved priority slot
+	# directly under the mission line; dark/red pill backing so
+	# the text reads over any building, clear of every banner.
+	var fb := _find_arb("InteriorFeedbackBanner") as Label
+	if fb != null:
+		_style_pill_label(fb, 16)
+		var wanted := fb.text.begins_with("WANTED")
+		fb.add_theme_stylebox_override("normal",
+			_fb_wanted_sb if wanted else _fb_sb)
+		fb.add_theme_font_size_override("font_size", 17 if wanted else 15)
+		if fb.visible:
+			_place(fb, _zone_rect(560.0, y, 32.0))
+			y += 38.0
+	# Rows 3-5 yield to modal mission cards (alpha only: owners
+	# rewrite visible every frame, never modulate/mouse_filter).
+	var suppress := 0.0 if modal else 1.0
+	# Row 3: turf-attack pill, compact strip with its DEFEND tap.
+	var turf := _find_arb("TurfAttackPill") as Control
+	if turf != null:
+		_compact_panel(turf, 14, 40.0, 16)
+		turf.modulate.a = suppress
+		turf.mouse_filter = Control.MOUSE_FILTER_IGNORE if modal \
+			else Control.MOUSE_FILTER_STOP
+		if turf.is_visible_in_tree():
+			var w := minf(540.0, _zone().size.x)
+			turf.custom_minimum_size.x = w
+			var h := turf.get_combined_minimum_size().y
+			_place(turf, _zone_rect(w, y, h))
+			y += h + 6.0
+	# Row 3b: intro guidance pill (was a 760 px bar at y=84,
+	# painted behind the turf pill). Compact, in the queue.
+	# WS-A finish: guidance yields entirely while an urgent row
+	# is up (WANTED feedback / turf attack / incoming call) so
+	# the stack is mission + WANTED + turf, never 4-5 deep
+	# (Ashraf error 1). Alpha only; owner keeps visibility.
+	var urgent := (fb != null and fb.visible
+			and fb.text.begins_with("WANTED")) \
+		or (turf != null and turf.is_visible_in_tree())
+	var call_peek := _find_arb("LivingCallBanner") as Control
+	if call_peek != null and call_peek.is_visible_in_tree():
+		urgent = true
+	var intro_pill := _find_arb("IntroPill") as Control
+	if intro_pill != null:
+		intro_pill.modulate.a = 0.0 if urgent else suppress
+		if intro_pill.is_visible_in_tree() and not urgent:
+			var iw := minf(560.0, _zone().size.x)
+			var ilbl := _find_arb("IntroLabel") as Label
+			if ilbl != null:
+				ilbl.custom_minimum_size = Vector2(iw - 84.0, 26.0)
+				ilbl.add_theme_font_size_override("font_size", 14)
+				ilbl.text_overrun_behavior = \
+					TextServer.OVERRUN_TRIM_ELLIPSIS
+			_place(intro_pill, _zone_rect(iw, y, 36.0))
+			y += 42.0
+	# Row 4: transient toasts/labels, one small line each.
+	for spec in [["LivingToast", 15], ["WsDRaceLabel", 15],
+			["WsDFlashLabel", 14], ["ProIdeasLabel", 14],
+			["FlowToast", 15]]:
+		var l := _find_arb(spec[0]) as Label
+		if l == null:
+			continue
+		_style_pill_label(l, int(spec[1]))
+		if not l.has_theme_stylebox_override("normal"):
+			l.add_theme_stylebox_override("normal", _toast_sb)
+		l.modulate.a = suppress
+		if l.is_visible_in_tree():
+			_place(l, _zone_rect(560.0, y, 30.0))
+			y += 36.0
+	# Row 5: incoming-call banner (ANSWER/DECLINE stay tappable).
+	var call := _find_arb("LivingCallBanner") as Control
+	if call != null:
+		_compact_panel(call, 16, 44.0, 16)
+		call.modulate.a = suppress
+		call.mouse_filter = Control.MOUSE_FILTER_IGNORE if modal \
+			else Control.MOUSE_FILTER_STOP
+		if call.is_visible_in_tree():
+			var w2 := minf(420.0, _zone().size.x)
+			call.custom_minimum_size.x = w2
+			_place(call, _zone_rect(w2, y,
+				call.get_combined_minimum_size().y))
+	# Bottom-centre single CTA: event card only when START JOB
+	# is not up (its owner already yields to START JOB/briefing;
+	# here it also yields the JOBS/REPLAY spots below).
+	var event := _find_arb("LivingEventCard") as Control
+	var event_on := event != null and event.is_visible_in_tree() \
+		and not modal
+	if event != null:
+		_compact_panel(event, 16, 44.0, 16)
+		event.modulate.a = suppress
+		if event.is_visible_in_tree():
+			var ew := minf(500.0, maxf(size.x - 560.0, 320.0))
+			event.custom_minimum_size.x = ew
+			var eh := event.get_combined_minimum_size().y
+			_place(event, Rect2((size.x - ew) * 0.5,
+				size.y - 46.0 - eh, ew, eh))
+	# Left column: JOBS under the GPS buttons (y 402), REPLAY
+	# under JOBS. Contextual: JOBS yields to intro/START JOB/
+	# modal/event; REPLAY yields to driving, wanted, START JOB,
+	# modal and event (it was stacked over the road in the video).
+	var jobs := _dc.get("jobs_btn") as Button
+	if (jobs == null or not is_instance_valid(jobs)) \
+			and Time.get_ticks_msec() >= int(_miss_t.get("jobs_btn", 0)):
+		# Same search as declutter, so the arbiter does not wait
+		# for the slower tick to place/hide JOBS.
+		_miss_t["jobs_btn"] = Time.get_ticks_msec() + 2000
+		for b in get_tree().root.find_children("*", "Button", true, false):
+			var bt := (b as Button).text
+			if bt.begins_with("💼 JOBS") or bt.begins_with("🔫 WEAPON ROOM") \
+					or bt.begins_with("🚗") or bt.begins_with("🏠") \
+					or bt.begins_with("👕") or bt.begins_with("🚑") \
+					or bt.begins_with("🚒"):
+				jobs = b as Button
+				_dc["jobs_btn"] = jobs
+				break
+	var start_on := _start_job_visible()
+	if jobs != null and is_instance_valid(jobs):
+		jobs.visible = not _intro_active() and not start_on \
+			and not modal and not event_on
+		if jobs.visible:
+			jobs.custom_minimum_size = Vector2(228, 44)
+			_place(jobs, Rect2(14, 402, 228, 44))
+			jobs.add_theme_font_size_override("font_size", 12)
+			jobs.text_overrun_behavior = \
+				TextServer.OVERRUN_TRIM_ELLIPSIS
+	var replay := _find_arb("ReplayPrompt") as Button
+	if replay != null and replay.is_visible_in_tree():
+		var busy := bool(_s.get("in_vehicle", false)) \
+			or int(_s.get("wanted", 0)) > 0 or start_on or modal \
+			or event_on
+		replay.modulate.a = 0.0 if busy else 1.0
+		replay.mouse_filter = Control.MOUSE_FILTER_IGNORE if busy \
+			else Control.MOUSE_FILTER_STOP
+		if not busy:
+			replay.custom_minimum_size = Vector2(228, 40)
+			_place(replay, Rect2(14, 452, 228, 40))
+			replay.add_theme_font_size_override("font_size", 13)
+			replay.text_overrun_behavior = \
+				TextServer.OVERRUN_TRIM_ELLIPSIS
+	# Safe area: edge controls never clip at either aspect.
+	for n in ["Minimap", "WsDGpsDesertBtn", "WsDGpsForestBtn",
+			"WsDGpsBridgeBtn", "TouchMapBtn", "TouchPauseBtn",
+			"LivingPhoneBtn", "LivingActionBtn", "PhotoShare",
+			"MissionStartJobButton", "MissionAbandonButton",
+			"WsDRaceStartBtn"]:
+		_clamp_inside(_find_arb(n) as Control)
+
 # ---------------------------------------------------- WS2 declutter
 ## Presentation-only pass over HUD pieces owned by other systems
 ## (their files are outside this workstream's boundary): tutorial
@@ -651,8 +978,8 @@ func _declutter_tick() -> void:
 				jobs = b as Button
 				_dc["jobs_btn"] = jobs
 				break
-	if jobs:
-		jobs.visible = not _intro_active() and not _start_job_visible()
+	# WS-A: JOBS visibility/placement is owned by _arbiter_tick
+	# (left column, yields to START JOB / intro / modal / event).
 	# Contextual touch discs: PHOTO lives in Pause; RELOAD only
 	# with a gun out and a part-used mag; ENTER only near the
 	# gun shop / inside an interior.

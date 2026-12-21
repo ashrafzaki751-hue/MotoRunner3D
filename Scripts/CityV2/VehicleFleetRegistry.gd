@@ -10,9 +10,12 @@ extends RefCounted
 
 const CAR_SPECS: Dictionary = {
 	"economy": {
+		# WS-D: 4.15 m made this full sedan stubby/narrow (cartoon read);
+		# 4.42 m is real C/D-segment sedan proportion. Seat/door anchors
+		# are cabin-centred and unchanged.
 		"name": "Economy Compact", "glb": "res://Assets/Vehicles/Cars/economy_sedan.glb",
-		"role": 0, "len": 4.15, "max_spd": 25.0, "accel": 12.5, "brake": 26.0, "turn": 2.15, "cam": 5.0,
-		"col": Vector3(1.85, 1.48, 4.15), "seat": Vector3(-0.32, 0.52, 0.05), "door": Vector3(-1.30, 0.0, 0.12),
+		"role": 0, "len": 4.42, "max_spd": 25.0, "accel": 12.5, "brake": 26.0, "turn": 2.15, "cam": 5.0,
+		"col": Vector3(1.82, 1.45, 4.42), "seat": Vector3(-0.32, 0.52, 0.05), "door": Vector3(-1.30, 0.0, 0.12),
 		"yaw": 180.0, "tintable": true
 	},
 	"sedan": {
@@ -28,43 +31,45 @@ const CAR_SPECS: Dictionary = {
 		"yaw": 0.0, "tintable": true
 	},
 	"luxury": {
+		# WS-D: tintable — Paint_Blue made every luxury sedan the same
+		# saturated blue; palette tint now varies it like other traffic.
 		"name": "Executive Luxury Sedan", "glb": "res://Assets/Vehicles/Cars/vinish_luxury_sedan.glb",
 		"role": 0, "len": 4.95, "max_spd": 33.0, "accel": 16.5, "brake": 30.0, "turn": 2.05, "cam": 5.5,
 		"col": Vector3(2.16, 1.50, 4.95), "seat": Vector3(-0.34, 0.52, 0.05), "door": Vector3(-1.38, 0.0, 0.15),
-		"yaw": 180.0, "tintable": false
+		"yaw": 180.0, "tintable": true
 	},
 	"sports": {
 		"name": "Mid-Engine Sports Coupe", "glb": "res://Assets/Vehicles/Cars/vinish_sports_coupe.glb",
 		"variants": ["res://Assets/Vehicles/Cars/sports_bmw_m4.glb"],
 		"role": 0, "len": 4.50, "max_spd": 38.0, "accel": 19.5, "brake": 34.0, "turn": 2.35, "cam": 5.2,
 		"col": Vector3(2.14, 1.18, 4.50), "seat": Vector3(-0.32, 0.46, 0.05), "door": Vector3(-1.34, 0.0, 0.12),
-		"yaw": 180.0, "tintable": false
+		"yaw": 180.0, "tintable": true
 	},
 	"supercar": {
 		"name": "V12 Grand Tourer Supercar", "glb": "res://Assets/Vehicles/Cars/vinish_supercar_gt.glb",
 		"role": 0, "len": 4.78, "max_spd": 43.0, "accel": 22.5, "brake": 37.0, "turn": 2.45, "cam": 5.2,
 		"col": Vector3(2.08, 1.32, 4.78), "seat": Vector3(-0.32, 0.46, 0.05), "door": Vector3(-1.35, 0.0, 0.10),
-		"yaw": 180.0, "tintable": false
+		"yaw": 180.0, "tintable": true
 	},
 	"suv": {
 		"name": "Rugged Urban SUV", "glb": "res://Assets/Vehicles/Cars/vinish_suv_rugged.glb",
 		"variants": ["res://Assets/Vehicles/Cars/suv_evoque.glb", "res://Assets/Vehicles/Cars/offroad_defender.glb"],
 		"role": 0, "len": 4.90, "max_spd": 28.0, "accel": 13.5, "brake": 26.5, "turn": 1.85, "cam": 5.8,
 		"col": Vector3(2.30, 1.98, 4.90), "seat": Vector3(-0.38, 0.72, 0.05), "door": Vector3(-1.46, 0.0, 0.15),
-		"yaw": 180.0, "tintable": false
+		"yaw": 180.0, "tintable": true
 	},
 	"pickup": {
 		"name": "Crew Cab Pickup", "glb": "res://Assets/Vehicles/Cars/vinish_pickup_crew.glb",
 		"variants": ["res://Assets/Vehicles/Cars/pickup_cybertruck.glb"],
 		"role": 0, "len": 5.45, "max_spd": 28.5, "accel": 14.0, "brake": 25.0, "turn": 1.75, "cam": 6.2,
 		"col": Vector3(2.26, 1.90, 5.45), "seat": Vector3(-0.38, 0.74, 0.25), "door": Vector3(-1.46, 0.0, 0.25),
-		"yaw": 180.0, "tintable": false
+		"yaw": 180.0, "tintable": true
 	},
 	"offroad": {
 		"name": "Boxy 4x4 Off-Roader", "glb": "res://Assets/Vehicles/Cars/vinish_offroad_4x4.glb",
 		"role": 0, "len": 4.80, "max_spd": 26.5, "accel": 13.0, "brake": 25.0, "turn": 1.80, "cam": 6.0,
 		"col": Vector3(2.26, 2.15, 4.80), "seat": Vector3(-0.38, 0.78, 0.05), "door": Vector3(-1.46, 0.0, 0.15),
-		"yaw": 180.0, "tintable": false
+		"yaw": 180.0, "tintable": true
 	},
 	"taxi": {
 		"name": "City Taxi", "glb": "res://Assets/Vehicles/Cars/taxi_crown_vic.glb",
@@ -165,7 +170,7 @@ static var _cache_order: Array[String] = []
 static var _last_model_for_cat: Dictionary = {}
 static var _recent_categories: Array[String] = []
 static var _paint_mat_cache: Dictionary = {} # key -> StandardMaterial3D (bounded)
-static var _plate_mesh_cache: BoxMesh = null
+static var _plate_mesh_cache: QuadMesh = null
 static var _plate_mats_cache: Array[StandardMaterial3D] = []
 static var _lightbar_mesh_cache: BoxMesh = null
 static var _lightbar_mats_cache: Dictionary = {}
@@ -474,9 +479,29 @@ static func _optimize_meshes_for_mobile(root: Node, cat: String, spec: Dictionar
 		for ch in n.get_children():
 			stack.append(ch)
 
+## WS-D: material name is authoritative. The old node+material test let
+## a node called "Body" (vinish luxury: ONE Body mesh, 59 materials)
+## classify glass/plastic/lens/seal surfaces as paint, and let
+## "Glass_-_Red" fall into the glass branch. A known non-paint
+## material keyword always wins over a body-ish node name.
+const _NON_PAINT_MAT_KEYS: Array[String] = ["glass", "window", "lens", "lamp",
+	"light", "led", "tyre", "tire", "rubber", "tread", "sidewall", "rim",
+	"alloy", "hub", "chrome", "mirror", "plastic", "trim", "seal", "gap",
+	"arch", "under", "piano", "wiper", "interior", "seat", "dash", "leather",
+	"carpet", "disc", "brake", "caliper", "exhaust", "grille", "grill",
+	"badge", "license", "plate", "engine", "suspension", "metal", "steel",
+	"handle", "frit", "reflector", "projector", "signal", "amber",
+	"mesh", "skin", "wood", "screen", "speaker", "belt", "pedal",
+	"headliner", "bolt", "cast", "spring", "damper", "chassis"]
+
 static func _is_paint_name(node_name: String, mat_name: String) -> bool:
-	var s := node_name + " " + mat_name
-	return "paint" in s or "body" in s or "chassis" in s or "door" in s or "hood" in s or "fender" in s
+	if "paint" in mat_name:
+		return true
+	for k in _NON_PAINT_MAT_KEYS:
+		if k in mat_name:
+			return false
+	return "body" in node_name or "door" in node_name or "hood" in node_name \
+		or "fender" in node_name or "chassis" in node_name
 
 static func _desaturate(c: Color, amount: float) -> Color:
 	var lum := 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
@@ -515,7 +540,9 @@ static func _get_rough_noise() -> NoiseTexture2D:
 ## loaded (one shared 256px noise), so residency is flat and draw
 ## calls are unchanged (same surfaces, cached shared materials).
 static func _upgrade_material(src: StandardMaterial3D, node_name: String, tint: Color) -> StandardMaterial3D:
-	var key := "%d|%s|%d" % [src.get_rid().get_id(), tint.to_html(false), quality_level]
+	# WS-D: node name joins the cache key — one material can serve a
+	# lamp node and a trim node and must not share a classification.
+	var key := "%d|%s|%s|%d" % [src.get_rid().get_id(), node_name, tint.to_html(false), quality_level]
 	var cached: StandardMaterial3D = _upgraded_mat_cache.get(key, null)
 	if cached != null:
 		return cached
@@ -523,142 +550,174 @@ static func _upgrade_material(src: StandardMaterial3D, node_name: String, tint: 
 		_upgraded_mat_cache.erase(_upgraded_mat_order.pop_front())
 	var m: StandardMaterial3D = src.duplicate()
 	var high: bool = quality_level >= 2
-	var s := (node_name + " " + src.resource_name).to_lower()
+	# WS-D classification: material name first, node name as hint only.
+	var ms := src.resource_name.to_lower()
+	var ns := node_name.to_lower()
+	var s := ms + " " + ns
 	var has_tex: bool = m.albedo_texture != null
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC if high else BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	var is_tail := "taillight" in s or "tail_light" in s or "brakelight" in s \
+		or "brake_light" in s or "lens_red" in ms or "led_red" in ms \
+		or "lamp_red" in ms or "glass_-_red" in ms or "red_light" in s \
+		or "redlight" in s or "rear_light" in s or "lamp_reddark" in ms
+	var is_head := "headlight" in s or "headlamp" in s or "head_light" in s \
+		or "projector" in ms or ms == "led" or ms == "lens"
+	var is_amber := "amber" in s or "indicator" in s or "turnsignal" in s \
+		or "blinker" in s or "orange_light" in s or "signallight" in ms
+	var is_lamp := is_tail or is_head or is_amber or "light" in ms \
+		or "lamp" in ms or "lens" in ms or "reflector" in ms
 	# Kill the white/grey emissive wash several GLBs ship on body and
-	# generic materials (it flattens all shading). Coloured emission
-	# (screens, lamps) is kept and handled by class below.
-	var is_lamp := "light" in s or "lamp" in s or "headlight" in s or "taillight" in s
+	# generic materials (it flattens all shading).
 	if m.emission_enabled and not is_lamp:
 		var e := m.emission
 		if absf(e.r - e.g) < 0.08 and absf(e.g - e.b) < 0.08:
 			m.emission_enabled = false
-	if ("glass" in s or "window" in s or "windshield" in s) and not is_lamp:
-		# Tinted, reflective automotive glass.
-		if has_tex:
-			m.albedo_color = Color(0.16, 0.20, 0.24, m.albedo_color.a)
-		else:
-			m.albedo_color = Color(0.05, 0.08, 0.11, maxf(m.albedo_color.a, 0.62) if m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED else 1.0)
-		m.metallic = 0.85
-		m.roughness = 0.06
-		m.metallic_specular = 0.9
-		if high:
-			m.clearcoat_enabled = true
-			m.clearcoat = 0.6
-			m.clearcoat_roughness = 0.05
-	elif "headlight" in s or "headlamp" in s or "head_light" in s:
+	if is_tail:
+		# WS-D: daytime tail lens — deep red glass, gentle emission.
+		# (1.7 energy + glow read as a floating orange plank.)
 		m.metallic = 0.1
-		m.roughness = 0.14
+		m.roughness = 0.16
 		m.emission_enabled = true
-		m.emission = Color(1.0, 0.95, 0.82)
-		m.emission_energy_multiplier = 1.5
+		m.emission = Color(0.72, 0.03, 0.03)
+		m.emission_energy_multiplier = 0.8
 		if not has_tex:
-			m.albedo_color = Color(0.92, 0.94, 0.95, m.albedo_color.a)
-	elif "taillight" in s or "tail_light" in s or "brakelight" in s or "brake_light" in s or "red_light" in s or "redlight" in s:
+			m.albedo_color = Color(0.38, 0.03, 0.03, m.albedo_color.a)
+	elif is_head:
+		m.metallic = 0.1
+		m.roughness = 0.12
+		m.emission_enabled = true
+		m.emission = Color(1.0, 0.96, 0.86)
+		m.emission_energy_multiplier = 0.9
+		if not has_tex:
+			m.albedo_color = Color(0.88, 0.91, 0.93, m.albedo_color.a)
+	elif is_amber:
 		m.metallic = 0.1
 		m.roughness = 0.18
 		m.emission_enabled = true
-		m.emission = Color(0.9, 0.05, 0.05)
-		m.emission_energy_multiplier = 1.7
-		if not has_tex:
-			m.albedo_color = Color(0.45, 0.04, 0.04, m.albedo_color.a)
-	elif "amber" in s or "indicator" in s or "signal" in s or "blinker" in s or "orange_light" in s:
-		m.metallic = 0.1
-		m.roughness = 0.2
-		m.emission_enabled = true
-		m.emission = Color(1.0, 0.55, 0.08)
-		m.emission_energy_multiplier = 1.3
+		m.emission = Color(0.95, 0.48, 0.06)
+		m.emission_energy_multiplier = 0.7
 	elif is_lamp:
-		# Generic lamp/lens: gentle emissive from its own colour so
-		# lenses read as glass optics, not flat plastic.
 		m.metallic = 0.15
 		m.roughness = 0.16
 		if not m.emission_enabled:
 			m.emission_enabled = true
-			m.emission = _desaturate(m.albedo_color, 0.15) if not has_tex else Color(0.9, 0.92, 0.95)
-			m.emission_energy_multiplier = 0.55
-	elif "tyre" in s or "tire" in s or "rubber" in s:
-		# Real rubber: near-black, matte, dusty variation. (Textured
-		# tyre maps keep their tread detail, just darkened.)
-		m.albedo_color = Color(m.albedo_color.r * 0.55, m.albedo_color.g * 0.55, m.albedo_color.b * 0.58, m.albedo_color.a)
+			m.emission = _desaturate(m.albedo_color, 0.15) if not has_tex else Color(0.85, 0.88, 0.90)
+			m.emission_energy_multiplier = 0.4
+	elif "glass" in ms or "window" in ms or "windshield" in ms \
+			or "glass" in ns or "window" in ns or "windshield" in ns:
+		# WS-D: tinted automotive glass with sky reflection, not a
+		# near-black mirror (metallic .85 crushed it to black).
+		if has_tex:
+			m.albedo_color = Color(0.30, 0.38, 0.45, m.albedo_color.a)
+		else:
+			m.albedo_color = Color(0.10, 0.15, 0.19, maxf(m.albedo_color.a, 0.62) if m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED else 1.0)
+		m.metallic = 0.55
+		m.roughness = 0.07
+		m.metallic_specular = 0.95
+		if high:
+			m.clearcoat_enabled = true
+			m.clearcoat = 0.6
+			m.clearcoat_roughness = 0.05
+	elif "tyre" in ms or "tire" in ms or "rubber" in ms or "tread" in ms \
+			or "sidewall" in ms:
+		# WS-D: keep tread/sidewall detail visible — the old 0.55
+		# multiply turned textured tyres into a flat black ring.
+		if has_tex:
+			m.albedo_color = Color(0.82, 0.82, 0.84, m.albedo_color.a)
+		else:
+			m.albedo_color = Color(0.045, 0.045, 0.048, m.albedo_color.a)
 		m.metallic = 0.0
-		m.roughness = 0.94
-		m.metallic_specular = 0.25
+		m.roughness = 0.92
+		m.metallic_specular = 0.3
 		if m.roughness_texture == null:
 			m.roughness_texture = _get_rough_noise()
 			m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
-	elif "rim" in s or "hub" in s or "alloy" in s:
-		m.metallic = 0.92
-		m.roughness = 0.30
-		m.metallic_specular = 0.8
-		if not has_tex and m.albedo_color.get_luminance() < 0.25:
-			m.albedo_color = Color(0.55, 0.57, 0.60, m.albedo_color.a)
-	elif "wheel" in s:
-		# Combined wheel maps (tyre + rim in one texture): compromise
-		# so rims shine without making the tyre look wet.
-		m.metallic = 0.38
-		m.roughness = 0.44
-		m.metallic_specular = 0.6
-	elif "chrome" in s or "mirror" in s:
-		m.metallic = 1.0
-		m.roughness = 0.13
-		m.metallic_specular = 0.95
+	elif ("rim" in ms and "trim" not in ms) or "alloy" in ms or "hub" in ms:
+		# WS-D: machined alloy, not mirror chrome (cartoon wheels).
+		m.metallic = 0.85
+		m.roughness = 0.38
+		m.metallic_specular = 0.75
+		if not has_tex:
+			var lum := m.albedo_color.get_luminance()
+			if lum < 0.22 or lum > 0.62:
+				m.albedo_color = Color(0.52, 0.54, 0.57, m.albedo_color.a)
+	elif "wheel" in ms:
+		# Combined wheel map (tyre + rim in one texture, classic sedan).
+		m.metallic = 0.22
+		m.roughness = 0.52
+		m.metallic_specular = 0.55
+		if has_tex:
+			m.albedo_color = Color(0.92, 0.92, 0.93, m.albedo_color.a)
+	elif "disc" in ms or "brake" in ms or "caliper" in ms:
+		m.metallic = 0.88
+		m.roughness = 0.42
+		m.metallic_specular = 0.7
+		if "caliper" in ms and not has_tex \
+				and m.albedo_color.get_luminance() > 0.35:
+			m.albedo_color = Color(0.32, 0.05, 0.05, m.albedo_color.a)
+	elif "chrome" in ms or "mirror" in ms:
+		m.metallic = 0.95
+		m.roughness = 0.20
+		m.metallic_specular = 0.9
 		if not has_tex and m.albedo_color.get_luminance() < 0.4:
-			m.albedo_color = Color(0.72, 0.75, 0.78, m.albedo_color.a)
-	elif _is_paint_name(node_name.to_lower(), src.resource_name.to_lower()) or tint.a > 0.0:
-		# Automotive paint: coloured base + clearcoat (the single
-		# biggest realism cue in daylight). Metallic stays low so
-		# the colour survives; clearcoat carries the reflections.
+			m.albedo_color = Color(0.66, 0.69, 0.72, m.albedo_color.a)
+	elif "plastic" in ms or "trim" in ms or "seal" in ms or "gap" in ms \
+			or "arch" in ms or "under" in ms or "piano" in ms \
+			or "wiper" in ms or "interior" in ms or "seat" in ms \
+			or "dash" in ms or "leather" in ms or "carpet" in ms \
+			or "grille" in ms or "grill" in ms or "handle" in ms \
+			or "frit" in ms or "engine" in ms or "suspension" in ms \
+			or "bottom" in ms or "badge" in ms or "exhaust" in ms \
+			or "mesh" in ms or "skin" in ms or "wood" in ms \
+			or "screen" in ms or "speaker" in ms or "belt" in ms \
+			or "pedal" in ms or "headliner" in ms or "chassis" in ms:
+		# WS-D: black trim/arch/seal stays matte black — before the
+		# paint branch, so a "Body" node cannot gloss it up.
+		m.metallic = 0.0
+		m.roughness = 0.72
+		m.metallic_specular = 0.35
+		if not has_tex:
+			m.albedo_color = _desaturate(m.albedo_color, 0.25)
+	elif _is_paint_name(ns, ms) or tint.a > 0.0:
+		# Automotive paint: coloured base + clearcoat. WS-D: a tint
+		# MULTIPLIES the paint texture, so tinting textured paint
+		# with the raw palette double-darkened it to cartoon navy;
+		# lift the tint toward white so the result lands on palette.
+		# Metallic stays low so the colour survives daylight.
 		if tint.a > 0.0:
-			m.albedo_color = tint
+			m.albedo_color = tint.lerp(Color(1, 1, 1), 0.50) if has_tex else tint
 		elif has_tex:
-			# Pull textured paint off pure white so panels stop
-			# blowing out in midday sun.
-			m.albedo_color = Color(m.albedo_color.r * 0.90, m.albedo_color.g * 0.90, m.albedo_color.b * 0.91, m.albedo_color.a)
-		elif not has_tex:
-			m.albedo_color = _desaturate(m.albedo_color, 0.35)
-			# Lift near-black paint slightly so panels read in sun.
+			m.albedo_color = Color(m.albedo_color.r * 0.94, m.albedo_color.g * 0.94, m.albedo_color.b * 0.95, m.albedo_color.a)
+		else:
+			m.albedo_color = _desaturate(m.albedo_color, 0.22)
 			if m.albedo_color.get_luminance() < 0.03:
 				m.albedo_color = Color(0.05, 0.05, 0.06, m.albedo_color.a)
-		m.metallic = 0.28
-		m.roughness = 0.34
-		m.metallic_specular = 0.65
+		m.metallic = 0.16
+		m.roughness = 0.32
+		m.metallic_specular = 0.7
 		if high:
 			m.clearcoat_enabled = true
 			m.clearcoat = 1.0
-			m.clearcoat_roughness = 0.07
+			m.clearcoat_roughness = 0.06
 		if m.roughness_texture == null:
 			m.roughness_texture = _get_rough_noise()
 			m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
-	elif "plastic" in s or "trim" in s or "interior" in s or "seat" in s or "dash" in s or "leather" in s or "carpet" in s or "undercarriage" in s or "bottom" in s:
-		m.metallic = 0.0
-		m.roughness = 0.78
-		m.metallic_specular = 0.3
-		if not has_tex:
-			m.albedo_color = _desaturate(m.albedo_color, 0.25)
-	elif "metal" in s or "steel" in s or "disc" in s or "brake" in s:
-		m.metallic = 0.9
-		m.roughness = clampf(m.roughness, 0.22, 0.45)
-		m.metallic_specular = 0.8
-	elif has_tex:
-		# Generic textured surface (bus/truck/ambulance body maps,
-		# liveries, decals): keep the artwork, give it a painted-
-		# metal sheen instead of flat metallic .5 / rough .5 or
-		# the glTF metallic 1 / rough 1 default.
-		m.metallic = clampf(m.metallic, 0.12, 0.30)
+	elif "metal" in ms or "steel" in ms:
+		m.metallic = 0.88
 		m.roughness = clampf(m.roughness, 0.30, 0.50)
+		m.metallic_specular = 0.75
+	elif has_tex:
+		m.metallic = clampf(m.metallic, 0.10, 0.26)
+		m.roughness = clampf(m.roughness, 0.32, 0.52)
 		m.metallic_specular = 0.6
 		if high and m.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED:
 			m.clearcoat_enabled = true
-			m.clearcoat = 0.55
+			m.clearcoat = 0.5
 			m.clearcoat_roughness = 0.10
 	else:
-		# Generic flat colour: mute saturation, keep it in a
-		# plausible roughness band.
 		m.albedo_color = _desaturate(m.albedo_color, 0.18)
-		m.metallic = clampf(m.metallic, 0.0, 0.45)
-		m.roughness = clampf(m.roughness, 0.35, 0.68)
+		m.metallic = clampf(m.metallic, 0.0, 0.40)
+		m.roughness = clampf(m.roughness, 0.38, 0.68)
 	_upgraded_mat_cache[key] = m
 	_upgraded_mat_order.append(key)
 	return m
@@ -729,9 +788,24 @@ static func _attach_bike_road_lights(holder: Node3D, target_len: float) -> void:
 	holder.add_child(tail)
 
 static func _attach_license_plate(holder: Node3D, target_len: float, rng: RandomNumberGenerator) -> void:
+	# WS-D: models with their own plate (classic, luxury) doubled up.
+	var stack: Array = [holder]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for ch in n.get_children():
+			stack.append(ch)
+		if n is MeshInstance3D and (n as MeshInstance3D).mesh != null:
+			var names := n.name.to_lower()
+			for si in range((n as MeshInstance3D).mesh.get_surface_count()):
+				var mat := (n as MeshInstance3D).get_active_material(si)
+				if mat != null:
+					names += " " + mat.resource_name.to_lower()
+			if "plate" in names or "license" in names:
+				return
 	if _plate_mesh_cache == null:
-		_plate_mesh_cache = BoxMesh.new()
-		_plate_mesh_cache.size = Vector3(0.42, 0.12, 0.02)
+		# WS-D: QuadMesh — BoxMesh face UVs cropped the digit texture.
+		_plate_mesh_cache = QuadMesh.new()
+		_plate_mesh_cache.size = Vector2(0.44, 0.115)
 	if _plate_mats_cache.is_empty():
 		for tcol in [Color(1, 1, 1), Color(0.92, 0.95, 1.0), Color(1.0, 0.94, 0.78)]:
 			var pm_mat := StandardMaterial3D.new()
@@ -745,7 +819,11 @@ static func _attach_license_plate(holder: Node3D, target_len: float, rng: Random
 	rear.name = "FictionalPlateRear"
 	rear.mesh = _plate_mesh_cache
 	rear.material_override = _plate_mats_cache[rng.randi_range(0, _plate_mats_cache.size() - 1)]
-	rear.position = Vector3(0.0, 0.54, target_len * 0.48)
+	# WS-D: flush with the measured rear face. target_len*0.48 buried
+	# the plate inside sedan/economy bodywork (rear face at ~0.50).
+	var body := _compute_aabb(holder)
+	var rear_z := body.position.z + body.size.z + 0.004
+	rear.position = Vector3(0.0, 0.52, rear_z)
 	rear.visibility_range_end = 65.0
 	rear.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	holder.add_child(rear)

@@ -67,6 +67,8 @@ class FactionNPC extends Node3D:
 	var getup_fired: bool = false
 	var react_count: int = 0 # Hit_React2 clips fired (telemetry)
 	var talk_facing: bool = false
+	var patrol_wait: float = 0.0 # CARFIX WS-C idle pause at patrol points
+	var talk_t: float = 0.0 # CARFIX WS-C talk stop timeout
 
 var _hero: Node3D = null
 var _hero_state: Node = null
@@ -595,8 +597,10 @@ func _ensure_npc_skeletal_lod(npc: FactionNPC, use_skel: bool) -> void:
 				spd = -1.0
 			elif npc.ai_state == NpcState.ATTACK or npc.ai_state == NpcState.FLEE:
 				spd = npc.speed
-			elif npc.speed > 0.1:
+			elif npc.speed > 0.1 and npc.patrol_wait <= 0.0:
 				spd = npc.speed * 0.65
+			# CARFIX WS-C: patrol pause = feet planted (idle loop
+			# below), not walk-cycle marching on the spot.
 			if spd >= 0.0:
 				npc.anim_graph.set_locomotion(Vector2(0.0, spd))
 			if spd >= 0.0 and spd < 0.1:
@@ -685,6 +689,32 @@ func _process(delta: float) -> void:
 	_is_blocking = Input.is_key_pressed(KEY_K)
 	_update_npcs(delta)
 	_update_wanted_and_arrest(delta)
+
+## CARFIX WS-C: push a point off the carriageway onto the sidewalk.
+## Road centre-lines sit at 50 + 100k on both axes; officers
+## searching/patrolling around a last-seen point in the road used
+## to stand/wander mid-traffic. 11 m from centre clears the lanes.
+func _sidewalk_snap(pos: Vector3) -> Vector3:
+	var cx := roundf((pos.x - 50.0) / 100.0) * 100.0 + 50.0
+	var cz := roundf((pos.z - 50.0) / 100.0) * 100.0 + 50.0
+	var dx := pos.x - cx
+	var dz := pos.z - cz
+	if absf(dx) < 9.0 and absf(dx) <= absf(dz):
+		pos.x = cx + (11.0 if dx >= 0.0 else -11.0)
+	elif absf(dz) < 9.0:
+		pos.z = cz + (11.0 if dz >= 0.0 else -11.0)
+	return pos
+
+## CARFIX WS-C: turn toward travel direction (patrol/flee NPCs
+## used to slide sideways/backwards facing wherever they spawned).
+func _face_toward(npc: FactionNPC, dir: Vector3, delta: float,
+		rate: float = 5.0) -> void:
+	var d := dir
+	d.y = 0.0
+	if d.length_squared() < 0.0004:
+		return
+	npc.rotation.y = lerp_angle(npc.rotation.y,
+		atan2(-d.x, -d.z), clampf(rate * delta, 0.0, 1.0))
 
 func _update_npcs(delta: float) -> void:
 	if _hero == null:
@@ -796,7 +826,13 @@ func _update_npcs(delta: float) -> void:
 			continue
 
 		var d2 := npc.global_position.distance_squared_to(ppos)
-		if d2 > 6400.0: # > 80m scalable mobile pause
+		# CARFIX WS-C: police never freeze mid-road at the 80 m
+		# pause ring (a deployed officer the player drove away from
+		# stood pointing in traffic). Officers stay live to 160 m;
+		# everyone else keeps the 80 m mobile pause.
+		var pause_d2 := 25600.0 if npc.faction == NpcFaction.POLICE \
+			else 6400.0
+		if d2 > pause_d2:
 			continue
 
 		# Distance-scaled skeletal LOD (4 slots within 38m, giver priority)
@@ -819,9 +855,16 @@ func _update_npcs(delta: float) -> void:
 			# near the hero stops, turns to face him and talks with
 			# his hands (Idle_Talking_Loop) instead of walking through
 			# the conversation. Gang aggro below still takes over.
+			# CARFIX WS-C: talk stop times out (4 s) and cools down —
+			# an officer the hero stands next to must not freeze
+			# facing him forever; he resumes his patrol.
+			npc.talk_t = maxf(0.0, npc.talk_t - delta) \
+				if not npc.talk_facing else npc.talk_t + delta
 			if npc.faction in [NpcFaction.CIVILIAN, NpcFaction.POLICE] \
 					and d2 < 12.25 and npc.skel_root != null \
-					and npc.skel_root.visible:
+					and npc.skel_root.visible \
+					and (npc.talk_t < 4.0 if npc.talk_facing \
+						else npc.talk_t <= 0.0):
 				var to_h2 := ppos - npc.global_position
 				to_h2.y = 0.0
 				if to_h2.length_squared() > 0.04:
@@ -829,6 +872,7 @@ func _update_npcs(delta: float) -> void:
 						atan2(-to_h2.x, -to_h2.z), clampf(5.0 * delta, 0.0, 1.0))
 				if not npc.talk_facing:
 					npc.talk_facing = true
+					npc.talk_t = 0.0
 					if npc.anim_graph:
 						npc.anim_graph.set_locomotion(Vector2.ZERO)
 						npc.anim_graph.set_action_loop(
@@ -837,22 +881,44 @@ func _update_npcs(delta: float) -> void:
 				continue
 			elif npc.talk_facing:
 				npc.talk_facing = false
+				npc.talk_t = 6.0 # cooldown before the next talk stop
 				if npc.anim_graph:
 					npc.anim_graph.set_action_loop("", 0.0)
 			# Gang territory aggro check
 			if not gang_aggro_external and npc.faction in [NpcFaction.GANG_EASTSIDE, NpcFaction.GANG_HARBOR, NpcFaction.GANG_FINANCIAL] and d2 < 225.0:
 				npc.ai_state = NpcState.ATTACK
-			else:
-				var to_t := npc.patrol_target - npc.global_position
-				to_t.y = 0.0
-				if to_t.length() < 1.2:
-					npc.patrol_target = npc.home_pos + Vector3(_rng.randf_range(-14.0, 14.0), 0.0, _rng.randf_range(-14.0, 14.0))
+			elif npc.speed > 0.1:
+				# CARFIX WS-C living patrol: walk to the point FACING
+				# travel, pause there idling/scanning (OfficerDriver /
+				# idle variety plays), then pick the next point.
+				# Police points snap to the sidewalk, never mid-road.
+				# Standing actors (speed 0, mission givers) untouched.
+				if npc.patrol_wait > 0.0:
+					npc.patrol_wait -= delta
+					# Slow scan while paused: head/body sweeps the
+					# street instead of a frozen statue stare.
+					npc.rotation.y += sin(Time.get_ticks_msec() * 0.0006
+						+ float(npc.body_variant)) * 0.35 * delta
 				else:
-					npc.global_position += to_t.normalized() * npc.speed * 0.65 * delta
+					var to_t := npc.patrol_target - npc.global_position
+					to_t.y = 0.0
+					if to_t.length() < 1.2:
+						npc.patrol_wait = _rng.randf_range(1.6, 3.6)
+						var np := npc.home_pos + Vector3(
+							_rng.randf_range(-14.0, 14.0), 0.0,
+							_rng.randf_range(-14.0, 14.0))
+						if npc.faction == NpcFaction.POLICE:
+							np = _sidewalk_snap(np)
+						npc.patrol_target = np
+					else:
+						_face_toward(npc, to_t, delta)
+						npc.global_position += to_t.normalized() \
+							* npc.speed * 0.65 * delta
 		elif npc.ai_state == NpcState.FLEE:
 			var away := npc.global_position - ppos
 			away.y = 0.0
 			if away.length_squared() > 0.01:
+				_face_toward(npc, away, delta, 7.0)
 				npc.global_position += away.normalized() * npc.speed * delta
 			# Phase 5 WS-A: fleeing ends (was forever — victims ran
 			# to the map edge and never came back).

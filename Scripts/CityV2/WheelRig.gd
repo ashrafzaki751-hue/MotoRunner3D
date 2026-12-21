@@ -83,6 +83,18 @@ static func attach(holder: Node3D, is_bike: bool) -> RefCounted:
 	for g in groups:
 		var center: Vector3 = g["center"]
 		var radius: float = g["radius"]
+		# WS-D arch fit: sedan/economy wheels measured r=0.293-0.295
+		# (Ø0.59 m) under arches cut for ~Ø0.64 m — the small-wheel /
+		# big-gap cartoon read. Scale car wheels in the sedan band up
+		# to r=0.32 about their centre and raise the pivot so the
+		# contact patch stays on y=0. Larger vehicles (r>0.34) and
+		# bikes are untouched; spin rate uses the new radius.
+		var wscale := 1.0
+		if not is_bike and radius > 0.24 and radius < 0.34:
+			wscale = clampf(0.32 / radius, 1.0, 1.12)
+		if wscale > 1.001:
+			radius *= wscale
+			center.y = radius
 		var steer := Node3D.new()
 		steer.name = "WheelSteer"
 		steer.position = center
@@ -97,7 +109,8 @@ static func attach(holder: Node3D, is_bike: bool) -> RefCounted:
 				mi.get_parent().remove_child(mi)
 			mi.owner = null
 			spin.add_child(mi)
-			mi.transform = Transform3D(Basis.IDENTITY, -center) * xf
+			mi.transform = Transform3D(Basis.from_scale(Vector3.ONE * wscale), Vector3.ZERO) \
+				* Transform3D(Basis.IDENTITY, -(g["center"] as Vector3)) * xf
 		rig.wheels.append({
 			"steer": steer, "spin": spin, "radius": radius,
 			"front": center.z <= front_z + 0.35, "center": center})
