@@ -8,13 +8,15 @@ extends Node3D
 ## reach, seated blend, mirrored exit. What was missing around that
 ## core, and what this layer adds at process_priority 70 (after
 ## AnimationPlayer/graph 0, director 50, melee 55, weapon rig 60):
-##  - ENTERING: left hand braces on the door frame via SkeletonIK3D
-##    (target = live door position, influence ramped), head looks at
-##    the handle, torso leans into the doorway as he sits.
-##  - EXITING: push-off brace, head scans traffic left-right while
-##    standing out, torso twists clear of the door swing.
-##  - ON_CAR: hands/torso/head follow the actual steering input and
-##    yaw rate (wheel work), glance into turns.
+##  - ENTERING/EXITING: head/neck only (look at handle, scan
+##    traffic). natural2 WS-E removed the left-arm SkeletonIK door
+##    brace (targeted the door at ground height, fought WS-B's
+##    frame-brace hand IK) and the spine/right-arm offsets that
+##    shifted WS-B's handle grip.
+##  - ON_CAR: head glance into turns only. natural2 WS-E removed
+##    the arm/forearm/spine driving offsets that were added on top
+##    of WS-B's wheel-grip IK (hands sat 0.08-0.11 m off the rim
+##    at full lock); WS-B owns hands-on-wheel now.
 ##  - MOUNTING (bike/scooter/boat): brace arm + look at the machine.
 ##  - Building doors: a door-push gesture when the hero comes through
 ##    an interior door (teleport-service transition), talk/trade
@@ -22,17 +24,18 @@ extends Node3D
 ##  - Traffic drivers: far baked figures lean/bob with the car's real
 ##    yaw-rate/accel (TrafficDriver.driver_life_pose); near real
 ##    bodies glance into turns with head/shoulders. Ejected drivers
-##    flail and look at the hero while stumbling.
+##    step back with low balance arms while stumbling (natural2
+##    WS-E; the old sin(_t*13) both-arms flail is gone).
 ##  - Public play_gesture()/play_sit()/play_stand() for bench/chair
 ##    and shop-counter callers. NOTE plainly: benches in the city are
 ##    baked geometry with no sit prompt owner (touch HUD is another
 ##    workstream), so no bench sit is wired to a button this round;
 ##    the sit/stand pose blend itself is here and used via API.
 ##
-## IK limits, stated plainly: one SkeletonIK3D chain (left arm to
-## door) is safe because the presentation pose owns the right arm.
-## Hand-to-wheel/weapon IK would fight WeaponRig's solved grip and
-## the Driving_Loop clip, so those stay procedural bone offsets.
+## No IK chains live here any more: WS-B's analytic hand IK owns
+## door handle / frame brace / wheel grips, and any arm or spine
+## offset from this layer (priority 70, after it) pulls hands off
+## their contacts. This layer adds head life and gestures only.
 
 const _DriverBuilder: GDScript = preload("res://Scripts/CityV4/TrafficDriver.gd")
 
@@ -57,9 +60,6 @@ var _gesture: String = ""
 var _gesture_t: float = 0.0
 var _gesture_dur: float = 1.0
 var _last_talks: int = 0
-var _ik: SkeletonIK3D = null
-var _ik_target: Marker3D = null
-var _ik_influence: float = 0.0
 var _driver_scan_t: float = 0.0
 var _car_track: Dictionary = {} # id -> {yaw, speed, base_y}
 var _t: float = 0.0
@@ -70,8 +70,8 @@ var exit_count: int = 0
 var last_approach: String = "" # front/back/driver_side/passenger_side
 var door_pushes: int = 0
 var talk_gestures: int = 0
-var ik_peak_influence: float = 0.0
 var drivers_animated: int = 0
+var ik_peak_influence: float = 0.0 # deprecated WS-E: door IK removed, kept for telemetry compat
 
 func setup(director: Node) -> void:
 	_dir = director
@@ -87,24 +87,8 @@ func setup(director: Node) -> void:
 			var idx := _skel.find_bone(b)
 			if idx >= 0:
 				_bone_idx[b] = idx
-		_build_door_ik()
 	if _dir != null and "talks" in _dir:
 		_last_talks = int(_dir.get("talks"))
-
-func _build_door_ik() -> void:
-	if _skel.find_bone("LeftArm") < 0 or _skel.find_bone("LeftHand") < 0:
-		return
-	_ik_target = Marker3D.new()
-	_ik_target.name = "DoorBraceTarget"
-	add_child(_ik_target)
-	_ik = SkeletonIK3D.new()
-	_ik.name = "DoorBraceIK"
-	_ik.root_bone = "LeftArm"
-	_ik.tip_bone = "LeftHand"
-	_ik.influence = 0.0
-	_skel.add_child(_ik)
-	_ik.target_node = _ik.get_path_to(_ik_target)
-	_ik.start()
 
 # ------------------------------------------------------------ public API
 ## kind: talk | wave | trade | door_push | sit | stand
@@ -162,8 +146,6 @@ func _process(delta: float) -> void:
 			_pose_driving(hero_state, delta)
 		ST_MOUNTING, ST_ON_BIKE, ST_ON_SCOOTER, ST_ON_BOAT:
 			_pose_mounting()
-		ST_ON_FOOT:
-			_set_ik(0.0, Vector3.ZERO, delta)
 	if _gesture != "":
 		_gesture_t += delta
 		_pose_gesture()
@@ -224,53 +206,28 @@ func _offset(bone: String, euler: Vector3, w: float = 1.0) -> void:
 	_skel.set_bone_pose_rotation(idx,
 		_skel.get_bone_pose_rotation(idx) * Quaternion.from_euler(euler * w))
 
-func _set_ik(target_influence: float, world_pos: Vector3, delta: float) -> void:
-	if _ik == null:
-		return
-	_ik_influence = move_toward(_ik_influence, target_influence, delta * 4.5)
-	_ik.influence = _ik_influence
-	ik_peak_influence = maxf(ik_peak_influence, _ik_influence)
-	if world_pos != Vector3.ZERO and _ik_target != null:
-		_ik_target.global_position = world_pos
-
-func _door_world(hero_state: Node) -> Vector3:
-	var car = hero_state.get("_hijack_car") if hero_state != null else null
-	if car == null or not is_instance_valid(car):
-		car = hero_state.get("_exit_car_ref") if hero_state != null else null
-	if car == null or not is_instance_valid(car):
-		car = hero_state.get("active_car") if hero_state != null else null
-	if car != null and is_instance_valid(car) and car.has_method("get_driver_door_world_pos"):
-		return car.call("get_driver_door_world_pos") + Vector3(0, 0.12, 0)
-	return _hero.global_position + Vector3(0, 1.1, 0)
-
-func _pose_entering(hero_state: Node) -> void:
-	var delta := get_process_delta_time()
-	# Brace hand on the door frame while reaching/pulling/sitting;
-	# release as the seat blend completes.
-	var brace := clampf(_state_t / 0.35, 0.0, 1.0)
-	if _state_t > 1.55:
-		brace = clampf(1.0 - (_state_t - 1.55) / 0.4, 0.0, 1.0)
-	_set_ik(0.62 * brace, _door_world(hero_state), delta)
-	# Head looks at the handle, then into the cabin; torso leans in.
+func _pose_entering(_hero_state: Node) -> void:
+	# Head/neck only: look at the handle, then into the cabin.
+	# WS-B owns arms/spine (handle grip, frame brace, seat pivot);
+	# the old left-arm door IK + spine/right-arm offsets fought it.
 	var look := sin(clampf(_state_t / 1.6, 0.0, 1.0) * PI)
 	_offset("Head", Vector3(0.16 * look, -0.38 * look, 0.0))
 	_offset("Neck", Vector3(0.08 * look, -0.18 * look, 0.0))
-	_offset("Spine1", Vector3(0.14 * brace, -0.16 * brace, 0.06 * brace))
-	_offset("RightArm", Vector3(0.0, 0.0, -0.10 * brace))
 
-func _pose_exiting(hero_state: Node) -> void:
-	var delta := get_process_delta_time()
+func _pose_exiting(_hero_state: Node) -> void:
+	# Head/neck only: stand out and scan traffic both ways.
+	# WS-B owns arms/spine (frame brace, door push-shut grip).
 	var brace := sin(clampf(_state_t / 0.62, 0.0, 1.0) * PI)
-	_set_ik(0.55 * brace, _door_world(hero_state), delta)
-	# Stand out, twist clear of the door, scan traffic both ways.
-	var scan := sin(_state_t * 5.2) * 0.42 * brace
-	_offset("Head", Vector3(0.05, scan, 0.0))
+	var scan := sin(_state_t * 3.6) * 0.36 * brace
+	_offset("Head", Vector3(0.05 * brace, scan, 0.0))
 	_offset("Neck", Vector3(0.0, scan * 0.5, 0.0))
-	_offset("Spine1", Vector3(0.12 * brace, 0.22 * brace, -0.05 * brace))
-	_offset("RightArm", Vector3(0.30 * brace, 0.0, -0.25 * brace))
 
-func _pose_driving(hero_state: Node, delta: float) -> void:
-	_set_ik(0.0, Vector3.ZERO, delta)
+func _pose_driving(hero_state: Node, _delta: float) -> void:
+	# Head only: glance into the turn, mirror glance at a stop.
+	# natural2 WS-E: arm/forearm/spine steering offsets removed --
+	# they stacked on WS-B's wheel-grip IK and pulled both hands
+	# off the rim (0.08-0.11 m at full lock). WS-B rotates the
+	# grips with the wheel; the head sells the turn.
 	var car = hero_state.get("active_car") if hero_state != null else null
 	if car == null or not is_instance_valid(car):
 		return
@@ -280,24 +237,13 @@ func _pose_driving(hero_state: Node, delta: float) -> void:
 	elif "touch_steer" in car:
 		steer = clampf(float(car.get("touch_steer")), -1.0, 1.0)
 	var speed := absf(float(car.get("current_speed"))) if "current_speed" in car else 0.0
-	# Wheel work: both arms rotate with the wheel, shoulders follow,
-	# head glances into the turn, torso leans against lateral load.
 	var glance: Vector2 = _DriverBuilder.driver_glance(steer * clampf(speed / 9.0, 0.0, 1.0), false)
-	_offset("LeftArm", Vector3(0.0, steer * 0.30, steer * 0.38))
-	_offset("RightArm", Vector3(0.0, steer * 0.30, steer * 0.38))
-	_offset("LeftForeArm", Vector3(steer * 0.18, 0.0, 0.0))
-	_offset("RightForeArm", Vector3(-steer * 0.18, 0.0, 0.0))
-	_offset("Spine1", Vector3(0.0, glance.y, -steer * clampf(speed / 16.0, 0.0, 1.0) * 0.07))
 	_offset("Head", Vector3(0.0, glance.x, 0.0))
-	# Idle life at a stop: small weight shift, mirror glance.
+	_offset("Neck", Vector3(0.0, glance.x * 0.45, 0.0))
 	if speed < 0.4:
-		var sway := sin(_t * 0.9) * 0.03
-		_offset("Spine", Vector3(0.0, sway, sway * 0.6))
 		_offset("Head", Vector3(0.0, sin(_t * 0.45) * 0.14, 0.0))
 
 func _pose_mounting() -> void:
-	var delta := get_process_delta_time()
-	_set_ik(0.0, Vector3.ZERO, delta)
 	var brace := sin(clampf(_state_t / 0.8, 0.0, 1.0) * PI) if _state == ST_MOUNTING else 0.25
 	_offset("LeftArm", Vector3(0.45 * brace, 0.0, 0.20 * brace))
 	_offset("Head", Vector3(0.18 * brace, -0.15 * brace, 0.0))
@@ -408,8 +354,13 @@ func _offset_skel(sk: Skeleton3D, bone: String, euler: Vector3) -> void:
 	sk.set_bone_pose_rotation(idx,
 		sk.get_bone_pose_rotation(idx) * Quaternion.from_euler(euler))
 
-## Pulled-out driver: arms flail for balance, head locked on the hero
-## while he stumbles, then the flee/fight AI (crime) takes over.
+## Pulled-out driver (natural2 WS-E): low balance arms during the
+## step-back stumble owned by CrimePoliceWeaponSystem. Arms stay
+## low and slightly out, palms-down ready, one side a touch higher
+## (asymmetry by outfit variant), elbows soft, spine leaning back
+## a few degrees, head up watching the hero. Single smooth
+## envelope over the stumble window -- the old sin(_t*13)*0.55
+## both-arms-up flail is deleted; nothing oscillates.
 func _animate_ejected_drivers() -> void:
 	var crime: Node = _dir.get("crime")
 	if crime == null or not ("_npcs" in crime):
@@ -419,15 +370,32 @@ func _animate_ejected_drivers() -> void:
 			continue
 		if not bool(npc.get("is_ejected_driver")):
 			continue
-		if float(npc.get("stumble_t")) <= 0.0:
+		var t_left := float(npc.get("stumble_t"))
+		if t_left <= 0.0:
 			continue
 		var sk: Skeleton3D = npc.get("skeleton")
 		if sk == null or not is_instance_valid(sk):
 			continue
-		var flail := sin(_t * 13.0) * 0.55
-		_offset_skel(sk, "LeftArm", Vector3(0.7 + flail, 0.0, 0.65))
-		_offset_skel(sk, "RightArm", Vector3(0.7 - flail, 0.0, -0.65))
-		_offset_skel(sk, "LeftForeArm", Vector3(0.6 + flail * 0.5, 0.0, 0.0))
-		_offset_skel(sk, "RightForeArm", Vector3(0.6 - flail * 0.5, 0.0, 0.0))
-		_offset_skel(sk, "Spine1", Vector3(0.28, sin(_t * 9.0) * 0.14, 0.0))
-		_offset_skel(sk, "Head", Vector3(-0.22, 0.0, 0.0))
+		var total := maxf(float(npc.get("stumble_total")), 0.01) \
+			if "stumble_total" in npc else 1.05
+		var k := clampf(1.0 - t_left / total, 0.0, 1.0)
+		# Rise as he is released, hold through the catch step,
+		# settle back to a natural guard as he recovers.
+		var env := smoothstep(0.0, 0.20, k) * (1.0 - smoothstep(0.66, 1.0, k))
+		if env <= 0.001:
+			continue
+		var asym := 1.0 if int(npc.get("body_variant")) % 2 == 0 else -1.0
+		# Mostly lateral (abduction), barely forward: hands stay
+		# below shoulder height, out to the sides like a tightrope
+		# correction, not raised in front.
+		# Slight negative pitch counters the backpedal clip's arm
+		# swing so hands stay clearly below shoulder height
+		# (strip-measured: pure abduction rode up to horizontal).
+		_offset_skel(sk, "LeftArm", Vector3(
+			(-0.30 + 0.05 * asym) * env, 0.0, 0.30 * env))
+		_offset_skel(sk, "RightArm", Vector3(
+			(-0.34 - 0.05 * asym) * env, 0.0, -0.27 * env))
+		_offset_skel(sk, "LeftForeArm", Vector3(0.10 * env, 0.0, 0.0))
+		_offset_skel(sk, "RightForeArm", Vector3(0.08 * env, 0.0, 0.0))
+		_offset_skel(sk, "Spine1", Vector3(-0.10 * env, 0.0, 0.05 * asym * env))
+		_offset_skel(sk, "Head", Vector3(0.08 * env, 0.06 * asym * env, 0.0))

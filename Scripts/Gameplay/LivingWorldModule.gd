@@ -444,10 +444,10 @@ func _update_ticker(delta: float) -> void:
 	if _ticker_text == "" and not _news_queue.is_empty():
 		_ticker_text = "🔴 " + str(_news_queue.pop_front()) + "   •••   "
 		_ticker_lbl.text = _ticker_text
-		_ticker_x = get_viewport().get_visible_rect().size.x
+		_ticker_x = _ticker_bar.size.x # WS-C: chip width, not screen
 		_ticker_bar.visible = true
 	if _ticker_text != "":
-		_ticker_x -= delta * 130.0
+		_ticker_x -= delta * 110.0
 		_ticker_lbl.position.x = _ticker_x
 		if _ticker_x < -_ticker_lbl.get_minimum_size().x - 40.0:
 			_ticker_text = ""
@@ -657,29 +657,38 @@ func _build_ui() -> void:
 	_phone_btn = Button.new()
 	_phone_btn.name = "LivingPhoneBtn"
 	_phone_btn.text = "📱"
-	_phone_btn.custom_minimum_size = Vector2(64, 64)
-	_phone_btn.add_theme_font_size_override("font_size", 30)
+	_phone_btn.custom_minimum_size = Vector2(56, 56)
+	_phone_btn.add_theme_font_size_override("font_size", 26)
 	_phone_btn.add_theme_stylebox_override("normal",
-		_style(Color(0.08, 0.10, 0.16, 0.85), 32))
+		_style(Color(0.08, 0.10, 0.16, 0.72), 28))
 	_phone_btn.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
-	_phone_btn.position = Vector2(-76, -110)
+	_phone_btn.position = Vector2(-68, -104)
 	_phone_btn.pressed.connect(func() -> void: toggle_phone())
 	_ui.add_child(_phone_btn)
-	# Breaking-news ticker, bottom strip. 38 px bar with 4 px
-	# vertical margins + font 18: the old 34 px bar with _style's
-	# 8 px margins clipped the font-20 text at the bottom edge and
-	# touched the HEALTH bar (now ending 50 px above the bottom).
-	var ticker_style := _style(Color(0.55, 0.05, 0.05, 0.92), 0)
-	ticker_style.content_margin_top = 4
-	ticker_style.content_margin_bottom = 4
+	# Breaking-news ticker (WS-C): was a full-width 38 px red
+	# strip across the whole screen; now a small translucent
+	# bottom-centre chip (560x26, clipped scroll), clear of the
+	# health bar, joystick and drive discs. Transient only.
+	var ticker_style := _style(Color(0.30, 0.04, 0.04, 0.78), 13)
+	ticker_style.border_color = Color(1.0, 0.40, 0.35, 0.45)
+	ticker_style.set_border_width_all(1)
+	ticker_style.content_margin_left = 12
+	ticker_style.content_margin_right = 12
+	ticker_style.content_margin_top = 2
+	ticker_style.content_margin_bottom = 2
 	_ticker_bar = PanelContainer.new()
+	_ticker_bar.name = "NewsTicker"
 	_ticker_bar.add_theme_stylebox_override("panel", ticker_style)
-	_ticker_bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_ticker_bar.offset_top = -38
+	_ticker_bar.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_ticker_bar.offset_left = -280
+	_ticker_bar.offset_right = 280
+	_ticker_bar.offset_top = -34
+	_ticker_bar.offset_bottom = -8
+	_ticker_bar.clip_contents = true
 	_ticker_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ticker_bar.visible = false
 	_ticker_lbl = Label.new()
-	_ticker_lbl.add_theme_font_size_override("font_size", 18)
+	_ticker_lbl.add_theme_font_size_override("font_size", 14)
 	_ticker_lbl.add_theme_color_override("font_color", Color.WHITE)
 	_ticker_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_ticker_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
@@ -693,13 +702,13 @@ func _build_ui() -> void:
 	_toast_lbl = Label.new()
 	_toast_lbl.name = "LivingToast"
 	_toast_lbl.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_toast_lbl.position = Vector2(-280, 84)
-	_toast_lbl.size = Vector2(560, 30)
+	_toast_lbl.position = Vector2(-226, 84)
+	_toast_lbl.size = Vector2(452, 26)
 	_toast_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_toast_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_toast_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_toast_lbl.add_theme_font_size_override("font_size", 15)
+	_toast_lbl.add_theme_font_size_override("font_size", 14)
 	_toast_lbl.add_theme_color_override("font_color", Color(1, 0.95, 0.75))
 	_toast_lbl.add_theme_color_override("font_shadow_color", Color.BLACK)
 	_toast_lbl.add_theme_constant_override("shadow_offset_x", 2)
@@ -713,8 +722,8 @@ func _build_ui() -> void:
 	_call_banner.add_theme_stylebox_override("panel",
 		_style(Color(0.07, 0.16, 0.10, 0.92), 16))
 	_call_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_call_banner.position = Vector2(-210, 130)
-	_call_banner.size = Vector2(420, 104)
+	_call_banner.position = Vector2(-190, 130)
+	_call_banner.size = Vector2(380, 92)
 	_call_banner.visible = false
 	var cv := VBoxContainer.new()
 	_call_lbl = Label.new()
@@ -741,8 +750,8 @@ func _build_ui() -> void:
 	_event_card.add_theme_stylebox_override("panel",
 		_style(Color(0.10, 0.10, 0.18, 0.92), 16))
 	_event_card.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_event_card.position = Vector2(-250, -196)
-	_event_card.size = Vector2(500, 118)
+	_event_card.position = Vector2(-220, -176)
+	_event_card.size = Vector2(440, 104)
 	_event_card.visible = false
 	var ev := VBoxContainer.new()
 	_event_lbl = Label.new()
@@ -766,9 +775,10 @@ func _build_ui() -> void:
 	# Context action button (ride horse / dive / crate / dismount).
 	_action_btn = _big_btn("", Color(0.85, 0.45, 0.05, 0.95))
 	_action_btn.name = "LivingActionBtn"
-	_action_btn.custom_minimum_size = Vector2(210, 62)
+	_action_btn.custom_minimum_size = Vector2(190, 52)
+	_action_btn.add_theme_font_size_override("font_size", 17)
 	_action_btn.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
-	_action_btn.position = Vector2(-226, 30)
+	_action_btn.position = Vector2(-206, 30)
 	_action_btn.visible = false
 	_action_btn.pressed.connect(_on_action_pressed)
 	_ui.add_child(_action_btn)
