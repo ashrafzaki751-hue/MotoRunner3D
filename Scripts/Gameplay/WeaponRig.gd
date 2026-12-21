@@ -68,8 +68,10 @@ const GRIP_OFFSET := Vector3(0.0, 0.085, 0.015)
 # the grip top at the origin and the barrel line on the procedural
 # muzzle heights, so set_weapon muzzle points stay true.
 const DOWNLOADED := {
-	1: ["res://Assets/Weapons/pistol_quaternius.glb", 0.11,
-		Vector3(0.0, -0.013, 0.020)],
+	# CARFIX WS-C: pistol 0.11 -> 0.135 (0.20 -> 0.246 m, full-size
+	# service pistol) — at 0.20 m dark-on-dark it read as empty hand.
+	1: ["res://Assets/Weapons/pistol_quaternius.glb", 0.135,
+		Vector3(0.0, -0.016, 0.024)],
 	2: ["res://Assets/Weapons/smg_quaternius.glb", 0.18,
 		Vector3(0.0, -0.075, -0.016)],
 	3: ["res://Assets/Weapons/shotgun_quaternius.glb", 0.17,
@@ -263,8 +265,10 @@ func _polish_downloaded(n: Node) -> void:
 				if m is StandardMaterial3D:
 					var d := (m as StandardMaterial3D).duplicate() \
 						as StandardMaterial3D
+					# CARFIX WS-C: stronger lift (0.38 -> 0.52) so the
+					# held gun separates from dark trousers/shadow.
 					d.albedo_color = d.albedo_color.lerp(
-						Color(0.55, 0.57, 0.60), 0.38)
+						Color(0.58, 0.60, 0.63), 0.52)
 					d.roughness = clampf(d.roughness, 0.35, 0.8)
 					d.metallic = maxf(d.metallic, 0.35)
 					mi.set_surface_override_material(si, d)
@@ -918,7 +922,7 @@ func set_weapon(wid: int) -> void:
 func _set_muzzle(wid: int) -> void:
 	if _muzzle:
 		match wid:
-			W_PISTOL: _muzzle.position = Vector3(0, 0.048, -0.17)
+			W_PISTOL: _muzzle.position = Vector3(0, 0.055, -0.205)
 			W_SMG: _muzzle.position = Vector3(0, 0.042, -0.45)
 			W_SHOTGUN: _muzzle.position = Vector3(0, 0.052, -0.74)
 			W_RIFLE: _muzzle.position = Vector3(0, 0.052, -0.67)
@@ -1179,6 +1183,13 @@ func _physics_process(delta: float) -> void:
 			mi.visible = false
 
 func _process(delta: float) -> void:
+	# CARFIX WS-C visibility self-heal: the model in the hand must
+	# always match the selected weapon once no switch transition is
+	# running (a stuck/half transition read as "label says Pistol,
+	# no gun in hand").
+	if _trans_t < 0.0 and _shown_weapon != _current:
+		_shown_weapon = _current
+		_apply_weapon_visibility()
 	_update_weapon_transition(delta)
 	_update_reload_state(delta)
 	_note_reloading()
@@ -1277,8 +1288,17 @@ func _apply_pose(delta: float) -> void:
 			var bk := clampf(spd / 7.0, 0.0, 1.0) * (1.0 - _aim_blend * 2.0)
 			bob = Vector3(sin(_bob_t) * 0.045, 0.0, cos(_bob_t) * 0.030) * bk
 	var dip_arm := Vector3(-0.55 * _trans_dip, 0.0, 0.18 * _trans_dip)
-	_blend_bone("RightArm", (carry[0] as Vector3).lerp(aim_r[0], _aim_blend) + Vector3(-kick, 0, kick * 0.4) + bob + dip_arm, _pose_weight)
-	_blend_bone("RightForeArm", (carry[1] as Vector3).lerp(aim_r[1], _aim_blend) + Vector3(kick * 0.6, 0, 0), _pose_weight)
+	# CARFIX WS-C low-ready pistol carry: the old carry hung the
+	# pistol behind the thigh where the chase camera cannot see it
+	# (WEAPON label said Pistol, hand read empty). Blend the right
+	# arm 38% toward the solved aim pose while walking so the gun
+	# rides forward of the leg, muzzle forward-down; the left hand
+	# still joins only on a real aim.
+	var r_blend := _aim_blend
+	if _current == W_PISTOL:
+		r_blend = maxf(_aim_blend, 0.38)
+	_blend_bone("RightArm", (carry[0] as Vector3).lerp(aim_r[0], r_blend) + Vector3(-kick, 0, kick * 0.4) + bob + dip_arm, _pose_weight)
+	_blend_bone("RightForeArm", (carry[1] as Vector3).lerp(aim_r[1], r_blend) + Vector3(kick * 0.6, 0, 0), _pose_weight)
 	if is_long:
 		# Two-handed low-ready in carry, blending to the aim grip; chest
 		# twist releases as aim comes up.

@@ -37,7 +37,10 @@ const MISSIONS := [
 		"objective_ar": "",
 		"fail_ar": ""},
 	{"id": "race", "name_ar": "", "giver_ar": "Danny Cole, the Mechanic",
-		"pos": Vector3(550, 0, -252), "reward": 700, "bonus_max": 250, "time": 300.0,
+		# CARFIX WS-C: was (550,-252) = road centre-line in the
+		# intersection (the "officer frozen mid-street in a white
+		# ring"); givers stand on the east sidewalk like the rest.
+		"pos": Vector3(561, 0, -252), "reward": 700, "bonus_max": 250, "time": 300.0,
 		"color": Color(0.35, 0.65, 1.0), "difficulty_ar": "",
 		"brief_ar": "",
 		"objective_ar": "",
@@ -55,7 +58,7 @@ const MISSIONS := [
 		"objective_ar": "",
 		"fail_ar": ""},
 	{"id": "gang", "name_ar": "", "giver_ar": "Tony Russo",
-		"pos": Vector3(550, 0, -152), "reward": 1700, "bonus_max": 400, "time": 300.0,
+		"pos": Vector3(561, 0, -152), "reward": 1700, "bonus_max": 400, "time": 300.0, # CARFIX WS-C off road centre
 		"color": Color(0.85, 0.40, 1.0), "difficulty_ar": "",
 		"brief_ar": "",
 		"objective_ar": "",
@@ -470,7 +473,7 @@ func _refresh_markers() -> void:
 			col = Color(0.45, 0.45, 0.48)
 			suffix = " 🔒"
 		var mat: StandardMaterial3D = e["mat"]
-		mat.albedo_color = Color(col.r, col.g, col.b, 0.9)
+		mat.albedo_color = Color(col.r, col.g, col.b, 0.80) # CARFIX WS-C
 		mat.emission = col
 		var label: Label3D = e["label"]
 		# P12-WS1: ONE short line (name + JOB); the offer card and
@@ -518,6 +521,11 @@ func _update_marker_distances() -> void:
 				and is_unlocked(str(m["id"])) and not is_active()
 		var ring: MeshInstance3D = e.get("ring")
 		if ring:
+			# CARFIX WS-C: ground ring only under the available
+			# next job (locked/completed givers get no ring at all,
+			# same rule the beam already had).
+			ring.visible = not _completed_ids.has(str(m["id"])) \
+				and is_unlocked(str(m["id"])) and not is_active()
 			var pulse := 1.0 + sin(Time.get_ticks_msec() * 0.004) * 0.12
 			ring.scale = Vector3(pulse, 1.0, pulse)
 
@@ -531,17 +539,21 @@ func _build_start_marker(m: Dictionary) -> void:
 	add_child(node)
 	var color: Color = m["color"]
 	var ring := MeshInstance3D.new()
+	ring.name = "MissionGiverRing"
 	var tm := TorusMesh.new()
-	tm.inner_radius = 1.45
-	tm.outer_radius = 1.65
+	# CARFIX WS-C: thinner + far less emission. At 1.8 energy the
+	# blue ring blew out to a thick WHITE band on the asphalt in
+	# daylight (Ashraf's white ring); now it reads its job colour.
+	tm.inner_radius = 1.50
+	tm.outer_radius = 1.64
 	tm.rings = 32
 	tm.ring_segments = 6
 	ring.mesh = tm
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(color.r, color.g, color.b, 0.9)
+	mat.albedo_color = Color(color.r, color.g, color.b, 0.80)
 	mat.emission_enabled = true
 	mat.emission = color
-	mat.emission_energy_multiplier = 1.8
+	mat.emission_energy_multiplier = 0.55
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	ring.material_override = mat
 	ring.position.y = 0.12

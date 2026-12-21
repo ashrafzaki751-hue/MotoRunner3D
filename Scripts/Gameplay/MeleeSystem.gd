@@ -1669,8 +1669,10 @@ func _ranged_foe_tick(npc: Node3D, f: Dictionary, delta: float,
 		if float(f["repos_t"]) <= delta:
 			f["hold_t"] = _rng.randf_range(1.3, 2.4)
 	else:
-		# Shooting stance: plant feet briefly, then reposition to
-		# the other flank angle. Reads as bounding overwatch.
+		# Shooting stance, then reposition to the other flank angle.
+		# CARFIX WS-C: slow strafe while holding — planted feet +
+		# static aim loop read as a frozen statue pointing mid-road.
+		move = side * 0.32
 		f["hold_t"] = float(f.get("hold_t", 1.6)) - delta
 		if float(f["hold_t"]) <= 0.0:
 			f["repos_t"] = _rng.randf_range(1.2, 2.4)

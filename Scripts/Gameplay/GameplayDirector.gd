@@ -1866,7 +1866,7 @@ func _ring(parent: Node3D, pos: Vector3, radius: float, color: Color) -> MeshIns
 	tm.rings = 28
 	tm.ring_segments = 6
 	mi.mesh = tm
-	var m := _prop_mat(color, 1.6)
+	var m := _prop_mat(color, 0.85) # CARFIX WS-C no white blow-out
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.albedo_color.a = 0.85
 	mi.material_override = m
@@ -2490,9 +2490,12 @@ func _update_hud(delta: float) -> void:
 	if _controls_hint_t > 0.0:
 		_controls_hint_t -= delta
 		_hint_lbl.visible = _controls_hint_t > 0.0
-	# P12 WS3: crosshair whenever a gun is out (touch FIRE has no
-	# separate aim hold) — faint hip, bright while aiming.
-	_crosshair.visible = can_act() and current_weapon() not in [W_FIST, W_BAT]
+	# CARFIX WS-C: crosshair ONLY while aiming (Ashraf: it sat on
+	# screen while just walking with the pistol selected). The brief
+	# post-shot / post-equip aim hold (_aim_hold_t, same window the
+	# rig holds the aim pose) keeps it up so hip-fire still reads.
+	_crosshair.visible = can_act() and current_weapon() not in [W_FIST, W_BAT] \
+		and (_aiming or _aim_hold_t > 0.0)
 	if _crosshair.visible:
 		_crosshair.modulate.a = 1.0 if _aiming else 0.85
 		var locked := _lock_target != null \
@@ -2583,7 +2586,8 @@ func _process(delta: float) -> void:
 	_lock_t -= delta
 	if _lock_t <= 0.0:
 		_lock_t = 0.06
-		if can_act() and current_weapon() not in [W_FIST, W_BAT] and rig:
+		if can_act() and current_weapon() not in [W_FIST, W_BAT] and rig \
+				and (_aiming or _aim_hold_t > 0.0):
 			var w_now: Dictionary = (crime.get("weapons") as Array)[current_weapon()]
 			var lk := _aim_assist(camera_pos(), camera_forward(),
 				float(w_now["range"]) * 1.6, 95.0,

@@ -687,14 +687,19 @@ func _build_ui() -> void:
 	_ticker_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ticker_bar.add_child(_ticker_lbl)
 	_ui.add_child(_ticker_bar)
-	# Toast (messages / lore), top centre under objective area.
+	# Toast (messages / lore): WS-A small transient line; the
+	# ProfessionalHUD arbiter slots it in the top banner queue
+	# (named so it can find it), defaults here are already small.
 	_toast_lbl = Label.new()
+	_toast_lbl.name = "LivingToast"
 	_toast_lbl.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_toast_lbl.position = Vector2(-340, 64)
-	_toast_lbl.size = Vector2(680, 60)
+	_toast_lbl.position = Vector2(-280, 84)
+	_toast_lbl.size = Vector2(560, 30)
 	_toast_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_toast_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_toast_lbl.add_theme_font_size_override("font_size", 21)
+	_toast_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_toast_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_toast_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_toast_lbl.add_theme_font_size_override("font_size", 15)
 	_toast_lbl.add_theme_color_override("font_color", Color(1, 0.95, 0.75))
 	_toast_lbl.add_theme_color_override("font_shadow_color", Color.BLACK)
 	_toast_lbl.add_theme_constant_override("shadow_offset_x", 2)
@@ -702,18 +707,19 @@ func _build_ui() -> void:
 	_toast_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_toast_lbl.visible = false
 	_ui.add_child(_toast_lbl)
-	# Incoming call banner.
+	# Incoming call banner (WS-A: compact, arbiter-slotted).
 	_call_banner = PanelContainer.new()
+	_call_banner.name = "LivingCallBanner"
 	_call_banner.add_theme_stylebox_override("panel",
-		_style(Color(0.07, 0.16, 0.10, 0.95), 16))
+		_style(Color(0.07, 0.16, 0.10, 0.92), 16))
 	_call_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_call_banner.position = Vector2(-230, 130)
-	_call_banner.size = Vector2(460, 118)
+	_call_banner.position = Vector2(-210, 130)
+	_call_banner.size = Vector2(420, 104)
 	_call_banner.visible = false
 	var cv := VBoxContainer.new()
 	_call_lbl = Label.new()
 	_call_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_call_lbl.add_theme_font_size_override("font_size", 22)
+	_call_lbl.add_theme_font_size_override("font_size", 16)
 	_call_lbl.add_theme_color_override("font_color", Color.WHITE)
 	cv.add_child(_call_lbl)
 	var ch := HBoxContainer.new()
@@ -728,19 +734,21 @@ func _build_ui() -> void:
 	cv.add_child(ch)
 	_call_banner.add_child(cv)
 	_ui.add_child(_call_banner)
-	# Random-event choice card.
+	# Random-event choice card (WS-A: compact; arbiter places it
+	# as the single bottom-centre CTA, clear of START JOB/JOBS).
 	_event_card = PanelContainer.new()
+	_event_card.name = "LivingEventCard"
 	_event_card.add_theme_stylebox_override("panel",
-		_style(Color(0.10, 0.10, 0.18, 0.95), 16))
+		_style(Color(0.10, 0.10, 0.18, 0.92), 16))
 	_event_card.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_event_card.position = Vector2(-260, -250)
-	_event_card.size = Vector2(520, 150)
+	_event_card.position = Vector2(-250, -196)
+	_event_card.size = Vector2(500, 118)
 	_event_card.visible = false
 	var ev := VBoxContainer.new()
 	_event_lbl = Label.new()
 	_event_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_event_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_event_lbl.add_theme_font_size_override("font_size", 22)
+	_event_lbl.add_theme_font_size_override("font_size", 16)
 	_event_lbl.add_theme_color_override("font_color", Color.WHITE)
 	ev.add_child(_event_lbl)
 	var eh := HBoxContainer.new()

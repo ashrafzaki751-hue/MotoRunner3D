@@ -252,7 +252,8 @@ func _glow_mat(c: Color, alpha: float, additive: bool = false) -> StandardMateri
 		m.albedo_color = Color(c.r, c.g, c.b, alpha)
 		m.emission_enabled = true
 		m.emission = c
-		m.emission_energy_multiplier = 1.6
+		# CARFIX WS-C: 1.6 blew ring colours out to white in daylight.
+		m.emission_energy_multiplier = 0.85
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		if alpha < 0.999:
 			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA

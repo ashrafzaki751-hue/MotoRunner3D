@@ -38,9 +38,14 @@ var _officer_variant: int = 0
 class OfficerDriver:
 	extends Node3D
 	var graph = null
+	var pistol: Node3D = null # CARFIX WS-C: visible gun, aim only
 	var _last := Vector3.ZERO
 	var _started := false
 	var _speed := 0.0
+	var _aim_w := 0.0
+	var _last_hp := -1.0
+	var _last_state := -1
+	var _idle_t := 0.0
 	## One-shot action clips (graph names): shoot/hit/death etc.
 	func play_action(clip: String) -> void:
 		if graph == null:
@@ -61,9 +66,52 @@ class OfficerDriver:
 		_last = p
 		_started = true
 		graph.set_locomotion(Vector2(0.0, _speed))
-		# Aim upper body when slow/closing; free arms at full sprint.
-		graph.set_upper_loop("wsb/Pistol_Aim_Neutral",
-			0.85 if _speed < 3.2 else 0.35)
+		# CARFIX WS-C: state-aware upper body. The old driver forced
+		# the pistol-aim loop at 0.85 whenever slow, in EVERY state —
+		# a patrolling/searching officer stood mid-road pointing an
+		# empty hand like a statue. Now: aim only in ATTACK (full
+		# weight for ranged shooters, arrest-stance weight when
+		# closing on foot, arms pump while sprinting in); patrol /
+		# search / flee keep free arms, and a still patrol officer
+		# idles with weight shifts instead of freezing.
+		var npc := get_parent()
+		var state := int(npc.get("ai_state")) if npc != null \
+			and "ai_state" in npc else 0
+		var ranged := npc != null and npc.has_meta("combat_ranged") \
+			and bool(npc.get_meta("combat_ranged"))
+		var aim_target := 0.0
+		if state == 2: # ATTACK
+			if ranged:
+				aim_target = 0.85 if _speed < 3.2 else 0.40
+			elif _speed < 3.0:
+				aim_target = 0.60 # arrest stance, final metres
+			else:
+				aim_target = 0.12 # running in, arms pumping
+		_aim_w = move_toward(_aim_w, aim_target, delta * 3.5)
+		graph.set_upper_loop("wsb/Pistol_Aim_Neutral", _aim_w)
+		if pistol != null and is_instance_valid(pistol):
+			pistol.visible = _aim_w > 0.25
+		# Still patrol/search: living idle (fold-arms / look-around
+		# alternation), never a frozen pointing statue.
+		if state == 0 and _speed < 0.25:
+			_idle_t += delta
+			var clip := "wsd/Idle_FoldArms_Loop" \
+				if int(_idle_t / 4.0) % 2 == 0 \
+				else "wsd/Idle_Neutral_Loop"
+			graph.set_action_loop(clip, 0.75)
+		elif state != 3:
+			_idle_t = 0.0
+			graph.set_action_loop("", 0.0)
+		# Hit / knockdown reactions (crime system cannot reach this
+		# graph: factory officers have no anim_graph on the NPC).
+		if npc != null and "hp" in npc:
+			var hp := float(npc.get("hp"))
+			if _last_hp >= 0.0 and hp < _last_hp and state != 3:
+				play_action("HitRecieve")
+			_last_hp = hp
+		if state == 3 and _last_state != 3:
+			play_action("Death")
+		_last_state = state
 
 func _init() -> void:
 	_box_mesh = BoxMesh.new()
@@ -350,9 +398,46 @@ func build_officer() -> Dictionary:
 			"downloaded": false}
 	node.add_child(built["node"])
 	_Bodies.dress_officer(built, variant)
+	# CARFIX WS-C: a real pistol in the right hand (the aim pose
+	# pointed empty fingers). Same solved grip basis as WeaponRig
+	# (shared Ara rig); OfficerDriver shows it only while aiming,
+	# holstered-invisible on patrol.
+	var pistol := _build_officer_pistol(built["skeleton"])
 	return {"node": node, "anim": built["anim_player"],
 		"graph": built["graph"], "skeleton": built["skeleton"],
-		"downloaded": true}
+		"pistol": pistol, "downloaded": true}
+
+## Small procedural service pistol on the RightHand bone, weapon
+## space = grip top at origin, barrel -Z (WeaponRig convention).
+func _build_officer_pistol(skeleton: Skeleton3D) -> Node3D:
+	if skeleton == null or skeleton.find_bone("RightHand") < 0:
+		return null
+	var attach := BoneAttachment3D.new()
+	attach.name = "OfficerPistolAttach"
+	attach.bone_name = "RightHand"
+	skeleton.add_child(attach)
+	var grip := Node3D.new()
+	grip.name = "OfficerPistol"
+	grip.transform = Transform3D(Basis(
+		Vector3(0.997147, -0.074137, 0.014219),
+		Vector3(-0.035503, -0.294341, 0.955041),
+		Vector3(-0.066618, -0.952820, -0.296134)),
+		Vector3(0.0, 0.085, 0.015))
+	grip.visible = false
+	attach.add_child(grip)
+	var dark := _mat(Color(0.16, 0.17, 0.20), 0.45)
+	var steel := _mat(Color(0.42, 0.45, 0.50), 0.35)
+	_box(grip, Vector3(0.042, 0.052, 0.215), Vector3(0, 0.048, -0.070), "black")
+	_box(grip, Vector3(0.036, 0.030, 0.195), Vector3(0, 0.012, -0.062), "black")
+	_box(grip, Vector3(0.040, 0.125, 0.052), Vector3(0, -0.052, 0.018), "black")
+	_box(grip, Vector3(0.012, 0.034, 0.070), Vector3(0, -0.018, -0.058), "black")
+	var sight := _box(grip, Vector3(0.010, 0.026, 0.014),
+		Vector3(0, 0.086, -0.165), "black")
+	for mi in _all_meshes(grip):
+		(mi as MeshInstance3D).material_override = dark
+		(mi as MeshInstance3D).visibility_range_end = 60.0
+	sight.material_override = steel
+	return grip
 
 ## Swap an existing foot-officer NPC's visual for the uniform body.
 ## Keeps the NPC node/AI/hitbox; hides capsule/head; marks the NPC
@@ -367,6 +452,7 @@ func dress_officer(officer: Node3D) -> bool:
 	var driver: Node3D = OfficerDriver.new()
 	driver.name = "OfficerAnimDriver"
 	driver.set("graph", built["graph"])
+	driver.set("pistol", built.get("pistol"))
 	driver.add_child(built["node"])
 	officer.add_child(driver)
 	return true

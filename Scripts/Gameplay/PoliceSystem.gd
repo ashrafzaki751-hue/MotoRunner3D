@@ -181,6 +181,12 @@ func _spawn_officer_at(pos: Vector3) -> void:
 	pos.y = 0.25
 	var officer = crime.call("_spawn_faction_npc", 3, 2, pos)
 	officer.set("speed", 4.45)
+	# CARFIX WS-C: deploy facing the player, never a back-turned
+	# statue pointing at traffic.
+	var to_p: Vector3 = _d.call("player_pos") - pos
+	to_p.y = 0.0
+	if to_p.length_squared() > 0.04:
+		(officer as Node3D).rotation.y = atan2(-to_p.x, -to_p.z)
 	# Program 7: downloaded Quaternius SWAT officer model (CC0).
 	_factory.dress_officer(officer)
 	_officers.append(officer)
@@ -781,6 +787,11 @@ func _update_officers(delta: float, stars: int, player_pos: Vector3) -> void:
 			rig.call("spawn_tracer", from_pos, end_pos)
 			rig.call("spawn_impact", end_pos, Vector3.UP)
 		_d.call("snd_gunshot", 1)
+		# CARFIX WS-C: visible shot reaction on the officer body
+		# (play_action existed but nothing ever called it).
+		var drv := node.get_node_or_null("OfficerAnimDriver")
+		if drv != null and drv.has_method("play_action"):
+			drv.call("play_action", "Gun_Shoot")
 		officer_shots += 1
 		if hit:
 			var dmg := lerpf(9.5, 5.5, clampf((dist - 6.0) / 28.0, 0.0, 1.0))
@@ -843,8 +854,14 @@ func _update_bust_and_escape(delta: float, stars: int, player_pos: Vector3) -> v
 				if is_instance_valid(o) and int(o.get("ai_state")) == 2:
 					o.set("ai_state", 0) # search around last-seen area
 					o.set("speed", 2.6)
-					o.set("patrol_target", _last_seen_pos)
-					o.set("home_pos", _last_seen_pos)
+					# CARFIX WS-C: search from the sidewalk, not
+					# standing mid-road at the last-seen point.
+					var search_pos: Vector3 = crime.call(
+						"_sidewalk_snap", _last_seen_pos) \
+						if crime.has_method("_sidewalk_snap") \
+						else _last_seen_pos
+					o.set("patrol_target", search_pos)
+					o.set("home_pos", search_pos)
 	# Bust: caught AND slow, by a unit that has itself slowed to
 	# make the arrest (a speeding pass cannot bust you).
 	var slow_enough := speed < (1.6 if in_vehicle else 2.4)
