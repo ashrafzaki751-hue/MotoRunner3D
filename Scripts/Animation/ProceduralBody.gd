@@ -273,6 +273,20 @@ func _update_feet(delta: float) -> void:
 	_pelvis_offset = lerpf(_pelvis_offset, want_pelvis,
 			clampf(8.0 * delta, 0.0, 1.0))
 
+# NATURAL-GAIT state: stride derived from the ACTUAL feet each frame
+# (closed loop), so arm swing / torso twist / hip roll can never
+# drift out of phase with the legs the way an open-loop phase can.
+# _stride > 0  <=>  right foot forward / right stance, so the LEFT
+# arm swings forward (opposite-limb gait). Signs measured on this
+# rig: +X swings thigh/arm forward, knee fold is -X, spine +X leans
+# forward, foot +X dorsiflexes (toe up), LeftArm +Z / RightArm -Z
+# abducts away from the torso.
+var _stride: float = 0.0
+var _prev_foot_fwd: Array[float] = [0.0, 0.0]
+var _foot_fwd_vel: Array[float] = [0.0, 0.0]
+var _sway_x: float = 0.0
+var _prev_stride: float = 0.0
+
 func _process(delta: float) -> void:
 	if _skeleton == null or not _active:
 		return
@@ -282,35 +296,131 @@ func _process(delta: float) -> void:
 	if pf == _phys_frame:
 		return
 	_phys_frame = pf
-	var stride := sin(_gait_phase * TAU)
-	var k := smoothstep(0.4, 5.5, _speed)
+	var pdt := 1.0 / maxf(float(Engine.physics_ticks_per_second), 1.0)
+	var k := smoothstep(0.35, 2.2, _speed) # gait presence (walk+)
+	var run_k := smoothstep(3.4, 8.0, _speed) # jog -> sprint shaping
+	# --- closed-loop stride from the feet ---------------------------
+	var fwd := Vector3.FORWARD
+	var right := Vector3.RIGHT
+	if _model_root != null:
+		var b := _model_root.global_transform.basis
+		fwd = -b.z
+		fwd.y = 0.0
+		fwd = fwd.normalized() if fwd.length_squared() > 0.01 else Vector3.FORWARD
+		right = Vector3(-fwd.z, 0.0, fwd.x)
+	var hips_w := _bone_world_pos("Hips")
+	var foot_fwd: Array[float] = [0.0, 0.0]
+	var foot_h: Array[float] = [0.0, 0.0]
+	for i in 2:
+		var fw := _foot_world(i)
+		foot_fwd[i] = (fw - hips_w).dot(fwd)
+		foot_h[i] = fw.y - _hero.global_position.y
+		var vel := (foot_fwd[i] - _prev_foot_fwd[i]) / pdt
+		_foot_fwd_vel[i] = lerpf(_foot_fwd_vel[i], vel,
+				clampf(14.0 * pdt, 0.0, 1.0))
+		_prev_foot_fwd[i] = foot_fwd[i]
+	var span := lerpf(0.95, 1.55, run_k)
+	var stride_raw := clampf((foot_fwd[1] - foot_fwd[0]) / span, -1.0, 1.0)
+	_stride = lerpf(_stride, stride_raw, clampf(20.0 * pdt, 0.0, 1.0))
+	var stride := _stride
+	# Keep the graph phase (hero overlay + camera bob read it)
+	# locked to the real feet; see CharacterAnimGraph.phase_lock.
+	if k > 0.05 and _hero != null:
+		var graph := _hero.get_node_or_null("HeroAnimGraph")
+		if graph != null and graph.has_method("phase_lock"):
+			graph.call("phase_lock", stride,
+					(stride - _prev_stride) / pdt, pdt)
+	_prev_stride = stride
 	if k > 0.01:
-		# Torso counter-rotation against the hips + shoulder roll:
-		# the twist that sells weight transfer between steps.
-		_add_offset("Spine1", Vector3(0.0, stride * 0.10 * k,
-				stride * 0.024 * k))
-		_add_offset("Spine2", Vector3(0.0, stride * 0.06 * k, 0.0))
-		_add_offset("Hips", Vector3(0.0, -stride * 0.045 * k,
+		# --- pelvis: yaw + obliquity (swing-side hip drops) -------
+		_add_offset("Hips", Vector3(0.0, -stride * 0.035 * k,
+				stride * 0.050 * k))
+		# --- torso counter-rotation + shoulder roll (opposite
+		# pelvis) + speed lean. The sprint clip + hero model lean
+		# stack into a dive (hands near the ground in the before
+		# strip); the spine counter-leans at sprint so the chest
+		# stays up and the arms can pump, while walk/jog get the
+		# small natural forward inclination.
+		var lean := (0.05 + 0.09 * run_k
+				- 0.34 * smoothstep(5.8, 8.7, _speed)) * k
+		_add_offset("Spine", Vector3(lean * 0.40, stride * 0.030 * k,
+				-stride * 0.016 * k))
+		_add_offset("Spine1", Vector3(lean * 0.35, stride * 0.040 * k,
 				-stride * 0.020 * k))
-		# Arm-swing boost (unarmed): shoulders drive the swing the
-		# clips underplay at jog/sprint.
+		_add_offset("Spine2", Vector3(lean * 0.25, stride * 0.030 * k,
+				-stride * 0.026 * k))
+		# --- arms: opposite-leg swing, bent elbows, relaxed hands.
+		# Walk clip elbows measured near-straight (mean ~154 deg);
+		# a constant bend + extra fold as the arm comes forward is
+		# what reads human. Run pumps from the shoulder with the
+		# elbow held ~90 deg. Slight abduction keeps hands off the
+		# thighs (no stiff straight arms pinned to the sides).
 		var aw := _arm_swing_weight * k
 		if aw > 0.01:
-			_add_offset("LeftArm", Vector3(stride * 0.16 * aw, 0.0,
-					stride * 0.03 * aw))
-			_add_offset("RightArm", Vector3(-stride * 0.16 * aw, 0.0,
-					-stride * 0.03 * aw))
-			_add_offset("LeftForeArm",
-					Vector3(0.10 * aw * maxf(stride, 0.0), 0.0, 0.0))
-			_add_offset("RightForeArm",
-					Vector3(0.10 * aw * maxf(-stride, 0.0), 0.0, 0.0))
-	# Pelvis height (foot IK settle) + tiny stride bob on Hips.
+			var amp := lerpf(0.20, 0.34, run_k)
+			var bias := 0.20 * run_k # hands carry in front at run
+			var abd := lerpf(0.07, 0.11, run_k)
+			_add_offset("LeftArm", Vector3(stride * amp * aw + bias * aw,
+					0.0, abd * aw))
+			_add_offset("RightArm", Vector3(-stride * amp * aw + bias * aw,
+					0.0, -abd * aw))
+			_add_offset("LeftShoulder", Vector3(stride * 0.05 * aw,
+					0.0, stride * 0.02 * aw))
+			_add_offset("RightShoulder", Vector3(-stride * 0.05 * aw,
+					0.0, stride * 0.02 * aw))
+			var elbow_base := lerpf(0.32, 0.38, run_k)
+			var elbow_swing := lerpf(0.24, 0.22, run_k)
+			_add_offset("LeftForeArm", Vector3(
+					(elbow_base + elbow_swing * maxf(stride, 0.0)) * aw,
+					0.0, -0.06 * aw))
+			_add_offset("RightForeArm", Vector3(
+					(elbow_base + elbow_swing * maxf(-stride, 0.0)) * aw,
+					0.0, 0.06 * aw))
+			# Relaxed wrist: slight droop, lagging the swing.
+			_add_offset("LeftHand", Vector3((-0.16 + 0.10 * stride) * aw,
+					0.0, 0.05 * aw))
+			_add_offset("RightHand", Vector3((-0.16 - 0.10 * stride) * aw,
+					0.0, -0.05 * aw))
+		# --- legs: swing knee fold + soft stance knee + heel-toe --
+		for i in 2:
+			var leg := "LeftLeg" if i == 0 else "RightLeg"
+			var thigh := "LeftUpLeg" if i == 0 else "RightUpLeg"
+			var foot := "LeftFoot" if i == 0 else "RightFoot"
+			var sgn := -1.0 if i == 0 else 1.0
+			_add_offset(thigh, Vector3(sgn * stride * 0.04 * k, 0.0, 0.0))
+			# Swing: foot lifted and travelling forward -> fold the
+			# knee so the toe clears and the shin hangs naturally
+			# instead of the leg swinging as one stiff plank.
+			var swing := clampf((foot_h[i] - 0.13) / 0.22, 0.0, 1.0) \
+					* clampf(_foot_fwd_vel[i] / 2.2, 0.0, 1.0)
+			# Stance: foot low under/behind the body -> soft knee.
+			var stance := clampf((0.20 - foot_h[i]) / 0.10, 0.0, 1.0)
+			var knee := (0.05 * stance
+					+ lerpf(0.20, 0.42, run_k) * swing) * k
+			_add_offset(leg, Vector3(-knee, 0.0, 0.0))
+			# Heel-toe: dorsiflex through swing (toe up for heel
+			# strike), plantarflex at toe-off (foot behind, low).
+			var toe_off := clampf((-foot_fwd[i] - 0.22) / 0.30, 0.0, 1.0) \
+					* stance
+			var pitch := (0.20 * swing - 0.38 * toe_off) * k
+			_add_offset(foot, Vector3(pitch, 0.0, 0.0))
+	# --- pelvis height: foot-IK settle + gait bob + lateral sway --
+	# Bob from stride shape: lowest at double support (feet apart,
+	# |stride| max), highest at passing — synced by construction.
 	var hips_idx := _skeleton.find_bone("Hips")
 	if hips_idx >= 0:
 		var scale_y := _skeleton.global_transform.basis.get_scale().y
-		var bob := sin(_gait_phase * TAU * 2.0) * 0.012 * k
+		var bob := (0.5 - absf(stride)) * lerpf(0.030, 0.055, run_k) * k
 		var pos := _skeleton.get_bone_pose_position(hips_idx)
 		pos.y += (_pelvis_offset + bob) / maxf(scale_y, 0.01)
+		# Weight shifts over the stance foot (hip sway). The
+		# armature is Y-flipped (model faces -Z), so skeleton
+		# local +X is the character's LEFT: shift -X for right
+		# stance (stride > 0). Measured: wrong sign anti-correlated
+		# with stance at walk.
+		_sway_x = lerpf(_sway_x, -stride * 0.024 * k,
+				clampf(16.0 * pdt, 0.0, 1.0))
+		pos.x += _sway_x / maxf(scale_y, 0.01)
 		_skeleton.set_bone_pose_position(hips_idx, pos)
 	_update_head(delta, stride, k)
 	for i in 2:

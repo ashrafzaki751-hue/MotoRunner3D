@@ -113,6 +113,8 @@ var _last_turn_rate: float = 0.0
 # WS-D variety wiring state.
 var _loco_bs: AnimationNodeBlendSpace2D = null
 var _point_clips: Array = [] # blend point index -> clip name
+var _point_lens: Array[float] = [] # blend point index -> clip length s
+var _point_pos: Array = [] # blend point index -> Vector2 position
 var _action_clip: String = ""
 var _census_seen: Dictionary = {} # per-graph locomotion census dedupe
 var turn_clips_enabled: bool = false # ped/NPC graphs opt in (setup)
@@ -178,6 +180,8 @@ func set_walk_variety(walk_clip: String, walk_native: float,
 		if walk_native > 0.2 and _loco_bs.has_method("set_blend_point_position"):
 			_loco_bs.set_blend_point_position(1, Vector2(0.0, walk_native))
 		_point_clips[1] = walk_clip
+		if _point_lens.size() > 1 and _pending_player.has_animation(walk_clip):
+			_point_lens[1] = maxf(_pending_player.get_animation(walk_clip).length, 0.1)
 		walk_variety_clip = walk_clip
 		_census_seen.erase(walk_clip)
 	if run_clip != "" and has_clip(run_clip) and _point_clips.size() > 2:
@@ -185,6 +189,8 @@ func set_walk_variety(walk_clip: String, walk_native: float,
 		if run_native > 0.2 and _loco_bs.has_method("set_blend_point_position"):
 			_loco_bs.set_blend_point_position(2, Vector2(0.0, run_native))
 		_point_clips[2] = run_clip
+		if _point_lens.size() > 2 and _pending_player.has_animation(run_clip):
+			_point_lens[2] = maxf(_pending_player.get_animation(run_clip).length, 0.1)
 		_census_seen.erase(run_clip)
 	return walk_variety_clip
 
@@ -263,8 +269,58 @@ func is_crouching() -> bool:
 ## Gait cycle phase 0..1, integrated from blend cadence. Procedural
 ## overlays (torso twist, arm swing, bob) sync to this instead of
 ## the legacy AnimationPlayer, which is empty under the graph.
+## NATURAL-GAIT FIX: this phase was declared and read by
+## ProceduralBody + the hero overlay + camera bob, but NOTHING ever
+## advanced it — it sat at 0.0 forever, so every stride-synced
+## overlay (shoulder counter-rotation, arm-swing boost, pelvis bob)
+## was silently dead and the upper body read stiff/robotic
+## (Ashraf, car_enter_fixed.mp4). It now integrates the real
+## cadence: rate = locomotion TimeScale / dominant clip length,
+## weighted by inverse distance to the blend points (the BlendSpace
+## is synced, so one normalized phase serves every point). Phase
+## freezes at idle (blend near origin) instead of free-running.
 func gait_phase() -> float:
 	return _gait_phase
+
+## Phase-lock to the measured feet (ProceduralBody closed loop):
+## stride > 0 = right foot forward, so sin(phase*TAU) must equal
+## stride. Clip start poses differ per gait (walk measured
+## anti-phase, sprint in phase), so open-loop integration alone
+## leaves the hero overlay twisting against the legs at walk.
+## The lock nudges phase toward the branch matching stride and
+## its direction; integration above keeps it advancing between
+## corrections and for characters without a ProceduralBody.
+func phase_lock(stride: float, stride_vel: float, delta: float) -> void:
+	var base := asin(clampf(stride, -1.0, 1.0)) / TAU
+	var cand := base
+	if absf(stride_vel) > 0.15:
+		# d(sin)/dt sign = cos sign: pick the matching branch.
+		cand = base if stride_vel > 0.0 else 0.5 - base
+	else:
+		var d0 := absf(wrapf(base - _gait_phase, -0.5, 0.5))
+		var d1 := absf(wrapf(0.5 - base - _gait_phase, -0.5, 0.5))
+		cand = base if d0 <= d1 else 0.5 - base
+	var diff := wrapf(cand - _gait_phase, -0.5, 0.5)
+	_gait_phase = fposmod(_gait_phase
+			+ diff * clampf(6.0 * delta, 0.0, 1.0), 1.0)
+
+func _advance_gait(delta: float) -> void:
+	if delta <= 0.0 or tree == null or not tree.active:
+		return
+	if _blend_pos.length() < 0.22 and not _crouch_on:
+		return # idle: hold phase, overlays fade by speed anyway
+	var ts := float(tree.get("parameters/loco_ts/scale"))
+	if ts <= 0.01:
+		return
+	var wsum := 0.0
+	var rate := 0.0
+	for i in _point_lens.size():
+		var d: float = _blend_pos.distance_to(_point_pos[i])
+		var w := 1.0 / (0.12 + d * d)
+		wsum += w
+		rate += w * ts / _point_lens[i]
+	if wsum > 0.0:
+		_gait_phase = fposmod(_gait_phase + delta * rate / wsum, 1.0)
 
 ## Label coherent with the actual blend position (assessment defect:
 ## "Idle" label at sprint speed). Derived from blend space, never
@@ -318,8 +374,18 @@ func setup(model_root: Node3D, player: AnimationPlayer,
 	var loco := _make_blend_space(points)
 	_loco_bs = loco
 	_point_clips.clear()
+	_point_lens.clear()
+	_point_pos.clear()
 	for pt in points:
 		_point_clips.append(str(pt[0]))
+		_point_pos.append(pt[1])
+		# Clip length feeds gait-phase integration (below): the
+		# BlendSpace is synced, so every point shares one normalized
+		# phase and phase rate = TimeScale / dominant clip length.
+		var clen := 0.8
+		if player.has_animation(str(pt[0])):
+			clen = maxf(player.get_animation(str(pt[0])).length, 0.1)
+		_point_lens.append(clen)
 	# WS-A crouch state: real Crouch_Idle/Crouch_Fwd CC0 clips.
 	var crouch := _make_blend_space([
 		["wsb/Crouch_Idle_Loop", Vector2(0.0, 0.0)],
@@ -446,6 +512,7 @@ func set_manual_lod(manual: bool) -> void:
 func advance_lod(delta: float) -> void:
 	if tree != null and tree.active and _manual:
 		tree.advance(delta)
+		_advance_gait(delta)
 
 ## speed_local: x = strafe right m/s, y = forward m/s (character space).
 ## turn_rate: rad/s yaw while (nearly) stationary -> stepping turn.
@@ -587,6 +654,8 @@ func _process(delta: float) -> void:
 	_turn_cd = maxf(0.0, _turn_cd - delta)
 	if tree == null or not tree.active:
 		return
+	if not _manual:
+		_advance_gait(delta)
 	# Locomotion census: record idle/walk/run blend clips once per
 	# graph when the blend actually weights them (proof of play).
 	if _point_clips.size() > 2 and _action_w < 0.5:
