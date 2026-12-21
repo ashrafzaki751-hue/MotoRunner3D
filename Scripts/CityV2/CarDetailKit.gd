@@ -24,13 +24,15 @@ static func _mat(key: String) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	match key:
 		"trim_black":
-			m.albedo_color = Color(0.05, 0.05, 0.06)
-			m.roughness = 0.55
-			m.metallic = 0.2
+			m.albedo_color = Color(0.018, 0.018, 0.020)
+			m.roughness = 0.46
+			m.metallic = 0.1
+			m.metallic_specular = 0.55
 		"chrome":
-			m.albedo_color = Color(0.72, 0.75, 0.78)
+			m.albedo_color = Color(0.62, 0.65, 0.69)
 			m.metallic = 1.0
-			m.roughness = 0.16
+			m.roughness = 0.12
+			m.metallic_specular = 1.0
 		"mirror_glass":
 			m.albedo_color = Color(0.55, 0.65, 0.72)
 			m.metallic = 1.0
@@ -43,14 +45,15 @@ static func _mat(key: String) -> StandardMaterial3D:
 			m.albedo_color = Color(0.92, 0.95, 1.0)
 			m.emission_enabled = true
 			m.emission = Color(0.85, 0.92, 1.0)
-			m.emission_energy_multiplier = 0.55
+			m.emission_energy_multiplier = 0.95
 			m.roughness = 0.16
 		"tailbar":
-			# WS-D: deep-red daytime lens, not a glowing orange bar.
-			m.albedo_color = Color(0.34, 0.03, 0.03)
+			# WS-D natural2: lit red lens, readable on Low (no glow
+			# there) without becoming an orange plank on High.
+			m.albedo_color = Color(0.40, 0.025, 0.025)
 			m.emission_enabled = true
-			m.emission = Color(0.65, 0.03, 0.03)
-			m.emission_energy_multiplier = 0.45
+			m.emission = Color(0.85, 0.04, 0.04)
+			m.emission_energy_multiplier = 0.85
 			m.roughness = 0.16
 		"disc":
 			m.albedo_color = Color(0.42, 0.44, 0.47)
@@ -113,7 +116,10 @@ static func _plate_mat() -> StandardMaterial3D:
 		return _mats["plate"]
 	var m := StandardMaterial3D.new()
 	m.albedo_texture = plate_texture()
-	m.roughness = 0.5
+	m.roughness = 0.32
+	m.clearcoat_enabled = true
+	m.clearcoat = 0.5
+	m.clearcoat_roughness = 0.12
 	_mats["plate"] = m
 	return m
 
@@ -122,6 +128,8 @@ static func _plate_mat() -> StandardMaterial3D:
 static func _scan_holder(holder: Node3D) -> Dictionary:
 	var body := AABB()
 	var have_body := false
+	var glass := AABB()
+	var have_glass := false
 	var flags := {"mirror": false, "handle": false, "headlamp": false,
 		"taillamp": false, "grille": false, "plate": false}
 	var stack: Array = [[holder, Transform3D.IDENTITY]]
@@ -157,9 +165,159 @@ static func _scan_holder(holder: Node3D) -> Dictionary:
 				flags["grille"] = true
 			if "plate" in names or "license" in names:
 				flags["plate"] = true
+			# WS-D natural2: cabin glass extent for roof placement.
+			# Reject whole-body meshes (luxury: one Body mesh, 59
+			# materials incl. Glass) — their AABB is the whole car.
+			if ("glass" in names or "window" in names or "windshield" in names) \
+					and "red" not in names and b.size.y > 0.18 \
+					and b.size.z < 3.4 and b.size.x < 2.1:
+				glass = b if not have_glass else glass.merge(b)
+				have_glass = true
 		for ch in n.get_children():
 			stack.append([ch, xf])
-	return {"body": body, "have_body": have_body, "flags": flags}
+	return {"body": body, "have_body": have_body, "flags": flags,
+		"glass": glass, "have_glass": have_glass}
+
+static var _roof_paint_mats: Dictionary = {}
+
+static func _roof_paint_mat(col: Color) -> StandardMaterial3D:
+	var key := col.to_html(false)
+	if _roof_paint_mats.has(key):
+		return _roof_paint_mats[key]
+	var m := StandardMaterial3D.new()
+	# Slight lift: the textured body product lands a touch darker
+	# than the raw palette colour; match it, keep clearcoat gloss
+	# so the chase camera sees a sky reflection sweep, not a slab.
+	m.albedo_color = Color(minf(col.r * 0.9, 1.0), minf(col.g * 0.9, 1.0),
+		minf(col.b * 0.9, 1.0))
+	# Match the registry body-paint finish (metallic 0, roughness
+	# 0.34, specular 0.55): the glossier roof reflected the sky as a
+	# pale grey slab even when its colour was right.
+	m.metallic = 0.0
+	m.roughness = 0.30
+	m.metallic_specular = 0.55
+	m.clearcoat_enabled = true
+	m.clearcoat = 1.0
+	m.clearcoat_roughness = 0.07
+	if _roof_paint_mats.size() >= 12:
+		_roof_paint_mats.clear()
+	_roof_paint_mats[key] = m
+	return m
+
+static func _panel_box(parent: Node3D, nm: String, sz: Vector3,
+		pos: Vector3, mat: Material, rot_deg: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.name = nm
+	var mesh := BoxMesh.new()
+	mesh.size = sz
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation_degrees = rot_deg
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = 80.0
+	parent.add_child(mi)
+	return mi
+
+## WS-D natural2 roof treatment — the chase camera lives above the
+## roof, and it read as a flat grey slab (pale baked roof area, no
+## panel structure, no gloss break). Sedans get a crowned 3-strip
+## clearcoat roof skin in body colour with panel seams, chrome drip
+## rails and a shark-fin antenna; SUV/offroad/pickup get roof rails
+## + crossbars. Placed from the measured glass/body AABBs, flush
+## (<=1.2 cm proud), ~10 shared-material draws, 80 m range.
+static func _add_roof_detail(root: Node3D, cat: String, spec: Dictionary,
+		scan: Dictionary, half_w: float, body_h: float) -> void:
+	# Taxi/special fix: every car category gets a roof treatment.
+	# Delivery/ambulance/bus/truck previously got none (ambulance
+	# kit was literally empty), so their roofs stayed flat baked
+	# slabs while sedans got the panelled skin.
+	var panel_cats := ["economy", "sedan", "luxury", "sports", "supercar", "taxi", "police",
+		"delivery", "ambulance", "bus", "truck"]
+	var rail_cats := ["suv", "offroad", "pickup"]
+	var tall_cats := ["delivery", "ambulance", "bus", "truck"]
+	if cat not in panel_cats and cat not in rail_cats:
+		return
+	var body: AABB = scan["body"]
+	var glass: AABB = scan["glass"]
+	var seat: Vector3 = spec.get("seat", Vector3(-0.34, 0.54, 0.05))
+	var roof_y := (body.position.y + body.size.y) if scan["have_body"] else body_h
+	var gw := half_w * 1.30
+	var gl := 1.9
+	var gz := seat.z + 0.15
+	if scan["have_glass"] and glass.size.x > 0.6 and glass.size.x < half_w * 1.85:
+		gw = glass.size.x
+		gl = glass.size.z
+		gz = glass.position.z + glass.size.z * 0.5
+		roof_y = maxf(roof_y, glass.position.y + glass.size.y)
+	var paint: Color = spec.get("paint_color", Color(0.025, 0.027, 0.032))
+	var pmat := _roof_paint_mat(paint)
+	# Narrower than the glass AABB: cabins taper toward the roof, so
+	# the old 0.78/1.38 clamp overhung the pillars as a slab wider
+	# than the cabin (integration video, front drive view).
+	var pw := clampf(gw * 0.72, 0.78, half_w * 1.24)
+	var pl := clampf(gl * 0.42, 0.70, 1.35)
+	var cz := gz + gl * 0.10
+	if cat in tall_cats and scan["have_body"]:
+		# Van/box roofs: panel follows the measured body, not the
+		# windshield glass. Truck panel sits over the cab only —
+		# its cargo box is white and keeps its own desaturated top.
+		pw = clampf(body.size.x * 0.70, 0.90, half_w * 1.55)
+		if cat == "truck":
+			# Measured cab roof slopes 1.72->2.13 (deflector), so a
+			# flat skin there floats as a wing. The cargo-box top
+			# is flat and measured: panel it in its own light
+			# steel colour; the cab keeps its blue clearcoat roof.
+			pl = clampf(body.size.z * 0.55, 1.20, 4.60)
+			cz = body.position.z + body.size.z * 0.58
+			pmat = _roof_paint_mat(Color(0.52, 0.60, 0.68))
+		else:
+			pl = clampf(body.size.z * 0.55, 1.20, 4.60)
+			cz = body.position.z + body.size.z * 0.52
+	if cat in rail_cats:
+		for side in [-1.0, 1.0]:
+			_panel_box(root, "RoofRail", Vector3(0.045, 0.032, pl * 1.25),
+				Vector3(side * pw * 0.40, roof_y + 0.055, cz), _mat("trim_black"))
+			for fz in [-0.52, 0.52]:
+				_panel_box(root, "RoofRailFoot", Vector3(0.05, 0.05, 0.09),
+					Vector3(side * pw * 0.40, roof_y + 0.022, cz + fz * pl), _mat("trim_black"))
+		for fz in [-0.34, 0.34]:
+			_panel_box(root, "RoofCrossbar", Vector3(pw * 0.84, 0.024, 0.055),
+				Vector3(0, roof_y + 0.045, cz + fz * pl), _mat("chrome"))
+	else:
+		# Crowned skin: flat centre strip + angled shoulder strips.
+		var cw := pw * 0.54
+		var sw := pw * 0.25
+		_panel_box(root, "RoofPanel", Vector3(cw, 0.018, pl),
+			Vector3(0, roof_y + 0.004, cz), pmat)
+		for side in [-1.0, 1.0]:
+			var ang := 18.0
+			var sx: float = side * (cw * 0.5 + sw * 0.5 * cos(deg_to_rad(ang)))
+			var sy: float = roof_y + 0.004 - sw * 0.5 * sin(deg_to_rad(ang))
+			_panel_box(root, "RoofShoulder", Vector3(sw, 0.016, pl * 0.99),
+				Vector3(sx, sy, cz), pmat, Vector3(0, 0, -side * ang))
+			# Panel seam along the crown break + chrome drip rail.
+			_panel_box(root, "RoofSeam", Vector3(0.012, 0.007, pl * 0.97),
+				Vector3(side * cw * 0.5, roof_y + 0.015, cz), _mat("trim_black"))
+			_panel_box(root, "DripRail", Vector3(0.018, 0.014, pl * 0.98),
+				Vector3(side * (pw * 0.5 + 0.008), roof_y - 0.052, cz), _mat("chrome"))
+		for fz in [-0.5, 0.5]:
+			_panel_box(root, "RoofSeamEnd", Vector3(cw * 0.98, 0.007, 0.012),
+				Vector3(0, roof_y + 0.015, cz + fz * pl), _mat("trim_black"))
+	if cat in tall_cats:
+		return # no shark fin on a van/bus/truck roof
+	# Shark-fin antenna at the rear of the roof, body colour.
+	var fin := MeshInstance3D.new()
+	fin.name = "SharkFin"
+	var prism := PrismMesh.new()
+	prism.size = Vector3(0.030, 0.070, 0.19)
+	prism.left_to_right = 0.5
+	fin.mesh = prism
+	fin.material_override = pmat
+	fin.position = Vector3(0, roof_y + 0.030, cz + pl * 0.34)
+	fin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	fin.visibility_range_end = 80.0
+	root.add_child(fin)
 
 ## Attach detail to a normalized fleet holder (forward -Z, ground y=0).
 ## spec = VehicleFleetRegistry car spec. WS-D: only what the model
@@ -181,9 +339,14 @@ static func attach_detail(holder: Node3D, cat: String, spec: Dictionary) -> void
 	var root := Node3D.new()
 	root.name = "CarDetailKit"
 	holder.add_child(root)
-	var tall := cat in ["suv", "pickup", "offroad", "delivery", "ambulance", "bus", "truck"]
+	# Taxi/special fix: trim/roof/tail decisions follow the worn
+	# model's owner category (registry stamps it in spec), not the
+	# pool category — a sedan wearing an SUV body gets rails, a
+	# classic body gets its lit tail clusters under any category.
+	var eff_cat: String = str(spec.get("model_owner", cat))
+	var tall := eff_cat in ["suv", "pickup", "offroad", "delivery", "ambulance", "bus", "truck"]
 	var belt_y := seat.y + (0.52 if tall else 0.42)
-	var bolt_on_trim := cat in ["bus", "truck", "ambulance", "delivery"]
+	var bolt_on_trim := eff_cat in ["bus", "truck", "ambulance", "delivery"]
 	for side in [-1.0, 1.0]:
 		if bolt_on_trim and not flags["mirror"]:
 			# Stalk from the flank + housing + rear-facing glass.
@@ -201,19 +364,31 @@ static func attach_detail(holder: Node3D, cat: String, spec: Dictionary) -> void
 				Vector3(side * (half_w - 0.012), belt_y - 0.10, seat.z + 0.28), "trim_black")
 			_box(root, "DoorHandleR", Vector3(0.035, 0.028, 0.15),
 				Vector3(side * (half_w - 0.012), belt_y - 0.10, seat.z + 1.05), "trim_black")
-	if cat in ["bus", "truck", "ambulance"]:
+	_add_roof_detail(root, eff_cat, spec, scan, half_w, body_h)
+	if eff_cat in ["bus", "truck", "ambulance"]:
 		return # mirrors/handles only; liveries carry the rest
 	var nose_y := body_h * (0.42 if tall else 0.40)
-	if not flags["grille"] and not flags["headlamp"]:
+	# Taxi/police atlases bake grille + lamps; the kit's bolt-on
+	# grille/DRL/tail clusters doubled them as protruding bars
+	# (their material names carry no lamp/grille keywords, so the
+	# flags scan misses the baked detail).
+	var atlas_detail := eff_cat in ["taxi", "police"]
+	if not atlas_detail and not flags["grille"] and not flags["headlamp"]:
 		_box(root, "Grille", Vector3(half_w * 0.72, 0.12, 0.06),
 			Vector3(0, nose_y, -half_l + 0.10), "grille")
 		_box(root, "GrilleBar", Vector3(half_w * 0.72, 0.02, 0.02),
 			Vector3(0, nose_y + 0.02, -half_l + 0.075), "chrome")
-	if not flags["headlamp"]:
+	if not atlas_detail and not flags["headlamp"]:
 		for side in [-1.0, 1.0]:
 			_box(root, "DRL", Vector3(half_w * 0.34, 0.035, 0.035),
 				Vector3(side * half_w * 0.58, nose_y + 0.11, -half_l + 0.16), "drl")
-	if not flags["taillamp"]:
+	if eff_cat == "sedan":
+		# Classic sedan's own tail lenses stay dark/pale in daylight
+		# (shared lamp atlas); inset lit clusters over the lamp band.
+		for side in [-1.0, 1.0]:
+			_box(root, "TailClusterLit", Vector3(half_w * 0.44, 0.072, 0.030),
+				Vector3(side * half_w * 0.63, body_h * 0.455, half_l - 0.028), "tailbar")
+	if not atlas_detail and not flags["taillamp"]:
 		# Two inset corner clusters — never the old full-width bar.
 		for side in [-1.0, 1.0]:
 			_box(root, "TailCluster", Vector3(half_w * 0.52, 0.09, 0.035),
@@ -222,6 +397,17 @@ static func attach_detail(holder: Node3D, cat: String, spec: Dictionary) -> void
 	# skipped when the model carries its own plate (WS-D doubling).
 	if flags["plate"]:
 		return
+	var ff := MeshInstance3D.new()
+	ff.name = "PlateFrameFront"
+	var ffm := QuadMesh.new()
+	ffm.size = Vector2(0.475, 0.145)
+	ff.mesh = ffm
+	ff.material_override = _mat("trim_black")
+	ff.position = Vector3(0, nose_y - 0.19, -half_l + 0.005)
+	ff.rotation_degrees = Vector3(-7, 180, 0)
+	ff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ff.visibility_range_end = 55.0
+	root.add_child(ff)
 	var fp := MeshInstance3D.new()
 	fp.name = "PlateFront"
 	var pm := QuadMesh.new()

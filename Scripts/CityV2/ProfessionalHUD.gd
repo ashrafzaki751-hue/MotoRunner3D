@@ -83,7 +83,7 @@ func _ready() -> void:
 		var f: Font = load("res://Assets/UI/BebasNeue-Regular.ttf")
 		if f:
 			_num_font = f
-	_banner_sb = _sb(COL_PANEL, 12)
+	_banner_sb = _sb(Color(0.04, 0.06, 0.09, 0.66), 14) # WS-C slim pill
 	_pill_sb = _sb(Color(0.04, 0.06, 0.09, 0.62), 999)
 	_disc_sb = _sb(Color(0.10, 0.16, 0.24, 0.55), 999)
 	_fb_sb = _sb(Color(0.04, 0.06, 0.09, 0.85), 999)
@@ -186,6 +186,7 @@ func _process(delta: float) -> void:
 	# WS-A arbiter runs faster than declutter so a banner that
 	# appears (WANTED, turf) is slotted within a frame or two,
 	# never painted over the mission line / centre first.
+	_turf_condense() # WS-C: owner rewrites turf text at 4 Hz
 	_arbiter_t -= delta
 	if _arbiter_t <= 0.0:
 		_arbiter_t = 0.1
@@ -236,14 +237,14 @@ func _zone_rect(want_w: float, y: float, h: float) -> Rect2:
 	return Rect2(z.position.x + (z.size.x - w) * 0.5, y, w, h)
 
 func _banner_rect() -> Rect2:
-	# WS-A: full banner 52 px for 3.5 s, then a 30 px objective
-	# line, centred in the safe zone (never screen-centre wide).
-	var w := 540.0 if _banner_full_t > 0.0 else 500.0
-	var h := 52.0
+	# WS-C: full banner 46 px for 3.5 s, then a 28 px objective
+	# pill (was 540x52 / 500x30), centred in the safe zone.
+	var w := 484.0 if _banner_full_t > 0.0 else 452.0
+	var h := 46.0
 	if _banner_full_t <= 0.0:
-		h = 30.0
+		h = 28.0
 	elif _banner_full_t < 0.6:
-		h = lerpf(30.0, 52.0, _banner_full_t / 0.6)
+		h = lerpf(28.0, 46.0, _banner_full_t / 0.6)
 	return _zone_rect(w, 8.0, h)
 
 ## One mission text at a time: banner yields to the intro pill,
@@ -300,11 +301,14 @@ func _layout_labels() -> void:
 	_dist_lbl.visible = show
 	_timer_lbl.visible = show and float(_s.get("banner_timer", -1.0)) >= 0.0
 	if show:
-		_title_lbl.text = Localization.pick(_s, "banner_title")
+		# WS-C: drop the "Next Mission: " prefix in the slim pill
+		# so the mission name itself never truncates.
+		_title_lbl.text = Localization.pick(_s, "banner_title") \
+			.trim_prefix("Next Mission: ")
 		_title_lbl.text_direction = Localization.text_direction()
 		_title_lbl.add_theme_font_size_override("font_size",
-			16 if full else 14)
-		_title_lbl.position = br.position + Vector2(48, 3 if full else 5)
+			16 if full else 15)
+		_title_lbl.position = br.position + Vector2(44, 2 if full else 4)
 		_title_lbl.size = Vector2(br.size.x - (130 if full else 175),
 			22 if full else 20)
 		_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -312,7 +316,7 @@ func _layout_labels() -> void:
 		_desc_lbl.text = Localization.pick(_s, "banner_desc")
 		_desc_lbl.text_direction = Localization.text_direction()
 		_desc_lbl.add_theme_font_size_override("font_size", 11)
-		_desc_lbl.position = br.position + Vector2(48, 26)
+		_desc_lbl.position = br.position + Vector2(44, 24)
 		_desc_lbl.size = Vector2(br.size.x - 130, 22)
 		_desc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_dist_lbl.text = Localization.t("%d m", "%d m") % int(_s.get("banner_dist", 0))
@@ -692,6 +696,150 @@ func _style_pill_label(l: Label, font: int) -> void:
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	l.z_index = 100
 
+## WS-C GPS chip row: the three saturated 198x36 GPS bars become
+## one row of small dark pills under Map/Pause (RACE / FOREST /
+## BRIDGE, coloured edge keeps each destination's identity, one
+## tap still sets the route). Frees ~90 px of left column.
+func _gps_chip_row() -> void:
+	var specs := [["WsDGpsDesertBtn", "RACE", Color(1.0, 0.55, 0.15)],
+		["WsDGpsForestBtn", "FOREST", Color(0.35, 0.85, 0.45)],
+		["WsDGpsBridgeBtn", "BRIDGE", Color(0.40, 0.70, 1.0)]]
+	var x := 14.0
+	for spec in specs:
+		var b := _find_arb(spec[0]) as Button
+		if b == null:
+			x += 75.0
+			continue
+		if not b.has_meta("wsc_chip"):
+			b.set_meta("wsc_chip", true)
+			b.text = spec[1]
+			b.add_theme_font_size_override("font_size", 12)
+			b.add_theme_color_override("font_color",
+				Color(1, 1, 1, 0.94))
+			b.add_theme_color_override("font_hover_color", Color.WHITE)
+			b.add_theme_color_override("font_pressed_color", Color.WHITE)
+			var edge: Color = spec[2]
+			for state_name in ["normal", "hover", "pressed", "focus"]:
+				var sb := StyleBoxFlat.new()
+				sb.bg_color = Color(edge.r, edge.g, edge.b, 0.85) \
+					if state_name == "pressed" \
+					else Color(0.04, 0.06, 0.09, 0.62)
+				sb.border_color = Color(edge.r, edge.g, edge.b, 0.85)
+				sb.set_border_width_all(1)
+				sb.set_corner_radius_all(999)
+				sb.anti_aliasing = true
+				b.add_theme_stylebox_override(state_name, sb)
+			b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(72, 32)
+		_place(b, Rect2(x, 278, 72, 32))
+		x += 75.0
+
+## WS-C turf one-line: restructure the owner's VBox (2-line label
+## over a 56 px DEFEND bar) into one HBox row — condensed label
+## left, small DEFEND chip right. Owner keeps its label/button
+## refs and signal; only presentation moves. Text is condensed
+## every frame in _process (owner rewrites it at 4 Hz).
+func _turf_one_line(turf: Control) -> void:
+	if turf.has_meta("wsc_one_line"):
+		return
+	var lbl: Label = null
+	var btn: Button = null
+	for n in turf.find_children("*", "Label", true, false):
+		lbl = n as Label
+	for n in turf.find_children("*", "Button", true, false):
+		btn = n as Button
+	if lbl == null or btn == null:
+		return
+	turf.set_meta("wsc_one_line", true)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.22, 0.04, 0.04, 0.84)
+	sb.border_color = Color(1.0, 0.35, 0.30, 0.85)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(999)
+	sb.content_margin_left = 14.0
+	sb.content_margin_right = 6.0
+	sb.content_margin_top = 4.0
+	sb.content_margin_bottom = 4.0
+	sb.anti_aliasing = true
+	turf.add_theme_stylebox_override("panel", sb)
+	var old_box := lbl.get_parent()
+	lbl.get_parent().remove_child(lbl)
+	btn.get_parent().remove_child(btn)
+	if old_box != null and old_box != turf:
+		turf.remove_child(old_box)
+		old_box.queue_free()
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	turf.add_child(row)
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
+	lbl.max_lines_visible = 1
+	lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	lbl.add_theme_font_size_override("font_size", 14)
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(lbl)
+	btn.text = "DEFEND \u25b8"
+	btn.custom_minimum_size = Vector2(104, 28)
+	btn.add_theme_font_size_override("font_size", 13)
+	btn.add_theme_color_override("font_color", Color.WHITE)
+	btn.add_theme_color_override("font_hover_color", Color.WHITE)
+	btn.add_theme_color_override("font_pressed_color", Color.WHITE)
+	for state_name in ["normal", "hover", "pressed", "focus"]:
+		var bsb := StyleBoxFlat.new()
+		bsb.bg_color = Color(0.72, 0.16, 0.12, 0.95) \
+			if state_name != "normal" \
+			else Color(0.55, 0.10, 0.09, 0.92)
+		bsb.border_color = Color(1.0, 0.55, 0.48, 0.8)
+		bsb.set_border_width_all(1)
+		bsb.set_corner_radius_all(999)
+		bsb.anti_aliasing = true
+		btn.add_theme_stylebox_override(state_name, bsb)
+	btn.focus_mode = Control.FOCUS_NONE
+	row.add_child(btn)
+	_dc["turf_lbl"] = lbl
+
+## Condense the owner's two-line turf text to one line, keeping
+## what / where / time left / distance. Cheap: no-op once done.
+func _turf_condense() -> void:
+	var lbl := _dc.get("turf_lbl") as Label
+	if lbl == null or not is_instance_valid(lbl):
+		return
+	var raw := lbl.text
+	if not ("\n" in raw):
+		return
+	var lines := raw.split("\n")
+	var head := lines[0]
+	var tail := lines[1] if lines.size() > 1 else ""
+	var where := head.get_slice("\u2014", 1).strip_edges() \
+		if "\u2014" in head else ""
+	where = where.trim_suffix(" Turf").strip_edges()
+	var time_left := ""
+	var dist := ""
+	var attackers := ""
+	for part in tail.split("\u00b7"):
+		var p := part.strip_edges()
+		if p.ends_with("left") and ":" in p:
+			time_left = p.trim_suffix("left").strip_edges() \
+				.get_slice(" ", p.trim_suffix("left").strip_edges().count(" "))
+		elif p.ends_with(" m"):
+			dist = p.replace(" ", "")
+		elif "Attackers left:" in p:
+			attackers = p.get_slice(":", 1).strip_edges() + " left"
+	var fighting := head.begins_with("\u2694")
+	var out := ("\u2694 DEFEND TURF" if fighting \
+		else "\u26a0 TURF ATTACK")
+	if where != "":
+		out += " \u00b7 " + where
+	if attackers != "":
+		out += " \u00b7 " + attackers
+	if time_left != "":
+		out += " \u00b7 " + time_left
+	if dist != "":
+		out += " \u00b7 " + dist
+	lbl.text = out
+
 func _arbiter_tick() -> void:
 	if not visible or size.x < 10.0:
 		return
@@ -701,9 +849,10 @@ func _arbiter_tick() -> void:
 		_layout_labels()
 		queue_redraw()
 	var modal := _modal_open()
+	_gps_chip_row() # WS-C
 	var y := 8.0
 	if _mission_visible():
-		y += _banner_rect().size.y + 6.0
+		y += _banner_rect().size.y + 4.0
 	# Row 2: feedback / WANTED pill. Reserved priority slot
 	# directly under the mission line; dark/red pill backing so
 	# the text reads over any building, clear of every banner.
@@ -713,26 +862,37 @@ func _arbiter_tick() -> void:
 		var wanted := fb.text.begins_with("WANTED")
 		fb.add_theme_stylebox_override("normal",
 			_fb_wanted_sb if wanted else _fb_sb)
-		fb.add_theme_font_size_override("font_size", 17 if wanted else 15)
-		if fb.visible:
-			_place(fb, _zone_rect(560.0, y, 32.0))
-			y += 38.0
+		fb.add_theme_font_size_override("font_size", 15 if wanted else 14)
+		# WS-C: a turf/defend feedback line duplicates the turf
+		# pill below it (same warning twice = the stacked look in
+		# Ashraf's video). WANTED always shows; the duplicate
+		# yields (alpha only, owner keeps visibility).
+		var turf_peek := _find_arb("TurfAttackPill") as Control
+		var fb_dup := not wanted and turf_peek != null \
+			and turf_peek.is_visible_in_tree() \
+			and ("turf" in fb.text.to_lower()
+				or "defend" in fb.text.to_lower())
+		fb.modulate.a = 0.0 if fb_dup else 1.0
+		if fb.visible and not fb_dup:
+			_place(fb, _zone_rect(452.0, y, 28.0))
+			y += 32.0
 	# Rows 3-5 yield to modal mission cards (alpha only: owners
 	# rewrite visible every frame, never modulate/mouse_filter).
 	var suppress := 0.0 if modal else 1.0
-	# Row 3: turf-attack pill, compact strip with its DEFEND tap.
+	# Row 3: turf-attack pill (WS-C one-line strip: condensed
+	# label + DEFEND chip side by side, 452x36; was a 540-wide
+	# three-line card). See _turf_one_line().
 	var turf := _find_arb("TurfAttackPill") as Control
 	if turf != null:
-		_compact_panel(turf, 14, 40.0, 16)
+		_turf_one_line(turf)
 		turf.modulate.a = suppress
 		turf.mouse_filter = Control.MOUSE_FILTER_IGNORE if modal \
 			else Control.MOUSE_FILTER_STOP
 		if turf.is_visible_in_tree():
-			var w := minf(540.0, _zone().size.x)
-			turf.custom_minimum_size.x = w
-			var h := turf.get_combined_minimum_size().y
-			_place(turf, _zone_rect(w, y, h))
-			y += h + 6.0
+			var w := minf(452.0, _zone().size.x)
+			turf.custom_minimum_size = Vector2(w, 36.0)
+			_place(turf, _zone_rect(w, y, 36.0))
+			y += 40.0
 	# Row 3b: intro guidance pill (was a 760 px bar at y=84,
 	# painted behind the turf pill). Compact, in the queue.
 	# WS-A finish: guidance yields entirely while an urgent row
@@ -749,19 +909,19 @@ func _arbiter_tick() -> void:
 	if intro_pill != null:
 		intro_pill.modulate.a = 0.0 if urgent else suppress
 		if intro_pill.is_visible_in_tree() and not urgent:
-			var iw := minf(560.0, _zone().size.x)
+			var iw := minf(500.0, _zone().size.x)
 			var ilbl := _find_arb("IntroLabel") as Label
 			if ilbl != null:
 				ilbl.custom_minimum_size = Vector2(iw - 84.0, 26.0)
-				ilbl.add_theme_font_size_override("font_size", 14)
+				ilbl.add_theme_font_size_override("font_size", 13)
 				ilbl.text_overrun_behavior = \
 					TextServer.OVERRUN_TRIM_ELLIPSIS
-			_place(intro_pill, _zone_rect(iw, y, 36.0))
-			y += 42.0
+			_place(intro_pill, _zone_rect(iw, y, 32.0))
+			y += 36.0
 	# Row 4: transient toasts/labels, one small line each.
-	for spec in [["LivingToast", 15], ["WsDRaceLabel", 15],
-			["WsDFlashLabel", 14], ["ProIdeasLabel", 14],
-			["FlowToast", 15]]:
+	for spec in [["LivingToast", 14], ["WsDRaceLabel", 14],
+			["WsDFlashLabel", 13], ["ProIdeasLabel", 13],
+			["FlowToast", 14]]:
 		var l := _find_arb(spec[0]) as Label
 		if l == null:
 			continue
@@ -770,17 +930,17 @@ func _arbiter_tick() -> void:
 			l.add_theme_stylebox_override("normal", _toast_sb)
 		l.modulate.a = suppress
 		if l.is_visible_in_tree():
-			_place(l, _zone_rect(560.0, y, 30.0))
-			y += 36.0
+			_place(l, _zone_rect(452.0, y, 26.0))
+			y += 30.0
 	# Row 5: incoming-call banner (ANSWER/DECLINE stay tappable).
 	var call := _find_arb("LivingCallBanner") as Control
 	if call != null:
-		_compact_panel(call, 16, 44.0, 16)
+		_compact_panel(call, 13, 34.0, 13)
 		call.modulate.a = suppress
 		call.mouse_filter = Control.MOUSE_FILTER_IGNORE if modal \
 			else Control.MOUSE_FILTER_STOP
 		if call.is_visible_in_tree():
-			var w2 := minf(420.0, _zone().size.x)
+			var w2 := minf(340.0, _zone().size.x)
 			call.custom_minimum_size.x = w2
 			_place(call, _zone_rect(w2, y,
 				call.get_combined_minimum_size().y))
@@ -791,15 +951,15 @@ func _arbiter_tick() -> void:
 	var event_on := event != null and event.is_visible_in_tree() \
 		and not modal
 	if event != null:
-		_compact_panel(event, 16, 44.0, 16)
+		_compact_panel(event, 14, 40.0, 14)
 		event.modulate.a = suppress
 		if event.is_visible_in_tree():
-			var ew := minf(500.0, maxf(size.x - 560.0, 320.0))
+			var ew := minf(440.0, maxf(size.x - 560.0, 320.0))
 			event.custom_minimum_size.x = ew
 			var eh := event.get_combined_minimum_size().y
 			_place(event, Rect2((size.x - ew) * 0.5,
 				size.y - 46.0 - eh, ew, eh))
-	# Left column: JOBS under the GPS buttons (y 402), REPLAY
+	# Left column: JOBS under the GPS chip row (y 316), REPLAY
 	# under JOBS. Contextual: JOBS yields to intro/START JOB/
 	# modal/event; REPLAY yields to driving, wanted, START JOB,
 	# modal and event (it was stacked over the road in the video).
@@ -823,8 +983,8 @@ func _arbiter_tick() -> void:
 		jobs.visible = not _intro_active() and not start_on \
 			and not modal and not event_on
 		if jobs.visible:
-			jobs.custom_minimum_size = Vector2(228, 44)
-			_place(jobs, Rect2(14, 402, 228, 44))
+			jobs.custom_minimum_size = Vector2(218, 38)
+			_place(jobs, Rect2(14, 316, 218, 38))
 			jobs.add_theme_font_size_override("font_size", 12)
 			jobs.text_overrun_behavior = \
 				TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -837,8 +997,8 @@ func _arbiter_tick() -> void:
 		replay.mouse_filter = Control.MOUSE_FILTER_IGNORE if busy \
 			else Control.MOUSE_FILTER_STOP
 		if not busy:
-			replay.custom_minimum_size = Vector2(228, 40)
-			_place(replay, Rect2(14, 452, 228, 40))
+			replay.custom_minimum_size = Vector2(218, 36)
+			_place(replay, Rect2(14, 360, 218, 36))
 			replay.add_theme_font_size_override("font_size", 13)
 			replay.text_overrun_behavior = \
 				TextServer.OVERRUN_TRIM_ELLIPSIS

@@ -118,6 +118,7 @@ static func attach(holder: Node3D, is_bike: bool) -> RefCounted:
 		# wheel; 45 m range, shared meshes. Bikes untouched (WS-B).
 		if not is_bike:
 			load("res://Scripts/CityV2/CarDetailKit.gd").add_brake_disc(spin, steer, center, radius)
+			_add_arch_backing(steer, center, radius)
 		r_sum += radius
 	rig.radius_avg = r_sum / float(groups.size())
 	# Bike fork (vinish sport/police): steers with the front wheel but
@@ -126,6 +127,42 @@ static func attach(holder: Node3D, is_bike: bool) -> RefCounted:
 		_attach_fork(holder, rig, front_z)
 	rig.model_report = "%d wheels r=%.3f wb=%.2f" % [groups.size(), rig.radius_avg, rig.wheelbase]
 	return rig
+
+# WS-D natural2: dark arch backing disc just inboard of each car
+# wheel. Without it the arch gap showed sky/road through the spokes
+# and around the tyre — a strong cartoon tell, worst from the chase
+# camera. Matte near-black, shared mesh/material, 60 m range, rides
+# the steer pivot (does not spin). Radius 0.97R so it never pokes
+# past the tyre silhouette.
+static var _arch_mesh_cache: Dictionary = {}
+static var _arch_mat: StandardMaterial3D = null
+
+static func _add_arch_backing(steer: Node3D, center: Vector3, radius: float) -> void:
+	if _arch_mat == null:
+		_arch_mat = StandardMaterial3D.new()
+		_arch_mat.albedo_color = Color(0.008, 0.008, 0.009)
+		_arch_mat.roughness = 0.95
+		_arch_mat.metallic = 0.0
+		_arch_mat.metallic_specular = 0.15
+	var r := radius * 0.97
+	var key := "%.2f" % r
+	var mesh: CylinderMesh = _arch_mesh_cache.get(key, null)
+	if mesh == null:
+		mesh = CylinderMesh.new()
+		mesh.top_radius = r
+		mesh.bottom_radius = r
+		mesh.height = 0.02
+		mesh.radial_segments = 24
+		_arch_mesh_cache[key] = mesh
+	var mi := MeshInstance3D.new()
+	mi.name = "ArchBacking"
+	mi.mesh = mesh
+	mi.material_override = _arch_mat
+	mi.position = Vector3(-signf(center.x) * 0.075, 0, 0)
+	mi.rotation_degrees = Vector3(0, 0, 90)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = 60.0
+	steer.add_child(mi)
 
 ## Advance one physics tick. speed = signed ground speed (m/s,
 ## forward positive). steer_target = desired front-wheel yaw (rad,

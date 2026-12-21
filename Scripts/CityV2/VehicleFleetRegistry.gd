@@ -75,19 +75,19 @@ const CAR_SPECS: Dictionary = {
 		"name": "City Taxi", "glb": "res://Assets/Vehicles/Cars/taxi_crown_vic.glb",
 		"role": 0, "len": 4.85, "max_spd": 29.5, "accel": 14.8, "brake": 28.5, "turn": 2.05, "cam": 5.4,
 		"col": Vector3(1.98, 1.54, 4.85), "seat": Vector3(-0.34, 0.54, 0.05), "door": Vector3(-1.35, 0.0, 0.15),
-		"yaw": 180.0, "tintable": false
+		"yaw": 180.0, "tintable": false, "livery_color": Color(0.66, 0.52, 0.16)
 	},
 	"police": {
 		"name": "Police Cruiser", "glb": "res://Assets/Vehicles/Cars/police_cruiser.glb",
 		"role": 2, "len": 4.90, "max_spd": 35.0, "accel": 17.5, "brake": 32.0, "turn": 2.20, "cam": 5.6,
 		"col": Vector3(2.00, 1.62, 4.90), "seat": Vector3(-0.34, 0.54, 0.05), "door": Vector3(-1.36, 0.0, 0.15),
-		"yaw": 180.0, "tintable": false
+		"yaw": 180.0, "tintable": false, "livery_color": Color(0.025, 0.060, 0.270)
 	},
 	"ambulance": {
 		"name": "Ambulance", "glb": "res://Assets/Vehicles/Cars/vinish_ambulance.glb",
 		"role": 2, "len": 6.20, "max_spd": 28.0, "accel": 12.0, "brake": 24.5, "turn": 1.70, "cam": 6.8,
 		"col": Vector3(2.55, 2.85, 6.20), "seat": Vector3(-0.42, 0.92, 0.95), "door": Vector3(-1.58, 0.0, 0.95),
-		"yaw": 180.0, "tintable": false
+		"yaw": 180.0, "tintable": false, "livery_color": Color(0.80, 0.82, 0.84)
 	},
 	"delivery": {
 		"name": "Delivery Van", "glb": "res://Assets/Vehicles/Cars/delivery_van.glb",
@@ -100,13 +100,13 @@ const CAR_SPECS: Dictionary = {
 		"name": "City Transit Bus", "glb": "res://Assets/Vehicles/Cars/bus_coach.glb",
 		"role": 1, "len": 8.40, "max_spd": 21.0, "accel": 8.0, "brake": 19.5, "turn": 1.38, "cam": 8.6,
 		"col": Vector3(2.45, 2.85, 8.40), "seat": Vector3(-0.48, 0.98, 2.20), "door": Vector3(-1.60, 0.0, 2.20),
-		"yaw": 180.0, "tintable": false
+		"yaw": 180.0, "tintable": false, "livery_color": Color(0.80, 0.82, 0.84)
 	},
 	"truck": {
 		"name": "Cargo Truck", "glb": "res://Assets/Vehicles/Cars/truck_cargo.glb",
 		"role": 1, "len": 9.20, "max_spd": 22.0, "accel": 8.6, "brake": 20.5, "turn": 1.40, "cam": 9.2,
 		"col": Vector3(2.50, 3.10, 9.20), "seat": Vector3(-0.46, 1.05, 2.50), "door": Vector3(-1.62, 0.0, 2.50),
-		"yaw": 180.0, "tintable": false
+		"yaw": 180.0, "tintable": false, "livery_color": Color(0.030, 0.110, 0.340)
 	}
 }
 
@@ -144,15 +144,19 @@ const BIKE_SPECS: Dictionary = {
 
 # Program 13 WS1: desaturated, real-world paint tones (toy-bright
 # primaries were a big part of the cartoon read).
+# WS-D natural2: values are LINEAR (Godot albedo space). The old
+# palette was authored as if sRGB, so every colour rendered far
+# brighter/more saturated than named (toy blue, teal green on Low).
+# These are the linear equivalents of muted real-car sRGB tones.
 const PAINT_PALETTE: Array[Color] = [
-	Color(0.72, 0.74, 0.77), # Pearl Silver
-	Color(0.13, 0.14, 0.17), # Obsidian Graphite
-	Color(0.48, 0.13, 0.14), # Deep Crimson
-	Color(0.16, 0.27, 0.45), # Steel Blue
-	Color(0.17, 0.32, 0.27), # British Green
-	Color(0.62, 0.52, 0.34), # Champagne
-	Color(0.86, 0.87, 0.88), # Glacier White
-	Color(0.30, 0.25, 0.21)  # Espresso Bronze
+	Color(0.34, 0.37, 0.41), # Pearl Silver
+	Color(0.048, 0.052, 0.062), # Obsidian Graphite
+	Color(0.170, 0.020, 0.023), # Deep Crimson
+	Color(0.052, 0.112, 0.235), # Steel Blue (desaturated)
+	Color(0.026, 0.095, 0.070), # British Green
+	Color(0.320, 0.215, 0.105), # Champagne
+	Color(0.50, 0.52, 0.55), # Glacier White
+	Color(0.070, 0.048, 0.032)  # Espresso Bronze
 ]
 
 # District spawn weights matching CityGridData.District:
@@ -206,11 +210,39 @@ const MAX_CACHED_UPGRADED_MATS: int = 96
 static var _upgraded_mat_cache: Dictionary = {}
 static var _upgraded_mat_order: Array[String] = []
 static var _rough_noise_tex: NoiseTexture2D = null
+# WS-D natural2: desaturated/lifted copies of tintable paint atlases
+# (bounded; <=1024px, one per resident model).
+static var _neutral_paint_cache: Dictionary = {}
+static var _neutral_paint_order: Array[String] = []
+# Taxi/special fix (natural2): paint behaviour is a property of the
+# MODEL actually worn, not the pool category. Livery models keep
+# their identity (taxi yellow, police blue, ambulance/bus white,
+# truck cab blue, ambulance-unit variant, Defender) but go through
+# the same desaturated clearcoat path as palette paint, and their
+# livery colour drives the roof skin / door skin. Every other fleet
+# car model takes the muted palette, whichever category wears it.
+const MODEL_LIVERY: Dictionary = {
+	"res://Assets/Vehicles/Cars/taxi_crown_vic.glb": Color(0.66, 0.52, 0.16),
+	"res://Assets/Vehicles/Cars/police_cruiser.glb": Color(0.025, 0.060, 0.270),
+	"res://Assets/Vehicles/Cars/vinish_ambulance.glb": Color(0.80, 0.82, 0.84),
+	"res://Assets/Vehicles/Cars/ambulance_unit.glb": Color(0.80, 0.82, 0.84),
+	"res://Assets/Vehicles/Cars/bus_coach.glb": Color(0.80, 0.82, 0.84),
+	"res://Assets/Vehicles/Cars/truck_cargo.glb": Color(0.030, 0.110, 0.340),
+	"res://Assets/Vehicles/Cars/offroad_defender.glb": Color(0.30, 0.22, 0.12),
+	# BMW M4 variant: body panels are colour-split materials
+	# (Mesheswhite41 etc.), palette tint cannot recolour it whole;
+	# keep its white/M-stripe livery, desaturated.
+	"res://Assets/Vehicles/Cars/sports_bmw_m4.glb": Color(0.80, 0.82, 0.84),
+}
+static var _desat_paint_cache: Dictionary = {}
+static var _desat_paint_order: Array[String] = []
 ## Program 13 (Ashraf 2026-12-14): modern phones are the target
 ## (Android 10+/API 29, arm64, Vulkan, 4 GB min / 6 GB+ recommended).
 ## High (2) is the default: clearcoat paint, anisotropic filtering,
 ## longer detail ranges, part shadows. Medium (1) is the 4 GB
-## fallback: no clearcoat, shorter ranges. SettingsSystem/integration
+## fallback: shorter ranges. WS-D natural2: clearcoat paint/glass
+## now runs on ALL tiers (Low had flat saturated paint, no gloss
+## reflection to break the roof slab); only ranges/filter differ.
 ## may set this from the player's tier; builds read it per vehicle.
 static var quality_level: int = 2
 
@@ -331,6 +363,21 @@ static func pick_category_for_district(district: int, rng: RandomNumberGenerator
 		_recent_categories.pop_front()
 	return chosen
 
+## Taxi/special fix: which category a model path belongs to (primary
+## or variant). Paint mode, yaw and roof treatment follow the worn
+## model; category keeps only physics/AI/identity (name, lightbar).
+static func _model_owner_cat(model_path: String, is_bike: bool) -> String:
+	var specs: Dictionary = BIKE_SPECS if is_bike else CAR_SPECS
+	for cat in specs.keys():
+		var sp: Dictionary = specs[cat]
+		if str(sp["glb"]) == model_path:
+			return str(cat)
+		if sp.has("variants"):
+			for v in sp["variants"]:
+				if str(v) == model_path:
+					return str(cat)
+	return ""
+
 ## Instantiates, strips ground planes, auto-scales to target_len, grounds Y=0,
 ## applies PBR paint / Forward Mobile LOD visibility_range, and attaches non-trademarked plate.
 static func build_normalized_vehicle(cat: String, is_bike: bool, rng: RandomNumberGenerator, apply_livery: bool = true) -> Node3D:
@@ -343,16 +390,29 @@ static func build_normalized_vehicle(cat: String, is_bike: bool, rng: RandomNumb
 	# model's textures for the session; tex 268->432 MB on the long
 	# drive). Special categories (police/ambulance/bus/truck/taxi/
 	# supercar, hero bike) still load their real model and evict.
-	const GENERIC_CARS: Array[String] = ["economy", "sedan", "suv", "sports", "luxury", "pickup", "offroad", "delivery", "taxi", "supercar"]
+	# Taxi/special fix (natural2): taxi/supercar were IN the generic
+	# list despite the comment above, so a "City Taxi" wore whatever
+	# resident body was cached (classic sedan in the integration
+	# video) while the taxi spec's tintable=false skipped the palette
+	# and returned a graphite roof colour — saturated baked blue +
+	# pale grey roof slab. They are specials again, and generic
+	# substitution only wears generic-owned models, never a
+	# police/taxi/ambulance body under a civilian category.
+	const GENERIC_CARS: Array[String] = ["economy", "sedan", "suv", "sports", "luxury", "pickup", "offroad", "delivery"]
 	const GENERIC_BIKES: Array[String] = ["sport", "street", "cruiser", "dirt", "scooter"]
 	if not _packed_cache.has(model_path) and _packed_cache.size() >= MAX_CACHED_GLBS \
 			and ((not is_bike and cat in GENERIC_CARS) or (is_bike and cat in GENERIC_BIKES)):
 		var resident: Array[String] = []
 		for p in _cache_order:
-			if ("/Bikes/" in p) == is_bike:
+			if ("/Bikes/" in p) == is_bike \
+					and _model_owner_cat(p, is_bike) in (GENERIC_BIKES if is_bike else GENERIC_CARS):
 				resident.append(p)
 		if not resident.is_empty():
 			model_path = resident[rng.randi() % resident.size()]
+	var owner_cat := _model_owner_cat(model_path, is_bike)
+	if owner_cat == "":
+		owner_cat = cat
+	var owner_spec: Dictionary = get_bike_spec(owner_cat) if is_bike else get_car_spec(owner_cat)
 	var sc: PackedScene = load_cached_scene(model_path)
 	var holder := Node3D.new()
 	holder.name = "VehicleVisual_" + cat
@@ -373,10 +433,12 @@ static func build_normalized_vehicle(cat: String, is_bike: bool, rng: RandomNumb
 	var auto_yaw: float = 0.0
 	if aabb.size.x > aabb.size.z * 1.15:
 		auto_yaw = 90.0
-	if not is_bike and spec.has("yaw"):
-		auto_yaw += float(spec["yaw"])
+	# Yaw is a property of the worn model (classic sedan nose-+Z),
+	# not the pool category that happens to wear it.
+	if not is_bike and owner_spec.has("yaw"):
+		auto_yaw += float(owner_spec["yaw"])
 	elif is_bike:
-		auto_yaw += float(spec.get("yaw", 180.0))
+		auto_yaw += float(owner_spec.get("yaw", 180.0))
 
 	var pivot := Node3D.new()
 	pivot.name = "NormalizedPivot"
@@ -392,7 +454,12 @@ static func build_normalized_vehicle(cat: String, is_bike: bool, rng: RandomNumb
 	pivot.position = Vector3(-center_x, -final_aabb.position.y, -center_z)
 
 	# Apply LOD visibility range & Forward Mobile PBR tuning
-	_optimize_meshes_for_mobile(inst, cat, spec, rng, apply_livery)
+	var paint_col := _optimize_meshes_for_mobile(inst, cat, spec, rng, apply_livery,
+		model_path, owner_cat, owner_spec)
+	holder.set_meta("paint_color", paint_col)
+	holder.set_meta("model_path", model_path)
+	holder.set_meta("model_owner", owner_cat)
+	holder.set_meta("paint_mode", "livery" if MODEL_LIVERY.has(model_path) else "palette")
 
 	# Phase 3 WS-B: emergency dressing + bike road lights. The
 	# lightbar builder existed but was never called, so traffic
@@ -420,7 +487,16 @@ static func build_normalized_vehicle(cat: String, is_bike: bool, rng: RandomNumb
 		_attach_license_plate(holder, target_len, rng)
 		# Phase 3 WS-A: mirrors/grille/DRL/tail-bar/trim/handles/front
 		# plate (shared meshes+mats, 55 m detail range).
-		load("res://Scripts/CityV2/CarDetailKit.gd").attach_detail(holder, cat, spec)
+		var spec2 := spec.duplicate()
+		spec2["paint_color"] = paint_col
+		spec2["model_owner"] = owner_cat
+		spec2["model_path"] = model_path
+		# Roof/trim placement follows the worn body's cabin anchors.
+		if owner_spec.has("seat"):
+			spec2["seat"] = owner_spec["seat"]
+		if owner_spec.has("col"):
+			spec2["col"] = owner_spec["col"]
+		load("res://Scripts/CityV2/CarDetailKit.gd").attach_detail(holder, cat, spec2)
 
 	return holder
 
@@ -443,11 +519,27 @@ static func _strip_ground_planes(root: Node, target_len: float) -> void:
 			r.get_parent().remove_child(r)
 		r.queue_free()
 
-static func _optimize_meshes_for_mobile(root: Node, cat: String, spec: Dictionary, rng: RandomNumberGenerator, apply_livery: bool) -> void:
+static func _optimize_meshes_for_mobile(root: Node, cat: String, spec: Dictionary, rng: RandomNumberGenerator, apply_livery: bool, model_path: String = "", owner_cat: String = "", owner_spec: Dictionary = {}) -> Color:
 	var paint_col: Color = PAINT_PALETTE[rng.randi_range(0, PAINT_PALETTE.size() - 1)]
 	if spec.has("force_color"):
 		paint_col = spec["force_color"]
-	var can_tint: bool = apply_livery and bool(spec.get("tintable", false))
+	# Taxi/special fix: paint mode follows the worn model. Livery
+	# models (MODEL_LIVERY) keep their colours, desaturated, under
+	# clearcoat; every other car model takes the muted palette even
+	# when a non-tintable category wears it (and vice versa a
+	# tintable category wearing a livery variant keeps the livery).
+	# The old category-tintable gate is what let saturated baked
+	# paint + a graphite roof colour through on taxi/specials.
+	var is_livery_model: bool = MODEL_LIVERY.has(model_path)
+	var can_tint: bool = apply_livery and not is_livery_model \
+		and bool(owner_spec.get("tintable", spec.get("tintable", false)))
+	var livery_mode: bool = apply_livery and is_livery_model
+	var body_col: Color = paint_col
+	if livery_mode:
+		body_col = MODEL_LIVERY[model_path]
+	elif not can_tint:
+		body_col = owner_spec.get("livery_color",
+			spec.get("livery_color", Color(0.025, 0.027, 0.032)))
 	var high: bool = quality_level >= 2
 
 	var stack: Array[Node] = [root]
@@ -475,9 +567,12 @@ static func _optimize_meshes_for_mobile(root: Node, cat: String, spec: Dictionar
 				var mat: Material = n.get_active_material(s_idx)
 				if mat is StandardMaterial3D:
 					var tint := paint_col if (can_tint and _is_paint_name(n.name.to_lower(), (mat as StandardMaterial3D).resource_name.to_lower())) else Color(0, 0, 0, 0)
-					n.set_surface_override_material(s_idx, _upgrade_material(mat as StandardMaterial3D, n.name, tint))
+					n.set_surface_override_material(s_idx, _upgrade_material(mat as StandardMaterial3D, n.name, tint, livery_mode))
 		for ch in n.get_children():
 			stack.append(ch)
+	# Actual body colour (palette or livery) — roof skin and door
+	# skin are painted from this, never a graphite fallback.
+	return body_col
 
 ## WS-D: material name is authoritative. The old node+material test let
 ## a node called "Body" (vinish luxury: ONE Body mesh, 59 materials)
@@ -496,6 +591,16 @@ const _NON_PAINT_MAT_KEYS: Array[String] = ["glass", "window", "lens", "lamp",
 
 static func _is_paint_name(node_name: String, mat_name: String) -> bool:
 	if "paint" in mat_name:
+		return true
+	# Taxi/special fix: fleet paint surfaces whose names carry no
+	# "paint" bypassed tint/clearcoat entirely — taxi main_frame,
+	# delivery body_shd, BMW Meshesbody*, Evoque Car_Body, police
+	# body.001. ("mesh" is a non-paint key, so Meshesbody must be
+	# matched before that loop.)
+	if "main_frame" in mat_name or "body_shd" in mat_name \
+			or "meshesbody" in mat_name or "car_body" in mat_name \
+			or "body_mat" in mat_name \
+			or mat_name == "body" or mat_name.begins_with("body."):
 		return true
 	for k in _NON_PAINT_MAT_KEYS:
 		if k in mat_name:
@@ -528,6 +633,75 @@ static func _get_rough_noise() -> NoiseTexture2D:
 	_rough_noise_tex.color_ramp = ramp
 	return _rough_noise_tex
 
+## WS-D natural2: tintable paint atlases bake their own colour
+## (classic sedan: saturated blue panels + pale grey roof area), so
+## multiplying by a palette tint either saturates or washes out and
+## the roof reads as a flat grey slab from the chase camera. Make a
+## desaturated, luminance-lifted copy (native adjust_bcs, capped
+## 1024px, cached per source texture) so the palette tint is the
+## actual paint colour on body AND roof, with panel shading kept.
+static func _neutral_paint_texture(src_tex: Texture2D) -> Texture2D:
+	if src_tex == null:
+		return null
+	var key := str(src_tex.get_rid().get_id())
+	if _neutral_paint_cache.has(key):
+		return _neutral_paint_cache[key]
+	var img := src_tex.get_image()
+	if img == null or img.is_empty():
+		return null
+	img = img.duplicate()
+	if img.is_compressed():
+		img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	var max_dim := maxi(img.get_width(), img.get_height())
+	if max_dim > 1024:
+		var f := 1024.0 / float(max_dim)
+		img.resize(maxi(1, int(img.get_width() * f)),
+			maxi(1, int(img.get_height() * f)), Image.INTERPOLATE_BILINEAR)
+	# brightness 1.85 lifts dark baked paint toward a tintable base
+	# (adjust_bcs brightness is ~0.23/unit additive), contrast 0.82
+	# compresses the pale roof toward the body, saturation 0.10.
+	img.adjust_bcs(1.85, 0.82, 0.10)
+	img.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(img)
+	while _neutral_paint_order.size() >= 6:
+		_neutral_paint_cache.erase(_neutral_paint_order.pop_front())
+	_neutral_paint_cache[key] = tex
+	_neutral_paint_order.append(key)
+	return tex
+
+## Taxi/special fix: desaturated copy of a livery atlas (taxi
+## yellow, police blue, truck blue, bus/ambulance markings) so the
+## identity survives but the saturated cartoon read does not.
+## Saturation 0.55 keeps the hue unmistakable; luminance untouched.
+## Same bounds as the neutral paint copies (<=1024px, FIFO cap).
+static func _desaturated_paint_texture(src_tex: Texture2D) -> Texture2D:
+	if src_tex == null:
+		return null
+	var key := str(src_tex.get_rid().get_id())
+	if _desat_paint_cache.has(key):
+		return _desat_paint_cache[key]
+	var img := src_tex.get_image()
+	if img == null or img.is_empty():
+		return null
+	img = img.duplicate()
+	if img.is_compressed():
+		img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	var max_dim := maxi(img.get_width(), img.get_height())
+	if max_dim > 1024:
+		var f := 1024.0 / float(max_dim)
+		img.resize(maxi(1, int(img.get_width() * f)),
+			maxi(1, int(img.get_height() * f)), Image.INTERPOLATE_BILINEAR)
+	img.adjust_bcs(1.0, 1.0, 0.55)
+	img.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(img)
+	while _desat_paint_order.size() >= 8:
+		_desat_paint_cache.erase(_desat_paint_order.pop_front())
+	_desat_paint_cache[key] = tex
+	_desat_paint_order.append(key)
+	return tex
+
 ## Program 13 WS1 — realistic material upgrade. The fleet GLBs are
 ## already textured, detailed models; they read cartoon because the
 ## imported glTF materials were used raw: metallic=1/roughness=1
@@ -539,10 +713,10 @@ static func _get_rough_noise() -> NoiseTexture2D:
 ## entry, speed and traffic AI are unaffected. No new textures are
 ## loaded (one shared 256px noise), so residency is flat and draw
 ## calls are unchanged (same surfaces, cached shared materials).
-static func _upgrade_material(src: StandardMaterial3D, node_name: String, tint: Color) -> StandardMaterial3D:
+static func _upgrade_material(src: StandardMaterial3D, node_name: String, tint: Color, livery_mode: bool = false) -> StandardMaterial3D:
 	# WS-D: node name joins the cache key — one material can serve a
 	# lamp node and a trim node and must not share a classification.
-	var key := "%d|%s|%s|%d" % [src.get_rid().get_id(), node_name, tint.to_html(false), quality_level]
+	var key := "%d|%s|%s|%d|%d" % [src.get_rid().get_id(), node_name, tint.to_html(false), quality_level, 1 if livery_mode else 0]
 	var cached: StandardMaterial3D = _upgraded_mat_cache.get(key, null)
 	if cached != null:
 		return cached
@@ -573,36 +747,54 @@ static func _upgrade_material(src: StandardMaterial3D, node_name: String, tint: 
 		if absf(e.r - e.g) < 0.08 and absf(e.g - e.b) < 0.08:
 			m.emission_enabled = false
 	if is_tail:
-		# WS-D: daytime tail lens — deep red glass, gentle emission.
-		# (1.7 energy + glow read as a floating orange plank.)
+		# WS-D natural2: lit daytime tail lens. Textured lenses use
+		# their own atlas as the emission map (red parts glow red,
+		# chrome separators stay dark) instead of a flat wash that
+		# left the classic sedan's lamps dark pink/grey on Low.
 		m.metallic = 0.1
-		m.roughness = 0.16
+		m.roughness = 0.14
+		m.metallic_specular = 0.9
 		m.emission_enabled = true
-		m.emission = Color(0.72, 0.03, 0.03)
-		m.emission_energy_multiplier = 0.8
-		if not has_tex:
-			m.albedo_color = Color(0.38, 0.03, 0.03, m.albedo_color.a)
+		if has_tex:
+			m.emission_texture = m.albedo_texture
+			m.emission = Color(1.0, 0.55, 0.45)
+			m.emission_energy_multiplier = 1.15
+		else:
+			m.emission = Color(0.85, 0.04, 0.04)
+			m.emission_energy_multiplier = 1.25
+			m.albedo_color = Color(0.42, 0.025, 0.025, m.albedo_color.a)
 	elif is_head:
 		m.metallic = 0.1
-		m.roughness = 0.12
+		m.roughness = 0.10
+		m.metallic_specular = 0.95
 		m.emission_enabled = true
-		m.emission = Color(1.0, 0.96, 0.86)
-		m.emission_energy_multiplier = 0.9
-		if not has_tex:
-			m.albedo_color = Color(0.88, 0.91, 0.93, m.albedo_color.a)
+		if has_tex:
+			m.emission_texture = m.albedo_texture
+			m.emission = Color(1.0, 0.97, 0.90)
+			m.emission_energy_multiplier = 1.0
+		else:
+			m.emission = Color(1.0, 0.96, 0.86)
+			m.emission_energy_multiplier = 1.15
+			m.albedo_color = Color(0.80, 0.84, 0.88, m.albedo_color.a)
 	elif is_amber:
 		m.metallic = 0.1
-		m.roughness = 0.18
-		m.emission_enabled = true
-		m.emission = Color(0.95, 0.48, 0.06)
-		m.emission_energy_multiplier = 0.7
-	elif is_lamp:
-		m.metallic = 0.15
 		m.roughness = 0.16
-		if not m.emission_enabled:
-			m.emission_enabled = true
-			m.emission = _desaturate(m.albedo_color, 0.15) if not has_tex else Color(0.85, 0.88, 0.90)
-			m.emission_energy_multiplier = 0.4
+		m.emission_enabled = true
+		m.emission = Color(0.95, 0.42, 0.05)
+		m.emission_energy_multiplier = 0.95
+	elif is_lamp:
+		# Shared lamp atlas (classic M_Lights: head+tail in one map):
+		# emission-map it so each lens glows its own colour.
+		m.metallic = 0.15
+		m.roughness = 0.14
+		m.metallic_specular = 0.9
+		m.emission_enabled = true
+		# No emission map here: shared atlases (classic M_Lights)
+		# paint tail texels pale chrome, so mapping washed the
+		# lamps blue-white. Subtle warm lift; the kit adds lit
+		# tail clusters where the model's own lamps stay dark.
+		m.emission = Color(0.85, 0.62, 0.55) if has_tex else _desaturate(m.albedo_color, 0.10)
+		m.emission_energy_multiplier = 0.32 if has_tex else 0.8
 	elif "glass" in ms or "window" in ms or "windshield" in ms \
 			or "glass" in ns or "window" in ns or "windshield" in ns:
 		# WS-D: tinted automotive glass with sky reflection, not a
@@ -611,13 +803,13 @@ static func _upgrade_material(src: StandardMaterial3D, node_name: String, tint: 
 			m.albedo_color = Color(0.30, 0.38, 0.45, m.albedo_color.a)
 		else:
 			m.albedo_color = Color(0.10, 0.15, 0.19, maxf(m.albedo_color.a, 0.62) if m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED else 1.0)
-		m.metallic = 0.55
-		m.roughness = 0.07
-		m.metallic_specular = 0.95
-		if high:
-			m.clearcoat_enabled = true
-			m.clearcoat = 0.6
-			m.clearcoat_roughness = 0.05
+		m.metallic = 0.35
+		m.roughness = 0.05
+		m.metallic_specular = 1.0
+		# WS-D natural2: clearcoat on every tier (Low glass was flat).
+		m.clearcoat_enabled = true
+		m.clearcoat = 0.7
+		m.clearcoat_roughness = 0.04
 	elif "tyre" in ms or "tire" in ms or "rubber" in ms or "tread" in ms \
 			or "sidewall" in ms:
 		# WS-D: keep tread/sidewall detail visible — the old 0.55
@@ -634,20 +826,23 @@ static func _upgrade_material(src: StandardMaterial3D, node_name: String, tint: 
 			m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
 	elif ("rim" in ms and "trim" not in ms) or "alloy" in ms or "hub" in ms:
 		# WS-D: machined alloy, not mirror chrome (cartoon wheels).
-		m.metallic = 0.85
-		m.roughness = 0.38
-		m.metallic_specular = 0.75
+		m.metallic = 0.90
+		m.roughness = 0.30
+		m.metallic_specular = 0.85
 		if not has_tex:
 			var lum := m.albedo_color.get_luminance()
 			if lum < 0.22 or lum > 0.62:
 				m.albedo_color = Color(0.52, 0.54, 0.57, m.albedo_color.a)
 	elif "wheel" in ms:
 		# Combined wheel map (tyre + rim in one texture, classic sedan).
-		m.metallic = 0.22
-		m.roughness = 0.52
-		m.metallic_specular = 0.55
+		m.metallic = 0.18
+		m.roughness = 0.58
+		m.metallic_specular = 0.5
 		if has_tex:
-			m.albedo_color = Color(0.92, 0.92, 0.93, m.albedo_color.a)
+			# WS-D natural2: 0.92 kept the classic's whitewall ring
+			# glowing cartoon-white; 0.60 greys it to aged rubber
+			# while the chrome hub still reads through specular.
+			m.albedo_color = Color(0.60, 0.60, 0.62, m.albedo_color.a)
 	elif "disc" in ms or "brake" in ms or "caliper" in ms:
 		m.metallic = 0.88
 		m.roughness = 0.42
@@ -656,12 +851,12 @@ static func _upgrade_material(src: StandardMaterial3D, node_name: String, tint: 
 				and m.albedo_color.get_luminance() > 0.35:
 			m.albedo_color = Color(0.32, 0.05, 0.05, m.albedo_color.a)
 	elif "chrome" in ms or "mirror" in ms:
-		m.metallic = 0.95
-		m.roughness = 0.20
-		m.metallic_specular = 0.9
-		if not has_tex and m.albedo_color.get_luminance() < 0.4:
-			m.albedo_color = Color(0.66, 0.69, 0.72, m.albedo_color.a)
-	elif "plastic" in ms or "trim" in ms or "seal" in ms or "gap" in ms \
+		m.metallic = 1.0
+		m.roughness = 0.13
+		m.metallic_specular = 1.0
+		if not has_tex and m.albedo_color.get_luminance() < 0.55:
+			m.albedo_color = Color(0.62, 0.65, 0.69, m.albedo_color.a)
+	elif ("plastic" in ms or "trim" in ms or "seal" in ms or "gap" in ms \
 			or "arch" in ms or "under" in ms or "piano" in ms \
 			or "wiper" in ms or "interior" in ms or "seat" in ms \
 			or "dash" in ms or "leather" in ms or "carpet" in ms \
@@ -670,12 +865,13 @@ static func _upgrade_material(src: StandardMaterial3D, node_name: String, tint: 
 			or "bottom" in ms or "badge" in ms or "exhaust" in ms \
 			or "mesh" in ms or "skin" in ms or "wood" in ms \
 			or "screen" in ms or "speaker" in ms or "belt" in ms \
-			or "pedal" in ms or "headliner" in ms or "chassis" in ms:
+			or "pedal" in ms or "headliner" in ms or "chassis" in ms) \
+			and not _is_paint_name(ns, ms):
 		# WS-D: black trim/arch/seal stays matte black — before the
 		# paint branch, so a "Body" node cannot gloss it up.
 		m.metallic = 0.0
-		m.roughness = 0.72
-		m.metallic_specular = 0.35
+		m.roughness = 0.56
+		m.metallic_specular = 0.48
 		if not has_tex:
 			m.albedo_color = _desaturate(m.albedo_color, 0.25)
 	elif _is_paint_name(ns, ms) or tint.a > 0.0:
@@ -684,21 +880,46 @@ static func _upgrade_material(src: StandardMaterial3D, node_name: String, tint: 
 		# with the raw palette double-darkened it to cartoon navy;
 		# lift the tint toward white so the result lands on palette.
 		# Metallic stays low so the colour survives daylight.
-		if tint.a > 0.0:
-			m.albedo_color = tint.lerp(Color(1, 1, 1), 0.50) if has_tex else tint
+		if tint.a > 0.0 and has_tex:
+			# WS-D natural2: neutralized atlas (above) + palette tint
+			# lifted x2.1 so the product lands on the named colour
+			# instead of double-darkening; falls back to a muted
+			# multiply if the atlas image is unavailable.
+			var neutral := _neutral_paint_texture(m.albedo_texture)
+			if neutral != null:
+				m.albedo_texture = neutral
+				m.albedo_color = Color(minf(tint.r * 2.1, 1.0),
+					minf(tint.g * 2.1, 1.0), minf(tint.b * 2.1, 1.0),
+					m.albedo_color.a)
+			else:
+				m.albedo_color = _desaturate(tint, 0.35).lerp(Color(0.85, 0.85, 0.85), 0.45)
+		elif tint.a > 0.0:
+			m.albedo_color = tint
+		elif livery_mode and has_tex:
+			# Taxi/special fix: desaturate the baked livery atlas
+			# instead of multiplying it by 0.94 and leaving the
+			# saturated cartoon colour under the clearcoat.
+			var desat := _desaturated_paint_texture(m.albedo_texture)
+			if desat != null:
+				m.albedo_texture = desat
+			m.albedo_color = Color(0.96, 0.96, 0.96, m.albedo_color.a)
 		elif has_tex:
 			m.albedo_color = Color(m.albedo_color.r * 0.94, m.albedo_color.g * 0.94, m.albedo_color.b * 0.95, m.albedo_color.a)
+		elif livery_mode:
+			m.albedo_color = _desaturate(m.albedo_color, 0.45)
 		else:
-			m.albedo_color = _desaturate(m.albedo_color, 0.22)
+			m.albedo_color = _desaturate(m.albedo_color, 0.30)
 			if m.albedo_color.get_luminance() < 0.03:
 				m.albedo_color = Color(0.05, 0.05, 0.06, m.albedo_color.a)
-		m.metallic = 0.16
-		m.roughness = 0.32
-		m.metallic_specular = 0.7
-		if high:
-			m.clearcoat_enabled = true
-			m.clearcoat = 1.0
-			m.clearcoat_roughness = 0.06
+		# WS-D natural2: clearcoat on ALL tiers — Low previously had
+		# no gloss layer, so paint read flat/saturated and the roof
+		# a uniform slab. Low keeps a touch more clearcoat roughness.
+		m.metallic = 0.0
+		m.roughness = 0.34
+		m.metallic_specular = 0.55
+		m.clearcoat_enabled = true
+		m.clearcoat = 1.0
+		m.clearcoat_roughness = 0.06 if high else 0.10
 		if m.roughness_texture == null:
 			m.roughness_texture = _get_rough_noise()
 			m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
@@ -710,10 +931,19 @@ static func _upgrade_material(src: StandardMaterial3D, node_name: String, tint: 
 		m.metallic = clampf(m.metallic, 0.10, 0.26)
 		m.roughness = clampf(m.roughness, 0.32, 0.52)
 		m.metallic_specular = 0.6
-		if high and m.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED:
+		if livery_mode:
+			# Bus/truck/ambulance-unit bodies are unnamed atlas
+			# surfaces that never reach the paint branch; they
+			# still get the desaturated clearcoat treatment.
+			var desat2 := _desaturated_paint_texture(m.albedo_texture)
+			if desat2 != null:
+				m.albedo_texture = desat2
+			m.metallic = 0.0
+			m.roughness = 0.38
+		if m.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED:
 			m.clearcoat_enabled = true
-			m.clearcoat = 0.5
-			m.clearcoat_roughness = 0.10
+			m.clearcoat = 0.8 if livery_mode else 0.5
+			m.clearcoat_roughness = 0.08 if high else 0.12
 	else:
 		m.albedo_color = _desaturate(m.albedo_color, 0.18)
 		m.metallic = clampf(m.metallic, 0.0, 0.40)
@@ -812,7 +1042,10 @@ static func _attach_license_plate(holder: Node3D, target_len: float, rng: Random
 			# Phase 3 WS-A: generated digit plate texture, tinted per car.
 			pm_mat.albedo_texture = load("res://Scripts/CityV2/CarDetailKit.gd").plate_texture()
 			pm_mat.albedo_color = tcol
-			pm_mat.roughness = 0.5
+			pm_mat.roughness = 0.32
+			pm_mat.clearcoat_enabled = true
+			pm_mat.clearcoat = 0.5
+			pm_mat.clearcoat_roughness = 0.12
 			_plate_mats_cache.append(pm_mat)
 
 	var rear := MeshInstance3D.new()
@@ -823,6 +1056,20 @@ static func _attach_license_plate(holder: Node3D, target_len: float, rng: Random
 	# the plate inside sedan/economy bodywork (rear face at ~0.50).
 	var body := _compute_aabb(holder)
 	var rear_z := body.position.z + body.size.z + 0.004
+	# WS-D natural2: dark plate frame behind the rear plate.
+	var frame := MeshInstance3D.new()
+	frame.name = "PlateFrameRear"
+	var fm := QuadMesh.new()
+	fm.size = Vector2(0.475, 0.145)
+	frame.mesh = fm
+	var fmat := StandardMaterial3D.new()
+	fmat.albedo_color = Color(0.012, 0.012, 0.014)
+	fmat.roughness = 0.45
+	frame.material_override = fmat
+	frame.position = Vector3(0.0, 0.52, rear_z - 0.003)
+	frame.visibility_range_end = 65.0
+	frame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	holder.add_child(frame)
 	rear.position = Vector3(0.0, 0.52, rear_z)
 	rear.visibility_range_end = 65.0
 	rear.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

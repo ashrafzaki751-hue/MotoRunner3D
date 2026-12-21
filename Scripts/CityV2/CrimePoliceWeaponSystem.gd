@@ -59,7 +59,11 @@ class FactionNPC extends Node3D:
 	var anim_graph = null
 	var skeleton: Skeleton3D = null
 	var stumble_t: float = 0.0 # FIX WS-E pulled-out driver stagger
-	var stumble_fired: bool = false
+	var stumble_total: float = 0.0 # natural2 WS-E: full stumble window
+	var stumble_dir := Vector3.ZERO # step-back direction (away from car)
+	var stumble_dist: float = 0.0 # metres stepped back (telemetry)
+	var stumble_from := Vector3.ZERO # drag end-point (step origin)
+	var stumble_target_dist: float = 0.78 # total step-back metres
 	var is_ejected_driver: bool = false
 	# WS-C directional hit reaction / knockdown / get-up state.
 	var hit_dir: Vector3 = Vector3(0, 0, 1) # world dir the blow travels
@@ -260,7 +264,24 @@ func on_vehicle_hijacked(car: Node3D, door_pos: Vector3, reaction: String) -> vo
 		kind = str(car.call("driver_body_kind"))
 	var npc := _spawn_faction_npc(fac, st, door_pos, kind, true)
 	npc.is_ejected_driver = true
-	npc.stumble_t = 0.55 if reaction == "RESIST" else 0.95
+	# natural2 WS-E: step-back stumble window. RESIST recovers fast
+	# to fight; flee/shout gets the full two-step stagger.
+	npc.stumble_total = 0.65 if reaction == "RESIST" else 1.05
+	npc.stumble_t = npc.stumble_total
+	npc.stumble_from = door_pos
+	npc.stumble_target_dist = 0.50 if reaction == "RESIST" else 0.78
+	# Step back away from the car he was dragged from, drifting
+	# slightly toward the rear quarter (clear of the open door swing
+	# and of the hero hauling him out).
+	var away := door_pos - car.global_position
+	away.y = 0.0
+	if away.length_squared() < 0.01 and _hero:
+		away = door_pos - _hero.global_position
+		away.y = 0.0
+	var rear: Vector3 = car.global_transform.basis.z
+	rear.y = 0.0
+	npc.stumble_dir = (away.normalized() + rear.normalized() * 0.30).normalized() \
+		if away.length_squared() > 0.01 else rear.normalized()
 	npc.speed = 4.4 if st == NpcState.FLEE else 3.9
 	if car.has_method("driver_variant"):
 		npc.body_variant = int(car.call("driver_variant"))
@@ -838,17 +859,62 @@ func _update_npcs(delta: float) -> void:
 		# Distance-scaled skeletal LOD (4 slots within 38m, giver priority)
 		_ensure_npc_skeletal_lod(npc,
 			skel_ids.has(npc.get_instance_id()) or npc.is_ejected_driver)
-		# FIX WS-E: pulled-out driver staggers before flee/fight.
+		# natural2 WS-E: pulled-out driver STEP-BACK stumble before
+		# flee/fight. Was: frozen in place, constant 10-degree root
+		# roll, Hit_React oneshot + InteractionAnim sin flail. Now he
+		# actually steps back from the car (quick first step, smaller
+		# catch step, settle), backpedal locomotion matching ground
+		# speed, eyes on the hero, low balance arms (InteractionAnim),
+		# then recovers clean into flee/fight.
 		if npc.stumble_t > 0.0:
-			npc.stumble_t -= delta
-			if npc.anim_graph and not npc.stumble_fired:
-				npc.stumble_fired = true
-				npc.anim_graph.oneshot_full("wsd/Hit_React1", 1.2) # WS-D
+			npc.stumble_t = maxf(npc.stumble_t - delta, 0.0)
+			var total := maxf(npc.stumble_total, 0.01)
+			var k := clampf(1.0 - npc.stumble_t / total, 0.0, 1.0)
+			# Two-step profile, analytic in k (frame-delta proof: a
+			# long frame cannot eat the step): quick first step back
+			# (62% of the distance by k=0.45), smaller catch step,
+			# planted settle. Position is set from the drag point.
+			var s1 := smoothstep(0.0, 0.45, k)
+			var s2 := smoothstep(0.40, 0.92, k)
+			npc.stumble_dist = npc.stumble_target_dist * (0.62 * s1 + 0.38 * s2)
+			if npc.stumble_dir.length_squared() > 0.01:
+				var np: Vector3 = npc.stumble_from \
+					+ npc.stumble_dir * npc.stumble_dist
+				np.y = npc.stumble_from.y
+				npc.global_position = np
+			# Ground speed for the backpedal clip (derivative of the
+			# profile), capped so the clip stays a walk-back, not a
+			# run-back with pumping arms.
+			var u1 := clampf(k / 0.45, 0.0, 1.0)
+			var u2 := clampf((k - 0.40) / 0.52, 0.0, 1.0)
+			var step_speed := npc.stumble_target_dist / total * (
+				0.62 * 6.0 * u1 * (1.0 - u1) / 0.45
+				+ 0.38 * 6.0 * u2 * (1.0 - u2) / 0.52)
+			step_speed = minf(step_speed, 0.65)
+			# Keep facing the hero/car while backpedaling.
+			_face_toward(npc, ppos - npc.global_position, delta, 3.0)
+			if npc.anim_graph:
+				npc.anim_graph.set_action_loop("", 0.0)
+				npc.anim_graph.set_locomotion(Vector2(0.0, -step_speed))
+			# Weight: sink + slight lean/roll that recovers to zero
+			# (envelope, no oscillation).
+			var env := smoothstep(0.0, 0.22, k) * (1.0 - smoothstep(0.68, 1.0, k))
 			if npc.skel_root:
-				npc.skel_root.rotation_degrees.z = 10.0 * clampf(npc.stumble_t, 0.0, 1.0)
+				npc.skel_root.rotation_degrees.x = -6.0 * env
+				npc.skel_root.rotation_degrees.z = 4.0 * env
+				npc.skel_root.position.y = -0.05 * env
+			if npc.stumble_t <= 0.0 and npc.skel_root:
+				npc.skel_root.rotation_degrees.x = 0.0
+				npc.skel_root.rotation_degrees.z = 0.0
+				npc.skel_root.position.y = 0.0
 			continue
-		elif npc.is_ejected_driver and npc.skel_root and npc.skel_root.rotation_degrees.z != 0.0:
+		elif npc.is_ejected_driver and npc.skel_root \
+				and (npc.skel_root.rotation_degrees.x != 0.0 \
+				or npc.skel_root.rotation_degrees.z != 0.0 \
+				or npc.skel_root.position.y != 0.0):
+			npc.skel_root.rotation_degrees.x = 0.0
 			npc.skel_root.rotation_degrees.z = 0.0
+			npc.skel_root.position.y = 0.0
 
 		if npc.ai_state == NpcState.PATROL:
 			# WS-C talk/trade gesture: a patrolling civilian/officer

@@ -98,6 +98,33 @@ static func _body_paint_material(car: Node3D) -> Material:
 	# Fallback: the largest-vertex-count surface with a saturated colour
 	# (paint is vivid; chrome/trim/glass are grey, black or transparent).
 	var rig := car.get_node_or_null("CockpitRig")
+	# Taxi/special fix: the registry stamps the actual body colour
+	# (palette or livery) on the visual holder. Trust it first —
+	# sampling surface albedo gave a steel-blue fallback door on
+	# textured livery cars (taxi/police/bus/truck) whose paint
+	# material carries no colour of its own.
+	var meta_stack: Array[Node] = [car]
+	while not meta_stack.is_empty():
+		var mn: Node = meta_stack.pop_back()
+		if mn.is_queued_for_deletion():
+			continue
+		if mn.has_meta("paint_color"):
+			var mc: Color = mn.get_meta("paint_color")
+			var mkey := mc.to_html()
+			if _paint_cache.has(mkey):
+				return _paint_cache[mkey]
+			var mpaint := StandardMaterial3D.new()
+			mpaint.albedo_color = mc
+			mpaint.metallic = 0.0
+			mpaint.roughness = 0.34
+			mpaint.metallic_specular = 0.55
+			mpaint.clearcoat_enabled = true
+			mpaint.clearcoat = 1.0
+			mpaint.clearcoat_roughness = 0.07
+			_paint_cache[mkey] = mpaint
+			return mpaint
+		for c in mn.get_children():
+			meta_stack.append(c)
 	var named_col := Color(0, 0, 0, 0)
 	var best_col := Color(0.35, 0.42, 0.55) # steel blue-grey fallback
 	var best_score := 0.0
@@ -150,8 +177,12 @@ static func _body_paint_material(car: Node3D) -> Material:
 		return _paint_cache[key]
 	var paint := StandardMaterial3D.new()
 	paint.albedo_color = best_col
-	paint.metallic = 0.35
-	paint.roughness = 0.32
+	paint.metallic = 0.0
+	paint.roughness = 0.34
+	paint.metallic_specular = 0.55
+	paint.clearcoat_enabled = true
+	paint.clearcoat = 1.0
+	paint.clearcoat_roughness = 0.07
 	_paint_cache[key] = paint
 	return paint
 

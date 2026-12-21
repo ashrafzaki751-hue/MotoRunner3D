@@ -1209,13 +1209,13 @@ func show_toast(msg: String) -> void:
 		_toast_lbl = Label.new()
 		_toast_lbl.name = "FlowToast"
 		_toast_lbl.set_anchors_preset(Control.PRESET_CENTER_TOP)
-		_toast_lbl.position = Vector2(-280, 120)
-		_toast_lbl.size = Vector2(560, 30)
+		_toast_lbl.position = Vector2(-226, 120)
+		_toast_lbl.size = Vector2(452, 26)
 		_toast_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_toast_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		_toast_lbl.text_overrun_behavior = \
 			TextServer.OVERRUN_TRIM_ELLIPSIS
-		_toast_lbl.add_theme_font_size_override("font_size", 15)
+		_toast_lbl.add_theme_font_size_override("font_size", 14)
 		_toast_lbl.add_theme_color_override("font_color", Color.WHITE)
 		_toast_lbl.add_theme_color_override("font_shadow_color",
 			Color(0, 0, 0, 0.9))
@@ -1226,7 +1226,7 @@ func show_toast(msg: String) -> void:
 	_toast_lbl.text = msg
 	_toast_lbl.visible = true
 	_toast_lbl.modulate.a = 1.0
-	_toast_t = 2.6
+	_toast_t = 2.2 # WS-C: brief glance, not a resident banner
 
 ## Photo moment: hide every HUD layer, capture a clean frame to
 ## user://photos/, restore, toast. Touch PHOTO disc + pause menu.
