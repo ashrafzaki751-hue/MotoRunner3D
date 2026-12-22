@@ -525,8 +525,9 @@ func _build_silhouette(kind: String, wid: int, color: Color) -> Node3D:
 			var green := _solid_mat(Color(0.35, 0.65, 0.38))
 			_part(root, _box_mesh(Vector3(0.72, 0.30, 0.42)), green, Vector3.ZERO, Vector3(0, 18, 0))
 			_part(root, _box_mesh(Vector3(0.20, 0.34, 0.46)), accent, Vector3.ZERO, Vector3(0, 18, 0))
-		"bribe": # P8-8 proper gold star, modest size
-			_part(root, _star_mesh(), _solid_mat(Color(0.96, 0.72, 0.16)), Vector3.ZERO)
+		"bribe": # SHOOTFIX WS-A: tasteful gold star, ~0.5 m final
+			# (see _spin_scale; was 1.19 m at eye height).
+			_part(root, _star_mesh(), _solid_mat(Color(0.85, 0.62, 0.18)), Vector3.ZERO)
 		_:
 			_part(root, _box_mesh(Vector3(0.5, 0.5, 0.5)), accent, Vector3.ZERO)
 	# P8-8: procedural kinds were oversized/cartoonish; 0.8x reads
@@ -560,6 +561,14 @@ func _add_weapon_beam(parent: Node3D, color: Color) -> void:
 	beam.visibility_range_end = 130.0
 	parent.add_child(beam)
 
+## SHOOTFIX WS-A: final spinner scale per kind. _process used to
+## force 1.75 for everything, silently overriding the 0.8 built
+## into _build_silhouette — the bribe star (r=0.34) rendered
+## 1.19 m wide at 0.95 m height and dominated the frame when
+## walked past (walk_shoot.mp4 error 2). Bribe: 0.75 -> 0.51 m.
+func _spin_scale(kind: String) -> float:
+	return 0.75 if kind == "bribe" else 1.75
+
 func _add_item(kind: String, pos: Vector3, respawn_s: float, wid: int) -> void:
 	var color := _item_color(kind, wid)
 	var node := Node3D.new()
@@ -568,6 +577,8 @@ func _add_item(kind: String, pos: Vector3, respawn_s: float, wid: int) -> void:
 	node.visible = false
 	add_child(node)
 	var ring := _add_ring_glow(node, color)
+	if kind == "bribe":
+		ring.scale = Vector3(0.62, 1.0, 0.62) # ~1.07 m ring, not 1.72
 	if kind in ["weapon", "heart", "armor", "ammo", "health"]:
 		_add_weapon_beam(node, color)
 	var spinner := _build_silhouette(kind, wid, color)
@@ -577,14 +588,17 @@ func _add_item(kind: String, pos: Vector3, respawn_s: float, wid: int) -> void:
 	var label_text: String = ("WEAPON: " + weapon_name(wid)) if kind == "weapon" else _t({"health": "HEART +60", "heart": "HEART +60", "armor": "Armor", "bribe": "Bribe ★", "ammo": "Ammo", "cash": "Cash"}.get(kind, kind), str(LABELS.get(kind, kind)))
 	var lbl := Label3D.new()
 	lbl.text = label_text
-	lbl.position = Vector3(0, 1.72, 0)
+	lbl.position = Vector3(0, 1.45 if kind == "bribe" else 1.72, 0)
 	lbl.font_size = 64 if kind in ["weapon", "heart", "health", "armor"] else 52
-	lbl.pixel_size = 0.0042 if kind in ["weapon", "heart", "health", "armor"] else 0.0034
+	lbl.pixel_size = 0.0028 if kind == "bribe" else \
+		(0.0042 if kind in ["weapon", "heart", "health", "armor"] else 0.0034)
 	lbl.modulate = color
 	lbl.outline_size = 12
 	lbl.outline_modulate = Color(0, 0, 0, 0.85)
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	lbl.visibility_range_end = 80.0 if kind in ["weapon", "heart", "health", "armor"] else 40.0
+	# SHOOTFIX WS-A: bribe label only within 12 m.
+	lbl.visibility_range_end = 12.0 if kind == "bribe" else \
+		(80.0 if kind in ["weapon", "heart", "health", "armor"] else 40.0)
 	node.add_child(lbl)
 	_items.append({"kind": kind, "wid": wid, "pos": pos, "node": node,
 		"spinner": spinner, "ring": ring, "active": true, "respawn": 0.0,
@@ -632,6 +646,7 @@ func _decorate_director_pickups() -> void:
 		if core is MeshInstance3D and is_instance_valid(core):
 			(core as MeshInstance3D).visible = false
 		_decor.append({"node": node, "spinner": spinner, "ring": ring,
+			"kind": kind,
 			"phase": float(_decor.size()) * 1.1})
 	print("[Pickups] decorated director pickups=", _decor.size())
 
@@ -778,7 +793,7 @@ func _build_banner_ui(hud: Node) -> void:
 
 	_banner_title = Label.new()
 	_banner_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_banner_title.add_theme_font_size_override("font_size", 24)
+	_banner_title.add_theme_font_size_override("font_size", 19)
 	_banner_title.add_theme_color_override("font_color", Color(1.0, 0.90, 0.45))
 	_banner_title.add_theme_color_override("font_outline_color", Color(0, 0, 0))
 	_banner_title.add_theme_constant_override("outline_size", 6)
@@ -792,7 +807,7 @@ func _build_banner_ui(hud: Node) -> void:
 	_banner_sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_banner_title.max_lines_visible = 1
 	_banner_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_banner_sub.add_theme_font_size_override("font_size", 15)
+	_banner_sub.add_theme_font_size_override("font_size", 13)
 	_banner_sub.add_theme_color_override("font_color", Color(0.92, 0.95, 1.0))
 	_banner_sub.add_theme_color_override("font_outline_color", Color(0, 0, 0))
 	_banner_sub.add_theme_constant_override("outline_size", 4)
@@ -808,8 +823,8 @@ func _build_banner_ui(hud: Node) -> void:
 
 func _banner_layout() -> void:
 	var vp := get_viewport().get_visible_rect().size
-	var w := minf(520.0, vp.x * 0.94)
-	var h := 76.0 if _banner_sub.text != "" else 58.0
+	var w := minf(440.0, vp.x * 0.94)
+	var h := 58.0 if _banner_sub.text != "" else 44.0
 	h = minf(h, maxf(vp.y * 0.20, 54.0))
 	_banner_y = 138.0 # P12: below the intro pill, never overlapping it
 	# Pin minimum sizes first: an autowrap label measured at zero
@@ -840,9 +855,32 @@ func _banner_next() -> void:
 	_banner_t = 0.0
 	print("[Banner] ", b["kind"], " «", b["title"], "» ", b["sub"])
 
+var _banner_combat_t: float = 0.0
+## SHOOTFIX WS-A: promo banners wait out a fight instead of
+## stacking over the crosshair; queue/timers pause, news kept.
+func _banner_combat(delta: float) -> bool:
+	var fighting := false
+	var director := get_tree().get_first_node_in_group(
+		"gameplay_director") if is_inside_tree() else null
+	if director != null:
+		if director.has_method("is_aiming_weapon") \
+				and bool(director.call("is_aiming_weapon")):
+			fighting = true
+		elif float(director.get("_aim_hold_t")) > 0.0:
+			fighting = true
+	if fighting:
+		_banner_combat_t = 2.5
+	else:
+		_banner_combat_t = maxf(_banner_combat_t - delta, 0.0)
+	return _banner_combat_t > 0.0
+
 func _update_banner(delta: float) -> void:
 	if _banner_root == null:
 		return
+	if _banner_combat(delta):
+		_banner_panel.visible = false
+		_banner_sweep.visible = false
+		return # held, not dropped: resumes after the fight
 	if _mission_card_open():
 		_banner_panel.visible = false # wait until the card closes
 		_banner_sweep.visible = false
@@ -851,6 +889,8 @@ func _update_banner(delta: float) -> void:
 		if not _banner_queue.is_empty():
 			_banner_next()
 		return
+	_banner_panel.visible = true # resume after combat/modal hold
+	_banner_sweep.visible = true
 	_banner_t += delta
 	var vp := get_viewport().get_visible_rect().size
 	var w := _banner_panel.size.x
@@ -1130,9 +1170,11 @@ func _process(delta: float) -> void:
 			var pulse := 1.0 + sin(_time * 3.4 + float(it["phase"])) * 0.07
 			it["pop"] = minf(float(it["pop"]) + delta * 2.6, 1.0)
 			var pop_e := 1.0 - pow(1.0 - float(it["pop"]), 3.0)
+			var ring_k := 0.62 if str(it["kind"]) == "bribe" else 1.0
 			(it["ring"] as MeshInstance3D).scale = \
-				Vector3(pulse, 1.0, pulse) * maxf(pop_e, 0.01)
-			spinner.scale = Vector3.ONE * 1.75 * maxf(pop_e, 0.01)
+				Vector3(pulse, 1.0, pulse) * ring_k * maxf(pop_e, 0.01)
+			spinner.scale = Vector3.ONE * _spin_scale(str(it["kind"])) \
+				* maxf(pop_e, 0.01)
 		if d < 2.4 and absf(fp.y - pos.y) < 2.6:
 			_collect(it)
 	# Decorated director pickups: spin/bob/pulse in sync.
@@ -1146,7 +1188,11 @@ func _process(delta: float) -> void:
 		dsp.rotate_y(delta * 1.7)
 		dsp.position.y = 0.95 + sin(_time * 2.2 + float(dc["phase"])) * 0.12
 		var dpulse := 1.0 + sin(_time * 3.4 + float(dc["phase"])) * 0.07
-		(dc["ring"] as MeshInstance3D).scale = Vector3(dpulse, 1.0, dpulse)
+		var dring_k := 0.62 if str(dc.get("kind", "")) == "bribe" else 1.0
+		(dc["ring"] as MeshInstance3D).scale = \
+			Vector3(dpulse, 1.0, dpulse) * dring_k
+		if str(dc.get("kind", "")) == "bribe":
+			dsp.scale = Vector3.ONE * _spin_scale("bribe")
 
 	if _slowmo_t > 0.0:
 		_slowmo_t -= delta / maxf(Engine.time_scale, 0.01)

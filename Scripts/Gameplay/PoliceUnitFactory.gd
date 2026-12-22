@@ -46,6 +46,7 @@ class OfficerDriver:
 	var _last_hp := -1.0
 	var _last_state := -1
 	var _idle_t := 0.0
+	var _hit_t := 0.0 # SHOOTFIX WS-C visible officer reel on hit
 	## One-shot action clips (graph names): shoot/hit/death etc.
 	func play_action(clip: String) -> void:
 		if graph == null:
@@ -108,10 +109,25 @@ class OfficerDriver:
 			var hp := float(npc.get("hp"))
 			if _last_hp >= 0.0 and hp < _last_hp and state != 3:
 				play_action("HitRecieve")
+				_hit_t = 1.0
 			_last_hp = hp
 		if state == 3 and _last_state != 3:
 			play_action("Death")
+			_hit_t = 0.0
 		_last_state = state
+		# SHOOTFIX WS-C: whole-body reel layered over the clip —
+		# the clip alone was unreadable on a distant officer.
+		# Lean back + roll + weight dip, decaying over ~0.45 s.
+		if _hit_t > 0.0:
+			_hit_t = maxf(0.0, _hit_t - delta * 2.2)
+			var env := _hit_t * _hit_t
+			rotation.x = -0.30 * env
+			rotation.z = 0.18 * env
+			position.y = -0.06 * env
+			if _hit_t <= 0.0:
+				rotation.x = 0.0
+				rotation.z = 0.0
+				position.y = 0.0
 
 func _init() -> void:
 	_box_mesh = BoxMesh.new()

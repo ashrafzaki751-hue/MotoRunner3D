@@ -65,6 +65,8 @@ var _feed: Array = [] # strings, newest first
 var _news_queue: Array = []
 var _ticker_text := ""
 var _ticker_x := 0.0
+var _combat_t := 0.0 # SHOOTFIX WS-A combat-focus linger
+var _pending_toast := "" # toast held until the fight ends
 var _call: Dictionary = {} # {from,line,t}
 var _phone_open := false
 var _phone_tab := "msgs"
@@ -301,8 +303,26 @@ func _on_unstuck(_pos: Vector3) -> void:
 	_feed_add("You squeezed free from a tight spot.")
 
 # ------------------------------------------------------------- main loop
+## SHOOTFIX WS-A: aiming / just fired = combat focus; ticker,
+## toast and incoming calls wait it out (held, not dropped) so
+## the fight HUD stays health/ammo/wanted/crosshair only.
+func _combat_focus(delta: float) -> bool:
+	var fighting := false
+	if _d != null and is_instance_valid(_d):
+		if _d.has_method("is_aiming_weapon") \
+				and bool(_d.call("is_aiming_weapon")):
+			fighting = true
+		elif float(_d.get("_aim_hold_t")) > 0.0:
+			fighting = true
+	if fighting:
+		_combat_t = 2.5
+	else:
+		_combat_t = maxf(_combat_t - delta, 0.0)
+	return _combat_t > 0.0
+
 func _process(delta: float) -> void:
 	_time += delta
+	_combat_focus(delta)
 	if _d == null:
 		_find_director()
 		if _d == null:
@@ -324,9 +344,13 @@ func _process(delta: float) -> void:
 	_update_horse(delta, pos)
 	_update_lore_jobs(delta, pos)
 	_update_action_button(pos)
-	if _toast_t > 0.0:
+	if _toast_t > 0.0 and _combat_t <= 0.0:
 		_toast_t -= delta
 		_toast_lbl.visible = _toast_t > 0.0
+	elif _pending_toast != "" and _combat_t <= 0.0:
+		var held := _pending_toast
+		_pending_toast = ""
+		_toast(held)
 	_last_pos = pos
 
 func _poll_wanted(delta: float) -> void:
@@ -436,11 +460,23 @@ func _message(from_name: String, text: String, notify := true) -> void:
 		_refresh_phone()
 
 func _toast(text: String) -> void:
+	if _combat_t > 0.0:
+		_pending_toast = text # SHOOTFIX WS-A: show after the fight
+		return
 	_toast_lbl.text = text
 	_toast_lbl.visible = true
 	_toast_t = 4.0
 
 func _update_ticker(delta: float) -> void:
+	if _combat_t > 0.0:
+		# SHOOTFIX WS-A: pause scroll + queue during a fight;
+		# ProfessionalHUD also alphas the bar out same-frame.
+		if _ticker_bar != null:
+			_ticker_bar.visible = false
+		return
+	if _ticker_text != "" and _ticker_bar != null \
+			and not _ticker_bar.visible:
+		_ticker_bar.visible = true # resume after combat hold
 	if _ticker_text == "" and not _news_queue.is_empty():
 		_ticker_text = "🔴 " + str(_news_queue.pop_front()) + "   •••   "
 		_ticker_lbl.text = _ticker_text
@@ -578,8 +614,8 @@ func _mission_ui_open() -> bool:
 func _start_call() -> void:
 	if not _call.is_empty():
 		return
-	if _mission_card_open():
-		_call_cd = maxf(_call_cd, 25.0) # ring later, not over the card
+	if _mission_card_open() or _combat_t > 0.0:
+		_call_cd = maxf(_call_cd, 25.0) # ring later, not over card/fight
 		return
 	var names := GIVER_LINES.keys()
 	var from_name := str(names[_rng.randi() % names.size()])
@@ -590,8 +626,8 @@ func _start_call() -> void:
 func _update_call(delta: float) -> void:
 	if _call.is_empty():
 		return
-	if _mission_card_open():
-		_call_banner.visible = false # paused while a card is open
+	if _mission_card_open() or _combat_t > 0.0:
+		_call_banner.visible = false # paused over card / in a fight
 		return
 	_call_banner.visible = true
 	_call["t"] = float(_call["t"]) - delta
@@ -680,15 +716,15 @@ func _build_ui() -> void:
 	_ticker_bar.name = "NewsTicker"
 	_ticker_bar.add_theme_stylebox_override("panel", ticker_style)
 	_ticker_bar.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_ticker_bar.offset_left = -280
-	_ticker_bar.offset_right = 280
-	_ticker_bar.offset_top = -34
+	_ticker_bar.offset_left = -210
+	_ticker_bar.offset_right = 210
+	_ticker_bar.offset_top = -32
 	_ticker_bar.offset_bottom = -8
 	_ticker_bar.clip_contents = true
 	_ticker_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ticker_bar.visible = false
 	_ticker_lbl = Label.new()
-	_ticker_lbl.add_theme_font_size_override("font_size", 14)
+	_ticker_lbl.add_theme_font_size_override("font_size", 13)
 	_ticker_lbl.add_theme_color_override("font_color", Color.WHITE)
 	_ticker_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_ticker_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF

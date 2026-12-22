@@ -84,6 +84,13 @@ var last_gunshot_pos: Vector3 = Vector3.ZERO
 var damage_numbers_shown: int = 0
 var _dmg_numbers: Array = [] # pooled floating Label3D {node,t,vel}
 var _dmg_idx: int = 0
+# SHOOTFIX WS-C readable hit feedback at combat distance (10-20 m):
+# pooled blood burst (expanding puff + flying droplets) layered over
+# the WeaponRig spray, which alone read as a few dark specks.
+var _hit_fx: Array = [] # pooled {puff,puff_mat,drops[],vels[],t,life,base}
+var _hit_fx_idx: int = 0
+var hit_bursts_shown: int = 0
+var _last_star_up_msec: int = -100000 # wanted escalation pacing
 # Program 7 localization: English-primary, Arabic toggle.
 var _loc_script: GDScript = null
 var _loc_checked: bool = false
@@ -456,11 +463,25 @@ func snd_pickup() -> void:
 
 ## Report a crime: raises wanted stars with a per-type cooldown so one
 ## brawl does not instantly max the meter, but repeated crimes escalate.
+## SHOOTFIX WS-C pacing: the per-key cooldowns did not stop DIFFERENT
+## keys stacking inside one rifle burst (gunfire + assault + ped KO +
+## hit police + shoot police car = 0->5 stars in ~6 s, five cars and
+## five officers swamping the lane). Now the first crime lands at full
+## weight, but once wanted, stars rise at most +1 and at most once
+## every 3.5 s — a burst earns a real response (2-3 stars, cars
+## arriving), sustained crime still climbs to 5 over ~15 s.
 func report_crime(stars: int, reason_ar: String, key: String, cooldown_s: float) -> void:
 	var now := Time.get_ticks_msec()
 	if int(_crime_cd.get(key, 0)) > now:
 		return
 	_crime_cd[key] = now + int(cooldown_s * 1000.0)
+	var cur := wanted()
+	if cur > 0:
+		if now - _last_star_up_msec < 3500:
+			_log("crime %s paced (wanted stays %d)" % [key, cur])
+			return
+		stars = mini(stars, 1)
+	_last_star_up_msec = now
 	crime.call("add_wanted", stars, reason_ar)
 	_log("crime %s +%d stars -> %d" % [key, stars, wanted()])
 
@@ -1120,19 +1141,27 @@ func damage_ped(ped, dmg: float, dir: Vector3, source: String, heavy: bool, kb_p
 	if source in ["gun", "melee"] and rig != null:
 		var bp := hit_pos if hit_pos != Vector3.ZERO \
 			else (ped as Node3D).global_position + Vector3(0, 1.15, 0)
+		# SHOOTFIX WS-C: gun hits always use the rig's full blood
+		# count (pistol/rifle dmg sat under the old heavy threshold,
+		# so every round sprayed the thin 62% burst) + our readable
+		# burst layer scaled for combat distance.
 		rig.call("spawn_blood", bp, dir, ped,
-			(ped as Node3D).global_position.y, heavy)
+			(ped as Node3D).global_position.y, heavy or source == "gun")
+		spawn_hit_burst(bp, dir, heavy or source == "gun")
 	show_enemy_hp_bar(ped, float(st["hp"]), 70.0)
 	_show_hitmarker(true, heavy or float(st["hp"]) <= 0.0)
 	var node := ped as Node3D
 	var kb := dir
 	kb.y = 0.0
 	if kb_power <= 0.0:
-		kb_power = 3.2 if source == "gun" else (2.6 if heavy else 1.7)
+		kb_power = 3.6 if source == "gun" else (2.6 if heavy else 1.7)
 	if kb.length_squared() > 0.01:
 		st["kb_vel"] = kb.normalized() * kb_power
+	# SHOOTFIX WS-C: a bullet stagger must still be readable at
+	# 15 m — longer reel window (was 0.55 s, over before the eye
+	# lands on a small distant figure).
 	st["stagger"] = clampf(0.30 + kb_power * 0.09, 0.34, 0.72) \
-		if source == "melee" else 0.55
+		if source == "melee" else 0.72
 	st["foe_state"] = "stagger" # interrupts a tough ped's swing
 	st["foe_t"] = 0.0
 	_face_node(node, player_pos())
@@ -1228,7 +1257,9 @@ func _update_peds(delta: float) -> void:
 		if float(st.get("stagger", 0.0)) > 0.0:
 			st["stagger"] = maxf(0.0, float(st["stagger"]) - delta)
 		if float(st["flinch"]) > 0.0:
-			st["flinch"] = maxf(0.0, float(st["flinch"]) - delta * 3.4)
+			# SHOOTFIX WS-C: slower flinch decay (3.4 -> 2.4/s) so
+			# the reel pose survives long enough to read at range.
+			st["flinch"] = maxf(0.0, float(st["flinch"]) - delta * 2.4)
 		var mood := int(st["mood"])
 		if mood != 3 and float(st.get("decide_t", 0.0)) > 0.0:
 			st["decide_t"] = float(st["decide_t"]) - delta
@@ -1325,8 +1356,8 @@ func _ped_reel_pose(ped, st: Dictionary, kb_speed: float) -> void:
 	var f := float(st["flinch"])
 	var stumble := clampf(kb_speed / 3.0, 0.0, 1.0)
 	var t := Time.get_ticks_msec() * 0.001
-	node.rotation.x = -0.34 * f - 0.16 * stumble
-	node.rotation.z = 0.14 * f * sin(float(st["phase"]))
+	node.rotation.x = -0.44 * f - 0.20 * stumble
+	node.rotation.z = 0.20 * f * sin(float(st["phase"]))
 	_ped_bone_offset(ped, st, "Head", Vector3(-0.55 * f, 0.35 * f, 0.25 * f))
 	_ped_bone_offset(ped, st, "Spine", Vector3(-0.28 * f, 0.0, 0.10 * f))
 	# Arms flail up/out to catch balance, windmilling while stumbling.
@@ -1524,8 +1555,12 @@ func damage_faction_npc(npc, dmg: float, source: String, dir: Vector3 = Vector3.
 	if source in ["gun", "melee"] and rig != null and not was_ko:
 		var bp := hit_pos if hit_pos != Vector3.ZERO \
 			else (npc as Node3D).global_position + Vector3(0, 1.15, 0)
+		# SHOOTFIX WS-C: full-count rig blood + readable burst on
+		# every gun hit (see damage_ped).
 		rig.call("spawn_blood", bp, dir, npc,
-			(npc as Node3D).global_position.y, dmg >= 40.0)
+			(npc as Node3D).global_position.y,
+			dmg >= 40.0 or source == "gun")
+		spawn_hit_burst(bp, dir, dmg >= 40.0 or source == "gun")
 	crime.call("_damage_npc", npc, dmg)
 	show_enemy_hp_bar(npc, float(npc.get("hp")),
 		maxf(float(npc.get("max_hp")), 1.0))
@@ -1533,10 +1568,14 @@ func damage_faction_npc(npc, dmg: float, source: String, dir: Vector3 = Vector3.
 	# their swing (MeleeSystem foe brain); KO fall is animated here
 	# instead of the crime system's instant snap-flat.
 	if kb_power <= 0.0:
-		kb_power = 3.0 if source == "gun" else 2.2
+		kb_power = 3.5 if source == "gun" else 2.2
 	if melee and int(npc.get("ai_state")) != 3:
+		# SHOOTFIX WS-C: gun stagger window long enough to read at
+		# combat distance (was <=0.52 s for a rifle round).
 		melee.call("foe_kb", npc, dir, kb_power,
-			clampf(0.28 + kb_power * 0.08, 0.32, 0.65))
+			clampf(0.40 + kb_power * 0.09, 0.50, 0.85)
+			if source == "gun"
+			else clampf(0.28 + kb_power * 0.08, 0.32, 0.65))
 	var ko := int(npc.get("ai_state")) == 3 and not was_ko
 	if ko and faction not in [0, 3] and source in ["gun", "melee"]:
 		# P13 WS3 reward loop: gang KO pays out immediately + toast.
@@ -2146,36 +2185,49 @@ func _build_hud(hud: Node) -> void:
 	_hitmarker.anchor_right = 0.5
 	_hitmarker.anchor_top = 0.5
 	_hitmarker.anchor_bottom = 0.5
-	_hitmarker.offset_left = -14
-	_hitmarker.offset_right = 14
-	_hitmarker.offset_top = -34
-	_hitmarker.offset_bottom = -6
+	# SHOOTFIX WS-C: centred ON the crosshair (was floating 6-34 px
+	# above it, disconnected from the point of aim) with a dark
+	# outline so it reads against bright daytime roads/buildings.
+	_hitmarker.offset_left = -26
+	_hitmarker.offset_right = 26
+	_hitmarker.offset_top = -26
+	_hitmarker.offset_bottom = 26
 	_hitmarker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hitmarker.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_hitmarker.add_theme_color_override("font_outline_color",
+		Color(0, 0, 0, 0.95))
+	_hitmarker.add_theme_constant_override("outline_size", 10)
 	_hitmarker.visible = false
 	# Phase 5 WS-A bust/escape meter: the arrest and escape
-	# timers were invisible (one toast, then BUSTED). Centre-top
-	# bar + label, phone-readable, English only. Integration:
-	# sits below the objective pill (label was hidden behind it).
+	# timers were invisible (one toast, then BUSTED).
+	# SHOOTFIX WS-C: moved out of the top banner stack (mission +
+	# WANTED + turf banners already own the top centre; the arrest
+	# label/bar piled under them mid-firefight) to a compact
+	# bottom-centre meter above the prompt line, clear of the
+	# touch discs on the right and health on the left.
 	_bust_bg = ColorRect.new()
 	_bust_bg.color = Color(0.02, 0.03, 0.05, 0.78)
 	_bust_bg.anchor_left = 0.5; _bust_bg.anchor_right = 0.5
-	_bust_bg.offset_left = -170; _bust_bg.offset_right = 170
-	_bust_bg.offset_top = 156; _bust_bg.offset_bottom = 178
+	_bust_bg.anchor_top = 1.0; _bust_bg.anchor_bottom = 1.0
+	_bust_bg.offset_left = -150; _bust_bg.offset_right = 150
+	_bust_bg.offset_top = -196; _bust_bg.offset_bottom = -178
 	_bust_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_bust_bg.visible = false
 	_hud_root.add_child(_bust_bg)
 	_bust_fg = ColorRect.new()
 	_bust_fg.color = Color(0.35, 0.55, 1.0, 0.95)
 	_bust_fg.anchor_left = 0.5; _bust_fg.anchor_right = 0.5
-	_bust_fg.offset_left = -167; _bust_fg.offset_right = -167
-	_bust_fg.offset_top = 159; _bust_fg.offset_bottom = 175
+	_bust_fg.anchor_top = 1.0; _bust_fg.anchor_bottom = 1.0
+	_bust_fg.offset_left = -147; _bust_fg.offset_right = -147
+	_bust_fg.offset_top = -193; _bust_fg.offset_bottom = -181
 	_bust_fg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_bust_fg.visible = false
 	_hud_root.add_child(_bust_fg)
-	_bust_lbl = _hud_label(_hud_root, "", 21, Color(1, 1, 1))
+	_bust_lbl = _hud_label(_hud_root, "", 20, Color(1, 1, 1))
 	_bust_lbl.anchor_left = 0.5; _bust_lbl.anchor_right = 0.5
-	_bust_lbl.offset_left = -260; _bust_lbl.offset_right = 260
-	_bust_lbl.offset_top = 124; _bust_lbl.offset_bottom = 154
+	_bust_lbl.anchor_top = 1.0; _bust_lbl.anchor_bottom = 1.0
+	_bust_lbl.offset_left = -220; _bust_lbl.offset_right = 220
+	_bust_lbl.offset_top = -226; _bust_lbl.offset_bottom = -198
 	_bust_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_bust_lbl.visible = false
 	# Damage flash + busted/wasted overlay + controls hint.
@@ -2217,6 +2269,11 @@ func _build_hud(hud: Node) -> void:
 	_hint_lbl.offset_bottom = -10
 
 ## Floating damage numbers (pooled Label3D, zero per-hit allocation).
+## SHOOTFIX WS-C: size scales with camera distance (a fixed 0.006
+## pixel size shrank to a few unreadable pixels at the 15-20 m the
+## rifle fight happens at), numbers pop in, live longer, and
+## alternate sides of the victim so a burst does not stack into one
+## blur. Headshot/KO stays red and larger.
 func show_damage_number(pos: Vector3, dmg: float, headshot: bool = false,
 		text_override: String = "") -> void:
 	if _dmg_numbers.is_empty():
@@ -2226,22 +2283,35 @@ func show_damage_number(pos: Vector3, dmg: float, headshot: bool = false,
 			l.no_depth_test = true
 			l.font_size = 72
 			l.pixel_size = 0.006
-			l.outline_size = 14
-			l.outline_modulate = Color(0, 0, 0, 0.9)
+			l.outline_size = 18
+			l.outline_modulate = Color(0, 0, 0, 0.95)
 			l.visible = false
 			l.top_level = true
 			add_child(l)
-			_dmg_numbers.append({"node": l, "t": 0.0})
+			_dmg_numbers.append({"node": l, "t": 0.0, "life": 1.0,
+				"base": 1.0})
 	var slot: Dictionary = _dmg_numbers[_dmg_idx % _dmg_numbers.size()]
+	var side := 1.0 if _dmg_idx % 2 == 0 else -1.0
 	_dmg_idx += 1
 	var lbl := slot["node"] as Label3D
 	lbl.text = text_override if text_override != "" else \
 		(("-%d!" if headshot else "-%d") % int(round(dmg)))
-	lbl.modulate = Color(1.0, 0.30, 0.22) if headshot else Color(1.0, 0.92, 0.55)
-	lbl.font_size = 92 if headshot else 72
-	lbl.global_position = pos + Vector3(_rng.randf_range(-0.15, 0.15), 0, 0)
+	lbl.modulate = Color(1.0, 0.28, 0.20) if headshot \
+		else Color(1.0, 0.95, 0.60)
+	lbl.font_size = 96 if headshot else 76
+	var dist := pos.distance_to(camera_pos())
+	var dscale := clampf(dist / 11.0, 1.0, 2.3)
+	lbl.pixel_size = 0.0062 * dscale
+	slot["base"] = dscale
+	var cam_r := camera_forward().cross(Vector3.UP)
+	cam_r = cam_r.normalized() if cam_r.length_squared() > 0.001 \
+		else Vector3.RIGHT
+	lbl.global_position = pos + cam_r * side * 0.22 * dscale \
+		+ Vector3(0, 0.10, 0)
+	lbl.scale = Vector3.ONE * 1.55 # pop, settles in update
 	lbl.visible = true
-	slot["t"] = 0.85
+	slot["life"] = 1.20 if headshot else 1.05
+	slot["t"] = float(slot["life"])
 	damage_numbers_shown += 1
 
 func _update_damage_numbers(delta: float) -> void:
@@ -2249,25 +2319,148 @@ func _update_damage_numbers(delta: float) -> void:
 		if float(slot["t"]) > 0.0:
 			slot["t"] = float(slot["t"]) - delta
 			var lbl := slot["node"] as Label3D
-			lbl.global_position.y += delta * 1.15
-			lbl.modulate.a = clampf(float(slot["t"]) / 0.45, 0.0, 1.0)
+			lbl.global_position.y += delta * 0.85
+			lbl.scale = lbl.scale.lerp(Vector3.ONE,
+				clampf(delta * 10.0, 0.0, 1.0))
+			lbl.modulate.a = clampf(float(slot["t"]) / 0.40, 0.0, 1.0)
 			if float(slot["t"]) <= 0.0:
 				lbl.visible = false
 
 ## Red X = flesh hit (bigger on headshot/KO), small white = world.
 func _show_hitmarker(flesh: bool = true, strong: bool = false) -> void:
-	_hitmarker_t = 0.42 if strong else (0.34 if flesh else 0.16)
+	# SHOOTFIX WS-C: flesh marker bigger and held longer — at phone
+	# size in a bright street the old 36 px / 0.34 s tick was gone
+	# before it registered, especially between rifle rounds.
+	_hitmarker_t = 0.65 if strong else (0.50 if flesh else 0.18)
 	if _hitmarker:
 		_hitmarker.visible = true
 		_hitmarker.add_theme_color_override("font_color",
-			Color(1.0, 0.22, 0.18) if flesh else Color(1, 1, 1, 0.85))
+			Color(1.0, 0.20, 0.16) if flesh else Color(1, 1, 1, 0.85))
 		_hitmarker.add_theme_font_size_override("font_size",
-			46 if strong else (36 if flesh else 20))
+			54 if strong else (44 if flesh else 22))
 		# Phase 5 WS-A pop: marker lands big and settles, so a
 		# hit reads in peripheral vision at phone size.
 		_hitmarker.pivot_offset = _hitmarker.size * 0.5
-		var pop := 1.45 if strong else (1.30 if flesh else 1.10)
+		var pop := 1.60 if strong else (1.40 if flesh else 1.10)
 		_hitmarker.scale = Vector2(pop, pop)
+
+## SHOOTFIX WS-C readable blood burst. The WeaponRig spray (0.105 m
+## soft quads, thin count on normal hits) vanished at 10-20 m, so a
+## landed round looked like nothing happened. This pooled layer adds
+## what the eye actually catches at that range: a deep-red puff that
+## blooms at the wound and six droplets thrown along the bullet's
+## travel with gravity. Size scales mildly with camera distance so
+## it reads at rifle range without turning cartoonish up close.
+## Pooled, zero per-hit allocation; depth-tested (never through
+## walls), unshaded for contrast against bright daytime streets.
+func _hit_burst_texture() -> Texture2D:
+	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	for y in range(64):
+		for x in range(64):
+			var d := Vector2(x - 31.5, y - 31.5).length() / 31.5
+			var a := clampf(1.0 - d, 0.0, 1.0)
+			img.set_pixel(x, y, Color(1, 1, 1, a * a * (3.0 - 2.0 * a)))
+	return ImageTexture.create_from_image(img)
+
+func spawn_hit_burst(pos: Vector3, dir: Vector3, heavy: bool) -> void:
+	if _hit_fx.is_empty():
+		var tex := _hit_burst_texture()
+		for i in range(16):
+			var puff_mat := StandardMaterial3D.new()
+			puff_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			puff_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			puff_mat.albedo_texture = tex
+			puff_mat.albedo_color = Color(0.52, 0.015, 0.015, 0.0)
+			puff_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+			puff_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+			puff_mat.render_priority = 3
+			var puff := MeshInstance3D.new()
+			var pq := QuadMesh.new()
+			pq.size = Vector2.ONE
+			puff.mesh = pq
+			puff.material_override = puff_mat
+			puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			puff.top_level = true
+			puff.visible = false
+			add_child(puff)
+			var drops: Array = []
+			for j in range(6):
+				var dm := StandardMaterial3D.new()
+				dm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				dm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				dm.albedo_texture = tex
+				dm.albedo_color = Color(0.58, 0.02, 0.02, 0.0)
+				dm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+				dm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+				dm.render_priority = 3
+				var drop := MeshInstance3D.new()
+				var dq := QuadMesh.new()
+				dq.size = Vector2.ONE
+				drop.mesh = dq
+				drop.material_override = dm
+				drop.cast_shadow = \
+					GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				drop.top_level = true
+				drop.visible = false
+				add_child(drop)
+				drops.append({"node": drop, "mat": dm,
+					"vel": Vector3.ZERO})
+			_hit_fx.append({"puff": puff, "puff_mat": puff_mat,
+				"drops": drops, "t": 0.0, "life": 0.4, "base": 0.6})
+	var slot: Dictionary = _hit_fx[_hit_fx_idx % _hit_fx.size()]
+	_hit_fx_idx += 1
+	var d := dir
+	d.y = 0.0
+	d = d.normalized() if d.length_squared() > 0.01 else Vector3.FORWARD
+	var dist := pos.distance_to(camera_pos())
+	var dscale := clampf(dist / 12.0, 1.0, 1.9)
+	var base := (0.86 if heavy else 0.70) * dscale
+	slot["base"] = base
+	slot["life"] = 0.46 if heavy else 0.40
+	slot["t"] = float(slot["life"])
+	var puff := slot["puff"] as MeshInstance3D
+	puff.global_position = pos + d * 0.12
+	puff.scale = Vector3.ONE * base * 0.55
+	puff.visible = true
+	(slot["puff_mat"] as StandardMaterial3D).albedo_color.a = 0.88
+	var side := Vector3(-d.z, 0, d.x)
+	for drop in slot["drops"]:
+		var node := drop["node"] as MeshInstance3D
+		node.global_position = pos
+		var s := _rng.randf_range(0.10, 0.19) * dscale \
+			* (1.25 if heavy else 1.0)
+		node.scale = Vector3(s, s, s)
+		node.visible = true
+		(drop["mat"] as StandardMaterial3D).albedo_color.a = 0.95
+		drop["vel"] = d * _rng.randf_range(1.6, 3.4) \
+			+ side * _rng.randf_range(-1.1, 1.1) \
+			+ Vector3(0, _rng.randf_range(0.8, 2.2), 0)
+	hit_bursts_shown += 1
+
+func _update_hit_bursts(delta: float) -> void:
+	for slot in _hit_fx:
+		if float(slot["t"]) <= 0.0:
+			continue
+		slot["t"] = float(slot["t"]) - delta
+		var life := maxf(float(slot["life"]), 0.01)
+		var k := clampf(1.0 - float(slot["t"]) / life, 0.0, 1.0)
+		var puff := slot["puff"] as MeshInstance3D
+		var grow := lerpf(0.55, 1.45, sqrt(k)) * float(slot["base"])
+		puff.scale = Vector3(grow, grow, grow)
+		(slot["puff_mat"] as StandardMaterial3D).albedo_color.a = \
+			0.88 * (1.0 - k * k)
+		for drop in slot["drops"]:
+			var node := drop["node"] as MeshInstance3D
+			var vel: Vector3 = drop["vel"]
+			vel.y -= 7.5 * delta
+			drop["vel"] = vel
+			node.global_position += vel * delta
+			(drop["mat"] as StandardMaterial3D).albedo_color.a = \
+				0.95 * (1.0 - k)
+		if float(slot["t"]) <= 0.0:
+			puff.visible = false
+			for drop in slot["drops"]:
+				(drop["node"] as MeshInstance3D).visible = false
 
 ## P12 WS3 prominent player health: big bar bottom-left with heart
 ## + number, low-health red edge pulse + flashing warning. Separate
@@ -2368,6 +2561,10 @@ func _update_health_overlay(delta: float) -> void:
 ## P12 WS3 enemy HP bar above the head once damaged: pooled quads,
 ## green->amber->red, lingers 4.5 s after the last hit (empty red
 ## bar on KO so death reads clearly).
+## SHOOTFIX WS-C: bar scales with camera distance (fixed 0.96 m was
+## a sliver at 18 m), a white ghost segment shows the chunk just
+## lost and drains to the new value, and a red diamond marker above
+## the bar keeps the damaged enemy findable at combat distance.
 func show_enemy_hp_bar(target: Node3D, hp: float, max_hp: float) -> void:
 	if target == null or not is_instance_valid(target):
 		return
@@ -2378,16 +2575,24 @@ func show_enemy_hp_bar(target: Node3D, hp: float, max_hp: float) -> void:
 		if slot.is_empty():
 			return
 		_hp_bars[id] = slot
+		slot["ghost"] = 1.0
 	slot["target"] = target
-	slot["frac"] = clampf(hp / maxf(max_hp, 1.0), 0.0, 1.0)
+	var new_frac := clampf(hp / maxf(max_hp, 1.0), 0.0, 1.0)
+	# Ghost holds the pre-hit value, then drains (update below).
+	slot["ghost"] = maxf(float(slot.get("ghost", new_frac)),
+		float(slot.get("frac", new_frac)))
+	slot["ghost_delay"] = 0.35
+	slot["frac"] = new_frac
 	slot["t"] = 4.5 if hp > 0.0 else 2.8
 	slot["pop"] = 1.0
 	(slot["node"] as Node3D).visible = true
 	var frac := float(slot["frac"])
 	(slot["fg"] as MeshInstance3D).scale.x = maxf(frac, 0.001)
+	(slot["ghost_mi"] as MeshInstance3D).scale.x = \
+		maxf(float(slot["ghost"]), 0.001)
 	(slot["mat"] as StandardMaterial3D).albedo_color = \
-		Color(0.92, 0.20, 0.16) if frac < 0.30 else \
-		(Color(0.98, 0.72, 0.20) if frac < 0.55 else Color(0.35, 0.92, 0.42))
+		Color(0.95, 0.18, 0.14) if frac < 0.30 else \
+		(Color(0.98, 0.72, 0.20) if frac < 0.55 else Color(0.32, 0.94, 0.40))
 
 func _hp_bar_slot() -> Dictionary:
 	for slot in _hp_bar_pool:
@@ -2406,29 +2611,66 @@ func _hp_bar_slot() -> Dictionary:
 	bgmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	bgmat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	bgmat.no_depth_test = true
+	bgmat.render_priority = 0
 	var bg := MeshInstance3D.new()
 	var bq := QuadMesh.new()
-	bq.size = Vector2(0.96, 0.15)
+	bq.size = Vector2(1.02, 0.19)
 	bg.mesh = bq
 	bg.material_override = bgmat
 	bg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.add_child(bg)
+	# White ghost (recently lost HP) behind the coloured fill.
+	var ghostmat := StandardMaterial3D.new()
+	ghostmat.albedo_color = Color(0.96, 0.96, 0.98, 0.92)
+	ghostmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ghostmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ghostmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	ghostmat.no_depth_test = true
+	ghostmat.render_priority = 1
+	var ghost := MeshInstance3D.new()
+	var gq := QuadMesh.new()
+	gq.size = Vector2(0.94, 0.13)
+	gq.center_offset = Vector3(-0.47, 0, 0)
+	ghost.mesh = gq
+	ghost.material_override = ghostmat
+	ghost.position = Vector3(0.47, 0, -0.005)
+	ghost.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.add_child(ghost)
 	var fgmat := StandardMaterial3D.new()
 	fgmat.albedo_color = Color(0.35, 0.92, 0.42)
 	fgmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	fgmat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	fgmat.no_depth_test = true
+	fgmat.render_priority = 2
 	var fg := MeshInstance3D.new()
 	var fq := QuadMesh.new()
-	fq.size = Vector2(0.90, 0.10)
-	fq.center_offset = Vector3(-0.45, 0, 0) # anchored at viewer-left
+	fq.size = Vector2(0.94, 0.13)
+	fq.center_offset = Vector3(-0.47, 0, 0) # anchored at viewer-left
 	fg.mesh = fq
 	fg.material_override = fgmat
-	fg.position = Vector3(0.45, 0, 0.01)
+	fg.position = Vector3(0.47, 0, -0.01)
 	fg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.add_child(fg)
+	# Red diamond marker above the bar (damaged-enemy indicator).
+	var markmat := StandardMaterial3D.new()
+	markmat.albedo_color = Color(0.95, 0.16, 0.12)
+	markmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	markmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	markmat.no_depth_test = true
+	markmat.render_priority = 2
+	var marker := MeshInstance3D.new()
+	var mq := QuadMesh.new()
+	mq.size = Vector2(0.17, 0.17)
+	marker.mesh = mq
+	marker.material_override = markmat
+	marker.position = Vector3(0, 0.26, -0.01)
+	marker.rotation_degrees.z = 45.0
+	marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.add_child(marker)
 	var slot := {"node": node, "fg": fg, "mat": fgmat, "t": 0.0,
-		"frac": 1.0, "pop": 0.0, "target": null}
+		"frac": 1.0, "ghost": 1.0, "ghost_mi": ghost,
+		"ghost_delay": 0.0, "marker": marker,
+		"pop": 0.0, "target": null}
 	_hp_bar_pool.append(slot)
 	return slot
 
@@ -2446,14 +2688,30 @@ func _update_hp_bars(delta: float) -> void:
 			dead.append(id)
 			continue
 		var node := slot["node"] as Node3D
-		var pos := (tgt as Node3D).global_position + Vector3(0, 2.08, 0)
+		var pos := (tgt as Node3D).global_position + Vector3(0, 2.12, 0)
 		node.global_position = pos
-		node.visible = pos.distance_to(cam) < 48.0
-		if node.visible and pos.distance_squared_to(cam) > 0.04:
+		var dist := pos.distance_to(cam)
+		node.visible = dist < 60.0
+		if node.visible and dist > 0.2:
 			node.look_at(cam, Vector3.UP)
 		slot["pop"] = maxf(0.0, float(slot["pop"]) - delta * 5.0)
-		var s := 1.0 + float(slot["pop"]) * 0.35
+		# SHOOTFIX WS-C: near-constant screen size from 8 m out to
+		# rifle range instead of shrinking with the enemy.
+		var s := clampf(dist / 10.5, 0.85, 2.3) \
+			* (1.0 + float(slot["pop"]) * 0.30)
 		node.scale = Vector3(s, s, s)
+		# Ghost drains to the real value after a short hold.
+		if float(slot.get("ghost_delay", 0.0)) > 0.0:
+			slot["ghost_delay"] = float(slot["ghost_delay"]) - delta
+		elif float(slot.get("ghost", 0.0)) > float(slot["frac"]):
+			slot["ghost"] = maxf(float(slot["frac"]),
+				float(slot["ghost"]) - delta * 0.45)
+			(slot["ghost_mi"] as MeshInstance3D).scale.x = \
+				maxf(float(slot["ghost"]), 0.001)
+		var marker := slot.get("marker") as MeshInstance3D
+		if marker != null:
+			var pulse := 1.0 + 0.25 * sin(Time.get_ticks_msec() * 0.012)
+			marker.scale = Vector3(pulse, pulse, 1.0)
 	for id in dead:
 		_hp_bars.erase(id)
 
@@ -2516,20 +2774,23 @@ func _update_hud(delta: float) -> void:
 		var bust := float(police.get("bust_progress")) if police else 0.0
 		var esc := float(police.get("escape_progress")) if police else 0.0
 		var is_escaping: bool = police != null and bool(police.get("escaping"))
-		if bust > 0.02:
-			_bust_lbl.text = "ARRESTING YOU — MOVE!"
+		if bust > 0.05:
+			_bust_lbl.text = "ARRESTING — MOVE!"
 			_bust_lbl.add_theme_color_override("font_color",
 				Color(0.55, 0.72, 1.0))
 			_bust_fg.color = Color(0.35, 0.55, 1.0, 0.95)
-			_bust_fg.offset_right = -167.0 + 334.0 * clampf(bust, 0.0, 1.0)
+			_bust_fg.offset_right = -147.0 + 294.0 * clampf(bust, 0.0, 1.0)
 			_bust_lbl.visible = true; _bust_bg.visible = true
 			_bust_fg.visible = true
-		elif is_escaping and wanted() > 0 and esc > 0.02:
-			_bust_lbl.text = "STAY HIDDEN — WANTED DROPPING"
+		elif is_escaping and wanted() > 0 and esc > 0.02 \
+				and police != null \
+				and (not (police.call("active_cars") as Array).is_empty()
+					or int(police.call("officer_count")) > 0):
+			_bust_lbl.text = "STAY HIDDEN"
 			_bust_lbl.add_theme_color_override("font_color",
 				Color(0.55, 0.95, 0.60))
 			_bust_fg.color = Color(0.35, 0.90, 0.45, 0.95)
-			_bust_fg.offset_right = -167.0 + 334.0 * clampf(esc, 0.0, 1.0)
+			_bust_fg.offset_right = -147.0 + 294.0 * clampf(esc, 0.0, 1.0)
 			_bust_lbl.visible = true; _bust_bg.visible = true
 			_bust_fg.visible = true
 		else:
@@ -2673,6 +2934,7 @@ func _process(delta: float) -> void:
 		heal_player(4.0 * delta)
 	_update_hud(delta)
 	_update_damage_numbers(delta)
+	_update_hit_bursts(delta)
 
 ## Faction-NPC KO fall: gravity-eased tip-over of the capsule body
 ## (crime system snaps it flat; we rewind and animate), head follows,

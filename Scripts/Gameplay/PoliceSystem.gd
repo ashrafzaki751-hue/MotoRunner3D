@@ -65,6 +65,7 @@ var _unseen_t: float = 0.0
 var _player_vel: Vector3 = Vector3.ZERO
 var _prev_player_pos: Vector3 = Vector3.ZERO
 var _vel_init: bool = false
+var _prev_stars: int = 0 # SHOOTFIX WS-C dispatch pacing
 
 # P8-1 localization helper (English primary, Arabic toggle).
 var _loc_script: GDScript = null
@@ -108,18 +109,50 @@ func officer_count() -> int:
 			n += 1
 	return n
 
-## Harness/debug snapshot of the pursuit (roles, distances, speeds).
+## SHOOTFIX WS-C firing lane: the corridor the player is aiming /
+## facing down. Police positioning keeps stopped cars and deployed
+## officers out of it — a unit parked between camera and target
+## blocks the shot and fills the screen (walk_shoot error 7).
+func _lane_dir() -> Vector3:
+	var dir: Vector3 = _d.call("camera_forward") \
+		if bool(_d.call("is_aiming_weapon")) \
+		else _d.call("hero_forward")
+	dir.y = 0.0
+	return dir.normalized() if dir.length_squared() > 0.01 \
+		else Vector3.FORWARD
+
+## {ahead, lateral} of a point in lane space (lateral signed).
+func _lane_coords(pos: Vector3, player_pos: Vector3) -> Vector2:
+	var lane := _lane_dir()
+	var side := Vector3(-lane.z, 0, lane.x)
+	var rel := pos - player_pos
+	rel.y = 0.0
+	return Vector2(rel.dot(lane), rel.dot(side))
+
+func _in_lane(pos: Vector3, player_pos: Vector3) -> bool:
+	var lc := _lane_coords(pos, player_pos)
+	return lc.x > 1.5 and lc.x < 24.0 and absf(lc.y) < 3.4
+
+## Harness/debug snapshot of the pursuit (roles, distances, speeds,
+## lane coordinates so a harness can assert no unit blocks the lane).
 func pursuit_info() -> Array:
 	var out: Array = []
 	var p: Vector3 = _d.call("player_pos")
 	for c in _cars:
 		var node := c["node"] as Node3D
+		var lc := _lane_coords(node.global_position, p)
 		out.append({"role": int(c["role"]), "dist": node.global_position.distance_to(p),
-			"speed": float(c["speed"]), "disabled": bool(c["disabled"])})
+			"speed": float(c["speed"]), "disabled": bool(c["disabled"]),
+			"lane_ahead": lc.x, "lane_lateral": lc.y,
+			"pos": node.global_position})
 	return out
 
 func on_gunshot(pos: Vector3) -> void:
-	_spawn_cd = minf(_spawn_cd, 0.4) # response converges faster
+	# SHOOTFIX WS-C: gunfire no longer fast-forwards dispatch to
+	# 0.4 s (every rifle round pulled the next car in instantly and
+	# the burst was swamped before it ended). Units already out
+	# still converge; fresh backup keeps its dispatch interval.
+	_spawn_cd = minf(_spawn_cd, 1.8)
 	# Phase 5 WS-A: officers near the shot take cover (suppression).
 	for o in _officers:
 		if is_instance_valid(o) and int(o.get("ai_state")) == 2 \
@@ -152,7 +185,11 @@ func _spawn_car() -> void:
 		ROLE_FLANK:
 			dir = (back + side * (1.0 if _cars.size() % 2 == 1 else -1.0)).normalized()
 		ROLE_BLOCKER:
-			dir = (-back + side * 0.8).normalized() # comes in from ahead-side
+			# SHOOTFIX WS-C: blocker arrives from the flank, not
+			# head-on down the player's firing lane (it used to
+			# drive straight at the camera and park in the shot).
+			dir = (side * (1.0 if _cars.size() % 2 == 0 else -1.0)
+				+ back * 0.35).normalized()
 	dir = dir.rotated(Vector3.UP, _rng.randf_range(-0.35, 0.35))
 	var pos := _snap_road(player_pos + dir * _rng.randf_range(56.0, 68.0))
 	pos.y = 0.05
@@ -164,7 +201,10 @@ func _spawn_car() -> void:
 	car.merge({"speed": 0.0, "hp": 170.0, "ram_cd": 0.0, "pit_cd": 0.0,
 		"disabled": false, "role": role, "phase": _rng.randf(),
 		"crew_deployed": false, "parked": false, "despawn": false,
-		"flank_sign": 1.0 if _cars.size() % 2 == 1 else -1.0})
+		"flank_sign": 1.0 if _cars.size() % 2 == 1 else -1.0,
+		# SHOOTFIX WS-C: which side of the firing lane this unit
+		# takes up its stop position on (alternating per unit).
+		"lane_sign": 1.0 if _cars.size() % 2 == 0 else -1.0})
 	_cars.append(car)
 	cars_spawned += 1
 	# A fresh unit is dispatched to the player's known position:
@@ -390,6 +430,7 @@ func _stand_down() -> void:
 	_officers.clear()
 	bust_progress = 0.0
 	escape_progress = 0.0
+	_prev_stars = 0
 	_warned_drop_weapon = false
 	escaping = false
 	_escape_t = 0.0
@@ -470,10 +511,17 @@ func _process(delta: float) -> void:
 		return
 	crime.set("wanted_cooldown", 9999.0) # LOS escape below is authoritative
 	_set_siren(true)
-	# Backup escalation: more units, arriving faster, as stars rise.
+	# SHOOTFIX WS-C dispatch pacing: first unit is dispatched after
+	# a beat (not materialised the frame the first round lands) and
+	# backup trickles in — more units at higher stars, but a rifle
+	# burst is answered by the first car/officer, not instantly
+	# swamped by the full desired count.
+	if stars > _prev_stars:
+		_spawn_cd = maxf(_spawn_cd, 2.2 if _prev_stars == 0 else 1.4)
+	_prev_stars = stars
 	_spawn_cd -= delta
 	if _spawn_cd <= 0.0:
-		_spawn_cd = maxf(1.4, 3.2 - 0.45 * float(stars))
+		_spawn_cd = maxf(2.6, 5.4 - 0.55 * float(stars))
 		if _unseen_t > 3.0:
 			pass # Phase 5 WS-A: hiding works at every star level —
 			# no fresh units materialise on a hidden player; the
@@ -521,10 +569,42 @@ func _role_target(c: Dictionary, player_pos: Vector3, in_vehicle: bool) -> Vecto
 	var lateral := Vector3(-dir.z, 0, dir.x)
 	var node := c["node"] as Node3D
 	var dist := node.global_position.distance_to(player_pos)
+	if not in_vehicle:
+		# SHOOTFIX WS-C on-foot stops: every role takes an OFFSET
+		# position beside the firing lane instead of driving at
+		# the player. Old targets were the player himself (LEAD),
+		# 3.5 m to his side (FLANK) and 6 m straight ahead of him
+		# (BLOCKER — parked between camera and target, error 7).
+		# Now: LEAD pulls up at the side-rear quarter, FLANK wide
+		# on its side, BLOCKER ahead-side angled across the escape
+		# line but well clear of the lane axis. Officers deploy
+		# from the far side and close on foot (cover side).
+		var lane := _lane_dir()
+		var lane_side := Vector3(-lane.z, 0, lane.x)
+		var sgn := float(c.get("lane_sign", 1.0))
+		var target: Vector3
+		match int(c["role"]):
+			ROLE_FLANK:
+				target = player_pos + lane_side * sgn * 9.0 \
+					+ lane * 2.0
+			ROLE_BLOCKER:
+				target = player_pos + lane * 14.0 \
+					+ lane_side * sgn * 8.0
+			_:
+				target = player_pos + lane_side * sgn * 6.5 \
+					- lane * 3.0
+		# Lane guard: a unit transiting through the corridor ahead
+		# of an aiming player steers out of it instead of slowing
+		# to a stop in the shot.
+		if bool(_d.call("is_aiming_weapon")) \
+				and _in_lane(node.global_position, player_pos):
+			var lc := _lane_coords(node.global_position, player_pos)
+			var out_sign := sgn if absf(lc.y) < 0.5 \
+				else (1.0 if lc.y > 0.0 else -1.0)
+			target += lane_side * out_sign * 7.0
+		return target
 	match int(c["role"]):
 		ROLE_FLANK:
-			if not in_vehicle:
-				return player_pos + lateral * 3.5 * float(c["flank_sign"])
 			# Alongside point; once alongside, cut in for the PIT.
 			var alongside := player_pos + lateral * 4.3 * float(c["flank_sign"]) \
 				- dir * 1.2
@@ -533,8 +613,6 @@ func _role_target(c: Dictionary, player_pos: Vector3, in_vehicle: bool) -> Vecto
 				return player_pos + dir * 1.5 # steer into the player's flank
 			return alongside + vel * clampf(dist / 18.0, 0.0, 1.6)
 		ROLE_BLOCKER:
-			if not in_vehicle:
-				return player_pos + dir * 6.0
 			return player_pos + dir * 17.0 + vel * 0.7
 		_: # LEAD: true intercept — where the player will be, not is.
 			var t := clampf(dist / maxf(float(c["speed"]), 9.0), 0.0, 2.4)
@@ -592,8 +670,11 @@ func _update_cars(delta: float, stars: int, player_pos: Vector3) -> void:
 				var across := Vector3(-vel2.normalized().z, 0,
 					vel2.normalized().x)
 				target_yaw = atan2(-across.x, -across.z)
-		elif not in_vehicle and pd < 11.0:
-			desired = clampf((pd - 4.5) * 1.2, 0.0, max_speed) # pull up, deploy
+		elif not in_vehicle and dist_t < 14.0:
+			# SHOOTFIX WS-C: brake to a stop AT the offset position
+			# (was: stop 4.5 m from the player, i.e. on top of the
+			# camera / in the lane wherever the approach came from).
+			desired = clampf((dist_t - 1.2) * 1.15, 0.0, max_speed)
 		elif in_vehicle and pd < 5.5 and int(c["role"]) == ROLE_LEAD:
 			desired = clampf(player_speed + 1.5, 0.0, max_speed)
 		var accel := 10.5 if desired > float(c["speed"]) else 16.0
@@ -698,16 +779,36 @@ func _maybe_deploy_crew(c: Dictionary, stars: int, pd: float) -> void:
 		if pd > 48.0 and float(c["speed"]) > 8.0:
 			c["crew_deployed"] = false # crew back aboard, can deploy again
 		return
-	if float(c["speed"]) > 2.2 or pd > 20.0 or bool(c["disabled"]):
+	if float(c["speed"]) > 2.2 or pd > 24.0 or bool(c["disabled"]):
 		return
 	if officer_count() >= mini(_desired_officers(stars), MAX_OFFICERS):
 		return
+	# SHOOTFIX WS-C: never deploy into the firing lane — if the car
+	# is still transiting the corridor ahead of an aiming player,
+	# the crew stays aboard until it reaches its offset stop.
+	var player_pos: Vector3 = _d.call("player_pos")
+	if bool(_d.call("is_aiming_weapon")) \
+			and _in_lane(node.global_position, player_pos):
+		return
 	c["crew_deployed"] = true
 	var side: Vector3 = node.global_transform.basis.x
-	_spawn_officer_at(node.global_position + side * 2.1)
+	side.y = 0.0
+	side = side.normalized() if side.length_squared() > 0.01 \
+		else Vector3.RIGHT
+	# Officer exits on the FAR side of the car from the player, so
+	# the car is his cover and he does not step into the lane /
+	# camera foreground; he then closes from the cover side.
+	var to_player := player_pos - node.global_position
+	to_player.y = 0.0
+	var far_sign := -1.0 if side.dot(to_player) > 0.0 else 1.0
+	var rear: Vector3 = node.global_transform.basis.z
+	rear.y = 0.0
+	_spawn_officer_at(node.global_position + side * far_sign * 2.2
+		+ rear.normalized() * 0.9)
 	if stars >= 4 and officer_count() \
 			< mini(_desired_officers(stars), MAX_OFFICERS):
-		_spawn_officer_at(node.global_position - side * 2.1)
+		_spawn_officer_at(node.global_position - side * far_sign * 2.2
+			+ rear.normalized() * 0.9)
 
 ## Phase 5 WS-A officer fire discipline. Below 3 stars officers
 ## close for arrest (melee/bust). At 3+ stars, against an armed
@@ -726,6 +827,21 @@ func _update_officers(delta: float, stars: int, player_pos: Vector3) -> void:
 	for o in _officers:
 		if not is_instance_valid(o):
 			continue
+		# SHOOTFIX WS-C: flag officers standing in the player's aim
+		# corridor; MeleeSystem strafes them out of the lane while
+		# they close (arrest approach from the side, not down the
+		# barrel into the camera).
+		if bool(_d.call("is_aiming_weapon")) \
+				and int(o.get("ai_state")) == 2 \
+				and _in_lane((o as Node3D).global_position, player_pos):
+			var lane := _lane_dir()
+			var lane_side := Vector3(-lane.z, 0, lane.x)
+			var lc := _lane_coords((o as Node3D).global_position,
+				player_pos)
+			var out_sign := 1.0 if lc.y >= 0.0 else -1.0
+			(o as Node).set_meta("lane_avoid", lane_side * out_sign)
+		elif (o as Node).has_meta("lane_avoid"):
+			(o as Node).remove_meta("lane_avoid")
 		var is_ranged := armed_response and int(o.get("ai_state")) == 2 \
 			and shooters < max_shooters
 		if is_ranged:

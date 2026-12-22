@@ -1407,8 +1407,10 @@ func foe_tick(npc: Node3D, delta: float, dmg: float, speed: float) -> void:
 		f["stagger"] = maxf(0.0, float(f["stagger"]) - delta)
 		f["state"] = "stagger"
 		var kb_local: Vector3 = f.get("kb_local", Vector3(0, 0, 1))
-		_foe_pose(npc, -0.36 * clampf(kb_local.z, -1.0, 1.0),
-			0.34 * clampf(kb_local.x, -1.0, 1.0), f)
+		# SHOOTFIX WS-C: stagger lean thrown harder so a hit foe
+		# visibly reels at 10-20 m, not just up close.
+		_foe_pose(npc, -0.50 * clampf(kb_local.z, -1.0, 1.0),
+			0.44 * clampf(kb_local.x, -1.0, 1.0), f)
 		if float(f["stagger"]) <= 0.0:
 			f["state"] = "circle"
 			f["t"] = 0.0
@@ -1461,7 +1463,16 @@ func foe_tick(npc: Node3D, delta: float, dmg: float, speed: float) -> void:
 				var side_a := Vector3(-fwd.z, 0, fwd.x) \
 					* float(f["circle_dir"])
 				var arc := clampf((dist - 2.6) / 7.0, 0.0, 0.55)
-				npc.global_position += (fwd + side_a * arc).normalized() \
+				var move_a := fwd + side_a * arc
+				# SHOOTFIX WS-C: an officer caught in the player's
+				# aim lane (PoliceSystem flags it) strafes out of
+				# the corridor while closing instead of walking
+				# down the barrel and filling the camera.
+				if npc.has_meta("lane_avoid"):
+					var avoid: Vector3 = npc.get_meta("lane_avoid")
+					if avoid.length_squared() > 0.01:
+						move_a += avoid.normalized() * 1.15
+				npc.global_position += move_a.normalized() \
 					* speed * delta
 			elif dist > 1.95:
 				npc.global_position += fwd * speed * 0.55 * delta
@@ -1572,6 +1583,17 @@ func _find_cover(npc: Node3D, ppos: Vector3) -> Vector3:
 		if _los_blocked(npc.global_position, cand):
 			continue # wall between foe and cover point
 		var score := -radius * 2.0 - absf(d_player - 16.0) * 0.8
+		# SHOOTFIX WS-C: prefer cover on the officer's assigned
+		# flank side, so the squad spreads around the lane instead
+		# of both officers stacking in front of the camera.
+		if npc.has_meta("combat_flank_sign"):
+			var to_p2 := ppos - npc.global_position
+			to_p2.y = 0.0
+			if to_p2.length_squared() > 0.04:
+				var fwd2 := to_p2.normalized()
+				var side2 := Vector3(-fwd2.z, 0, fwd2.x) \
+					* float(npc.get_meta("combat_flank_sign"))
+				score += (cand - npc.global_position).dot(side2) * 1.4
 		if score > best_score:
 			best_score = score
 			best = cand
@@ -1591,8 +1613,11 @@ func _ranged_foe_tick(npc: Node3D, f: Dictionary, delta: float,
 	var reloading := now < int(npc.get_meta("combat_reload_until", 0))
 	var suppressed := now < int(npc.get_meta("combat_suppressed_until", 0))
 	var flank_sign := float(npc.get_meta("combat_flank_sign", f["circle_dir"]))
-	var band_lo := 15.0 if faction == 3 else 13.5
-	var band_hi := 20.0 if faction == 3 else 19.0
+	# SHOOTFIX WS-C: officers hold a wider band (16-22 m) — at
+	# 15 m with the old band they crowded the aim lane and the
+	# camera; cover/flank movement below does the rest.
+	var band_lo := 16.0 if faction == 3 else 13.5
+	var band_hi := 22.0 if faction == 3 else 19.0
 	var side := Vector3(-fwd.z, 0, fwd.x) * flank_sign
 	f["cover_t"] = float(f.get("cover_t", 0.0)) - delta
 	f["repos_t"] = float(f.get("repos_t", _rng.randf_range(0.5, 2.0))) - delta
