@@ -140,6 +140,9 @@ var _yaw_rate_smooth: float = 0.0
 # so locomotion turning yields instead of fighting it.
 var _yaw_vel: float = 0.0
 var _last_set_yaw: float = 0.0
+# PROFESSIONAL WS-A: last physics position, for teleport/staging
+# detection (see _physics_process align block).
+var _prev_phys_pos: Vector3 = Vector3.INF
 var _face_lock_t: float = 0.0
 var _turn_amount: float = 0.0 # 0..1 stepping-turn intensity (anim/bob)
 var _prev_hv: Vector2 = Vector2.ZERO
@@ -169,15 +172,18 @@ const CAM_PITCH_MIN := -0.85 # high camera looking down
 const CAM_PITCH_MAX := 0.12 # low camera, still ~1.0 m above feet
 const CAM_DIST := 4.9
 const CAM_DIST_SPRINT := 5.5
-const CAM_DIST_AIM := 2.7
+const CAM_DIST_AIM := 2.45 # PROF WS-B: closer over-shoulder in aim, gun reads bigger
 const CAM_MIN_DIST := 0.95 # close-up floor: never inside the hero body (~0.35 m deep), never inside the wall behind him
 const CAM_SHOULDER := 0.22
-const CAM_SHOULDER_AIM := 0.55
+const CAM_SHOULDER_AIM := 0.62 # PROF WS-B: hero offset left, pistol beside head not behind torso
 const CAM_PIVOT_H := 1.55
 const CAM_MIN_H := 0.55 # camera floor above hero feet
 var _cam_dist_smooth: float = CAM_DIST
 var _cam_shoulder_smooth: float = CAM_SHOULDER
 var _cam_aim_blend: float = 0.0
+var _touch_controls_ref: Node = null # PROF WS-B cached lookups
+var _weapon_rig_ref: Node = null
+var cam_recoil_offset: float = 0.0 # telemetry: recoil micro-kick rad
 # P10 Phase 2A camera feel: rendered yaw/pitch/pivot are spring-
 # smoothed toward their targets (touch drag no longer snaps 1:1,
 # sprinting gets a touch of lag), the camera auto-centres behind
@@ -651,6 +657,28 @@ func _swim_physics(delta: float) -> void:
 		camera.fov = lerpf(camera.fov, _base_fov + 2.0, clampf(5.0 * delta, 0.0, 1.0))
 
 func _physics_process(delta: float) -> void:
+	# PROFESSIONAL WS-A first-frame facing: a teleport/staging jump
+	# (>4 m in one physics step, on foot) that only moved the body
+	# and camera left the model facing the camera in a wave/idle
+	# pose until the first step turned him (walk_shoot_fixed.mp4
+	# frame 1). Align model to camera yaw and clear any upper-body
+	# gesture loop on such jumps. Normal play never moves 4 m in
+	# one step, and camera orbiting alone does not trigger this,
+	# so looking at the hero's face on purpose still works.
+	if _prev_phys_pos.is_finite() and not is_seated and not swim_mode:
+		var jump := global_position - _prev_phys_pos
+		jump.y = 0.0
+		if jump.length() > 4.0 and model_root:
+			model_root.rotation = Vector3(0.0, _cam_yaw, 0.0)
+			_last_set_yaw = _cam_yaw
+			_prev_model_yaw = _cam_yaw
+			_yaw_vel = 0.0
+			_turn_amount = 0.0
+			if anim_graph:
+				anim_graph.set_action_loop("", 0.0)
+				anim_graph.set_upper_loop("", 0.0)
+				anim_graph.set_locomotion(Vector2.ZERO)
+	_prev_phys_pos = global_position
 	if is_seated:
 		# WS-B carfix root cause: the procedural-body state feed lives
 		# at the END of the on-foot branch below, so once seated it was
@@ -1236,7 +1264,22 @@ func _update_hero_camera(delta: float) -> void:
 		visible = true
 	_cam_pitch = clampf(_cam_pitch, CAM_PITCH_MIN, CAM_PITCH_MAX)
 	_cam_yaw = wrapf(_cam_yaw, -PI, PI)
-	var aiming := control_enabled and not swim_mode and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+	# PROF WS-B ROOT CAUSE (pistol hidden in aim from behind): the
+	# over-shoulder aim camera only ever triggered on desktop RMB —
+	# touch AIM (the actual Android control) never moved the camera,
+	# so the gun stayed behind the torso at chase distance. Aim now
+	# also reads the touch AIM disc and the WeaponRig aim state
+	# (covers the post-shot aim-hold through a burst).
+	if _touch_controls_ref == null or not is_instance_valid(_touch_controls_ref):
+		_touch_controls_ref = get_tree().get_first_node_in_group("touch_controls")
+	if _weapon_rig_ref == null or not is_instance_valid(_weapon_rig_ref):
+		_weapon_rig_ref = get_tree().get_first_node_in_group("weapon_rig")
+	var touch_aim := _touch_controls_ref != null \
+		and bool(_touch_controls_ref.get("touch_aim_held"))
+	var rig_aim := _weapon_rig_ref != null \
+		and bool(_weapon_rig_ref.get("aiming")) \
+		and bool(_weapon_rig_ref.get("pose_enabled"))
+	var aiming := control_enabled and not swim_mode and (Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or touch_aim or rig_aim)
 	_cam_aim_blend = move_toward(_cam_aim_blend, 1.0 if aiming else 0.0, delta * 7.0)
 	var hspd := Vector2(velocity.x, velocity.z).length()
 	# P10-2A auto-centre: at jog/sprint with no recent drag look, the
@@ -1265,13 +1308,23 @@ func _update_hero_camera(delta: float) -> void:
 	want_dist = lerpf(want_dist, CAM_DIST_AIM, _cam_aim_blend)
 	var want_shoulder := lerpf(CAM_SHOULDER, CAM_SHOULDER_AIM, _cam_aim_blend)
 	_cam_shoulder_smooth = lerpf(_cam_shoulder_smooth, want_shoulder, clampf(8.0 * delta, 0.0, 1.0))
-	var basis_cam := Basis(Vector3.UP, _cam_yaw_smooth) * Basis(Vector3.RIGHT, _cam_pitch_smooth)
+	# PROF WS-B recoil camera micro-kick: pitch rides the WeaponRig
+	# recoil spring (peak ~1.5 deg, settles with it) so each shot
+	# visibly nudges the frame at 15 fps without walking the aim.
+	cam_recoil_offset = 0.0
+	if _weapon_rig_ref != null and _weapon_rig_ref.has_method("recoil_value"):
+		cam_recoil_offset = 0.085 * clampf(
+			float(_weapon_rig_ref.call("recoil_value")), 0.0, 0.6) \
+			* _cam_aim_blend
+	var basis_cam := Basis(Vector3.UP, _cam_yaw_smooth) * Basis(Vector3.RIGHT, _cam_pitch_smooth + cam_recoil_offset)
 	# P8-B3: swim camera rides low over the water, pivot at the head.
 	# P10-2A: pivot spring-lags a touch at speed + landing dip +
 	# stride-synced bob (phase from the locomotion clip, so the bob
 	# lands with the feet -- footstep-sync feel without new audio).
+	# PROF WS-B: aim pivot rises toward eye level so the camera
+	# looks along the raised gun, not down over the chest.
 	var pivot_target := global_position + Vector3(0.0,
-		0.42 if swim_mode else _cam_pivot_h, 0.0)
+		0.42 if swim_mode else _cam_pivot_h + 0.10 * _cam_aim_blend, 0.0)
 	if not _cam_pivot_init or _cam_pivot_smooth.distance_to(pivot_target) > 5.0:
 		_cam_pivot_smooth = pivot_target
 		_cam_pivot_init = true
