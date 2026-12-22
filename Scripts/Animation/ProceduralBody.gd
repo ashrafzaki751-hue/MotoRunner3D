@@ -46,6 +46,12 @@ var _speed: float = 0.0
 var _grounded: bool = true
 var _gait_phase: float = 0.0
 var _arm_swing_weight: float = 1.0 # WS-C: 0 while a weapon is held
+# SHOOTFIX WS-B: athletic aim stance (WeaponRig owns the pose). While
+# it is up, foot-IK plant-locks release so the staggered feet are not
+# dragged back to the idle plant points, and the pelvis settle fades
+# so WeaponRig's crouch drop is the only pelvis height change.
+var _aim_stance: float = 0.0
+var _aim_stance_target: float = 0.0
 var _pelvis_offset: float = 0.0 # world metres, smoothed
 var _look_target: Vector3 = Vector3.ZERO
 var _look_weight: float = 0.0
@@ -119,6 +125,10 @@ func set_gait(phase01: float) -> void:
 func set_arm_swing_weight(w: float) -> void:
 	_arm_swing_weight = clampf(w, 0.0, 1.0)
 
+## SHOOTFIX WS-B: 1 while WeaponRig's staggered aim stance is up.
+func set_aim_stance(w: float) -> void:
+	_aim_stance_target = clampf(w, 0.0, 1.0)
+
 # ------------------------------------------------------------ head API
 ## Track a world point with Neck+Head. Weight 0..1, smoothed in/out.
 ## Safe to call every frame with a moving target (NPC face, pickup).
@@ -169,6 +179,8 @@ func pelvis_offset() -> float:
 func _physics_process(delta: float) -> void:
 	if _skeleton == null or _hero == null:
 		return
+	_aim_stance = move_toward(_aim_stance,
+			_aim_stance_target if _active else 0.0, 6.0 * delta)
 	_update_feet(delta)
 	for i in 2:
 		_hand_weight[i] = move_toward(_hand_weight[i],
@@ -262,14 +274,16 @@ func _update_feet(delta: float) -> void:
 				(14.0 if want < _foot_influence[i] else 9.0) * delta)
 		if _foot_ik[i] != null:
 			(_foot_ik[i] as SkeletonIK3D).influence = \
-					_foot_influence[i] * 0.92
+					_foot_influence[i] * 0.92 \
+					* (1.0 - 0.92 * _aim_stance)
 	if not planted_deltas.is_empty() and _active and _grounded:
 		# Pelvis settles toward the lower planted foot (step down /
 		# slope), capped so a kerb never yanks the whole body.
 		var lowest := planted_deltas[0]
 		for d in planted_deltas:
 			lowest = minf(lowest, d)
-		want_pelvis = clampf(lowest * 0.55, -0.16, 0.04) * speed_fade
+		want_pelvis = clampf(lowest * 0.55, -0.16, 0.04) * speed_fade \
+				* (1.0 - _aim_stance)
 	_pelvis_offset = lerpf(_pelvis_offset, want_pelvis,
 			clampf(8.0 * delta, 0.0, 1.0))
 
@@ -333,8 +347,8 @@ func _process(delta: float) -> void:
 	_prev_stride = stride
 	if k > 0.01:
 		# --- pelvis: yaw + obliquity (swing-side hip drops) -------
-		_add_offset("Hips", Vector3(0.0, -stride * 0.035 * k,
-				stride * 0.050 * k))
+		_add_offset("Hips", Vector3(0.0, -stride * 0.045 * k,
+				stride * 0.055 * k))
 		# --- torso counter-rotation + shoulder roll (opposite
 		# pelvis) + speed lean. The sprint clip + hero model lean
 		# stack into a dive (hands near the ground in the before
@@ -343,12 +357,15 @@ func _process(delta: float) -> void:
 		# small natural forward inclination.
 		var lean := (0.05 + 0.09 * run_k
 				- 0.34 * smoothstep(5.8, 8.7, _speed)) * k
-		_add_offset("Spine", Vector3(lean * 0.40, stride * 0.030 * k,
-				-stride * 0.016 * k))
-		_add_offset("Spine1", Vector3(lean * 0.35, stride * 0.040 * k,
-				-stride * 0.020 * k))
-		_add_offset("Spine2", Vector3(lean * 0.25, stride * 0.030 * k,
-				-stride * 0.026 * k))
+		# SHOOTFIX WS-B error 8: stronger counter-rotation so the
+		# shoulder line visibly works against the pelvis from the
+		# chase (rear) camera, not just from the side.
+		_add_offset("Spine", Vector3(lean * 0.40, stride * 0.045 * k,
+				-stride * 0.022 * k))
+		_add_offset("Spine1", Vector3(lean * 0.35, stride * 0.058 * k,
+				-stride * 0.028 * k))
+		_add_offset("Spine2", Vector3(lean * 0.25, stride * 0.045 * k,
+				-stride * 0.036 * k))
 		# --- arms: opposite-leg swing, bent elbows, relaxed hands.
 		# Walk clip elbows measured near-straight (mean ~154 deg);
 		# a constant bend + extra fold as the arm comes forward is
@@ -357,30 +374,38 @@ func _process(delta: float) -> void:
 		# thighs (no stiff straight arms pinned to the sides).
 		var aw := _arm_swing_weight * k
 		if aw > 0.01:
-			var amp := lerpf(0.20, 0.34, run_k)
+			# SHOOTFIX WS-B error 8 (walk arm swing stiff from
+			# behind): the natural2 boost (amp 0.20, elbow base
+			# 0.32) read from the side but vanished from the chase
+			# camera. Bigger shoulder swing, a real elbow fold that
+			# deepens as the hand comes forward, abduction that
+			# breathes with the stride (hands clear the thighs and
+			# move in/out in rear view), and shoulder roll. Legs,
+			# bob, sway and phase are untouched (natural2 gait).
+			var amp := lerpf(0.31, 0.38, run_k)
 			var bias := 0.20 * run_k # hands carry in front at run
-			var abd := lerpf(0.07, 0.11, run_k)
+			var abd := lerpf(0.095, 0.11, run_k)
 			_add_offset("LeftArm", Vector3(stride * amp * aw + bias * aw,
-					0.0, abd * aw))
+					0.0, (abd + 0.045 * stride) * aw))
 			_add_offset("RightArm", Vector3(-stride * amp * aw + bias * aw,
-					0.0, -abd * aw))
-			_add_offset("LeftShoulder", Vector3(stride * 0.05 * aw,
-					0.0, stride * 0.02 * aw))
-			_add_offset("RightShoulder", Vector3(-stride * 0.05 * aw,
-					0.0, stride * 0.02 * aw))
-			var elbow_base := lerpf(0.32, 0.38, run_k)
-			var elbow_swing := lerpf(0.24, 0.22, run_k)
+					0.0, -(abd - 0.045 * stride) * aw))
+			_add_offset("LeftShoulder", Vector3(stride * 0.09 * aw,
+					0.0, stride * 0.035 * aw))
+			_add_offset("RightShoulder", Vector3(-stride * 0.09 * aw,
+					0.0, stride * 0.035 * aw))
+			var elbow_base := lerpf(0.44, 0.42, run_k)
+			var elbow_swing := lerpf(0.36, 0.26, run_k)
 			_add_offset("LeftForeArm", Vector3(
 					(elbow_base + elbow_swing * maxf(stride, 0.0)) * aw,
-					0.0, -0.06 * aw))
+					0.0, -0.07 * aw))
 			_add_offset("RightForeArm", Vector3(
 					(elbow_base + elbow_swing * maxf(-stride, 0.0)) * aw,
-					0.0, 0.06 * aw))
+					0.0, 0.07 * aw))
 			# Relaxed wrist: slight droop, lagging the swing.
-			_add_offset("LeftHand", Vector3((-0.16 + 0.10 * stride) * aw,
-					0.0, 0.05 * aw))
-			_add_offset("RightHand", Vector3((-0.16 - 0.10 * stride) * aw,
-					0.0, -0.05 * aw))
+			_add_offset("LeftHand", Vector3((-0.20 + 0.16 * stride) * aw,
+					0.0, 0.06 * aw))
+			_add_offset("RightHand", Vector3((-0.20 - 0.16 * stride) * aw,
+					0.0, -0.06 * aw))
 		# --- legs: swing knee fold + soft stance knee + heel-toe --
 		for i in 2:
 			var leg := "LeftLeg" if i == 0 else "RightLeg"
