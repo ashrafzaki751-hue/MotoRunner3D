@@ -360,12 +360,15 @@ func _process(delta: float) -> void:
 		# SHOOTFIX WS-B error 8: stronger counter-rotation so the
 		# shoulder line visibly works against the pelvis from the
 		# chase (rear) camera, not just from the side.
-		_add_offset("Spine", Vector3(lean * 0.40, stride * 0.045 * k,
-				-stride * 0.022 * k))
-		_add_offset("Spine1", Vector3(lean * 0.35, stride * 0.058 * k,
-				-stride * 0.028 * k))
-		_add_offset("Spine2", Vector3(lean * 0.25, stride * 0.045 * k,
-				-stride * 0.036 * k))
+		# PROF WS-B: counter-rotation + shoulder roll up again —
+		# integration clip still read stiff from behind (arms as
+		# straight sticks, shoulder line barely working).
+		_add_offset("Spine", Vector3(lean * 0.40, stride * 0.055 * k,
+				-stride * 0.032 * k))
+		_add_offset("Spine1", Vector3(lean * 0.35, stride * 0.070 * k,
+				-stride * 0.042 * k))
+		_add_offset("Spine2", Vector3(lean * 0.25, stride * 0.055 * k,
+				-stride * 0.065 * k))
 		# --- arms: opposite-leg swing, bent elbows, relaxed hands.
 		# Walk clip elbows measured near-straight (mean ~154 deg);
 		# a constant bend + extra fold as the arm comes forward is
@@ -382,19 +385,23 @@ func _process(delta: float) -> void:
 			# breathes with the stride (hands clear the thighs and
 			# move in/out in rear view), and shoulder roll. Legs,
 			# bob, sway and phase are untouched (natural2 gait).
-			var amp := lerpf(0.31, 0.38, run_k)
+			# PROF WS-B rear-view read: bigger swing arc, abduction
+			# breathing wider (hands move in/out against the torso
+			# silhouette from behind), shoulder roll, deeper elbow
+			# fold so the forearm visibly breaks the straight line.
+			var amp := lerpf(0.38, 0.42, run_k)
 			var bias := 0.20 * run_k # hands carry in front at run
-			var abd := lerpf(0.095, 0.11, run_k)
+			var abd := lerpf(0.13, 0.12, run_k)
 			_add_offset("LeftArm", Vector3(stride * amp * aw + bias * aw,
-					0.0, (abd + 0.045 * stride) * aw))
+					0.0, (abd + 0.07 * stride) * aw))
 			_add_offset("RightArm", Vector3(-stride * amp * aw + bias * aw,
-					0.0, -(abd - 0.045 * stride) * aw))
-			_add_offset("LeftShoulder", Vector3(stride * 0.09 * aw,
-					0.0, stride * 0.035 * aw))
-			_add_offset("RightShoulder", Vector3(-stride * 0.09 * aw,
-					0.0, stride * 0.035 * aw))
-			var elbow_base := lerpf(0.44, 0.42, run_k)
-			var elbow_swing := lerpf(0.36, 0.26, run_k)
+					0.0, -(abd - 0.07 * stride) * aw))
+			_add_offset("LeftShoulder", Vector3(stride * 0.12 * aw,
+					0.0, stride * 0.06 * aw))
+			_add_offset("RightShoulder", Vector3(-stride * 0.12 * aw,
+					0.0, stride * 0.06 * aw))
+			var elbow_base := lerpf(0.58, 0.48, run_k)
+			var elbow_swing := lerpf(0.44, 0.30, run_k)
 			_add_offset("LeftForeArm", Vector3(
 					(elbow_base + elbow_swing * maxf(stride, 0.0)) * aw,
 					0.0, -0.07 * aw))
@@ -402,10 +409,10 @@ func _process(delta: float) -> void:
 					(elbow_base + elbow_swing * maxf(-stride, 0.0)) * aw,
 					0.0, 0.07 * aw))
 			# Relaxed wrist: slight droop, lagging the swing.
-			_add_offset("LeftHand", Vector3((-0.20 + 0.16 * stride) * aw,
-					0.0, 0.06 * aw))
-			_add_offset("RightHand", Vector3((-0.20 - 0.16 * stride) * aw,
-					0.0, -0.06 * aw))
+			_add_offset("LeftHand", Vector3((-0.20 + 0.22 * stride) * aw,
+					0.0, 0.08 * aw))
+			_add_offset("RightHand", Vector3((-0.20 - 0.22 * stride) * aw,
+					0.0, -0.08 * aw))
 		# --- legs: swing knee fold + soft stance knee + heel-toe --
 		for i in 2:
 			var leg := "LeftLeg" if i == 0 else "RightLeg"
