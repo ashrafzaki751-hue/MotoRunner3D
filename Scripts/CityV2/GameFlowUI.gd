@@ -108,6 +108,8 @@ var _menu_bg: TextureRect = null
 var _menu_bg_tex: Texture2D = null
 var _toast_lbl: Label = null
 var _toast_t: float = 0.0
+var _toast_pending: String = "" # SHOOTFIX WS-A: held over a fight
+var _toast_combat_t: float = 0.0
 var _photo_busy: bool = false
 var _autosave_t: float = 90.0
 var _autosave_armed: bool = false
@@ -188,8 +190,30 @@ func _unhandled_input(event: InputEvent) -> void:
 			toggle_pause()
 			get_viewport().set_input_as_handled()
 
+## SHOOTFIX WS-A: flow toasts wait out combat (aiming / just
+## fired + linger), held not dropped, mirroring ProfessionalHUD.
+func _toast_combat(_delta: float) -> bool:
+	var fighting := false
+	var d := _director() if is_inside_tree() else null
+	if d != null:
+		if d.has_method("is_aiming_weapon") \
+				and bool(d.call("is_aiming_weapon")):
+			fighting = true
+		elif float(d.get("_aim_hold_t")) > 0.0:
+			fighting = true
+	if fighting:
+		_toast_combat_t = 2.5
+	else:
+		_toast_combat_t = maxf(_toast_combat_t - _delta, 0.0)
+	return _toast_combat_t > 0.0
+
 func _process(_delta: float) -> void:
-	if _toast_t > 0.0:
+	var toast_fight := _toast_combat(_delta)
+	if _toast_pending != "" and not toast_fight:
+		var held := _toast_pending
+		_toast_pending = ""
+		show_toast(held)
+	if _toast_t > 0.0 and not toast_fight:
 		_toast_t -= _delta
 		if _toast_lbl:
 			_toast_lbl.modulate.a = clampf(_toast_t / 0.6, 0.0, 1.0)
@@ -1202,6 +1226,9 @@ func _show_menu_bg(on: bool) -> void:
 		_menu_bg_tex = null # release ~4 MB before gameplay residency
 
 func show_toast(msg: String) -> void:
+	if _toast_combat_t > 0.0:
+		_toast_pending = msg # SHOOTFIX WS-A: after the fight
+		return
 	if _toast_lbl == null:
 		# WS-A: small transient line; ProfessionalHUD's arbiter
 		# slots it into the top banner queue (it used to sit

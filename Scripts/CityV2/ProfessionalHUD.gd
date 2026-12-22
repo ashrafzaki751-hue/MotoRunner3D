@@ -60,6 +60,17 @@ var _fb_sb: StyleBoxFlat
 var _fb_wanted_sb: StyleBoxFlat
 var _toast_sb: StyleBoxFlat
 var _miss_t: Dictionary = {} # name -> next retry msec (arbiter)
+# SHOOTFIX WS-A combat focus: while aiming / just fired / just
+# hurt, the HUD keeps only health (minimap arcs), weapon+ammo,
+# wanted stars + WANTED pill and the crosshair. Mission banner,
+# turf pill, toasts, intro, call/event cards, GPS/JOBS/REPLAY
+# chips and the news ticker all yield until ~2.5 s after the
+# fight goes quiet, so nothing stacks over the centre mid-fight
+# (walk_shoot.mp4 errors 1+2).
+var _combat_t: float = 0.0 # linger timer, refreshed by combat
+var _combat_on: bool = false
+var _prev_hp_frac: float = -1.0
+var _director_ref: Node = null
 
 func _ready() -> void:
 	process_priority = 60 # P10-WS3: after director (50) prompt writes
@@ -183,6 +194,7 @@ func _process(delta: float) -> void:
 	if _declutter_t <= 0.0:
 		_declutter_t = 0.4
 		_declutter_tick()
+	_update_combat_focus(delta)
 	# WS-A arbiter runs faster than declutter so a banner that
 	# appears (WANTED, turf) is slotted within a frame or two,
 	# never painted over the mission line / centre first.
@@ -226,6 +238,42 @@ func _process(delta: float) -> void:
 ## this zone at 1280x720 and 1560x720 alike, so nothing can clip
 ## off-screen or cover the minimap/weapon disc. Narrow windows
 ## fall back to a 10 px margin.
+## (combat-focus helpers below sit between layout sections)
+## SHOOTFIX WS-A: combat = aiming a gun, the post-shot aim hold,
+## reloading, or hp just dropped; linger 2.5 s so the banner
+## stack does not pop back between shots. Wanted alone is NOT
+## combat (a chase still shows the objective).
+func _update_combat_focus(delta: float) -> void:
+	if _director_ref == null or not is_instance_valid(_director_ref):
+		_director_ref = get_tree().get_first_node_in_group(
+			"gameplay_director")
+	var fighting := bool(_s.get("reloading", false))
+	if _director_ref != null:
+		if _director_ref.has_method("is_aiming_weapon") \
+				and bool(_director_ref.call("is_aiming_weapon")):
+			fighting = true
+		elif float(_director_ref.get("_aim_hold_t")) > 0.0 \
+				and int(_s.get("weapon_id", 0)) not in [0, 4]:
+			fighting = true
+	var hp := float(_s.get("hp_frac", 1.0))
+	if _prev_hp_frac >= 0.0 and hp < _prev_hp_frac - 0.005:
+		fighting = true
+	_prev_hp_frac = hp
+	if fighting:
+		_combat_t = 2.5
+	else:
+		_combat_t = maxf(_combat_t - delta, 0.0)
+	var on := _combat_t > 0.0
+	if on != _combat_on:
+		_combat_on = on
+		if visible:
+			_layout_labels()
+			queue_redraw()
+			_arbiter_tick() # apply/restore suppression same frame
+
+func _combat() -> bool:
+	return _combat_on
+
 func _zone() -> Rect2:
 	var left := 232.0 if size.x >= 1050.0 else 10.0
 	var right := size.x - (180.0 if size.x >= 1050.0 else 10.0)
@@ -239,12 +287,12 @@ func _zone_rect(want_w: float, y: float, h: float) -> Rect2:
 func _banner_rect() -> Rect2:
 	# WS-C: full banner 46 px for 3.5 s, then a 28 px objective
 	# pill (was 540x52 / 500x30), centred in the safe zone.
-	var w := 484.0 if _banner_full_t > 0.0 else 452.0
-	var h := 46.0
+	var w := 440.0 if _banner_full_t > 0.0 else 420.0
+	var h := 42.0
 	if _banner_full_t <= 0.0:
-		h = 28.0
+		h = 26.0
 	elif _banner_full_t < 0.6:
-		h = lerpf(28.0, 46.0, _banner_full_t / 0.6)
+		h = lerpf(26.0, 42.0, _banner_full_t / 0.6)
 	return _zone_rect(w, 8.0, h)
 
 ## One mission text at a time: banner yields to the intro pill,
@@ -252,7 +300,8 @@ func _banner_rect() -> Rect2:
 ## cards (briefing / travel / return own the screen).
 func _mission_visible() -> bool:
 	return bool(_s.get("banner_show", false)) and not _intro_active() \
-		and not _start_job_visible() and not _modal_open()
+		and not _start_job_visible() and not _modal_open() \
+		and not _combat()
 
 func _modal_open() -> bool:
 	for n in ["MissionTravelCard", "MissionReturnCard"]:
@@ -700,7 +749,7 @@ func _style_pill_label(l: Label, font: int) -> void:
 ## one row of small dark pills under Map/Pause (RACE / FOREST /
 ## BRIDGE, coloured edge keeps each destination's identity, one
 ## tap still sets the route). Frees ~90 px of left column.
-func _gps_chip_row() -> void:
+func _gps_chip_row(combat: bool = false) -> void:
 	var specs := [["WsDGpsDesertBtn", "RACE", Color(1.0, 0.55, 0.15)],
 		["WsDGpsForestBtn", "FOREST", Color(0.35, 0.85, 0.45)],
 		["WsDGpsBridgeBtn", "BRIDGE", Color(0.40, 0.70, 1.0)]]
@@ -708,7 +757,7 @@ func _gps_chip_row() -> void:
 	for spec in specs:
 		var b := _find_arb(spec[0]) as Button
 		if b == null:
-			x += 75.0
+			x += 69.0
 			continue
 		if not b.has_meta("wsc_chip"):
 			b.set_meta("wsc_chip", true)
@@ -730,9 +779,13 @@ func _gps_chip_row() -> void:
 				sb.anti_aliasing = true
 				b.add_theme_stylebox_override(state_name, sb)
 			b.focus_mode = Control.FOCUS_NONE
-		b.custom_minimum_size = Vector2(72, 32)
-		_place(b, Rect2(x, 278, 72, 32))
-		x += 75.0
+		b.custom_minimum_size = Vector2(66, 28)
+		_place(b, Rect2(x, 278, 66, 28))
+		# SHOOTFIX WS-A: destination chips are not combat UI.
+		b.modulate.a = 0.0 if combat else 1.0
+		b.mouse_filter = Control.MOUSE_FILTER_IGNORE if combat \
+			else Control.MOUSE_FILTER_STOP
+		x += 69.0
 
 ## WS-C turf one-line: restructure the owner's VBox (2-line label
 ## over a 56 px DEFEND bar) into one HBox row — condensed label
@@ -849,7 +902,8 @@ func _arbiter_tick() -> void:
 		_layout_labels()
 		queue_redraw()
 	var modal := _modal_open()
-	_gps_chip_row() # WS-C
+	var combat := _combat() # SHOOTFIX WS-A
+	_gps_chip_row(combat) # WS-C
 	var y := 8.0
 	if _mission_visible():
 		y += _banner_rect().size.y + 4.0
@@ -868,17 +922,18 @@ func _arbiter_tick() -> void:
 		# Ashraf's video). WANTED always shows; the duplicate
 		# yields (alpha only, owner keeps visibility).
 		var turf_peek := _find_arb("TurfAttackPill") as Control
-		var fb_dup := not wanted and turf_peek != null \
+		var fb_dup := (combat and not wanted) or (not wanted \
+			and turf_peek != null \
 			and turf_peek.is_visible_in_tree() \
 			and ("turf" in fb.text.to_lower()
-				or "defend" in fb.text.to_lower())
+				or "defend" in fb.text.to_lower()))
 		fb.modulate.a = 0.0 if fb_dup else 1.0
 		if fb.visible and not fb_dup:
-			_place(fb, _zone_rect(452.0, y, 28.0))
-			y += 32.0
+			_place(fb, _zone_rect(420.0, y, 26.0))
+			y += 30.0
 	# Rows 3-5 yield to modal mission cards (alpha only: owners
 	# rewrite visible every frame, never modulate/mouse_filter).
-	var suppress := 0.0 if modal else 1.0
+	var suppress := 0.0 if (modal or combat) else 1.0
 	# Row 3: turf-attack pill (WS-C one-line strip: condensed
 	# label + DEFEND chip side by side, 452x36; was a 540-wide
 	# three-line card). See _turf_one_line().
@@ -886,20 +941,22 @@ func _arbiter_tick() -> void:
 	if turf != null:
 		_turf_one_line(turf)
 		turf.modulate.a = suppress
-		turf.mouse_filter = Control.MOUSE_FILTER_IGNORE if modal \
+		turf.mouse_filter = Control.MOUSE_FILTER_IGNORE \
+			if (modal or combat) \
 			else Control.MOUSE_FILTER_STOP
 		if turf.is_visible_in_tree():
-			var w := minf(452.0, _zone().size.x)
-			turf.custom_minimum_size = Vector2(w, 36.0)
-			_place(turf, _zone_rect(w, y, 36.0))
-			y += 40.0
+			var w := minf(420.0, _zone().size.x)
+			turf.custom_minimum_size = Vector2(w, 32.0)
+			_place(turf, _zone_rect(w, y, 32.0))
+			if not combat:
+				y += 36.0
 	# Row 3b: intro guidance pill (was a 760 px bar at y=84,
 	# painted behind the turf pill). Compact, in the queue.
 	# WS-A finish: guidance yields entirely while an urgent row
 	# is up (WANTED feedback / turf attack / incoming call) so
 	# the stack is mission + WANTED + turf, never 4-5 deep
 	# (Ashraf error 1). Alpha only; owner keeps visibility.
-	var urgent := (fb != null and fb.visible
+	var urgent := combat or (fb != null and fb.visible
 			and fb.text.begins_with("WANTED")) \
 		or (turf != null and turf.is_visible_in_tree())
 	var call_peek := _find_arb("LivingCallBanner") as Control
@@ -909,7 +966,7 @@ func _arbiter_tick() -> void:
 	if intro_pill != null:
 		intro_pill.modulate.a = 0.0 if urgent else suppress
 		if intro_pill.is_visible_in_tree() and not urgent:
-			var iw := minf(500.0, _zone().size.x)
+			var iw := minf(460.0, _zone().size.x)
 			var ilbl := _find_arb("IntroLabel") as Label
 			if ilbl != null:
 				ilbl.custom_minimum_size = Vector2(iw - 84.0, 26.0)
@@ -918,26 +975,36 @@ func _arbiter_tick() -> void:
 					TextServer.OVERRUN_TRIM_ELLIPSIS
 			_place(intro_pill, _zone_rect(iw, y, 32.0))
 			y += 36.0
-	# Row 4: transient toasts/labels, one small line each.
-	for spec in [["LivingToast", 14], ["WsDRaceLabel", 14],
-			["WsDFlashLabel", 13], ["ProIdeasLabel", 13],
-			["FlowToast", 14]]:
+	# Row 4: transient toasts/labels. SHOOTFIX WS-A finish: ONE
+	# toast line at a time, and none while a promo banner is up —
+	# held news releasing after a fight must not dump a 4-deep
+	# stack (mission + turf + 2 toasts + banner) over the road.
+	# Suppressed toasts keep their owner timers and expire quietly.
+	var promo := _find_arb("BannerPanel") as Control
+	var toast_shown := promo != null and promo.is_visible_in_tree()
+	for spec in [["FlowToast", 14], ["LivingToast", 14],
+			["WsDRaceLabel", 14], ["WsDFlashLabel", 13],
+			["ProIdeasLabel", 13]]:
 		var l := _find_arb(spec[0]) as Label
 		if l == null:
 			continue
 		_style_pill_label(l, int(spec[1]))
 		if not l.has_theme_stylebox_override("normal"):
 			l.add_theme_stylebox_override("normal", _toast_sb)
-		l.modulate.a = suppress
-		if l.is_visible_in_tree():
-			_place(l, _zone_rect(452.0, y, 26.0))
-			y += 30.0
+		var show_toast := suppress > 0.0 and not toast_shown \
+			and l.is_visible_in_tree()
+		l.modulate.a = 1.0 if show_toast else 0.0
+		if show_toast:
+			toast_shown = true
+			_place(l, _zone_rect(420.0, y, 24.0))
+			y += 28.0
 	# Row 5: incoming-call banner (ANSWER/DECLINE stay tappable).
 	var call := _find_arb("LivingCallBanner") as Control
 	if call != null:
 		_compact_panel(call, 13, 34.0, 13)
 		call.modulate.a = suppress
-		call.mouse_filter = Control.MOUSE_FILTER_IGNORE if modal \
+		call.mouse_filter = Control.MOUSE_FILTER_IGNORE \
+			if (modal or combat) \
 			else Control.MOUSE_FILTER_STOP
 		if call.is_visible_in_tree():
 			var w2 := minf(340.0, _zone().size.x)
@@ -949,11 +1016,13 @@ func _arbiter_tick() -> void:
 	# here it also yields the JOBS/REPLAY spots below).
 	var event := _find_arb("LivingEventCard") as Control
 	var event_on := event != null and event.is_visible_in_tree() \
-		and not modal
+		and not modal and not combat
 	if event != null:
 		_compact_panel(event, 14, 40.0, 14)
 		event.modulate.a = suppress
-		if event.is_visible_in_tree():
+		event.mouse_filter = Control.MOUSE_FILTER_IGNORE if combat \
+			else Control.MOUSE_FILTER_STOP
+		if event.is_visible_in_tree() and not combat:
 			var ew := minf(440.0, maxf(size.x - 560.0, 320.0))
 			event.custom_minimum_size.x = ew
 			var eh := event.get_combined_minimum_size().y
@@ -981,10 +1050,10 @@ func _arbiter_tick() -> void:
 	var start_on := _start_job_visible()
 	if jobs != null and is_instance_valid(jobs):
 		jobs.visible = not _intro_active() and not start_on \
-			and not modal and not event_on
+			and not modal and not event_on and not combat
 		if jobs.visible:
-			jobs.custom_minimum_size = Vector2(218, 38)
-			_place(jobs, Rect2(14, 316, 218, 38))
+			jobs.custom_minimum_size = Vector2(178, 34)
+			_place(jobs, Rect2(14, 314, 178, 34))
 			jobs.add_theme_font_size_override("font_size", 12)
 			jobs.text_overrun_behavior = \
 				TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -992,16 +1061,29 @@ func _arbiter_tick() -> void:
 	if replay != null and replay.is_visible_in_tree():
 		var busy := bool(_s.get("in_vehicle", false)) \
 			or int(_s.get("wanted", 0)) > 0 or start_on or modal \
-			or event_on
+			or event_on or combat
 		replay.modulate.a = 0.0 if busy else 1.0
 		replay.mouse_filter = Control.MOUSE_FILTER_IGNORE if busy \
 			else Control.MOUSE_FILTER_STOP
 		if not busy:
-			replay.custom_minimum_size = Vector2(218, 36)
-			_place(replay, Rect2(14, 360, 218, 36))
+			replay.custom_minimum_size = Vector2(178, 32)
+			_place(replay, Rect2(14, 354, 178, 32))
 			replay.add_theme_font_size_override("font_size", 13)
 			replay.text_overrun_behavior = \
 				TextServer.OVERRUN_TRIM_ELLIPSIS
+	# SHOOTFIX WS-A: remaining non-essential pieces yield in
+	# combat too — news ticker (LivingWorld also holds its
+	# queue), tutorial hint, taxi line, bottom CTAs. Alpha +
+	# mouse only; owners keep visibility/state.
+	for n in ["NewsTicker", "TutorialPanel", "TaxiLabel",
+			"MissionStartJobButton", "MissionAbandonButton",
+			"WsDRaceStartBtn", "LivingPhoneBtn", "LivingActionBtn"]:
+		var c := _find_arb(n) as Control
+		if c != null:
+			c.modulate.a = 0.0 if combat else 1.0
+			if c is Button:
+				c.mouse_filter = Control.MOUSE_FILTER_IGNORE \
+					if combat else Control.MOUSE_FILTER_STOP
 	# Safe area: edge controls never clip at either aspect.
 	for n in ["Minimap", "WsDGpsDesertBtn", "WsDGpsForestBtn",
 			"WsDGpsBridgeBtn", "TouchMapBtn", "TouchPauseBtn",
@@ -1234,7 +1316,11 @@ func _label3d_sweep() -> void:
 		elif "WEAPON:" in t:
 			range_cap = 45.0
 			pixel_cap = 0.004
-		if "Walk in" in t or "ENTER" in t or t.begins_with("★") \
+		if t == "Bribe ★":
+			# SHOOTFIX WS-A: label only when close (was 25 m).
+			range_cap = 12.0
+			pixel_cap = 0.0028
+		elif "Walk in" in t or "ENTER" in t or t.begins_with("★") \
 				or "Call the boat" in t \
 				or "Photo Spot" in t or "Courier" in t or "Secret" in t \
 				or "Harbor Sprint" in t or t == "TAXI" or "Boat" in t \

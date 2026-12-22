@@ -338,7 +338,10 @@ func add_wanted(stars: int, reason: String) -> void:
 	wanted_level = clampi(wanted_level + stars, 0, 5)
 	wanted_cooldown = 16.0
 	if wanted_level > prev:
-		InteriorMgrScript.show_feedback("WANTED (%d Stars): %s!" % [wanted_level, reason])
+		# SHOOTFIX WS-C: short banner text — the long form stacked
+		# with mission/turf banners and covered the fight.
+		InteriorMgrScript.show_feedback("WANTED %s — %s" % [
+			"★".repeat(wanted_level), reason])
 		wanted_changed.emit(wanted_level, reason)
 		if not external_police_response:
 			_spawn_police_response()
@@ -351,9 +354,18 @@ func _spawn_police_response() -> void:
 		if is_instance_valid(n) and n.faction == NpcFaction.POLICE and n.ai_state != NpcState.KNOCKDOWN:
 			active_cops += 1
 	var target_cops := mini(wanted_level + 1, 4)
+	# SHOOTFIX WS-C: fallback officers arrive from behind/side
+	# quarters, never materialising in the player's firing lane.
+	var fwd := -_hero.global_transform.basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized() if fwd.length_squared() > 0.01 else Vector3.FORWARD
+	var side := Vector3(-fwd.z, 0, fwd.x)
 	while active_cops < target_cops:
-		var ang := _rng.randf_range(0.0, TAU)
-		var spawn_pos := _hero.global_position + Vector3(cos(ang) * 26.0, 0.25, sin(ang) * 26.0)
+		var sgn := 1.0 if active_cops % 2 == 0 else -1.0
+		var spawn_pos := _hero.global_position \
+			- fwd * _rng.randf_range(16.0, 24.0) \
+			+ side * sgn * _rng.randf_range(8.0, 14.0)
+		spawn_pos.y = 0.25
 		_spawn_faction_npc(NpcFaction.POLICE, NpcState.ATTACK, spawn_pos)
 		active_cops += 1
 
@@ -440,9 +452,11 @@ func _fire_vfx(from_pos: Vector3, to_pos: Vector3, hit_npc) -> void:
 	if hit_npc != null and rig.has_method("spawn_blood"):
 		var dir := (to_pos - from_pos)
 		dir.y = 0.0
+		# SHOOTFIX WS-C: full-count blood on gun hits (was the thin
+		# normal burst, unreadable at combat distance).
 		rig.call("spawn_blood", to_pos,
 			dir.normalized() if dir.length_squared() > 0.01 else Vector3.FORWARD,
-			hit_npc, (hit_npc as Node3D).global_position.y, false)
+			hit_npc, (hit_npc as Node3D).global_position.y, true)
 
 func try_attack() -> bool:
 	if attack_delegate != null and attack_delegate.has_method("try_attack"):
@@ -769,23 +783,28 @@ func _update_npcs(delta: float) -> void:
 		if npc.attack_cd > 0.0:
 			npc.attack_cd -= delta
 		if npc.flinch_t > 0.0:
-			npc.flinch_t = maxf(0.0, npc.flinch_t - delta * 4.5)
+			# SHOOTFIX WS-C: flinch held longer and thrown harder —
+			# 17 deg for 0.22 s was invisible on a small figure at
+			# 15 m. Now ~26 deg over ~0.42 s with a weight dip and
+			# a stagger step for attackers too (they used to absorb
+			# rounds without giving ground).
+			npc.flinch_t = maxf(0.0, npc.flinch_t - delta * 2.4)
 			if npc.ai_state != NpcState.KNOCKDOWN:
 				# WS-C directional flinch: tilt away along the blow
 				# (front hit leans back, side hit rolls), plus a
 				# decaying stagger step in the blow direction.
 				var local_hit: Vector3 = npc.global_transform.basis.inverse() * npc.hit_dir
 				var env := npc.flinch_t * npc.flinch_t
-				var tilt_x := -17.0 * env * clampf(local_hit.z, -1.0, 1.0)
-				var tilt_z := 15.0 * env * clampf(local_hit.x, -1.0, 1.0)
+				var tilt_x := -26.0 * env * clampf(local_hit.z, -1.0, 1.0)
+				var tilt_z := 21.0 * env * clampf(local_hit.x, -1.0, 1.0)
 				if npc.visual_mesh:
 					npc.visual_mesh.rotation_degrees.x = tilt_x
 					npc.visual_mesh.rotation_degrees.z = tilt_z
 				if npc.skel_root:
 					npc.skel_root.rotation_degrees.x = tilt_x
 					npc.skel_root.rotation_degrees.z = tilt_z
-				if npc.ai_state != NpcState.ATTACK:
-					npc.global_position += npc.hit_dir * env * 0.55 * delta
+					npc.skel_root.position.y = -0.07 * env
+				npc.global_position += npc.hit_dir * env * 0.85 * delta
 				if npc.flinch_t <= 0.0:
 					if npc.visual_mesh:
 						npc.visual_mesh.rotation_degrees.x = 0.0
@@ -793,6 +812,7 @@ func _update_npcs(delta: float) -> void:
 					if npc.skel_root:
 						npc.skel_root.rotation_degrees.x = 0.0
 						npc.skel_root.rotation_degrees.z = 0.0
+						npc.skel_root.position.y = 0.0
 		if npc.ai_state == NpcState.KNOCKDOWN:
 			npc.state_timer -= delta
 			if npc.fall_t >= 0.0:
