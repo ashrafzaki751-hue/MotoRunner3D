@@ -163,6 +163,20 @@ func _wire_crash() -> void:
 		print("[DirectorReplay] crash signal wired")
 
 # ================================================================ record
+## PROFESSIONAL WS-A: true while a REPLAY offer would land in a
+## fight/chase (see _process hold). Director is the authority.
+func _prompt_busy() -> bool:
+	if _director == null or not is_instance_valid(_director):
+		return false
+	if _director.has_method("wanted") \
+			and int(_director.call("wanted")) > 0:
+		return true
+	if _director.has_method("is_aiming_weapon") \
+			and bool(_director.call("is_aiming_weapon")):
+		return true
+	var shot_ms := int(_director.get("last_gunshot_msec"))
+	return shot_ms > 0 and Time.get_ticks_msec() - shot_ms < 3000
+
 func _process(delta: float) -> void:
 	# Toast / prompt / share timers run even while paused (replay).
 	if _toast_t > 0.0:
@@ -172,10 +186,21 @@ func _process(delta: float) -> void:
 	if _replaying:
 		_replay_tick(delta)
 		return
-	if _prompt_t > 0.0:
-		_prompt_t -= delta
-		if _prompt_t <= 0.0 and _prompt_btn:
+	if _prompt_t > 0.0 and _prompt_btn:
+		# PROFESSIONAL WS-A: a chase clip finishes ~2 s after the
+		# wanted rise, i.e. mid-gunfight; the pill popping over the
+		# road at ~5 s (walk_shoot_fixed.mp4) read as clutter.
+		# Hold the prompt (timer paused, button hidden) until the
+		# fight is over: no wanted, not aiming, no shot for 3 s.
+		# The offer then appears in the calm and still gets its
+		# full PROMPT_S; nothing is dropped.
+		if _prompt_busy():
 			_prompt_btn.visible = false
+		else:
+			_prompt_btn.visible = true
+			_prompt_t -= delta
+			if _prompt_t <= 0.0:
+				_prompt_btn.visible = false
 	if _share_t > 0.0:
 		_share_t -= delta
 		if _share_t <= 0.0 and _share_btn:
@@ -320,7 +345,8 @@ func _finalize_clip() -> void:
 	_prompt_t = PROMPT_S
 	if _prompt_btn:
 		_prompt_btn.text = "🎬 REPLAY — " + str(_clip["label"])
-		_prompt_btn.visible = true
+		# WS-A: no 1-frame pop mid-fight; _process shows it when calm.
+		_prompt_btn.visible = not _prompt_busy()
 	clip_ready.emit(str(_clip["kind"]), str(_clip["label"]))
 	print("[DirectorReplay] clip ready kind=", _clip["kind"],
 			" samples=", clip_samples.size(),
@@ -426,7 +452,7 @@ func exit_replay() -> void:
 	_prompt_t = 8.0
 	if _prompt_btn and not _clip.is_empty():
 		_prompt_btn.text = "🎬 REPLAY — " + str(_clip["label"])
-		_prompt_btn.visible = true
+		_prompt_btn.visible = not _prompt_busy() # WS-A hold, see _process
 	if _share_t > 0.0 and _share_btn:
 		_share_btn.visible = true
 	replay_finished.emit()

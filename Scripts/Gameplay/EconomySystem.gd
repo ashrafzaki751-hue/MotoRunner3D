@@ -341,7 +341,11 @@ func _apply_perks(heal_bonus: bool) -> void:
 	var lv := level()
 	var crime: Node = _d.get("crime")
 	if crime:
-		var new_max := 100.0 + 5.0 * float(lv - 1)
+		# PROFESSIONAL WS-A: health is capped at 100, display and
+		# logic (HEALTH 104-115 in walk_shoot_fixed.mp4 came from
+		# this level perk raising max to 115 at level 4). Level
+		# perks keep weapon access/physique; max HP stays 100.
+		var new_max := 100.0
 		var old_max := float(crime.get("player_max_hp"))
 		crime.set("player_max_hp", new_max)
 		if heal_bonus and new_max > old_max:

@@ -109,6 +109,7 @@ var _pose_weight: float = 0.0
 var _aim_blend: float = 0.0
 var _recoil: float = 0.0
 var _recoil_vel: float = 0.0 # spring recovery (kick + settle, not linear decay)
+var _recoil_visual: float = 0.0 # PROF WS-B peak-hold for camera micro-kick
 var _bob_t: float = 0.0 # item 7: carry bob phase while moving
 # WS-C anim overhaul: draw/holster/switch transition + reload pose +
 # aim torso/head. _current is the TARGET weapon (director polls it
@@ -178,6 +179,7 @@ var _mat_lens: StandardMaterial3D
 var _mat_orange: StandardMaterial3D
 
 func setup(p_hero: Node3D, segment_cb: Callable = Callable()) -> void:
+	add_to_group("weapon_rig") # PROF WS-B: hero camera reads aim/recoil
 	_hero = p_hero
 	_segment_cb = segment_cb
 	process_priority = 60 # after AnimationPlayer + director overlay
@@ -992,10 +994,10 @@ func _apply_model_offset() -> void:
 		return
 	var m := _models[_shown_weapon] as Node3D
 	var base: Transform3D = _model_base.get(_shown_weapon, Transform3D.IDENTITY)
-	var travel: float = {W_PISTOL: 0.055, W_SMG: 0.045, W_SHOTGUN: 0.085,
-		W_RIFLE: 0.070}.get(_shown_weapon, 0.04)
-	var rise: float = {W_PISTOL: 0.30, W_SMG: 0.22, W_SHOTGUN: 0.34,
-		W_RIFLE: 0.26}.get(_shown_weapon, 0.2)
+	var travel: float = {W_PISTOL: 0.070, W_SMG: 0.055, W_SHOTGUN: 0.100,
+		W_RIFLE: 0.085}.get(_shown_weapon, 0.04)
+	var rise: float = {W_PISTOL: 0.42, W_SMG: 0.30, W_SHOTGUN: 0.46,
+		W_RIFLE: 0.36}.get(_shown_weapon, 0.2)
 	var rc := clampf(_recoil, -0.1, 0.6)
 	var off := Transform3D(
 		Basis(Vector3.RIGHT, -0.85 * _trans_dip + rise * rc),
@@ -1099,6 +1101,15 @@ func play_muzzle_flash(strength: float = 1.0) -> void:
 func add_recoil(amount: float) -> void:
 	# Spring impulse: fast kick, damped settle (overshoot-free).
 	_recoil_vel += amount * 16.0
+
+## PROF WS-B telemetry for the hero camera micro-kick + harnesses.
+## Peak-held so the camera nudge survives long frames (15 fps
+## capture / low-end phones) instead of decaying inside one frame.
+func recoil_value() -> float:
+	return _recoil_visual
+
+func aim_blend_value() -> float:
+	return _aim_blend
 
 func weapon_part_count(wid: int) -> int:
 	var m: Node = _models.get(wid)
@@ -1220,6 +1231,8 @@ func _physics_process(delta: float) -> void:
 			mi.visible = false
 
 func _process(delta: float) -> void:
+	_recoil_visual = maxf(clampf(_recoil, 0.0, 0.6),
+		_recoil_visual - delta * 1.4)
 	# CARFIX WS-C visibility self-heal: the model in the hand must
 	# always match the selected weapon once no switch transition is
 	# running (a stuck/half transition read as "label says Pistol,
@@ -1241,15 +1254,6 @@ func _process(delta: float) -> void:
 		if _flash_t <= 0.0:
 			if _flash: _flash.visible = false
 			if _flash_light: _flash_light.visible = false
-	# Damped spring: stiffness 150, damping 15 -> ~0.35 s settle.
-	# SHOOTFIX WS-B: substepped — explicit Euler at low frame rates
-	# (harness llvmpipe ~1-2 fps) blew the spring to its clamp and
-	# the muzzle rose 68 degrees. Stable at any frame rate now.
-	var steps := clampi(int(ceil(delta / (1.0 / 120.0))), 1, 40)
-	var sdt := delta / float(steps)
-	for i in steps:
-		_recoil_vel += (-150.0 * _recoil - 15.0 * _recoil_vel) * sdt
-		_recoil = clampf(_recoil + _recoil_vel * sdt, -0.25, 1.6)
 	# Casings.
 	for slot in _casings:
 		if not bool(slot["active"]):
@@ -1303,6 +1307,19 @@ func _process(delta: float) -> void:
 				wmi.global_position = (tgt as Node3D).global_transform \
 					* (slot["local"] as Vector3)
 	_apply_pose(delta)
+	# Damped recoil spring, integrated AFTER the pose (PROF WS-B):
+	# the pose renders the recoil state at frame start, so a shot's
+	# kick is never integrated away before it is drawn — at 15 fps
+	# (and on low-end phones) muzzle rise/shoulder kick hold across
+	# 2-3 frames instead of vanishing inside one long frame.
+	# Stiffness 110 / damping 12.5: peaks ~0.15 s, settles ~0.45 s.
+	# Substepped: explicit Euler at low frame rates blew the spring
+	# to its clamp; stable at any frame rate now.
+	var steps := clampi(int(ceil(delta / (1.0 / 120.0))), 1, 40)
+	var sdt := delta / float(steps)
+	for i in steps:
+		_recoil_vel += (-110.0 * _recoil - 12.5 * _recoil_vel) * sdt
+		_recoil = clampf(_recoil + _recoil_vel * sdt, -0.25, 1.6)
 
 ## Carry/aim arm poses blended from the live clip pose. Runs at
 ## process_priority 60, after AnimationPlayer (0) and the director's
@@ -1350,8 +1367,10 @@ func _apply_pose(delta: float) -> void:
 	# peaks ~7-10 degrees of muzzle rise with elbow absorption,
 	# capped so sustained rifle fire climbs and settles instead of
 	# pointing at the sky.
-	var kick_k: float = {W_PISTOL: 0.52, W_SMG: 0.36, W_SHOTGUN: 0.48,
-		W_RIFLE: 0.40}.get(_current, 0.3)
+	# PROF WS-B: kick up ~30% (with the slower spring the arm rise
+	# peaks ~10-12 deg and holds across 15 fps frames).
+	var kick_k: float = {W_PISTOL: 0.68, W_SMG: 0.46, W_SHOTGUN: 0.60,
+		W_RIFLE: 0.52}.get(_current, 0.3)
 	var kick := clampf(_recoil, -0.1, 0.6) * kick_k
 	# Item 7: weapon bob tied to ground speed while carrying (not aiming):
 	# the gun rides the stride instead of gliding rigidly.
@@ -1374,6 +1393,27 @@ func _apply_pose(delta: float) -> void:
 		r_blend = maxf(_aim_blend, 0.38)
 	_blend_bone("RightArm", (carry[0] as Vector3).lerp(aim_r[0], r_blend) + Vector3(-kick, 0, kick * 0.4) + bob + dip_arm, _pose_weight)
 	_blend_bone("RightForeArm", (carry[1] as Vector3).lerp(aim_r[1], r_blend) + Vector3(kick * 0.6, 0, 0), _pose_weight)
+	# PROF WS-B eye-level aim (probe_full5 grid solve in the full
+	# scene, genuine touch AIM): the solved euler poses sat at chest
+	# height (pistol hand 1.06 m vs head 1.59 m, barrel -17 deg and
+	# yawed 25 deg off forward; rifle hand 1.02 m, barrel yawed
+	# ~49 deg). These additive offsets raise the hands to
+	# chin/shoulder height with the barrel level and forward:
+	# pistol hand 1.33 m, barrel pitch +2 deg, dot 0.97, support
+	# reach 0.49 m inside the 0.58 m arm. Scaled by aim blend only,
+	# so carry poses are unchanged.
+	if _aim_blend > 0.01 and is_gun:
+		# Rifle yaw solve (probe_rifle_yaw): arm Y twist is what
+		# un-yaws the barrel (dot 0.55 -> 0.95, pitch +2 deg, hand
+		# 1.23 m, support reach 0.45 m); arm X pushed a touch past
+		# the solved 0.45 for height. SMG/shotgun share the long
+		# pose and offset (not separately solved).
+		var eye_off_r := Vector3(0.58, 0.0, 0.23) if _current == W_PISTOL \
+			else Vector3(0.70, -0.75, 0.45)
+		var eye_off_f := Vector3(0.04, 0.0, 0.0) if _current == W_PISTOL \
+			else Vector3(-0.30, 0.45, -0.15)
+		_offset_bone("RightArm", eye_off_r, _pose_weight * _aim_blend)
+		_offset_bone("RightForeArm", eye_off_f, _pose_weight * _aim_blend)
 	if is_long:
 		# Two-handed low-ready in carry, blending to the aim grip; chest
 		# twist releases as aim comes up.
@@ -1411,6 +1451,14 @@ func _apply_pose(delta: float) -> void:
 	# hand hook, solved here same-frame after the arm pose so the
 	# hand rides recoil instead of lagging a frame behind it). The
 	# solved euler poses above remain the base the IK corrects from.
+	# PROF WS-B reach: blade the chest and protract the support
+	# shoulder in aim so the left hand can actually wrap the
+	# forend/grip (shoulder comes ~8-10 cm forward) instead of the
+	# IK clamping short. Applied before the IK solve.
+	if _aim_blend > 0.01 and is_gun:
+		var aw2 := _pose_weight * _aim_blend
+		_offset_bone("Spine1", Vector3(0.0, 0.10, 0.0), aw2)
+		_offset_bone("LeftShoulder", Vector3(0.22, 0.0, 0.0), aw2)
 	if support_ik_weight > 0.01 and is_gun:
 		_solve_support_hand(support_ik_weight)
 	_apply_aim_torso_head(delta)
@@ -1421,12 +1469,28 @@ func _apply_pose(delta: float) -> void:
 ## grip top, barrel -Z): pistol = left palm wrapping the grip under
 ## the right hand; long guns = forend/pump/foregrip underside.
 func _support_grip_local() -> Vector3:
+	# PROF WS-B: grip points pulled rearward to where a support hand
+	# actually holds at eye-level aim (rear handguard / magwell edge,
+	# pump rear) — the old forend point sat beyond support-arm reach
+	# (wrist 0.33 m short, FAIL). Still on the handguard, not the mag.
 	match _current:
 		W_PISTOL: return Vector3(-0.025, -0.020, 0.030)
-		W_SMG: return Vector3(0.0, -0.045, -0.200)
-		W_SHOTGUN: return Vector3(0.0, -0.020, -0.280)
-		W_RIFLE: return Vector3(0.0, -0.035, -0.220) # rear handguard, inside arm reach
+		W_SMG: return Vector3(0.0, -0.045, -0.170)
+		W_SHOTGUN: return Vector3(0.0, -0.020, -0.240)
+		W_RIFLE: return Vector3(0.0, -0.035, -0.185)
 	return Vector3.ZERO
+
+## PROF WS-B: where the left WRIST belongs so the palm/fingers wrap
+## the grip point. The old IK pinned the wrist joint itself onto the
+## forend — anatomically wrong (hand extends ~9 cm past the wrist)
+## and unreachable, so the solver clamped short and the hand floated
+## off the gun. Wrist now sits below/behind (long guns) or
+## left/below/behind (pistol two-hand wrap) the grip point.
+func _support_wrist_local() -> Vector3:
+	var g := _support_grip_local()
+	if _current == W_PISTOL:
+		return g + Vector3(-0.050, -0.050, 0.050)
+	return g + Vector3(0.0, -0.075, 0.050)
 
 func _bone_world_pos(bone_name: String) -> Vector3:
 	var idx := _skel.find_bone(bone_name)
@@ -1447,8 +1511,20 @@ func support_grip_world() -> Vector3:
 		* Transform3D(GRIP_BASIS, GRIP_OFFSET) * m.transform
 	return xf * local
 
+## Wrist target in world space (see _support_wrist_local).
+func support_wrist_world() -> Vector3:
+	var local := _support_wrist_local()
+	if _attach == null or not _models.has(_shown_weapon):
+		return support_grip_world()
+	var rh_idx := _skel.find_bone("RightHand")
+	var m := _models[_shown_weapon] as Node3D
+	var xf := _skel.global_transform \
+		* _skel.get_bone_global_pose(rh_idx) \
+		* Transform3D(GRIP_BASIS, GRIP_OFFSET) * m.transform
+	return xf * local
+
 func _solve_support_hand(weight: float) -> void:
-	var target := support_grip_world()
+	var target := support_wrist_world()
 	var shoulder := _bone_world_pos("LeftArm")
 	var elbow := _bone_world_pos("LeftForeArm")
 	var hand := _bone_world_pos("LeftHand")
@@ -1554,13 +1630,16 @@ func _apply_aim_torso_head(delta: float) -> void:
 		# SHOOTFIX WS-B error 6: was quadratic (recoil^2 via rw), so
 		# the torso barely moved. Linear now: shoulders/head rock
 		# back with the shot and the spring brings them forward.
+		# PROF WS-B: shoulder kick must read from behind at 15 fps —
+		# spine/shoulder rock roughly doubled, slight roll into the
+		# gun side so the shoulder line visibly jumps.
 		var rw := _pose_weight
 		var rc := clampf(_recoil, 0.0, 0.6)
-		_offset_bone("Spine", Vector3(-0.05 * rc, 0.0, 0.015 * rc), rw)
-		_offset_bone("Spine1", Vector3(-0.09 * rc, 0.0, 0.025 * rc), rw)
-		_offset_bone("Head", Vector3(-0.08 * rc, 0.0, 0.0), rw)
-		_offset_bone("RightShoulder", Vector3(-0.10 * rc, 0.0, 0.0), rw)
-		_offset_bone("LeftShoulder", Vector3(-0.07 * rc, 0.0, 0.0), rw)
+		_offset_bone("Spine", Vector3(-0.10 * rc, 0.0, 0.03 * rc), rw)
+		_offset_bone("Spine1", Vector3(-0.17 * rc, 0.0, 0.05 * rc), rw)
+		_offset_bone("Head", Vector3(-0.13 * rc, 0.0, 0.0), rw)
+		_offset_bone("RightShoulder", Vector3(-0.20 * rc, 0.0, -0.06 * rc), rw)
+		_offset_bone("LeftShoulder", Vector3(-0.13 * rc, 0.0, 0.04 * rc), rw)
 
 ## WS-C reload upper-body layer over carry/aim: support hand pulls the
 ## mag down to the belt, fresh mag up and in, gun cants, head glances

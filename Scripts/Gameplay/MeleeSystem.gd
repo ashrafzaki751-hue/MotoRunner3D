@@ -145,6 +145,8 @@ var dust_bursts: int = 0
 var cover_moves: int = 0
 var retreats: int = 0
 var flank_moves: int = 0
+var gunfire_holds: int = 0 # PROF WS-C foes held at range under fire
+var silhouette_stepouts: int = 0 # PROF WS-C foes stepping out from behind hero
 var last_strike_name: String = ""
 var last_contact_msec: int = -100000
 var last_press_msec: int = -100000
@@ -303,6 +305,13 @@ func set_touch_block(held: bool) -> void:
 ## near (foe/ped within 9 m, combo live, or guard up).
 func contextual_visible() -> bool:
 	if _dir == null or not bool(_dir.call("on_foot")):
+		return false
+	# PROFESSIONAL WS-A: never while aiming a gun — GRAB/KICK discs
+	# popped in mid-rifle-aim when a foe rushed to melee range
+	# (walk_shoot_fixed.mp4). They return on aim release; fists/bat
+	# have no gun-aim, so melee discoverability is unchanged.
+	if _dir.has_method("is_aiming_weapon") \
+			and bool(_dir.call("is_aiming_weapon")):
 		return false
 	# Any weapon: WS-C spawns pistol-in-hand, so the discs must be
 	# discoverable with a gun out (KICK/GRAB auto-equip fists).
@@ -1376,6 +1385,42 @@ func _apply_shake(delta: float) -> void:
 ## a capsule + optional Nathan LOD; we pose what exists: facing, guard
 ## bounce/tilt on the visual roots, telegraphed wind-up lean, strike
 ## lunge. Spacing/circling replace the old stand-and-metronome.
+## PROF WS-C: lateral step-out direction if this foe is hidden
+## behind the hero from the camera (beyond hero, inside hero
+## silhouette corridor). ZERO when already visible beside hero.
+func _silhouette_avoid(npc: Node3D, f: Dictionary,
+		ppos: Vector3) -> Vector3:
+	if _dir == null or not _dir.has_method("camera_pos"):
+		return Vector3.ZERO
+	var cam: Vector3 = _dir.call("camera_pos")
+	var hero_p := ppos + Vector3(0, 1.55, 0)
+	var axis := hero_p - cam
+	var axis_len := axis.length()
+	if axis_len < 0.5:
+		return Vector3.ZERO
+	axis /= axis_len
+	var to_npc := npc.global_position + Vector3(0, 1.2, 0) - cam
+	var along := to_npc.dot(axis)
+	if along < axis_len + 0.3:
+		return Vector3.ZERO
+	var lateral := to_npc - axis * along
+	var clear_r := 0.60 * (along / axis_len) + 0.15
+	if lateral.length() >= clear_r:
+		f["in_silhouette"] = false
+		return Vector3.ZERO
+	var cam_r := axis.cross(Vector3.UP)
+	cam_r = cam_r.normalized() if cam_r.length_squared() > 0.001 \
+		else Vector3.RIGHT
+	var lat_r := lateral.dot(cam_r)
+	var side := signf(lat_r) if absf(lat_r) > 0.08 \
+		else float(f.get("circle_dir", 1.0))
+	if not bool(f.get("in_silhouette", false)):
+		f["in_silhouette"] = true
+		if not bool(f.get("stepout_counted", false)):
+			f["stepout_counted"] = true
+			silhouette_stepouts += 1
+	return cam_r * side
+
 func foe_tick(npc: Node3D, delta: float, dmg: float, speed: float) -> void:
 	var id := npc.get_instance_id()
 	if not _foes.has(id):
@@ -1447,11 +1492,51 @@ func foe_tick(npc: Node3D, delta: float, dmg: float, speed: float) -> void:
 	if Time.get_ticks_msec() \
 			< int(npc.get_meta("combat_suppressed_until", 0)) and dist > 3.0:
 		var side_s := Vector3(-fwd.z, 0, fwd.x) * float(f["circle_dir"])
-		npc.global_position += (side_s * 0.8 - fwd * 0.25).normalized() \
+		npc.global_position += (side_s * 0.8 - fwd * 0.25
+			+ _silhouette_avoid(npc, f, ppos) * 1.1).normalized() \
 			* speed * 0.55 * delta
 		npc.set_meta("combat_state", "suppressed")
 		_foe_pose(npc, 0.22, float(f["circle_dir"]) * 0.12, f)
 		return
+	# PROF WS-C: gang rushers no longer sprint straight into melee
+	# while the player is shooting at them (integration: 18 m rifle
+	# target at melee in seconds, scramble hid the weapon read).
+	# Under recent gunfire / aimed gun, gang foes at 4.5-26 m hold
+	# a 6.5-10 m band — strafing, edging in slowly — for a per-foe
+	# budget (~2.2-3.4 s), then commit to the rush so they never
+	# freeze forever. Police excluded (arrest must still close).
+	var now_ms := Time.get_ticks_msec()
+	var under_fire := _dir != null and (
+		now_ms - int(_dir.get("last_gunshot_msec")) < 2600
+		or (_dir.has_method("is_aiming_weapon")
+			and bool(_dir.call("is_aiming_weapon"))))
+	if not under_fire:
+		f["gun_hold_t"] = 0.0
+	elif foe_faction in [1, 2, 4] and dist > 4.5 and dist < 26.0:
+		var budget := 2.2 + fmod(float(f["phase"]), 1.2)
+		if float(f.get("gun_hold_t", 0.0)) < budget:
+			if float(f.get("gun_hold_t", 0.0)) <= 0.0:
+				gunfire_holds += 1
+			f["gun_hold_t"] = float(f.get("gun_hold_t", 0.0)) + delta
+			var side_h := Vector3(-fwd.z, 0, fwd.x) \
+				* float(f["circle_dir"])
+			var move_h: Vector3
+			var spd_h: float
+			if dist > 10.0:
+				move_h = fwd * 0.55 + side_h * 0.75
+				spd_h = speed * 0.34 # edge in, don't charge
+			elif dist < 6.5:
+				move_h = -fwd * 0.45 + side_h * 0.9
+				spd_h = speed * 0.42 # give ground, keep facing
+			else:
+				move_h = side_h + fwd * clampf((dist - 8.0) * 0.12,
+					-0.3, 0.3)
+				spd_h = speed * 0.38 # strafe in the band
+			move_h += _silhouette_avoid(npc, f, ppos) * 1.2
+			npc.global_position += move_h.normalized() * spd_h * delta
+			npc.set_meta("combat_state", "gunfire_hold")
+			_foe_pose(npc, 0.20, float(f["circle_dir"]) * 0.12, f)
+			return
 	npc.set_meta("combat_state", "melee")
 	match str(f["state"]):
 		"approach":
@@ -1472,6 +1557,10 @@ func foe_tick(npc: Node3D, delta: float, dmg: float, speed: float) -> void:
 					var avoid: Vector3 = npc.get_meta("lane_avoid")
 					if avoid.length_squared() > 0.01:
 						move_a += avoid.normalized() * 1.15
+				# PROF WS-C: step out from directly behind the
+				# hero (pistol target was invisible, feedback
+				# floated over hero's head, integration 4.0 s).
+				move_a += _silhouette_avoid(npc, f, ppos) * 1.35
 				npc.global_position += move_a.normalized() \
 					* speed * delta
 			elif dist > 1.95:
@@ -1489,7 +1578,8 @@ func foe_tick(npc: Node3D, delta: float, dmg: float, speed: float) -> void:
 				f["circle_t"] = _rng.randf_range(1.0, 2.4)
 			var side := Vector3(-fwd.z, 0, fwd.x) * float(f["circle_dir"])
 			var radial := clampf((dist - 1.95) * 1.6, -1.0, 1.0)
-			var move := (side * 0.85 + fwd * radial).normalized()
+			var move := (side * 0.85 + fwd * radial
+				+ _silhouette_avoid(npc, f, ppos) * 0.9).normalized()
 			npc.global_position += move * speed * 0.42 * delta
 			_foe_pose(npc, 0.10, float(f["circle_dir"]) * 0.10, f)
 			if float(f["cd"]) <= 0.0 and dist < 2.35 and bool(_dir.call("on_foot")) \
