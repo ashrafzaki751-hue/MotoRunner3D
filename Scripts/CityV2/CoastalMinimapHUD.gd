@@ -35,6 +35,14 @@ var _next_mission_pos: Vector3 = Vector3.ZERO
 var _has_next_mission: bool = false
 var _collectibles: Array = [] # Array[Vector4] x,z,tier,found
 var _director: Node = null # P8-B1 cached for mission/gang markers
+# PROFESSIONAL WS-A combat focus: the 198 px minimap + its marker
+# soup (GUN label, houses, collectibles, givers, territory text)
+# dominated the top-left during gunfights. In combat it eases to
+# ~134 px at 60% alpha and draws only police / mission target /
+# player / health arcs; full size + markers return after.
+var _combat_focus: bool = false
+var _combat_k: float = 0.0 # eased 0 (normal) .. 1 (combat)
+var _base_side: float = 0.0 # authored side, captured once
 
 func _ready() -> void:
 	add_to_group("localization_changed") # Program 7: live EN/AR relabel
@@ -68,6 +76,28 @@ func _apply_safe_area() -> void:
 		dy = vp.y - 10.0 - r.end.y
 	if dx != 0.0 or dy != 0.0:
 		position += Vector2(dx, dy)
+	queue_redraw()
+
+## PROFESSIONAL WS-A: ProfessionalHUD combat-focus driver.
+func set_combat_focus(on: bool) -> void:
+	_combat_focus = on
+
+func combat_focus() -> bool:
+	return _combat_focus
+
+func _process(delta: float) -> void:
+	if _base_side <= 0.0 and size.x > 40.0:
+		_base_side = size.x
+	var target := 1.0 if _combat_focus else 0.0
+	if absf(_combat_k - target) < 0.001:
+		return
+	_combat_k = move_toward(_combat_k, target, delta * 3.5)
+	if _base_side > 40.0:
+		var side := lerpf(_base_side, _base_side * 0.68, _combat_k)
+		# Top-left anchored (CoastalTestRoot): shrink toward corner.
+		offset_right = offset_left + side
+		offset_bottom = offset_top + side
+	modulate.a = lerpf(1.0, 0.60, _combat_k)
 	queue_redraw()
 
 func set_markers(stations: Array[Vector3], has_mission: bool, mission_target: Vector3) -> void:
@@ -230,7 +260,8 @@ func _draw() -> void:
 		_draw_map_strips(c, r)
 	# Inner vignette ring for depth.
 	draw_arc(c, r - 7.0, 0, TAU, 64, Color(0, 0, 0, 0.20), 14.0, true)
-	_draw_gps(c, r)
+	if not _combat_focus:
+		_draw_gps(c, r) # WS-A: route line yields in combat
 	_draw_markers(c, r)
 	# Player arrow (always pointing up: map rotates under it).
 	draw_circle(c, 13.0, Color(0, 0, 0, 0.30))
@@ -413,110 +444,111 @@ func _draw_markers(c: Vector2, r: float) -> void:
 		var col: Color = t[1]
 		draw_circle(tp, tr, Color(col.r, col.g, col.b, 0.30))
 		draw_arc(tp, tr, 0, TAU, 40, Color(col.r, col.g, col.b, 0.9), 2.2, true)
-		if t.size() > 3 and bool(t[3]) and tp.distance_to(c) < r - 36.0: # captured: label it yours (inside rim)
+		if not _combat_focus and t.size() > 3 and bool(t[3]) and tp.distance_to(c) < r - 36.0: # captured: label it yours (inside rim)
 			var fnt := ThemeDB.fallback_font
 			draw_string(fnt, tp + Vector2(-34, 4), "★ YOUR TURF",
 				HORIZONTAL_ALIGNMENT_CENTER, 68, 11,
 				Color(0.55, 1.0, 0.62, 0.95))
-	# Nearby collectibles (not rim-clamped; only inside the view).
-	var tier_cols := [Color(1.0, 0.82, 0.20), Color(1.0, 0.55, 0.15),
-		Color(0.95, 0.30, 0.75)]
-	for e in _collectibles:
-		var v: Vector4 = e
-		if v.w > 0.5:
-			continue
-		var p := _world_to_screen(Vector3(v.x, 0, v.y), false)
-		if p.distance_to(c) > r - 10.0:
-			continue
-		var col: Color = tier_cols[clampi(int(v.z), 0, 2)]
-		draw_colored_polygon(PackedVector2Array([
-			p + Vector2(0, -6), p + Vector2(4.5, 0),
-			p + Vector2(0, 6), p + Vector2(-4.5, 0)]), col)
-	# Garages / fuel stations.
-	for st_pos in _fuel_stations:
-		var p := _world_to_screen(st_pos, true)
-		draw_circle(p, 7.0, Color(0.10, 0.55, 0.85, 0.95))
-		draw_arc(p, 7.0, 0, TAU, 20, Color.WHITE, 1.6, true)
-		draw_circle(p, 2.6, Color.WHITE)
-	# P8-B1 enterable buildings: house icons (roof + body), nearest one
-	# rim-clamped with a pulse so there is always a door to head for.
-	if InteriorManager.markers_enabled:
-		var nearest: Dictionary = InteriorManager.nearest_enterable(_player_pos)
-		for m in InteriorManager.enterable_map_markers():
-			var dist_m := Vector2(m["pos"].x - _player_pos.x,
-				m["pos"].z - _player_pos.z).length()
-			var is_nearest: bool = not nearest.is_empty() \
-				and str(nearest.get("id", "")) == str(m["id"])
-			if dist_m > VIEW_RADIUS_M and not is_nearest:
+	if not _combat_focus: # WS-A: marker soup yields in combat (police/mission below stay)
+		# Nearby collectibles (not rim-clamped; only inside the view).
+		var tier_cols := [Color(1.0, 0.82, 0.20), Color(1.0, 0.55, 0.15),
+			Color(0.95, 0.30, 0.75)]
+		for e in _collectibles:
+			var v: Vector4 = e
+			if v.w > 0.5:
 				continue
-			var mp := _world_to_screen(m["pos"], is_nearest)
-			var col: Color = m["color"]
-			if is_nearest and dist_m > VIEW_RADIUS_M:
-				var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.006)
-				draw_arc(mp, 11.0 + pulse * 3.0, 0, TAU, 24,
-					Color(1.0, 0.82, 0.30, 0.9 - pulse * 0.4), 2.2, true)
-			# House glyph: roof triangle + body + door notch.
+			var p := _world_to_screen(Vector3(v.x, 0, v.y), false)
+			if p.distance_to(c) > r - 10.0:
+				continue
+			var col: Color = tier_cols[clampi(int(v.z), 0, 2)]
 			draw_colored_polygon(PackedVector2Array([
-				mp + Vector2(-7, -1), mp + Vector2(0, -8), mp + Vector2(7, -1)]),
-				Color(1.0, 0.82, 0.30))
-			draw_rect(Rect2(mp + Vector2(-5.5, -1), Vector2(11, 8)), col)
-			draw_rect(Rect2(mp + Vector2(-5.5, -1), Vector2(11, 8)),
-				Color.WHITE, false, 1.4)
-			draw_rect(Rect2(mp + Vector2(-1.6, 2.5), Vector2(3.2, 4.5)),
-				Color(0.08, 0.10, 0.14))
-	# Gun shop. P10-WS3: red disc + white pistol glyph + pulse ring
-	# (was a green "$", which read as money, not weapons).
-	if _has_shop:
-		var p := _world_to_screen(_shop_pos, true)
-		var pulse3 := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.006)
-		draw_arc(p, 12.0 + pulse3 * 4.0, 0, TAU, 28,
-			Color(1.0, 0.42, 0.32, 0.9 - pulse3 * 0.45), 2.4, true)
-		draw_circle(p, 10.5, Color(0.72, 0.16, 0.12, 0.97))
-		draw_arc(p, 10.5, 0, TAU, 24, Color.WHITE, 1.8, true)
-		draw_colored_polygon(PackedVector2Array([
-			p + Vector2(-7, -3.5), p + Vector2(7, -3.5),
-			p + Vector2(7, -0.5), p + Vector2(1.5, -0.5),
-			p + Vector2(3, 6), p + Vector2(-1, 6),
-			p + Vector2(-2.5, -0.5), p + Vector2(-7, -0.5)]), Color.WHITE)
-		# FIX WS-C: name + distance under the gun-shop disc so the
-		# red icon reads as WEAPONS, not a mystery blip.
-		if _font:
-			var shop_d := int(round(Vector2(_shop_pos.x - _player_pos.x,
-				_shop_pos.z - _player_pos.z).length()))
-			var shop_txt := "GUN %dm" % shop_d
-			var shop_w := _font.get_string_size(shop_txt,
-				HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-			draw_rect(Rect2(p + Vector2(-shop_w * 0.5 - 3, 11),
-				Vector2(shop_w + 6, 15)), Color(0.35, 0.06, 0.05, 0.88))
-			draw_string(_font, p + Vector2(-shop_w * 0.5, 23), shop_txt,
-				HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 0.85, 0.75))
-	# P8-B1 ALL mission givers: gold star = available (pulsing, rim
-	# clamped), grey = locked, green = done. No mission is hidden.
-	var drew_givers := false
-	if _director != null:
-		var missions: Node = _director.get("missions")
-		if missions != null and missions.has_method("mission_states"):
-			drew_givers = true
-			for st in missions.call("mission_states"):
-				var p := _world_to_screen(st["pos"], true)
-				var state := str(st["state"])
-				var col := Color(1.0, 0.80, 0.22)
-				if state == "locked":
-					col = Color(0.55, 0.55, 0.58)
-				elif state == "done":
-					col = Color(0.35, 0.95, 0.45)
-				var disc_r := 10.5 if state == "available" else 7.0
-				draw_circle(p, disc_r, Color(0.08, 0.10, 0.14, 0.78))
-				if state == "available" and not _has_mission:
-					var pulse2 := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.006)
-					draw_arc(p, 12.0 + pulse2 * 4.0, 0, TAU, 28,
-						Color(1.0, 0.82, 0.25, 0.9 - pulse2 * 0.45), 2.4, true)
-				draw_colored_polygon(_star(p, 8.5 if state == "available" else 5.5,
-					3.6 if state == "available" else 2.4), col)
-	if not drew_givers and _has_next_mission and not _has_mission:
-		var p2 := _world_to_screen(_next_mission_pos, true)
-		draw_circle(p2, 10.0, Color(0.08, 0.10, 0.14, 0.75))
-		draw_colored_polygon(_star(p2, 8.5, 3.6), Color(1.0, 0.80, 0.22))
+				p + Vector2(0, -6), p + Vector2(4.5, 0),
+				p + Vector2(0, 6), p + Vector2(-4.5, 0)]), col)
+		# Garages / fuel stations.
+		for st_pos in _fuel_stations:
+			var p := _world_to_screen(st_pos, true)
+			draw_circle(p, 7.0, Color(0.10, 0.55, 0.85, 0.95))
+			draw_arc(p, 7.0, 0, TAU, 20, Color.WHITE, 1.6, true)
+			draw_circle(p, 2.6, Color.WHITE)
+		# P8-B1 enterable buildings: house icons (roof + body), nearest one
+		# rim-clamped with a pulse so there is always a door to head for.
+		if InteriorManager.markers_enabled:
+			var nearest: Dictionary = InteriorManager.nearest_enterable(_player_pos)
+			for m in InteriorManager.enterable_map_markers():
+				var dist_m := Vector2(m["pos"].x - _player_pos.x,
+					m["pos"].z - _player_pos.z).length()
+				var is_nearest: bool = not nearest.is_empty() \
+					and str(nearest.get("id", "")) == str(m["id"])
+				if dist_m > VIEW_RADIUS_M and not is_nearest:
+					continue
+				var mp := _world_to_screen(m["pos"], is_nearest)
+				var col: Color = m["color"]
+				if is_nearest and dist_m > VIEW_RADIUS_M:
+					var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.006)
+					draw_arc(mp, 11.0 + pulse * 3.0, 0, TAU, 24,
+						Color(1.0, 0.82, 0.30, 0.9 - pulse * 0.4), 2.2, true)
+				# House glyph: roof triangle + body + door notch.
+				draw_colored_polygon(PackedVector2Array([
+					mp + Vector2(-7, -1), mp + Vector2(0, -8), mp + Vector2(7, -1)]),
+					Color(1.0, 0.82, 0.30))
+				draw_rect(Rect2(mp + Vector2(-5.5, -1), Vector2(11, 8)), col)
+				draw_rect(Rect2(mp + Vector2(-5.5, -1), Vector2(11, 8)),
+					Color.WHITE, false, 1.4)
+				draw_rect(Rect2(mp + Vector2(-1.6, 2.5), Vector2(3.2, 4.5)),
+					Color(0.08, 0.10, 0.14))
+		# Gun shop. P10-WS3: red disc + white pistol glyph + pulse ring
+		# (was a green "$", which read as money, not weapons).
+		if _has_shop:
+			var p := _world_to_screen(_shop_pos, true)
+			var pulse3 := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.006)
+			draw_arc(p, 12.0 + pulse3 * 4.0, 0, TAU, 28,
+				Color(1.0, 0.42, 0.32, 0.9 - pulse3 * 0.45), 2.4, true)
+			draw_circle(p, 10.5, Color(0.72, 0.16, 0.12, 0.97))
+			draw_arc(p, 10.5, 0, TAU, 24, Color.WHITE, 1.8, true)
+			draw_colored_polygon(PackedVector2Array([
+				p + Vector2(-7, -3.5), p + Vector2(7, -3.5),
+				p + Vector2(7, -0.5), p + Vector2(1.5, -0.5),
+				p + Vector2(3, 6), p + Vector2(-1, 6),
+				p + Vector2(-2.5, -0.5), p + Vector2(-7, -0.5)]), Color.WHITE)
+			# FIX WS-C: name + distance under the gun-shop disc so the
+			# red icon reads as WEAPONS, not a mystery blip.
+			if _font:
+				var shop_d := int(round(Vector2(_shop_pos.x - _player_pos.x,
+					_shop_pos.z - _player_pos.z).length()))
+				var shop_txt := "GUN %dm" % shop_d
+				var shop_w := _font.get_string_size(shop_txt,
+					HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+				draw_rect(Rect2(p + Vector2(-shop_w * 0.5 - 3, 11),
+					Vector2(shop_w + 6, 15)), Color(0.35, 0.06, 0.05, 0.88))
+				draw_string(_font, p + Vector2(-shop_w * 0.5, 23), shop_txt,
+					HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 0.85, 0.75))
+		# P8-B1 ALL mission givers: gold star = available (pulsing, rim
+		# clamped), grey = locked, green = done. No mission is hidden.
+		var drew_givers := false
+		if _director != null:
+			var missions: Node = _director.get("missions")
+			if missions != null and missions.has_method("mission_states"):
+				drew_givers = true
+				for st in missions.call("mission_states"):
+					var p := _world_to_screen(st["pos"], true)
+					var state := str(st["state"])
+					var col := Color(1.0, 0.80, 0.22)
+					if state == "locked":
+						col = Color(0.55, 0.55, 0.58)
+					elif state == "done":
+						col = Color(0.35, 0.95, 0.45)
+					var disc_r := 10.5 if state == "available" else 7.0
+					draw_circle(p, disc_r, Color(0.08, 0.10, 0.14, 0.78))
+					if state == "available" and not _has_mission:
+						var pulse2 := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.006)
+						draw_arc(p, 12.0 + pulse2 * 4.0, 0, TAU, 28,
+							Color(1.0, 0.82, 0.25, 0.9 - pulse2 * 0.45), 2.4, true)
+					draw_colored_polygon(_star(p, 8.5 if state == "available" else 5.5,
+						3.6 if state == "available" else 2.4), col)
+		if not drew_givers and _has_next_mission and not _has_mission:
+			var p2 := _world_to_screen(_next_mission_pos, true)
+			draw_circle(p2, 10.0, Color(0.08, 0.10, 0.14, 0.75))
+			draw_colored_polygon(_star(p2, 8.5, 3.6), Color(1.0, 0.80, 0.22))
 	# Police units: red/blue strobe blips.
 	var strobe := (Time.get_ticks_msec() / 280) % 2 == 0
 	for pos in _police_pos:

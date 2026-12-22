@@ -446,17 +446,22 @@ func _fire_vfx(from_pos: Vector3, to_pos: Vector3, hit_npc) -> void:
 		return
 	if rig.has_method("spawn_tracer"):
 		rig.call("spawn_tracer", from_pos, to_pos)
-	if rig.has_method("spawn_impact"):
-		rig.call("spawn_impact", to_pos, Vector3.UP,
-			"flesh" if hit_npc != null else "dust")
-	if hit_npc != null and rig.has_method("spawn_blood"):
+	if hit_npc == null and rig.has_method("spawn_impact"):
+		rig.call("spawn_impact", to_pos, Vector3.UP, "dust")
+	# flesh: realistic blood below replaces rig flesh puff
+	if hit_npc != null:
 		var dir := (to_pos - from_pos)
 		dir.y = 0.0
-		# SHOOTFIX WS-C: full-count blood on gun hits (was the thin
-		# normal burst, unreadable at combat distance).
-		rig.call("spawn_blood", to_pos,
-			dir.normalized() if dir.length_squared() > 0.01 else Vector3.FORWARD,
-			hit_npc, (hit_npc as Node3D).global_position.y, true)
+		# PROF WS-C: director's realistic blood (dark mist/droplets,
+		# irregular fading splat), not the rig's bright blob/pool.
+		if attack_delegate.has_method("spawn_blood_realistic"):
+			attack_delegate.call("spawn_blood_realistic", to_pos,
+				dir.normalized() if dir.length_squared() > 0.01 else Vector3.FORWARD,
+				hit_npc, (hit_npc as Node3D).global_position.y, false)
+		elif rig.has_method("spawn_blood"):
+			rig.call("spawn_blood", to_pos,
+				dir.normalized() if dir.length_squared() > 0.01 else Vector3.FORWARD,
+				hit_npc, (hit_npc as Node3D).global_position.y, false)
 
 func try_attack() -> bool:
 	if attack_delegate != null and attack_delegate.has_method("try_attack"):
@@ -691,6 +696,13 @@ func _alert_nearby_allies(faction: int, center: Vector3) -> void:
 				n.ai_state = NpcState.ATTACK
 
 func _process(delta: float) -> void:
+	# PROFESSIONAL WS-A: health hard-capped at 100, logic + display
+	# (level perk used to raise max to 115; saved profiles may
+	# still carry hp/max above 100 — normalise here, centrally).
+	if player_max_hp > 100.0:
+		player_max_hp = 100.0
+	if player_hp > 100.0:
+		player_hp = 100.0
 	if is_jailed:
 		jail_timer -= delta
 		if jail_timer <= 0.0:
@@ -1030,6 +1042,7 @@ func _update_npcs(delta: float) -> void:
 				if player_hp <= 0.0:
 					_handle_player_knockout()
 
+	_avoid_camera_lane(delta, ppos)
 	# Phase 5 WS-A: when the Gameplay police system owns the
 	# response, its bust meter (caught AND slow, slow unit) is
 	# authoritative — this legacy proximity arrest could bust a
@@ -1040,6 +1053,53 @@ func _update_npcs(delta: float) -> void:
 			arrest_player()
 	else:
 		_arrest_progress = maxf(_arrest_progress - delta * 0.5, 0.0)
+
+## PROFESSIONAL WS-A camera-lane avoidance: chasing NPCs used to
+## run straight through the camera->hero line and fill the lower
+## frame with their backs at clip end (walk_shoot_fixed.mp4
+## 9.5-10 s). Any upright NPC inside a 1.05 m corridor around the
+## camera->hero segment (or within 1.5 m of the camera itself) is
+## eased sideways off the line, faster the closer to the camera.
+## They still reach and fight the hero — just offset from centre,
+## GTA-style — and nobody is teleported or faded.
+func _avoid_camera_lane(delta: float, ppos: Vector3) -> void:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var a := cam.global_position
+	a.y = 0.0
+	var b := ppos
+	b.y = 0.0
+	var ab := b - a
+	var len2 := ab.length_squared()
+	if len2 < 1.0:
+		return
+	for npc in _npcs:
+		if not is_instance_valid(npc) \
+				or npc.ai_state == NpcState.KNOCKDOWN:
+			continue
+		var p := npc.global_position
+		p.y = 0.0
+		var t := clampf((p - a).dot(ab) / len2, 0.0, 1.0)
+		if t < 0.08 or t > 0.97:
+			continue # behind camera / at the hero: leave them
+		var closest := a + ab * t
+		var off := p - closest
+		var d := off.length()
+		var lane_r := 1.05
+		if d >= lane_r:
+			continue
+		var side: Vector3
+		if d > 0.05:
+			side = off / d
+		else:
+			# Dead centre: pick a stable side per NPC.
+			var perp := Vector3(-ab.z, 0.0, ab.x).normalized()
+			side = perp if npc.get_instance_id() % 2 == 0 else -perp
+		# Push speed grows toward the camera (foreground backs are
+		# the defect) and with corridor depth; capped, no snap.
+		var push := (lane_r - d) * lerpf(3.2, 1.2, t)
+		npc.global_position += side * minf(push, 2.6) * delta
 
 func _update_wanted_and_arrest(delta: float) -> void:
 	if wanted_level <= 0:

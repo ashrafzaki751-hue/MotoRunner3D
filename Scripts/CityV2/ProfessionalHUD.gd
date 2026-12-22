@@ -266,10 +266,24 @@ func _update_combat_focus(delta: float) -> void:
 	var on := _combat_t > 0.0
 	if on != _combat_on:
 		_combat_on = on
+		_push_combat_focus()
 		if visible:
 			_layout_labels()
 			queue_redraw()
 			_arbiter_tick() # apply/restore suppression same frame
+
+## PROFESSIONAL WS-A: combat focus also shrinks/fades the touch
+## discs (owner: MobileTouchControls, AIM/FIRE/WEAPON stay full)
+## and the minimap (owner: CoastalMinimapHUD). Pushed on change
+## and re-pushed from the arbiter tick so late-created nodes and
+## menu-hide/restore cycles cannot strand the wrong state.
+func _push_combat_focus() -> void:
+	var mm := _find_arb("Minimap")
+	if mm != null and mm.has_method("set_combat_focus"):
+		mm.call("set_combat_focus", _combat_on)
+	for tc in get_tree().get_nodes_in_group("touch_controls"):
+		if tc.has_method("set_combat_focus"):
+			tc.call("set_combat_focus", _combat_on)
 
 func _combat() -> bool:
 	return _combat_on
@@ -903,6 +917,7 @@ func _arbiter_tick() -> void:
 		queue_redraw()
 	var modal := _modal_open()
 	var combat := _combat() # SHOOTFIX WS-A
+	_push_combat_focus() # PROFESSIONAL WS-A discs + minimap
 	_gps_chip_row(combat) # WS-C
 	var y := 8.0
 	if _mission_visible():
@@ -1058,14 +1073,19 @@ func _arbiter_tick() -> void:
 			jobs.text_overrun_behavior = \
 				TextServer.OVERRUN_TRIM_ELLIPSIS
 	var replay := _find_arb("ReplayPrompt") as Button
-	if replay != null and replay.is_visible_in_tree():
+	if replay != null:
+		# PROFESSIONAL WS-A: preset alpha/mouse even while hidden,
+		# so the owner showing it mid-fight cannot pop it for the
+		# frames before the next arbiter tick (the ~5 s REPLAY pop
+		# in walk_shoot_fixed.mp4). DirectorReplay also holds its
+		# prompt timer until calm; this is the belt to its braces.
 		var busy := bool(_s.get("in_vehicle", false)) \
 			or int(_s.get("wanted", 0)) > 0 or start_on or modal \
 			or event_on or combat
 		replay.modulate.a = 0.0 if busy else 1.0
 		replay.mouse_filter = Control.MOUSE_FILTER_IGNORE if busy \
 			else Control.MOUSE_FILTER_STOP
-		if not busy:
+		if not busy and replay.is_visible_in_tree():
 			replay.custom_minimum_size = Vector2(178, 32)
 			_place(replay, Rect2(14, 354, 178, 32))
 			replay.add_theme_font_size_override("font_size", 13)
@@ -1084,6 +1104,13 @@ func _arbiter_tick() -> void:
 			if c is Button:
 				c.mouse_filter = Control.MOUSE_FILTER_IGNORE \
 					if combat else Control.MOUSE_FILTER_STOP
+	# PROFESSIONAL WS-A: Map/Pause pills fade with the minimap in
+	# combat (still tappable; 0.60 is their idle alpha, restored
+	# after). Clock/cash/weapon/wanted stay readable by design.
+	for n in ["TouchMapBtn", "TouchPauseBtn"]:
+		var pill := _find_arb(n) as Control
+		if pill != null:
+			pill.modulate.a = 0.30 if combat else 0.60
 	# Safe area: edge controls never clip at either aspect.
 	for n in ["Minimap", "WsDGpsDesertBtn", "WsDGpsForestBtn",
 			"WsDGpsBridgeBtn", "TouchMapBtn", "TouchPauseBtn",

@@ -30,6 +30,15 @@ var _foot_btns: Array[Button] = []
 # declutter pass; visibility rule documented in wsB_report.md.
 var _combat_btns: Array[Button] = []
 var _combat_context: bool = false
+# PROFESSIONAL WS-A combat focus (driven by ProfessionalHUD):
+# while aiming / just fired / just hurt, only AIM/FIRE/WEAPON
+# (+RELOAD, needed mid-fight) stay full size and readable; every
+# other foot disc shrinks to 72% and fades to ~1/3, and the
+# joystick fades, so 7-8 discs no longer wall off the corners
+# during a gunfight (walk_shoot_fixed.mp4). Discs stay tappable.
+var _combat_focus: bool = false
+const _ESSENTIAL_DISCS := ["TouchAim", "TouchFire", "TouchWeapon",
+	"TouchReload"]
 var _director: Node = null
 var _veh_btns: Array[Button] = []
 var _in_vehicle: bool = false
@@ -164,8 +173,12 @@ func _build_buttons() -> void:
 		if _hero:
 			_hero.touch_crouch = not bool(_hero.get("is_crouching")))
 	var aim := _add_disc("TouchAim", "AIM", 38, 15, false, "")
-	aim.button_down.connect(func() -> void: touch_aim_held = true)
-	aim.button_up.connect(func() -> void: touch_aim_held = false)
+	aim.button_down.connect(func() -> void:
+		touch_aim_held = true
+		_update_combat_context()) # WS-A: melee discs yield same frame
+	aim.button_up.connect(func() -> void:
+		touch_aim_held = false
+		_update_combat_context())
 	var enter := _add_disc("TouchEnter", "RIDE", 38, 15, false, "")
 	enter.pressed.connect(func() -> void:
 		if _hero_state: _hero_state.try_toggle_mount())
@@ -328,9 +341,10 @@ func _update_weapon_disc() -> void:
 	if fire_b:
 		fire_b.text = "◎\nPUNCH" if wid == 0 else ("◎\nSWING" if wid == 4 else "◎\nFIRE")
 	var oa2: float = OPACITY_STEPS[touch_opacity_idx]
+	# WS-A: WEAPON is combat-essential, never faded by combat focus.
 	_weapon_btn.modulate = Color(1, 1, 1, oa2 *
 		(0.72 + 0.28 * sin(Time.get_ticks_msec() * 0.006))) if wid == 0 \
-		else Color(1, 1, 1, oa2)
+		and not _combat_focus else Color(1, 1, 1, oa2)
 
 ## Program 7: language toggled — relabel every disc.
 func refresh() -> void:
@@ -426,18 +440,24 @@ func _apply_touch_scale() -> void:
 	var k: float = SIZE_STEPS[touch_size_idx]
 	var alpha: float = OPACITY_STEPS[touch_opacity_idx]
 	for b in _foot_btns + _veh_btns + _combat_btns:
+		# WS-A combat focus: non-essential foot discs shrink+fade.
+		var dim := _combat_focus and not _in_vehicle \
+			and b in _foot_btns + _combat_btns \
+			and not (b.name in _ESSENTIAL_DISCS)
 		if b.name in ["TouchGas", "TouchBrake"]:
 			pass # pedal rects sized in _layout
 		elif b.has_meta("base_radius"):
-			var r := float(b.get_meta("base_radius")) * k
+			var r := float(b.get_meta("base_radius")) * k \
+				* (0.72 if dim else 1.0)
 			b.custom_minimum_size = Vector2(r * 2.0, r * 2.0)
 			b.size = Vector2(r * 2.0, r * 2.0)
 		if b.has_meta("base_font"):
 			b.add_theme_font_size_override("font_size",
-				int(round(float(b.get_meta("base_font")) * k)))
+				int(round(float(b.get_meta("base_font")) * k
+					* (0.85 if dim else 1.0))))
 		# WEAPON disc pulses via modulate in _update_weapon_disc.
 		if b != _weapon_btn:
-			b.modulate = Color(1, 1, 1, alpha)
+			b.modulate = Color(1, 1, 1, alpha * (0.34 if dim else 1.0))
 	_joy_radius = 68.0 * k
 
 func _load_touch_prefs() -> void:
@@ -491,6 +511,21 @@ func _apply_visibility() -> void:
 	for b in _combat_btns:
 		b.visible = _touch_enabled and not _in_vehicle and _combat_context
 
+## PROFESSIONAL WS-A: ProfessionalHUD combat-focus driver.
+## Idempotent; relayout keeps every disc centre, only the
+## non-essential discs change size/alpha (see _apply_touch_scale).
+func set_combat_focus(on: bool) -> void:
+	if on == _combat_focus:
+		return
+	_combat_focus = on
+	_layout()
+	_update_weapon_disc()
+	_update_crouch_disc()
+	queue_redraw()
+
+func combat_focus() -> bool:
+	return _combat_focus
+
 ## Crouch disc state sync: label + brightness follow the hero's real
 ## crouch state (sprint/jump/seated cancel it in HeroControllerV3).
 func _update_crouch_disc() -> void:
@@ -499,7 +534,13 @@ func _update_crouch_disc() -> void:
 	var on := bool(_hero.get("is_crouching"))
 	_crouch_btn.text = "STAND" if on else "CROUCH"
 	var oa: float = OPACITY_STEPS[touch_opacity_idx]
-	_crouch_btn.modulate = Color(1.25, 1.15, 0.75, 1.0) if on \
+	# WS-A: combat focus fades CROUCH like the other non-essentials
+	# (this 0.25 s sync must not undo the fade).
+	if _combat_focus:
+		_crouch_btn.modulate = Color(1.25, 1.15, 0.75, 0.45) if on \
+			else Color(1, 1, 1, oa * 0.34)
+	else:
+		_crouch_btn.modulate = Color(1.25, 1.15, 0.75, 1.0) if on \
 			else Color(1, 1, 1, oa)
 
 ## FIX WS-B: route a combat disc to the director's melee delegate.
@@ -518,6 +559,14 @@ func _update_combat_context() -> void:
 		var melee = _director.get("melee")
 		if melee and melee.has_method("contextual_visible"):
 			ctx = bool(melee.call("contextual_visible"))
+	# PROFESSIONAL WS-A: KICK/GRAB/BLOCK/DODGE never pop in while
+	# aiming a gun (GRAB appeared mid-rifle-aim when a foe rushed
+	# into melee range). Melee discs return when aim is released;
+	# with fists/bat out there is no gun-aim, so they stay.
+	if ctx and (touch_aim_held or (_director != null
+			and _director.has_method("is_aiming_weapon")
+			and bool(_director.call("is_aiming_weapon")))):
+		ctx = false
 	if ctx != _combat_context:
 		_combat_context = ctx
 		_apply_visibility()
@@ -741,6 +790,8 @@ func _draw() -> void:
 		return
 	_joy_center = _joy_home()
 	var oa: float = OPACITY_STEPS[touch_opacity_idx]
+	if _combat_focus:
+		oa *= 0.45 # WS-A: joystick yields while aiming/firing
 	draw_circle(_joy_center, _joy_radius, Color(0.08, 0.10, 0.14, 0.28 * oa))
 	draw_arc(_joy_center, _joy_radius, 0.0, TAU, 40,
 		Color(1, 1, 1, 0.35 * oa), 2.0, true)

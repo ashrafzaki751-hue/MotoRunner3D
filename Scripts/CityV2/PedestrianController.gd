@@ -225,9 +225,43 @@ func step_movement(delta: float) -> void:
 	_apply_motion(delta, desired_speed)
 	_drive_graph(current_speed(), false)
 
+## PROFESSIONAL WS-A camera-lane avoidance (ambient peds): a ped
+## crossing the camera->hero corridor within 8 m of the camera is
+## eased sideways off the centre line instead of filling the
+## foreground with his back. Same corridor idea as the crime
+## NPCs (CrimePoliceWeaponSystem._avoid_camera_lane); capped
+## push, no teleport, walk cycle/facing untouched.
+func _avoid_camera_lane(delta: float) -> void:
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if cam == null:
+		return
+	var a := cam.global_position
+	a.y = 0.0
+	var p := global_position
+	p.y = 0.0
+	if p.distance_squared_to(a) > 64.0:
+		return
+	var fwd := -cam.global_transform.basis.z
+	fwd.y = 0.0
+	if fwd.length_squared() < 0.01:
+		return
+	var b := a + fwd.normalized() * 8.0
+	var ab := b - a
+	var t := clampf((p - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
+	if t < 0.05 or t > 0.95:
+		return
+	var off := p - (a + ab * t)
+	var d := off.length()
+	if d >= 0.95:
+		return
+	var side := off / d if d > 0.05 else Vector3(-ab.z, 0.0, ab.x).normalized() \
+		* (1.0 if ped_id % 2 == 0 else -1.0)
+	global_position += side * minf((0.95 - d) * 2.4, 1.8) * delta
+
 func _apply_motion(delta: float, _desired_speed: float) -> void:
 	var step := _vel * delta
 	global_position += step
+	_avoid_camera_lane(delta)
 	global_position.y = PedestrianNavigation.SIDEWALK_Y
 	distance_walked += Vector2(step.x, step.z).length()
 	# Facing follows velocity with a capped turn rate (walkers
