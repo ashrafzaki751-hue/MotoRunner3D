@@ -26,22 +26,22 @@ extends RefCounted
 
 const SHIRTS: Array[Color] = [
 	Color(0.85, 0.86, 0.88), # white
-	Color(0.35, 0.55, 0.85), # light blue
-	Color(0.78, 0.22, 0.20), # red
-	Color(0.15, 0.55, 0.55), # teal
-	Color(0.88, 0.65, 0.18), # mustard
+	Color(0.42, 0.52, 0.66), # muted blue (PROF16 WS-D softened)
+	Color(0.62, 0.30, 0.28), # muted red
+	Color(0.26, 0.48, 0.47), # muted teal
+	Color(0.74, 0.60, 0.32), # muted mustard
 	Color(0.16, 0.24, 0.48), # navy
-	Color(0.30, 0.58, 0.30), # green
-	Color(0.90, 0.48, 0.16), # orange
+	Color(0.36, 0.52, 0.36), # muted green
+	Color(0.76, 0.50, 0.30), # muted orange
 	Color(0.55, 0.56, 0.60), # grey
-	Color(0.45, 0.28, 0.55), # purple
+	Color(0.43, 0.37, 0.45), # muted purple (PROF16 WS-D softened)
 ]
 const SKINS: Array[Color] = [
-	Color(0.96, 0.76, 0.60),
-	Color(0.88, 0.64, 0.46),
-	Color(0.72, 0.48, 0.32),
-	Color(0.52, 0.34, 0.22),
-	Color(0.36, 0.23, 0.15),
+	Color(0.90, 0.74, 0.62),
+	Color(0.82, 0.65, 0.52),
+	Color(0.68, 0.52, 0.40),
+	Color(0.52, 0.39, 0.30),
+	Color(0.38, 0.28, 0.21),
 ]
 const PANTS: Array[Color] = [
 	Color(0.16, 0.20, 0.34), # denim
@@ -60,8 +60,8 @@ const HAIRS: Array[Color] = [
 const HELMETS: Array[Color] = [
 	Color(0.92, 0.92, 0.94),
 	Color(0.12, 0.12, 0.14),
-	Color(0.82, 0.18, 0.16),
-	Color(0.16, 0.34, 0.58),
+	Color(0.66, 0.28, 0.26),
+	Color(0.24, 0.36, 0.52),
 ]
 const SHOE := Color(0.10, 0.09, 0.09)
 const SEAT_CLOTH := Color(0.16, 0.16, 0.19)
@@ -77,7 +77,8 @@ static func material() -> StandardMaterial3D:
 	if _mat == null:
 		_mat = StandardMaterial3D.new()
 		_mat.vertex_color_use_as_albedo = true
-		_mat.roughness = 0.82
+		_mat.roughness = 0.90
+		_mat.metallic_specular = 0.18
 		_mat.metallic = 0.0
 	return _mat
 
@@ -103,7 +104,9 @@ static func is_female_variant(variant: int) -> bool:
 
 static func body_kind_for_variant(variant: int, police: bool = false) -> String:
 	if police:
-		return "chr_c04"
+		# PROF8 WS-E: authored Ara CC0 police body (hero rig, so
+		# the Driving_Loop seat pose applies unchanged).
+		return "police_usa"
 	if is_female_variant(variant):
 		return "emma" if variant % 4 == 1 else "laura"
 	return "mission" if variant % 4 == 0 else "chr_m02"
