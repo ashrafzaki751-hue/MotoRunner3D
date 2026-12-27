@@ -265,7 +265,10 @@ func set_swim_mode(on: bool) -> void:
 	_was_in_air = false
 	_peak_fall_speed = 0.0
 	if on:
-		if anim_graph: anim_graph.set_active(false)
+		# CLEAN-PRO P1: downloaded Mixamo Swimming/TreadingWater
+		# clips drive the body via the graph action layer; the old
+		# graph-off Jog/WalkFast + code windmill overlay is gone.
+		if anim_graph: anim_graph.set_active(true)
 		floor_snap_length = 0.0
 		velocity.y = minf(velocity.y, 0.0)
 		_swim_t = 0.0
@@ -278,7 +281,9 @@ func set_swim_mode(on: bool) -> void:
 			model_root.position = Vector3.ZERO
 		if _skeleton:
 			_skeleton.reset_bone_poses()
-		if anim_graph: anim_graph.set_active(true)
+		if anim_graph:
+			anim_graph.set_action_loop("", 0.0)
+			anim_graph.set_active(true)
 		_play_anim("Idle", true)
 
 ## WS-A crouch (graph Crouch state + capsule/camera settle).
@@ -695,22 +700,17 @@ func _swim_physics(delta: float) -> void:
 			model_root.rotation.y = lerp_angle(model_root.rotation.y,
 				target_yaw, clampf(5.5 * delta, 0.0, 1.0))
 			_last_move_dir = move_dir
-		_last_set_yaw = model_root.rotation.y
-		var stroke := sin(swim_stroke_phase * TAU)
+		# CLEAN-PRO P1: ready clip owns pitch/roll/stroke.
 		var k := clampf(6.0 * delta, 0.0, 1.0)
-		model_root.rotation.x = lerpf(model_root.rotation.x,
-			-1.32 + stroke * 0.05 * clampf(hspd / 3.0, 0.0, 1.0), k)
-		model_root.rotation.z = lerpf(model_root.rotation.z,
-			stroke * 0.16 * clampf(hspd / 3.5, 0.0, 1.0), k)
-		model_root.position = model_root.position.lerp(
-			Vector3(0.0, 0.10, 0.62), k)
-	if _anim_player:
+		model_root.rotation.x = lerpf(model_root.rotation.x, 0.0, k)
+		model_root.rotation.z = lerpf(model_root.rotation.z, 0.0, k)
+		model_root.position = model_root.position.lerp(Vector3.ZERO, k)
+	if anim_graph:
 		if hspd > 0.35:
-			_anim_player.speed_scale = clampf(0.45 + hspd * 0.14, 0.5, 1.25)
-			_play_anim("Jog", true)
+			anim_graph.set_action_loop("mix/Swimming", 1.0,
+					clampf(0.55 + hspd * 0.16, 0.6, 1.4), 6.0)
 		else:
-			_anim_player.speed_scale = 0.55
-			_play_anim("WalkFast", true) # gentle tread-water kick
+			anim_graph.set_action_loop("mix/TreadingWater", 1.0, 1.0, 6.0)
 	if camera:
 		camera.fov = lerpf(camera.fov, _base_fov + 2.0, clampf(5.0 * delta, 0.0, 1.0))
 
@@ -1528,21 +1528,8 @@ func _process(delta: float) -> void:
 	if jump_phase != JumpPhase.NONE or _skeleton == null:
 		return
 	if swim_mode:
-		# P8-B3 freestyle overlay: alternating arm windmill + head up,
-		# added to the slowed Jog clip once per physics frame.
-		var pf2 := Engine.get_physics_frames()
-		if pf2 == _overlay_phys_frame:
-			return
-		_overlay_phys_frame = pf2
-		var hspd2 := Vector2(velocity.x, velocity.z).length()
-		var amp := clampf(hspd2 / 3.2, 0.25, 1.15)
-		var ph := swim_stroke_phase * TAU
-		_add_bone_offset("LeftArm", Vector3(sin(ph) * 1.55 * amp, 0.0, 0.35))
-		_add_bone_offset("RightArm", Vector3(sin(ph + PI) * 1.55 * amp, 0.0, -0.35))
-		_add_bone_offset("LeftForeArm", Vector3(0.55 + cos(ph) * 0.4, 0.0, 0.0))
-		_add_bone_offset("RightForeArm", Vector3(0.55 + cos(ph + PI) * 0.4, 0.0, 0.0))
-		_add_bone_offset("Head", Vector3(-0.62, sin(ph) * 0.30 * amp, 0.0))
-		_add_bone_offset("Spine", Vector3(0.10, sin(ph) * 0.14 * amp, 0.0))
+		# CLEAN-PRO P1: ready Swimming clip owns the stroke;
+		# code arm-windmill overlay deleted.
 		return
 	if not is_on_floor():
 		return

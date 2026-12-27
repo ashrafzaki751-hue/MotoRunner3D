@@ -471,6 +471,18 @@ func try_reload() -> void:
 ## frame delta exceeds the reload duration (crime processes first).
 func _notify_rig_reload(dur: float) -> void:
 	_reload_notified = true
+	# CLEAN-PRO P1: single choke point for touch + keyboard reload.
+	# Rifle/SMG/shotgun play the downloaded Mixamo Reloading clip
+	# (3.3 s native scaled to reload time); pistol has no Mixamo
+	# reload clip in existence, ready wsb clip stays.
+	if _hero and _hero.has_method("anim_oneshot_upper"):
+		if current_weapon == WeaponId.PISTOL:
+			_hero.call("anim_oneshot_upper", "wsb/Pistol_Reload",
+					1.667 / maxf(dur, 0.2))
+		elif current_weapon != WeaponId.FIST \
+				and current_weapon != WeaponId.BAT:
+			_hero.call("anim_oneshot_upper", "wsb/Rifle_Reload",
+					3.3 / maxf(dur, 0.2))
 	if not is_inside_tree():
 		return
 	var director := get_tree().get_first_node_in_group("gameplay_director")

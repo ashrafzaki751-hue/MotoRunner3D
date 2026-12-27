@@ -586,3 +586,21 @@ run/talk/punch/kick/pistol/rifle/jump play these downloaded clips;
 states with no downloaded Mixamo clip (strafe, backpedal, crouch,
 turn, hit, death, get-up, sit, drive, swim, reload) keep their
 ready Quaternius UAL/SWAT and CMU clips from the wsb/wsd libraries.
+
+## Clean-pro Phase 1 2026-12-27 — Mixamo movement library (36 new clips)
+
+Downloaded 2026-12-27 from Mixamo (mixamo.com) with the project
+owner's Adobe account, FBX Binary Without Skin 30 fps: Entering
+Car, Exiting Car, Driving, Honking Horn, Sitting Idle, Sitting,
+Stand Up, Reloading (rifle), Rifle Aiming Idle, Pistol Aim, Walk
+With Rifle, Rifle Run, Crouch Idle, Crouch Walk Forward, Crouch
+Walk Back, Crawling, Falling Idle, Falling To Roll, Getting Up,
+Death From The Front, Death From The Back, Standing Turn Left 90,
+Standing Turn Right 90, Strafe Left, Strafe Right, Walking
+Backwards, Swimming, Treading Water, Hit Reaction, Stumble
+Backwards, Landing, Running Jump, Waving, Talking On Phone,
+Picking Up Object, Pushing. Licence: Adobe Mixamo terms —
+royalty-free use embedded in the game; raw FBX files are not
+redistributed. Baked per body into the mixamo_ready_* libraries
+above (45 clips total). Pistol Reload, Shotgun Reload and
+Motorcycle Riding do not exist on Mixamo and were not substituted.

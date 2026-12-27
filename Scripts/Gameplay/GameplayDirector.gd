@@ -594,9 +594,9 @@ func try_reload() -> void:
 		{0: [], 1: ["pistol" if current_weapon() == W_PISTOL else "clip"],
 		2: ["pistol" if current_weapon() == W_PISTOL else "clip", player_pos()]})
 	feedback(_t("Reloading %s...", "%s...") % weapon_name(current_weapon()))
-	if hero and hero.has_method("anim_oneshot_upper"):
-		hero.call("anim_oneshot_upper", "wsb/Pistol_Reload",
-				1.667 / maxf(float(w.get("reload_s", 1.05)), 0.2))
+	# CLEAN-PRO P1: reload clip fires from the single choke point
+	# CrimePoliceWeaponSystem._notify_rig_reload (touch + keyboard),
+	# not here — firing in both places double-played it.
 
 func try_interact() -> void:
 	if not can_act():

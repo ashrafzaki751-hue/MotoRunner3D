@@ -112,6 +112,7 @@ var _last_speed_local := Vector2.ZERO
 var _last_turn_rate: float = 0.0
 # WS-D variety wiring state.
 var _loco_bs: AnimationNodeBlendSpace2D = null
+var _crouch_bs: AnimationNodeBlendSpace2D = null
 var _point_clips: Array = [] # blend point index -> clip name
 var _point_lens: Array[float] = [] # blend point index -> clip length s
 var _point_pos: Array = [] # blend point index -> Vector2 position
@@ -215,6 +216,30 @@ func enable_ready_mixamo(lib_path: String,
 				_point_lens[idx] = maxf(
 					_pending_player.get_animation("mix/Run").length,
 					0.1)
+		# CLEAN-PRO P1 (2026-12-27): downloaded Mixamo strafe/back
+		# clips now exist — swap those blend points too, and the
+		# crouch blend space, so no Quaternius clip drives a
+		# Mixamo body's locomotion in any direction.
+		var dir_points := {4: "mix/StrafeLeft", 5: "mix/StrafeRight",
+			6: "mix/WalkingBackwards"}
+		for idx in dir_points:
+			if idx < _point_clips.size() \
+					and has_clip(dir_points[idx]):
+				(_loco_bs.get_blend_point_node(idx) \
+					as AnimationNodeAnimation).animation = \
+					dir_points[idx]
+				_point_clips[idx] = dir_points[idx]
+				_point_lens[idx] = maxf(_pending_player \
+					.get_animation(dir_points[idx]).length, 0.1)
+		if _crouch_bs != null:
+			var crouch_points := ["mix/CrouchIdle", "mix/CrouchWalk",
+				"mix/CrouchWalk", "mix/CrouchWalk",
+				"mix/CrouchWalkBack"]
+			for i in crouch_points.size():
+				if has_clip(crouch_points[i]):
+					(_crouch_bs.get_blend_point_node(i) \
+						as AnimationNodeAnimation).animation = \
+						crouch_points[i]
 	return true
 
 ## READY-ANIM clip routing: every caller asking for a talk/fight/
@@ -230,12 +255,10 @@ func _map_ready(clip: String) -> String:
 		"Sitting_Talking_Loop":
 			return "mix/Talking"
 		"Idle_Loop", "Idle_Neutral_Loop", "Idle_Lady_Loop", \
-		"Idle_FoldArms_Loop", "Idle_Rail_Loop", "Idle_Rail_Call", \
-		"Idle_TalkingPhone_Loop", "Idle_Torch_Loop":
+		"Idle_FoldArms_Loop", "Idle_Rail_Loop", "Idle_Rail_Call", "Idle_Torch_Loop":
 			return "mix/Idle"
 		"Punch_Jab", "Punch_Cross", "Punch_Left", "Punch_Right", \
-		"Melee_Hook", "Melee_Hook_Rec", "Sword_Attack", \
-		"Push_Loop":
+		"Melee_Hook", "Melee_Hook_Rec", "Sword_Attack":
 			return "mix/Punch"
 		"Kick_Left", "Kick_Right":
 			return "mix/Kick"
@@ -257,6 +280,58 @@ func _map_ready(clip: String) -> String:
 		"Jog_Fwd_Loop", "Sprint_Loop", "Run_Female_Loop", \
 		"Run_Swat_Loop":
 			return "mix/Run"
+		# CLEAN-PRO P1 (2026-12-27): batch 1+2 downloaded clips.
+		# Every state below now plays the ready Mixamo clip on a
+		# Mixamo body instead of the Quaternius/CMU stand-in.
+		# Pistol reload has NO Mixamo clip (searched, does not
+		# exist) — it stays on its ready wsb clip, stated plainly.
+		"Rifle_Reload", "Shotgun_Reload", "SMG_Reload":
+			return "mix/RifleReload"
+		"Driving_Loop":
+			return "mix/Driving"
+		"Sitting_Enter":
+			return "mix/SittingDown"
+		"Sitting_Exit":
+			return "mix/StandUp"
+		"Sitting_Idle_Loop":
+			return "mix/SittingIdle"
+		"Swim_Idle_Loop":
+			return "mix/TreadingWater"
+		"Swim_Fwd_Loop":
+			return "mix/Swimming"
+		"Death01", "Death":
+			return "mix/DeathFront"
+		"Hit_Chest", "Hit_Head", "Hit_React1", "Hit_React2", \
+		"HitRecieve", "HitRecieve_2":
+			return "mix/HitReaction"
+		"Hit_Knockback":
+			return "mix/StumbleBackwards"
+		"GetUp_FromGround":
+			return "mix/GettingUp"
+		"Roll":
+			return "mix/FallingToRoll"
+		"Turn_Left_90":
+			return "mix/TurnLeft90"
+		"Turn_Right_90":
+			return "mix/TurnRight90"
+		"Crouch_Idle_Loop":
+			return "mix/CrouchIdle"
+		"Crouch_Fwd_Loop":
+			return "mix/CrouchWalk"
+		"Strafe_Left":
+			return "mix/StrafeLeft"
+		"Strafe_Right":
+			return "mix/StrafeRight"
+		"Run_Back":
+			return "mix/WalkingBackwards"
+		"Wave", "Wave_Mocap":
+			return "mix/Waving"
+		"Idle_TalkingPhone_Loop":
+			return "mix/TalkingOnPhone"
+		"Push_Loop":
+			return "mix/Pushing"
+		"Jump_Land":
+			return "mix/Landing"
 	return clip
 
 func set_walk_variety(walk_clip: String, walk_native: float,
@@ -500,6 +575,7 @@ func setup(model_root: Node3D, player: AnimationPlayer,
 		["wsb/Crouch_Fwd_Loop", Vector2(0.85, 0.55)],
 		["wsb/Crouch_Idle_Loop", Vector2(0.0, -0.70)],
 	])
+	_crouch_bs = crouch
 	var sm := AnimationNodeStateMachine.new()
 	sm.add_node("Locomotion", loco, Vector2(0, 0))
 	sm.add_node("Crouch", crouch, Vector2(0, 220))
@@ -668,6 +744,9 @@ func set_locomotion(speed_local: Vector2, turn_rate: float = 0.0) -> void:
 			and speed_local.length() < 0.35 and absf(turn_rate) > 1.1 \
 			and _turn_cd <= 0.0 and _action_w_target < 0.3:
 		var tclip := "wsd/Turn_Left_90" if turn_rate > 0.0 else "wsd/Turn_Right_90"
+		if ready_mixamo:
+			tclip = "mix/TurnLeft90" if turn_rate > 0.0 \
+					else "mix/TurnRight90"
 		if has_clip(tclip):
 			oneshot_full(tclip, 2.6)
 			_turn_cd = 1.15
@@ -747,11 +826,14 @@ func _fire(anim_node: String, ts_node: String, shot_node: String,
 	if tree == null or not tree.active:
 		return
 	var mapped := _map_ready(clip)
-	if mapped != clip and has_clip(mapped) and has_clip(clip):
+	if mapped != clip and has_clip(mapped):
 		# Preserve the caller's intended duration with the ready
 		# clip's own length (Mma Kick 1.67 s vs Kick_Right 0.92 s).
-		time_scale *= _pending_player.get_animation(mapped).length \
-			/ maxf(_pending_player.get_animation(clip).length, 0.01)
+		# Original may not exist at all (wsb/Rifle_Reload) — then
+		# the caller's time_scale already targets the mix clip.
+		if has_clip(clip):
+			time_scale *= _pending_player.get_animation(mapped).length \
+				/ maxf(_pending_player.get_animation(clip).length, 0.01)
 		clip = mapped
 	if not has_clip(clip):
 		return # variety fallback: never fire a missing clip (T-pose)
