@@ -385,3 +385,204 @@ Source GLBs are NOT shipped; only the baked clips are.
    idle, walk, run); Phase 1 had used 11 of its 24.
 4. Mixamo was again evaluated and not used: downloads require
    Ashraf's personal Adobe ID sign-in; no Mixamo files downloaded.
+
+## Professional Round 8 — Rocketbox people + Ara police (MIT / CC0)
+
+1. **Microsoft Rocketbox Avatar Library** — Microsoft — **MIT License**
+   (Copyright (c) 2020 Microsoft; licence changed to MIT Dec 2020,
+   https://github.com/microsoft/Microsoft-Rocketbox). Avatars
+   Police_Male_01, Police_Female_01, Male_Adult_01, Male_Adult_02,
+   Female_Adult_01, Female_Adult_02 and the 25 shared animation
+   clips, taken as GLB from the MIT conversion
+   https://github.com/ch-bas/rocketbox-threejs (v0.2.1), morph
+   targets stripped and textures resized in-house. MIT notice
+   kept in `Assets/Characters/Rocketbox8/LICENSE-ROCKETBOX.md`.
+2. **Ara 3D Gen preset "The Police Officer (USA)"** — CC0 1.0
+   MakeHuman-derived character assets (exported with the official
+   ara3d CLI from https://www.ara3dgen.com/; character assets CC0,
+   no attribution required), low-detail export, textures capped
+   in-house. Licence kept in `Assets/Characters/Ara/LICENSE.txt`.
+
+## Professional Round 9 WS-E — Clip avenue facade textures (2026-12-24)
+
+Downloaded from Poly Haven (all assets CC0 1.0, verified at
+https://polyhaven.com/license and via api.polyhaven.com 2026-12-24;
+1K diffuse+normal+roughness downscaled in-house to 512px,
+VRAM-compressed import; nothing paid):
+1. **Exterior Wall Cladding** — Charlotte Baglioni — CC0 —
+   https://polyhaven.com/a/exterior_wall_cladding
+   (`Assets/Showcase/show_9_cladding_{albedo,normal,roughness}.jpg`).
+2. **Rectangular Facade Tiles** — Charlotte Baglioni — CC0 —
+   https://polyhaven.com/a/rectangular_facade_tiles
+   (`Assets/Showcase/show_9_tiles_*.jpg`).
+3. **Beige Wall 001** — Dimitrios Savva / Rico Cilliers — CC0 —
+   https://polyhaven.com/a/beige_wall_001
+   (`Assets/Showcase/show_9_beige_*.jpg`).
+4. **Dark Brick Wall** — Dimitrios Savva / Dario Barresi — CC0 —
+   https://polyhaven.com/a/dark_brick_wall
+   (`Assets/Showcase/show_9_darkbrick_*.jpg`).
+Street-wall geometry, signage lettering (English, in-house), props and
+parked cars are in-house / existing fleet models; no other download.
+
+## Professional Round 9 — full Rocketbox crowd + Ara gang (MIT / CC0)
+
+1. **Microsoft Rocketbox Avatar Library** — MIT License
+   (Copyright (c) 2020 Microsoft,
+   https://github.com/microsoft/Microsoft-Rocketbox), via the MIT
+   conversion https://github.com/ch-bas/rocketbox-threejs
+   (v0.2.1). Round 9 adds avatars Male_Adult_03, Male_Adult_04,
+   Female_Adult_03, Female_Adult_04 (sha256-verified against the
+   release index, morph targets stripped, textures capped 512
+   in-house) so every street-crowd and interior-staff slot is a
+   Rocketbox person. MIT notice kept in
+   `Assets/Characters/Rocketbox9/LICENSE-ROCKETBOX.md`.
+2. **Ara 3D Gen presets "The Gangster", "The Miami Dealer",
+   "Heavy brute"** — CC0 1.0 MakeHuman-derived character assets
+   (exported with the official ara3d CLI from
+   https://www.ara3dgen.com/; character assets CC0, no
+   attribution required), low-detail export, morph targets
+   pruned and textures capped in-house. Gang-enemy bodies on the
+   hero rig. Licence kept in `Assets/Characters/Ara9/LICENSE.txt`.
+3. Hero shirt/shorts textures in `Assets/Characters/Hero9/` are
+   in-house derivatives of the hero's own authored textures
+   (woven-fabric rework, same outfit identity); nothing downloaded.
+
+## Professional Round 10 WS-E — towers/trees/shop/road/cars (CC0)
+
+Downloaded 2026-12-24, licences verified at source, nothing paid.
+1K PBR sets resized to 512px in-house, VRAM-compressed import:
+
+1. **Facade 001 / Facade 021 A / Facade 023 A** — ambientCG — CC0 1.0
+   (https://docs.ambientcg.com/license/) —
+   https://ambientcg.com/view?id=Facade001 ,
+   https://ambientcg.com/view?id=Facade021A ,
+   https://ambientcg.com/view?id=Facade023A
+   (`Assets/Showcase/show_10_facade001_*.jpg`,
+   `show_10_facade021_*.jpg`, `show_10_facade023_*.jpg`).
+   Tower curtain-wall skins above the showcase podium.
+2. **Bark Brown 01** — Rob Tuytel — Poly Haven CC0 1.0
+   (https://polyhaven.com/license) —
+   https://polyhaven.com/a/bark_brown_01
+   (`Assets/Showcase/show_10_bark_*.jpg`). Street-tree trunks.
+3. **Forest Leaves 02** — Rob Tuytel — Poly Haven CC0 1.0 —
+   https://polyhaven.com/a/forest_leaves_02
+   (`Assets/Showcase/show_10_leaves_*.jpg`). Planter hedges.
+
+Tree canopies reuse the existing in-house leaf-cutout texture as
+crossed alpha cards; shop interiors, tower fins/ledges/crowns, road
+tar seams and parked-car detail are in-house geometry/materials on
+existing fleet models. No other download.
+
+## Professional Round 10 WS-A — Hero fabric textures (CC0)
+
+Downloaded from Poly Haven (all assets CC0 1.0, verified at
+https://polyhaven.com/license and via api.polyhaven.com
+2026-12-24; 1K diffuse+normal, weave baked in-house into the
+hero shirt/shorts albedo+normal maps in
+`Assets/Characters/Hero10/`; nothing paid):
+1. **Cotton Jersey** — colormass (photography) / Rico Cilliers
+   (processing) — CC0 — https://polyhaven.com/a/cotton_jersey
+   (shirt weave).
+2. **Denim Fabric** — Rob Tuytel — CC0 —
+   https://polyhaven.com/a/denim_fabric (shorts weave).
+Hero shirt diamond print, hair and skin textures are in-house
+derivatives of the hero's own authored textures (same outfit
+identity); no other download. No replacement hero model was
+downloaded: Rocketbox avatars (MIT) use the Bip01 rig, which
+cannot drive the hero animation/weapon-grip system, and Ara
+presets (CC0) are the same MakeHuman family as the current
+hero, so neither preserves Ashraf's hero identity with better
+proportions.
+
+## Professional Round 11 WS-A — Hero sculpt + fabric/leather (CC0)
+
+Downloaded from Poly Haven (all assets CC0 1.0, verified at
+https://polyhaven.com/license and via api.polyhaven.com
+2026-12-25; 1K diffuse+normal+roughness, baked in-house into
+the hero shirt/sneaker maps in `Assets/Characters/Hero11/`;
+nothing paid):
+1. **Waffle Pique Cotton** — colormass (photography) / Rico
+   Cilliers (processing) — CC0 —
+   https://polyhaven.com/a/waffle_pique_cotton (solid slate
+   shirt knit; replaces the diamond checker print).
+2. **Leather White** — Rob Tuytel — CC0 —
+   https://polyhaven.com/a/leather_white (sneaker leather).
+Round 10 CC0 cotton_jersey/denim_fabric downloads reused for
+shorts denim. Hero mesh `Assets/Characters/Hero11/hero_v11.glb`
+is an in-house vertex sculpt of the existing hero GLB (same
+rig/animations/materials; fitted sleeves/shorts, torso taper,
+neck/jaw/calf/forearm/shoe shaping) — no new character model
+downloaded: free realistic rigged models found this round were
+either custom-licence (not CC0/CC-BY) with a foreign rig/identity
+or the same MakeHuman family, so none preserved Ashraf's hero
+identity and the 69-bone animation/weapon-grip system. Skin,
+hair and beard textures are in-house derivatives of the hero's
+own authored textures.
+
+## Professional Round 14 WS-A — Mixamo hero animations (Adobe Mixamo)
+
+Downloaded 2026-12-25 from Mixamo (mixamo.com) with the project
+owner's Adobe account, character "Racer" skeleton: Breathing
+Idle, Walking, Running, Jump, Talking, Punching, Mma Kick,
+Pistol Idle, Firing Rifle (FBX, Without Skin). Licence: Adobe
+Mixamo terms (General Terms 3.6) — royalty-free use embedded in
+the finished game; the raw FBX files are NOT redistributed and
+are not stored in this repository. The clips were retargeted
+in-house onto the existing hero rig and baked into
+`Assets/Characters/Hero11/hero_v11.glb` as the Idle / Walk /
+Run / Jump / Talking / Punch / Kick / PistolIdle / RifleFire
+animations (previous clips kept in the same file as
+LegacyIdle / LegacyWalk / LegacyRun). The Racer character mesh
+itself is NOT in the game: its With-Skin download arrived
+truncated/corrupt and could not be imported; the hero mesh,
+materials and identity are unchanged.
+
+## Professional Round 15 WS-C — road resurfacing texture
+
+Poly Haven **clean_asphalt** — CC0 1.0 (https://polyhaven.com/a/clean_asphalt),
+1K diffuse/normal/roughness, installed as
+`Assets/Showcase/show_15_asphalt_albedo.jpg`,
+`show_15_asphalt_normal.jpg`, `show_15_asphalt_roughness.jpg`.
+
+## Professional Round 16 WS-C — shop interior wall texture
+
+Poly Haven **painted_plaster_wall** — CC0 1.0
+(https://polyhaven.com/a/painted_plaster_wall), 1K diffuse resized to
+512², installed as `Assets/Showcase/show_16_intwall_albedo.jpg`
+(shop interior back walls, both showcase streets).
+Poly Haven **cotton_jersey** — CC0 1.0
+(https://polyhaven.com/a/cotton_jersey), 1K diffuse/normal/roughness
+resized to 512², installed as `Assets/Showcase/show_16_fabric_albedo.jpg`,
+`show_16_fabric_normal.jpg`, `show_16_fabric_roughness.jpg`
+(awning/banner/umbrella fabric, replacing the blue show_fabric set).
+
+## Professional Round 19 — Mixamo ready-made hero + people (Adobe Mixamo)
+
+Downloaded 2026-12-26 from Mixamo (mixamo.com) with the project
+owner's Adobe account, T-pose FBX With Skin: "Remy" (hero),
+"The Boss", "Louise" (Ch07) and "Racer" (Ch20, red suit/helmet).
+Licence: Adobe Mixamo terms (General Terms 3.6) — royalty-free
+use embedded in the finished game; the raw FBX files are NOT
+redistributed and are not stored in this repository. Converted
+in-house to GLB (bones renamed to the Ara rig, heights baked,
+textures capped 2048/1024/512): `Assets/Characters/Mixamo/
+hero_remy.glb` (35.2k tris, Mixamo clips baked on),
+`npc_boss.glb` (10.2k), `npc_louise.glb` (52.8k),
+`npc_racer.glb` (49.9k).
+
+## Ready-animation fix 2026-12-26 — Mixamo clips on people
+
+The Mixamo animation FBX downloaded 2026-12-25 (Breathing Idle,
+Walking, Running, Jump, Talking, Punching, Mma Kick, Pistol Idle,
+Firing Rifle; Adobe Mixamo terms, raw FBX not redistributed) are
+now baked per Mixamo body into
+`Assets/Animation/mixamo_ready_hero_animations.res`,
+`mixamo_ready_mix_boss_animations.res`,
+`mixamo_ready_mix_louise_animations.res` and
+`mixamo_ready_mix_racer_animations.res` (bone names rewritten to
+the Ara rig, root travel stripped for in-place play, hips height
+shifted per body). Hero Remy, Boss, Louise and Racer idle/walk/
+run/talk/punch/kick/pistol/rifle/jump play these downloaded clips;
+states with no downloaded Mixamo clip (strafe, backpedal, crouch,
+turn, hit, death, get-up, sit, drive, swim, reload) keep their
+ready Quaternius UAL/SWAT and CMU clips from the wsb/wsd libraries.

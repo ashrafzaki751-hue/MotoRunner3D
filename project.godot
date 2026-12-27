@@ -15,15 +15,12 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 [application]
 
 config/name="MotoRunner3D (4.3)"
+config/version="1.0.0"
 run/main_scene="res://CityV2_CoastalTest.tscn"
 config/features=PackedStringArray("4.6", "Mobile")
-config/icon="res://Assets/UI/app_icon.png"
-config/version="1.0.0"
 boot_splash/bg_color=Color(0.02, 0.03, 0.05, 1)
-boot_splash/show_image=true
-boot_splash/fullsize=true
-boot_splash/use_filter=true
 boot_splash/image="res://Assets/UI/LoadingScreens/boot_splash.png"
+config/icon="res://Assets/UI/app_icon.png"
 
 [autoload]
 
@@ -38,11 +35,9 @@ window/size/mode=2
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation="landscape"
-window/energy_saving/keep_screen_on=true
 
 [rendering]
 
 renderer/rendering_method="mobile"
 textures/vram_compression/import_etc2_astc=true
-textures/default_filters/anisotropic_filtering_level=2
 anti_aliasing/quality/use_debanding=true
