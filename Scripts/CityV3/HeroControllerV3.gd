@@ -35,9 +35,16 @@ enum JumpPhase {
 # stride-amplified variants + speed anchors cadence is walk ~2.0,
 # jog ~3.1, sprint ~4.6 steps/s and feet plant. FOV/camera/lean
 # sell the speed; sprint 9.0 m/s is still 32 km/h.
-@export var walk_speed: float = 2.6
-@export var jog_speed: float = 5.3
-@export var run_speed: float = 8.7
+# MOVEMENT-FIX 2026-12-27 (Ashraf: hero walks like disabled): pure
+# Mixamo clips only for unarmed locomotion (mix/Walk native 1.67,
+# mix/Run native 4.44 m/s). Gameplay speeds lowered to what the
+# pure clips foot-sync at human cadence (TS = speed/native):
+# walk 1.9 (TS 1.14), brisk full-tilt 2.3 (TS 1.38, pure Walk),
+# jog 4.6 (TS 1.04), sprint 7.0 (TS 1.58). Naturalness over speed.
+@export var walk_speed: float = 1.9
+@export var brisk_walk_speed: float = 2.3
+@export var jog_speed: float = 4.6
+@export var run_speed: float = 7.0
 @export var crouch_speed: float = 1.7
 # FIX WS-A jump feel: snappier arc (apex ~0.83 m, air ~0.61 s vs
 # 0.87 m / 0.68 s floaty), fall clearly faster than rise.
@@ -170,17 +177,29 @@ var _cam_pitch: float = -0.20
 # down, positive = camera low looking up.
 const CAM_PITCH_MIN := -0.85 # high camera looking down
 const CAM_PITCH_MAX := 0.12 # low camera, still ~1.0 m above feet
-const CAM_DIST := 4.9
-const CAM_DIST_SPRINT := 5.5
-const CAM_DIST_AIM := 2.45 # PROF WS-B: closer over-shoulder in aim, gun reads bigger
+const CAM_DIST := 4.15 # PROF2 WS-B: hero bigger/clearer on foot (Ashraf)
+const CAM_DIST_SPRINT := 4.90
+const CAM_DIST_AIM := 1.95 # PROF2 WS-B: closer over-shoulder, hero+gun readable
 const CAM_MIN_DIST := 0.95 # close-up floor: never inside the hero body (~0.35 m deep), never inside the wall behind him
 const CAM_SHOULDER := 0.22
-const CAM_SHOULDER_AIM := 0.62 # PROF WS-B: hero offset left, pistol beside head not behind torso
+const CAM_SHOULDER_AIM := 0.50 # PROF2 WS-B: less lateral offset, hands nearer crosshair line
 const CAM_PIVOT_H := 1.55
 const CAM_MIN_H := 0.55 # camera floor above hero feet
 var _cam_dist_smooth: float = CAM_DIST
 var _cam_shoulder_smooth: float = CAM_SHOULDER
 var _cam_aim_blend: float = 0.0
+# PROF3 WS-A pistol-only aim camera (vars so the harness can sweep
+# framing in one boot; long-gun framing below is untouched).
+# PROF3 WS-A: was 1.95 m / 0.50 shoulder — hero filled the left
+# frame and hid the pistol behind his head. 2.20 / 0.58 (sweep
+# G) shrinks him ~12%, moves the head left of the gun line and
+# puts the muzzle on the crosshair with the raised grip pose.
+# PROF4 WS-A back-to-camera: 2.45 / 0.62 — hero smaller and further
+# left of the crosshair line so both hands on the grip read clear
+# of the head/torso from directly behind (sweep B framing with the
+# PROF4 inboard grip pose; long-gun 2.15 / 0.68 untouched).
+var pistol_aim_cam_dist: float = 2.50 # PROF5 WS-A exact-geometry framing
+var pistol_aim_cam_shoulder: float = 0.65 # PROF5 WS-A: hero left of gun line, grip clear of torso
 var _touch_controls_ref: Node = null # PROF WS-B cached lookups
 var _weapon_rig_ref: Node = null
 var cam_recoil_offset: float = 0.0 # telemetry: recoil micro-kick rad
@@ -386,7 +405,27 @@ func _load_hero_model(path: String) -> void:
 		# only spinning the legs faster (the treadmill look).
 		_anim_player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_PHYSICS
 		_AnimGraph.ensure_library(_anim_player) # wsb clips must exist before varianting them
-		_make_stride_variant("Walk", "WalkFast", 1.34, 1.20, 1.18)
+		# PROF7 WS-A (limp): the Walk clip is asymmetric (hips bob
+		# peaks one side, left arm 0.66 m vs right 0.47 m, toe
+		# pitch -89 deg, knee to 0 — FK measured). Amplifying it
+		# leg x1.22 / arm x1.40 / hips-bob x1.10 exaggerated the
+		# limp and pushed foot excursion (+/-0.44 m) beyond leg
+		# reach at double support (straight pointed legs, both
+		# soles). Gentler amps, halved bob, hips track lowered
+		# 0.035 so stance knees stay bent and feet plant; cadence
+		# anchors raised ~9% below to keep foot-speed sync.
+		# PROF8 WS-A: hips bob amp 0.50 -> 0.32 and hips track
+		# lowered further (-0.035 -> -0.055): pelvis peaked at
+		# passing (hips_h range 0.086 m) lifting the stance
+		# sole 1-5 cm off its contact shadow in the square
+		# both-soles phases. Flatter, lower pelvis + Procedural
+		# Body settle keeps the planted foot down with weight.
+		# PROF9 WS-A: arm amp 1.18 -> 1.08. The Walk clip's left arm
+		# already swings 0.66 m vs right 0.47 m (FK asymmetry);
+		# amplifying it drove the forward left hand inside the
+		# torso silhouette (hidden half the cycle, square phases
+		# f16/f22/f28). ProceduralBody adds the symmetric swing.
+		_make_stride_variant("Walk", "WalkFast", 1.08, 1.08, 0.32, -0.055)
 		_make_stride_variant("Run", "Jog", 1.78, 2.15, 1.38)
 		_make_stride_variant("Run", "Sprint", 2.02, 2.55, 1.55)
 		# WS-A: stride-amplified variants of the wsb mocap clips so
@@ -421,10 +460,28 @@ func _load_hero_model(path: String) -> void:
 		# [gameplay speed, blend Y, TimeScale] — TimeScale from
 		# measured stance speed: walk 2.8/2.15, jog 6.0/5.68,
 		# sprint 9.0/(6.32*0.9) (slide measured 8.5%).
+		# MOVEMENT-FIX anchors: [gameplay, blend Y, TimeScale] on
+		# the PURE clip natives (Walk 1.67 / Run 4.44, model_scale
+		# 1.0 for Remy). Brisk holds blend Y at Walk (pure Walk,
+		# faster cadence); sprint holds blend Y at Run (pure Run);
+		# 3.4 anchor smooths the walk->run transition; 8.4 covers
+		# the EconomySystem level perk (+20% sprint) foot-sync.
 		anim_graph.set_speed_anchors(
-				[[0.0, 0.0, 1.0], [walk_speed, 2.40, 1.42],
-				[jog_speed, 4.64, 1.60], [run_speed, 6.32, 1.62]],
+				[[0.0, 0.0, 1.0], [walk_speed, 1.67, 1.14],
+				[brisk_walk_speed, 1.67, 1.38],
+				[3.4, 3.05, 1.11],
+				[jog_speed, 4.44, 1.04], [run_speed, 4.44, 1.58],
+				[8.4, 4.44, 1.89]],
 				model_scale)
+		# MOVEMENT-FIX: swap locomotion points to the pure
+		# downloaded Mixamo clips (mix/Idle, mix/Walk, mix/Run;
+		# sprint + diagonals mix/Run). Strafe/back keep their
+		# ready wsb clips (no Mixamo strafe/back clip exists).
+		# The code stride-amplified WalkFast/Jog/Sprint variants
+		# no longer drive unarmed locomotion.
+		anim_graph.enable_ready_mixamo(
+			"res://Assets/Animation/mixamo_ready_hero_animations.res",
+			true)
 		if procedural_body == null:
 			procedural_body = _ProceduralBody.new()
 			procedural_body.name = "ProceduralBody"
@@ -437,7 +494,7 @@ func _load_hero_model(path: String) -> void:
 ## mean pose: longer stride + real arm swing, same clip timing/phase,
 ## so gait crossfades stay phase-aligned. Knee/foot tracks untouched
 ## (amplifying them hyperextends the stance leg).
-func _make_stride_variant(base: String, variant: String, leg_amp: float, arm_amp: float, hips_amp: float) -> void:
+func _make_stride_variant(base: String, variant: String, leg_amp: float, arm_amp: float, hips_amp: float, hips_y_offset: float = 0.0) -> void:
 	if _anim_player == null or not _anim_player.has_animation(base):
 		return
 	var lib := _anim_player.get_animation_library("")
@@ -480,6 +537,7 @@ func _make_stride_variant(base: String, variant: String, leg_amp: float, arm_amp
 			for ki in n:
 				mean_p += anim.track_get_key_value(ti, ki) as Vector3
 			mean_p /= float(n)
+			mean_p.y += hips_y_offset # PROF7 WS-A: WalkFast plant height
 			for ki in n:
 				var p: Vector3 = anim.track_get_key_value(ti, ki)
 				var d := p - mean_p
@@ -837,9 +895,14 @@ func _physics_process(delta: float) -> void:
 	if camera_pivot:
 		camera_pivot.position.y = _cam_pivot_h
 
-	# Analog magnitude matters: partial tilt walks, full input jogs,
-	# RUN disc sprints, crouch caps at a careful shuffle.
-	var gait_spd := run_speed if sprinting else lerpf(walk_speed, jog_speed, smoothstep(0.45, 0.95, input_mag))
+	# Analog magnitude matters (PROF3 WS-C): stick alone is WALK at
+	# every tilt — partial tilt strolls, full tilt is a brisk walk
+	# (2.70), never the jog the integration clip's walk phase read
+	# as (0.81 tilt used to target ~4.3 m/s). Jog/sprint need the
+	# RUN disc (or Shift): RUN + partial tilt jogs, RUN + full tilt
+	# sprints. Crouch caps at a careful shuffle.
+	var gait_spd := lerpf(jog_speed, run_speed, smoothstep(0.55, 1.0, input_mag)) if sprinting \
+		else brisk_walk_speed * pow(smoothstep(0.08, 1.0, input_mag), 0.8)
 	if is_crouching:
 		gait_spd = crouch_speed * clampf(input_mag * 1.6, 0.0, 1.0)
 	# WS-A strafe/backpedal caps: when facing is locked by aim and
@@ -958,7 +1021,7 @@ func _physics_process(delta: float) -> void:
 	# FOV/camera made even a jog read as slow.
 	var hspd_now := Vector2(velocity.x, velocity.z).length()
 	if camera:
-		var target_fov := lerpf(_base_fov + 7.0 * smoothstep(3.0, run_speed, hspd_now), 55.0, _cam_aim_blend)
+		var target_fov := lerpf(_base_fov + 7.0 * smoothstep(3.0, run_speed, hspd_now), 50.0, _cam_aim_blend) # PROF2: tighter aim FOV, gun bigger
 		camera.fov = lerpf(camera.fov, target_fov, clampf(6.0 * delta, 0.0, 1.0))
 	if spring_arm:
 		# Keep the spring arm's own length in step with the rig so any
@@ -997,11 +1060,26 @@ func _physics_process(delta: float) -> void:
 
 	_update_locomotion_and_jump_pose(delta)
 	if procedural_body:
+		if _weapon_rig_ref == null or not is_instance_valid(_weapon_rig_ref):
+			_weapon_rig_ref = get_tree().get_first_node_in_group("weapon_rig")
+		# MOVEMENT-FIX: ProceduralBody overlay (arm-swing boost /
+		# foot-IK plant-locks / pelvis settle) is OFF during
+		# unarmed stand/walk/run on the ground — the pure Mixamo
+		# clip alone drives the body. It stays on for weapon
+		# carry/aim, combat action poses, crouch and jump
+		# anticipation/landing exactly as before.
 		procedural_body.set_body_state(hspd_now, on_floor,
 				not is_seated and not swim_mode
-				and jump_phase != JumpPhase.AIRBORNE)
+				and jump_phase != JumpPhase.AIRBORNE
+				and not _unarmed_ground_locomotion())
 		if anim_graph:
 			procedural_body.set_gait(anim_graph.gait_phase())
+		if _weapon_rig_ref != null and procedural_body.has_method("set_carry_state"):
+			procedural_body.set_carry_state(
+					int(_weapon_rig_ref.get("_current")),
+					float(_weapon_rig_ref.get("_pose_weight")),
+					float(_weapon_rig_ref.call("aim_blend_value"))
+					if _weapon_rig_ref.has_method("aim_blend_value") else 0.0)
 	if action_pose_timer > 0.0:
 		action_pose_timer -= delta
 		_apply_action_pose_overlay()
@@ -1065,11 +1143,45 @@ func _scale_pose(a: Dictionary, k: float) -> Dictionary:
 		out[bone_name] = (a[bone_name] as Vector3) * k
 	return out
 
+## MOVEMENT-FIX 2026-12-27: true only for unarmed stand/walk/run
+## on the ground (no weapon out, no aim, no combat action pose,
+## no crouch/seated/swim/jump). In this state NO code overlay may
+## touch the body: pure mix/Idle/Walk/Run clip only.
+func _unarmed_ground_locomotion() -> bool:
+	if is_seated or swim_mode or is_crouching:
+		return false
+	if jump_phase != JumpPhase.NONE or action_pose_timer > 0.0:
+		return false
+	if _weapon_rig_ref == null or not is_instance_valid(_weapon_rig_ref):
+		_weapon_rig_ref = get_tree().get_first_node_in_group("weapon_rig")
+	if _weapon_rig_ref != null:
+		# WeaponRig W_FIST = 0; _pose_weight/aim cover transitions.
+		if int(_weapon_rig_ref.get("_current")) != 0:
+			return false
+		if float(_weapon_rig_ref.get("_pose_weight")) > 0.05:
+			return false
+		if bool(_weapon_rig_ref.get("aiming")):
+			return false
+		if _weapon_rig_ref.has_method("aim_blend_value") \
+				and float(_weapon_rig_ref.call("aim_blend_value")) > 0.05:
+			return false
+	return true
+
 func _update_locomotion_and_jump_pose(delta: float) -> void:
 	var horiz_spd := Vector2(velocity.x, velocity.z).length()
+	# MOVEMENT-FIX: unarmed ground locomotion gets NO code lean/
+	# roll/bob either (pure clip); ease model_root back to neutral.
+	var pure_clip := _unarmed_ground_locomotion()
+	if pure_clip and model_root:
+		model_root.rotation.x = lerpf(model_root.rotation.x, 0.0,
+				clampf(7.0 * delta, 0.0, 1.0))
+		model_root.rotation.z = lerpf(model_root.rotation.z, 0.0,
+				clampf(7.0 * delta, 0.0, 1.0))
+		model_root.position.y = lerpf(model_root.position.y, 0.0,
+				clampf(14.0 * delta, 0.0, 1.0))
 	# Forward lean grows with speed (walk ~2 deg, jog ~6, sprint ~10);
 	# roll leans into turns. Model forward is -Z, so lean is -X.
-	if model_root:
+	if model_root and not pure_clip:
 		var lean := -deg_to_rad(2.0 + 10.0 * smoothstep(walk_speed, run_speed, horiz_spd)) \
 				* smoothstep(0.3, 1.2, horiz_spd)
 		# Item 7: surge lean from real acceleration — pitch into the
@@ -1178,7 +1290,7 @@ func _update_locomotion_and_jump_pose(delta: float) -> void:
 	if anim_graph and not is_seated and not swim_mode:
 		anim_graph.set_active(true)
 		anim_graph.set_action_loop("", 0.0)
-	if model_root:
+	if model_root and not pure_clip:
 		# Stepping-turn bob: small weight shift while turning in place.
 		var bob := sin(float(Time.get_ticks_msec()) * 0.011) * 0.018 * _turn_amount
 		model_root.position.y = lerpf(model_root.position.y, bob, clampf(14.0 * delta, 0.0, 1.0))
@@ -1305,15 +1417,25 @@ func _update_hero_camera(delta: float) -> void:
 		clampf(15.0 * delta, 0.0, 1.0))
 	_land_dip = lerpf(_land_dip, 0.0, clampf(9.0 * delta, 0.0, 1.0))
 	var want_dist := lerpf(CAM_DIST, CAM_DIST_SPRINT, smoothstep(jog_speed, run_speed, hspd))
-	want_dist = lerpf(want_dist, CAM_DIST_AIM, _cam_aim_blend)
-	var want_shoulder := lerpf(CAM_SHOULDER, CAM_SHOULDER_AIM, _cam_aim_blend)
+	# PROF2 WS-B weapon-dependent aim framing: pistol reads best
+	# tight/centred (hands near crosshair); long guns need more
+	# shoulder offset + a touch more distance or the receiver/
+	# barrel hide behind the head/torso (only stock visible).
+	var aim_dist := pistol_aim_cam_dist # PROF3 WS-A pistol framing
+	var aim_shoulder := pistol_aim_cam_shoulder
+	if _weapon_rig_ref != null and _weapon_rig_ref.has_method("current_weapon"):
+		if int(_weapon_rig_ref.call("current_weapon")) in [2, 3, 5]:
+			aim_dist = 2.15
+			aim_shoulder = 0.68
+	want_dist = lerpf(want_dist, aim_dist, _cam_aim_blend)
+	var want_shoulder := lerpf(CAM_SHOULDER, aim_shoulder, _cam_aim_blend)
 	_cam_shoulder_smooth = lerpf(_cam_shoulder_smooth, want_shoulder, clampf(8.0 * delta, 0.0, 1.0))
 	# PROF WS-B recoil camera micro-kick: pitch rides the WeaponRig
 	# recoil spring (peak ~1.5 deg, settles with it) so each shot
 	# visibly nudges the frame at 15 fps without walking the aim.
 	cam_recoil_offset = 0.0
 	if _weapon_rig_ref != null and _weapon_rig_ref.has_method("recoil_value"):
-		cam_recoil_offset = 0.085 * clampf(
+		cam_recoil_offset = 0.14 * clampf( # PROF2: recoil nudge readable at 15 fps
 			float(_weapon_rig_ref.call("recoil_value")), 0.0, 0.6) \
 			* _cam_aim_blend
 	var basis_cam := Basis(Vector3.UP, _cam_yaw_smooth) * Basis(Vector3.RIGHT, _cam_pitch_smooth + cam_recoil_offset)
@@ -1423,6 +1545,11 @@ func _process(delta: float) -> void:
 		_add_bone_offset("Spine", Vector3(0.10, sin(ph) * 0.14 * amp, 0.0))
 		return
 	if not is_on_floor():
+		return
+	# MOVEMENT-FIX: no torso/shoulder/head code overlay during
+	# unarmed idle/locomotion — the pure Mixamo clip alone.
+	# Armed/combat/crouch keep the overlay as before.
+	if _unarmed_ground_locomotion():
 		return
 	var pf := Engine.get_physics_frames()
 	if pf == _overlay_phys_frame:
