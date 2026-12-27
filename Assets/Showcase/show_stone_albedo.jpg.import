@@ -3,19 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://drlhrgrlnsn01"
-path="res://.godot/imported/show_stone_albedo.jpg-a54dc19b7d4bda9cbad9a9bcc45fd2ab.ctex"
+path.s3tc="res://.godot/imported/show_stone_albedo.jpg-a54dc19b7d4bda9cbad9a9bcc45fd2ab.s3tc.ctex"
+path.etc2="res://.godot/imported/show_stone_albedo.jpg-a54dc19b7d4bda9cbad9a9bcc45fd2ab.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://Assets/Showcase/show_stone_albedo.jpg"
-dest_files=["res://.godot/imported/show_stone_albedo.jpg-a54dc19b7d4bda9cbad9a9bcc45fd2ab.ctex"]
+dest_files=["res://.godot/imported/show_stone_albedo.jpg-a54dc19b7d4bda9cbad9a9bcc45fd2ab.s3tc.ctex", "res://.godot/imported/show_stone_albedo.jpg-a54dc19b7d4bda9cbad9a9bcc45fd2ab.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

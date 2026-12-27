@@ -373,7 +373,7 @@ func _apply_perks(heal_bonus: bool) -> void:
 	if hero and "run_speed" in hero:
 		# WS-A base sprint 8.7 (was 10.6, defeating foot-sync anchors);
 		# level perk scaling retained.
-		hero.set("run_speed", 8.7 * (1.0 + minf(0.02 * float(lv - 1), 0.20)))
+		hero.set("run_speed", 7.0 * (1.0 + minf(0.02 * float(lv - 1), 0.20))) # MOVEMENT-FIX pure Run clip sprint base (anchor covers +20%)
 	_perks_applied_level = lv
 	_apply_physique()
 

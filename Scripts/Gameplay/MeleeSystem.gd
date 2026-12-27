@@ -1467,6 +1467,12 @@ func foe_tick(npc: Node3D, delta: float, dmg: float, speed: float) -> void:
 	# ATTACK npc. Cover/flank/retreat live here; firing, bursts
 	# and reload timing live in GangSystem/PoliceSystem.
 	if npc.has_meta("combat_ranged") and bool(npc.get_meta("combat_ranged")):
+		# READY-ANIM: ranged foes aim with the ready clip
+		# (Pistol_Aim_Neutral; Mixamo bodies route to the
+		# downloaded Pistol Idle), not a code lean.
+		var rg = npc.get("anim_graph")
+		if rg != null and rg.has_method("set_upper_loop"):
+			rg.set_upper_loop("wsb/Pistol_Aim_Neutral", 0.85)
 		_ranged_foe_tick(npc, f, delta, speed, ppos, dist, fwd)
 		return
 	# Phase 5 WS-A (finish): badly hurt gang rushers break off and
@@ -1587,6 +1593,16 @@ func foe_tick(npc: Node3D, delta: float, dmg: float, speed: float) -> void:
 				f["state"] = "windup"
 				f["t"] = 0.0
 				enemy_swings += 1
+				# READY-ANIM: enemy strike is a ready clip
+				# (Mixamo bodies route Punch/Kick to the
+				# downloaded Punching/Mma Kick), fired at
+				# windup so it spans telegraph+strike+recover.
+				var eg = npc.get("anim_graph")
+				if eg != null and eg.has_method("oneshot_full"):
+					var atk: String = ["wsb/Punch_Jab", "wsb/Punch_Cross",
+						"wsd/Melee_Hook", "wsb/Kick_Right"][
+						enemy_swings % 4]
+					eg.oneshot_full(atk, 1.25)
 			elif dist > 3.4:
 				f["state"] = "approach"
 		"windup":
@@ -1802,7 +1818,10 @@ func _foe_pose(npc: Node3D, lean_x: float, twist_z: float, f: Dictionary) -> voi
 	## also writes rotation_degrees.z for flinch; we write x (lean) and
 	## add z only while not flinching, to avoid fighting it.
 	var bounce := sin(Time.get_ticks_msec() * 0.009 + float(f["phase"])) * 0.02
-	for key in ["visual_mesh", "skel_root"]:
+	# READY-ANIM: skeletal foes are owned by their ready clip;
+	# code lean/twist/bounce only remains on the far capsule
+	# (limbless LOD, no clip exists for it — stated plainly).
+	for key in ["visual_mesh"]:
 		var v = npc.get(key)
 		if v != null and is_instance_valid(v) and (v as Node3D).visible:
 			var node := v as Node3D
@@ -1810,8 +1829,6 @@ func _foe_pose(npc: Node3D, lean_x: float, twist_z: float, f: Dictionary) -> voi
 				node.rotation.x = lerpf(node.rotation.x, lean_x, 0.55)
 			if float(npc.get("flinch_t")) <= 0.0:
 				node.rotation.z = lerpf(node.rotation.z, twist_z, 0.4)
-			if key == "skel_root":
-				node.position.y = bounce
 
 ## Director feeds player-blow knockback/stagger into a foe.
 func foe_kb(npc: Node3D, dir: Vector3, power: float, stagger_s: float) -> void:
@@ -1829,6 +1846,10 @@ func foe_kb(npc: Node3D, dir: Vector3, power: float, stagger_s: float) -> void:
 		f["kb_local"] = npc.global_transform.basis.inverse() * d.normalized()
 	f["stagger"] = maxf(float(f["stagger"]), stagger_s)
 	f["state"] = "stagger"
+	# READY-ANIM: hit reaction is the ready Hit clip.
+	var hg = npc.get("anim_graph")
+	if hg != null and hg.has_method("oneshot_full"):
+		hg.oneshot_full("wsb/Hit_Chest", 1.35)
 	f["t"] = 0.0
 
 func foe_forget(npc: Node3D) -> void:

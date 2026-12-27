@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c3jvwajyqi1w2"
-path="res://.godot/imported/luxury_car_concept_10.png-a967a08cca9218c49e04fc1f15db68f4.ctex"
+path.s3tc="res://.godot/imported/luxury_car_concept_10.png-a967a08cca9218c49e04fc1f15db68f4.s3tc.ctex"
+path.etc2="res://.godot/imported/luxury_car_concept_10.png-a967a08cca9218c49e04fc1f15db68f4.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "23f10a8cdc686730c57ed4ba08a270c6"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Cars/luxury_car_concept_10.png"
-dest_files=["res://.godot/imported/luxury_car_concept_10.png-a967a08cca9218c49e04fc1f15db68f4.ctex"]
+dest_files=["res://.godot/imported/luxury_car_concept_10.png-a967a08cca9218c49e04fc1f15db68f4.s3tc.ctex", "res://.godot/imported/luxury_car_concept_10.png-a967a08cca9218c49e04fc1f15db68f4.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

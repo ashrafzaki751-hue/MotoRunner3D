@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bf62thv4rnp0h"
-path="res://.godot/imported/supercar_centenario_7.png-e384b1c76379e82b2cc7fbc88036db05.ctex"
+path.s3tc="res://.godot/imported/supercar_centenario_7.png-e384b1c76379e82b2cc7fbc88036db05.s3tc.ctex"
+path.etc2="res://.godot/imported/supercar_centenario_7.png-e384b1c76379e82b2cc7fbc88036db05.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "61c75f25228baaeaa65e65950fee8b98"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Cars/supercar_centenario_7.png"
-dest_files=["res://.godot/imported/supercar_centenario_7.png-e384b1c76379e82b2cc7fbc88036db05.ctex"]
+dest_files=["res://.godot/imported/supercar_centenario_7.png-e384b1c76379e82b2cc7fbc88036db05.s3tc.ctex", "res://.godot/imported/supercar_centenario_7.png-e384b1c76379e82b2cc7fbc88036db05.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

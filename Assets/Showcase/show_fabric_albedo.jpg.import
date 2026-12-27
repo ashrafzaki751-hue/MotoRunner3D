@@ -3,19 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bv6h8ldo6412w"
-path="res://.godot/imported/show_fabric_albedo.jpg-135aa8f54c847fa30e7ae1066b226ea3.ctex"
+path.s3tc="res://.godot/imported/show_fabric_albedo.jpg-135aa8f54c847fa30e7ae1066b226ea3.s3tc.ctex"
+path.etc2="res://.godot/imported/show_fabric_albedo.jpg-135aa8f54c847fa30e7ae1066b226ea3.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://Assets/Showcase/show_fabric_albedo.jpg"
-dest_files=["res://.godot/imported/show_fabric_albedo.jpg-135aa8f54c847fa30e7ae1066b226ea3.ctex"]
+dest_files=["res://.godot/imported/show_fabric_albedo.jpg-135aa8f54c847fa30e7ae1066b226ea3.s3tc.ctex", "res://.godot/imported/show_fabric_albedo.jpg-135aa8f54c847fa30e7ae1066b226ea3.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

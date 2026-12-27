@@ -83,6 +83,7 @@ var last_gunshot_pos: Vector3 = Vector3.ZERO
 
 var damage_numbers_shown: int = 0
 var damage_numbers_coalesced: int = 0 # PROF2 WS-C burst merges
+var _dmg_clock_ms: float = 0.0 # game-time clock for coalescing
 var _dmg_numbers: Array = [] # pooled floating Label3D slots
 var _dmg_idx: int = 0
 # SHOOTFIX WS-C readable hit feedback at combat distance (10-20 m):
@@ -308,7 +309,12 @@ func _extend_weapon_table() -> void:
 			"bloom_cap_hip": 0.0160, "bloom_decay": 0.0060,
 			"move_spread": 0.0035, "auto": false, "pellets": 7,
 			"proj_speed": 78.0, "fall_start": 7.0, "fall_end": 26.0},
-		W_RIFLE: {"kick": 0.0090, "recover": 0.74, "spread": 0.0016,
+		# PROF3 WS-B accuracy: kick 0.0090 -> 0.0055 and recover
+		# 0.74 -> 0.88. Net permanent pitch walk per shot drops
+		# 0.00234 -> 0.00066 rad, so a 9-round burst no longer
+		# climbs off the target; visible recoil lives in the rig
+		# spring/arm/model, not in walking the aim ray.
+		W_RIFLE: {"kick": 0.0055, "recover": 0.88, "spread": 0.0016,
 			"hip_mult": 2.6, "bloom_add": 0.0008, "bloom_cap_aim": 0.0060,
 			"bloom_cap_hip": 0.0120, "bloom_decay": 0.0075,
 			"move_spread": 0.0032, "auto": true, "pellets": 1,
@@ -979,6 +985,15 @@ func _aim_assist(cam_o: Vector3, cam_d: Vector3, max_range: float,
 						perp = hero_perp
 						thresh = hero_thresh
 			var score := perp / thresh
+			# PROF3 WS-B sticky lock: the person already locked
+			# (crosshair was on them when the burst started) keeps
+			# assist through recoil/movement instead of the lock
+			# dropping mid-burst and rounds walking off. Only
+			# while aiming; a clearly better target still wins.
+			if _aiming and _lock_target != null \
+					and is_instance_valid(_lock_target) \
+					and node == _lock_target:
+				score *= 0.55
 			if score < best_score:
 				best_score = score
 				var vel := _tracked_vel(node)
@@ -1185,7 +1200,7 @@ func damage_ped(ped, dmg: float, dir: Vector3, source: String, heavy: bool, kb_p
 	var witnessed := _witness_near(node.global_position, ped)
 	if ped.has_method("anim_oneshot_full"):
 		if float(st["hp"]) <= 0.0:
-			ped.call("anim_oneshot_full", "wsb/Death01", 1.9)
+			ped.call("anim_oneshot_full", "wsb/Death01", 1.25) # PROF9 WS-C damped, not launched
 			st["wsb_ko"] = true
 		else:
 			_hit_alt = not _hit_alt
@@ -1193,7 +1208,7 @@ func damage_ped(ped, dmg: float, dir: Vector3, source: String, heavy: bool, kb_p
 					"wsb/Hit_Head" if _hit_alt else "wsb/Hit_Chest", 1.5)
 	if float(st["hp"]) <= 0.0:
 		st["mood"] = 3
-		st["timer"] = 12.0
+		st["timer"] = 20.0 # PROF9 WS-C stays prone
 		st["fall_t"] = 0.0
 		st["getup_t"] = -1.0
 		ped.set("state", 0) # IDLE: manager leaves the body to us
@@ -1273,6 +1288,8 @@ func _update_peds(delta: float) -> void:
 			st["kb_vel"] = kb * exp(-4.6 * delta)
 		if float(st.get("stagger", 0.0)) > 0.0:
 			st["stagger"] = maxf(0.0, float(st["stagger"]) - delta)
+			if float(st["stagger"]) <= 0.0:
+				st["reel_clip_fired"] = false
 		if float(st["flinch"]) > 0.0:
 			# SHOOTFIX WS-C: slower flinch decay (3.4 -> 2.4/s) so
 			# the reel pose survives long enough to read at range.
@@ -1368,44 +1385,19 @@ func _ped_bone_offset(ped, st: Dictionary, bone_name: String, euler: Vector3) ->
 ## the skeleton over the Idle clip. Director runs at priority 50,
 ## after the ped manager + AnimationPlayer, so offsets win the frame.
 func _ped_reel_pose(ped, st: Dictionary, kb_speed: float) -> void:
-	_ped_pose_frame(ped, st)
-	var node := ped as Node3D
-	var f := float(st["flinch"])
-	var stumble := clampf(kb_speed / 3.0, 0.0, 1.0)
-	var t := Time.get_ticks_msec() * 0.001
-	node.rotation.x = -0.44 * f - 0.20 * stumble
-	node.rotation.z = 0.20 * f * sin(float(st["phase"]))
-	_ped_bone_offset(ped, st, "Head", Vector3(-0.55 * f, 0.35 * f, 0.25 * f))
-	_ped_bone_offset(ped, st, "Spine", Vector3(-0.28 * f, 0.0, 0.10 * f))
-	# Arms flail up/out to catch balance, windmilling while stumbling.
-	_ped_bone_offset(ped, st, "LeftArm",
-		Vector3(-1.5 * f + sin(t * 16.0) * 0.55 * stumble, 0.0, 0.85 * f))
-	_ped_bone_offset(ped, st, "RightArm",
-		Vector3(-1.3 * f + cos(t * 15.0) * 0.55 * stumble, 0.0, -0.85 * f))
-	_ped_bone_offset(ped, st, "LeftForeArm", Vector3(0.7 * f, 0.0, 0.0))
-	_ped_bone_offset(ped, st, "RightForeArm", Vector3(0.7 * f, 0.0, 0.0))
-	# Legs scissor in quick catching steps.
-	_ped_bone_offset(ped, st, "LeftUpLeg", Vector3(sin(t * 13.0) * 0.60 * stumble, 0.0, 0.0))
-	_ped_bone_offset(ped, st, "RightUpLeg", Vector3(-sin(t * 13.0) * 0.60 * stumble, 0.0, 0.0))
-	_ped_bone_offset(ped, st, "LeftLeg", Vector3(-0.45 * stumble, 0.0, 0.0))
-	_ped_bone_offset(ped, st, "RightLeg", Vector3(-0.45 * stumble, 0.0, 0.0))
+	# READY-ANIM: hit reaction is the ready Hit clip, fired once
+	# per stagger; no code flail/scissor pose over it.
+	if not bool(st.get("reel_clip_fired", false)):
+		st["reel_clip_fired"] = true
+		if ped.has_method("anim_oneshot_full"):
+			ped.call("anim_oneshot_full",
+				"wsd/Hit_Knockback" if kb_speed > 1.6
+				else "wsb/Hit_Chest", 1.35)
 
 func _ped_guard_pose(ped, st: Dictionary, lean: float) -> void:
-	_ped_pose_frame(ped, st)
-	var node := ped as Node3D
-	node.rotation.x = lean
-	node.rotation.z = 0.0
-	var bounce := sin(Time.get_ticks_msec() * 0.008 + float(st["phase"])) * 0.10
-	_ped_bone_offset(ped, st, "Spine", Vector3(0.14, 0.20, 0.0))
-	_ped_bone_offset(ped, st, "Head", Vector3(-0.10, -0.25, 0.0))
-	_ped_bone_offset(ped, st, "LeftArm", Vector3(0.85 + bounce, 0.10, 0.20))
-	_ped_bone_offset(ped, st, "LeftForeArm", Vector3(1.55, 0.0, 0.0))
-	_ped_bone_offset(ped, st, "RightArm", Vector3(0.55 - bounce, -0.05, -0.24))
-	_ped_bone_offset(ped, st, "RightForeArm", Vector3(1.85, 0.0, 0.0))
-	_ped_bone_offset(ped, st, "LeftUpLeg", Vector3(0.16, 0.0, 0.04))
-	_ped_bone_offset(ped, st, "RightUpLeg", Vector3(-0.12, 0.0, -0.04))
-	_ped_bone_offset(ped, st, "LeftLeg", Vector3(-0.28, 0.0, 0.0))
-	_ped_bone_offset(ped, st, "RightLeg", Vector3(-0.32, 0.0, 0.0))
+	# READY-ANIM: no code guard stance. The ready strike clip
+	# (fired at windup) and locomotion/idle clips own the body.
+	pass
 
 ## Tough-ped fight brain: circle at striking distance, telegraphed
 ## wind-up, contact-frame damage (block/dodge/step-out all work),
@@ -1447,22 +1439,20 @@ func _update_fighting_ped(ped, st: Dictionary, delta: float, kb_speed: float) ->
 				if melee:
 					melee.set("enemy_swings", int(melee.get("enemy_swings")) + 1)
 		"windup":
-			var k := clampf(float(st["foe_t"]) / 0.36, 0.0, 1.0)
-			_ped_guard_pose(ped, st, lerpf(0.10, -0.30, k))
-			# Right fist cocks back — the telegraph.
-			_ped_bone_offset(ped, st, "RightArm", Vector3(lerpf(0.0, -1.15, k), -0.35 * k, -0.30 * k))
-			_ped_bone_offset(ped, st, "Spine", Vector3(0.0, -0.38 * k, 0.0))
+			# READY-ANIM: telegraph+strike+recover = one ready
+			# clip (Mixamo peds route to Punching/Mma Kick).
+			if not bool(st.get("atk_clip_fired", false)):
+				st["atk_clip_fired"] = true
+				if ped.has_method("anim_oneshot_full"):
+					ped.call("anim_oneshot_full",
+						["wsb/Punch_Jab", "wsb/Punch_Cross",
+						"wsb/Kick_Right"][
+						int(ped.get("ped_id")) % 3], 1.25)
 			if float(st["foe_t"]) >= 0.36:
 				st["foe_state"] = "strike"
 				st["foe_t"] = 0.0
 				st["struck"] = false
 		"strike":
-			var k := clampf(float(st["foe_t"]) / 0.13, 0.0, 1.0)
-			_ped_guard_pose(ped, st, lerpf(-0.30, 0.38, 1.0 - pow(1.0 - k, 3.0)))
-			_ped_bone_offset(ped, st, "RightArm",
-				Vector3(lerpf(-1.15, 1.05, 1.0 - pow(1.0 - k, 3.0)), 0.0, 0.0))
-			_ped_bone_offset(ped, st, "RightForeArm", Vector3(-1.80 * k, 0.0, 0.0))
-			_ped_bone_offset(ped, st, "Spine", Vector3(0.0, lerpf(-0.38, 0.45, k), 0.0))
 			node.global_position += fwd * 1.4 * delta
 			if not bool(st.get("struck", false)) and float(st["foe_t"]) >= 0.10:
 				st["struck"] = true
@@ -1474,7 +1464,7 @@ func _update_fighting_ped(ped, st: Dictionary, delta: float, kb_speed: float) ->
 				st["foe_state"] = "recover"
 				st["foe_t"] = 0.0
 		"recover":
-			_ped_guard_pose(ped, st, lerpf(0.38, 0.10, clampf(float(st["foe_t"]) / 0.55, 0.0, 1.0)))
+			st["atk_clip_fired"] = false
 			if float(st["foe_t"]) >= 0.55:
 				st["foe_state"] = "circle"
 				st["foe_t"] = 0.0
@@ -1605,7 +1595,7 @@ func damage_faction_npc(npc, dmg: float, source: String, dir: Vector3 = Vector3.
 		_npc_falls[(npc as Object).get_instance_id()] = {"npc": npc, "t": 0.0}
 		var vm = npc.get("visual_mesh")
 		if vm != null and is_instance_valid(vm):
-			(vm as Node3D).rotation_degrees.x = -14.0
+			(vm as Node3D).rotation_degrees.x = -8.0 # PROF8 WS-C damped fall start
 			(vm as Node3D).position.y = 0.85
 		var hm = npc.get("head_mesh")
 		if hm != null and is_instance_valid(hm):
@@ -2213,7 +2203,7 @@ func _build_hud(hud: Node) -> void:
 	_hitmarker.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_hitmarker.add_theme_color_override("font_outline_color",
 		Color(0, 0, 0, 0.95))
-	_hitmarker.add_theme_constant_override("outline_size", 10)
+	_hitmarker.add_theme_constant_override("outline_size", 6)
 	_hitmarker.visible = false
 	# Phase 5 WS-A bust/escape meter: the arrest and escape
 	# timers were invisible (one toast, then BUSTED).
@@ -2321,9 +2311,9 @@ func show_damage_number(pos: Vector3, dmg: float, headshot: bool = false,
 			var l := Label3D.new()
 			l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 			l.no_depth_test = true
-			l.font_size = 72
-			l.pixel_size = 0.006
-			l.outline_size = 18
+			l.font_size = 46 # PROF10 WS-D: prof9 numbers borderline small in motion
+			l.pixel_size = 0.0050
+			l.outline_size = 10
 			l.outline_modulate = Color(0, 0, 0, 0.95)
 			l.visible = false
 			l.top_level = true
@@ -2334,7 +2324,33 @@ func show_damage_number(pos: Vector3, dmg: float, headshot: bool = false,
 				"slot_i": 0, "side": 1.0, "rise": 0.0,
 				"clear": Vector3.ZERO, "last_ms": -100000})
 	var key := _dmg_key(pos, target)
-	var now := Time.get_ticks_msec()
+	# PROF8 WS-C: damage text on an already-down target never
+	# refreshes to full life (burst round landing after KO).
+	var target_down: bool = target != null and is_instance_valid(target) \
+		and "ai_state" in target and int(target.get("ai_state")) == 3
+	# PROF9 WS-C: a plain number landing after the KO label on a
+	# down target only garbles it; KO label alone confirms.
+	if target_down and text_override == "":
+		for s in _dmg_numbers:
+			if float(s["t"]) > 0.0 and str(s["key"]) == key \
+					and str(s["override"]) != "":
+				return
+	# PROF8 WS-C: a KO label REPLACES the running total instead of
+	# stacking over it ("KO! / -260! x5" lingered into the closing
+	# walk, prof7 f136-144). Same-target damage labels fade out
+	# within 0.3 s; the KO label itself lives 0.95 s.
+	if text_override != "":
+		for s in _dmg_numbers:
+			if float(s["t"]) > 0.0 and str(s["key"]) == key \
+					and str(s["override"]) == "":
+				# PROF8 resume: hide now, not 0.3s fade in same slot
+				# (wsC capture read garbled "-1KO!x3" overlap).
+				s["t"] = 0.0
+				(s["node"] as Label3D).visible = false
+	# Game time, not wall clock: on a slow device (or fixed-fps
+	# capture) wall gaps between rounds exceed the window and
+	# the burst would never coalesce.
+	var now := int(_dmg_clock_ms)
 	damage_numbers_shown += 1
 	if text_override == "":
 		# Coalesce into the newest live label for this target when
@@ -2358,14 +2374,14 @@ func show_damage_number(pos: Vector3, dmg: float, headshot: bool = false,
 			newest["anchor"] = pos
 			if target != null and is_instance_valid(target):
 				newest["target"] = target
-			newest["life"] = 1.10 if bool(newest["headshot"]) else 0.95
+			newest["life"] = 0.35 if target_down else (1.05 if bool(newest["headshot"]) else 0.95) # PROF10 WS-D readable in motion
 			newest["t"] = float(newest["life"])
 			var mlbl := newest["node"] as Label3D
 			mlbl.text = _dmg_text(newest)
-			mlbl.modulate = Color(1.0, 0.28, 0.20) \
-				if bool(newest["headshot"]) else Color(1.0, 0.95, 0.60)
-			mlbl.font_size = 88 if bool(newest["headshot"]) else 72
-			mlbl.scale = Vector3.ONE * 1.14 # small tick, not a jump
+			mlbl.modulate = Color(1.0, 0.42, 0.30) \
+				if bool(newest["headshot"]) else Color(1.0, 0.97, 0.90)
+			mlbl.font_size = 52 if bool(newest["headshot"]) else 46
+			mlbl.scale = Vector3.ONE * 1.06 # PROF10 WS-D slight pop, not arcade
 			mlbl.visible = true
 			damage_numbers_coalesced += 1
 			_place_damage_number(newest, 1.0)
@@ -2376,8 +2392,10 @@ func show_damage_number(pos: Vector3, dmg: float, headshot: bool = false,
 	for s in _dmg_numbers:
 		if float(s["t"]) > 0.0 and str(s["key"]) == key:
 			slot_i += 1
+	# PROF8 WS-C: KO sits in slot 0 (it replaced the total), not
+	# floating a full slot above the fallen body.
 	slot_i = mini(slot_i, DMG_MAX_PER_TARGET - 1) \
-		if text_override == "" else mini(slot_i, DMG_MAX_PER_TARGET)
+		if text_override == "" else 0
 	var slot: Dictionary = {}
 	for i in range(_dmg_numbers.size()):
 		var cand: Dictionary = _dmg_numbers[
@@ -2402,14 +2420,14 @@ func show_damage_number(pos: Vector3, dmg: float, headshot: bool = false,
 	slot["rise"] = 0.0
 	slot["clear"] = Vector3.ZERO
 	slot["last_ms"] = now
-	slot["life"] = 1.15 if headshot or text_override != "" else 0.95
+	slot["life"] = 1.10 if text_override != "" else (0.35 if target_down else (1.05 if headshot else 0.95)) # PROF10 WS-D
 	slot["t"] = float(slot["life"])
 	var lbl := slot["node"] as Label3D
 	lbl.text = _dmg_text(slot)
-	lbl.modulate = Color(1.0, 0.28, 0.20) if headshot \
-		else Color(1.0, 0.95, 0.60)
-	lbl.font_size = 88 if headshot else 72
-	lbl.scale = Vector3.ONE * 1.22 # pop, settles in update
+	lbl.modulate = Color(1.0, 0.42, 0.30) if headshot \
+		else Color(1.0, 0.97, 0.90) # PROF10 WS-D brighter, still not arcade
+	lbl.font_size = 56 if text_override != "" else (52 if headshot else 46)
+	lbl.scale = Vector3.ONE * 1.10
 	lbl.visible = true
 	_place_damage_number(slot, 1.0)
 
@@ -2421,10 +2439,15 @@ func _place_damage_number(slot: Dictionary, clear_lerp: float) -> void:
 	var tgt = slot["target"]
 	var base: Vector3 = slot["anchor"]
 	if tgt != null and is_instance_valid(tgt):
-		base = (tgt as Node3D).global_position + Vector3(0, 1.98, 0)
+		# PROF8 WS-C: once the target is down (ai_state 3) the
+		# label sits over the fallen body, not floating at
+		# standing head height where it reads over the hero.
+		var down: bool = "ai_state" in tgt and int(tgt.get("ai_state")) == 3
+		base = (tgt as Node3D).global_position \
+			+ Vector3(0, 1.30 if down else 1.98, 0)
 	var dist := base.distance_to(camera_pos())
-	var dscale := clampf(dist / 11.0, 0.62, 1.85)
-	lbl.pixel_size = 0.0062 * dscale
+	var dscale := clampf(dist / 11.0, 0.75, 1.75)
+	lbl.pixel_size = 0.0050 * dscale # PROF10 WS-D +51% glyph at 11 m
 	var cam_r := camera_forward().cross(Vector3.UP)
 	cam_r = cam_r.normalized() if cam_r.length_squared() > 0.001 \
 		else Vector3.RIGHT
@@ -2438,24 +2461,28 @@ func _place_damage_number(slot: Dictionary, clear_lerp: float) -> void:
 	if clear.length_squared() > 0.001 \
 			and absf(clear.dot(cam_r)) > 0.01:
 		side = signf(clear.dot(cam_r))
+	# Slot 0 sits above the HP bar (2.05 m) + diamond marker so
+	# the bar never strikes through the digits (run3 crop); slot
+	# spacing exceeds glyph height at every distance scale.
 	lbl.global_position = base \
-		+ cam_r * side * 0.20 * dscale + clear \
-		+ Vector3(0, float(slot["slot_i"]) * 0.46 * dscale
+		+ cam_r * side * 0.12 * dscale + clear \
+		+ Vector3(0, (0.34 + float(slot["slot_i"]) * 0.34) * dscale # PROF10 WS-D slots clear bigger glyph
 			+ float(slot["rise"]), 0)
 
 func _update_damage_numbers(delta: float) -> void:
+	_dmg_clock_ms += delta * 1000.0
 	for slot in _dmg_numbers:
 		if float(slot["t"]) > 0.0:
 			slot["t"] = float(slot["t"]) - delta
 			var lbl := slot["node"] as Label3D
 			# Slow rise, capped: the old 0.85 m/s for ~1 s left
 			# numbers ~0.9 m above the enemy's head.
-			slot["rise"] = minf(float(slot["rise"]) + delta * 0.30,
-				0.28)
+			slot["rise"] = minf(float(slot["rise"]) + delta * 0.20,
+				0.14) # PROF8 WS-C: less drift off the body
 			_place_damage_number(slot, delta * 8.0)
 			lbl.scale = lbl.scale.lerp(Vector3.ONE,
 				clampf(delta * 10.0, 0.0, 1.0))
-			lbl.modulate.a = clampf(float(slot["t"]) / 0.35, 0.0, 1.0)
+			lbl.modulate.a = clampf(float(slot["t"]) / 0.28, 0.0, 1.0) # PROF8 WS-C fade
 			if float(slot["t"]) <= 0.0:
 				lbl.visible = false
 				slot["key"] = ""
@@ -2476,17 +2503,21 @@ func _show_hitmarker(flesh: bool = true, strong: bool = false) -> void:
 	# SHOOTFIX WS-C: flesh marker bigger and held longer — at phone
 	# size in a bright street the old 36 px / 0.34 s tick was gone
 	# before it registered, especially between rifle rounds.
-	_hitmarker_t = 0.65 if strong else (0.50 if flesh else 0.18)
+	# PROF11 WS-D: prof10 integration flagged the red X as large
+	# (54 px font x 1.60 pop = ~86 px, over twice the crosshair
+	# span). 34 px x 1.25 pop = ~43 px still reads at phone size
+	# without covering the target; hold shortened to match.
+	_hitmarker_t = 0.45 if strong else (0.35 if flesh else 0.18)
 	if _hitmarker:
 		_hitmarker.visible = true
 		_hitmarker.add_theme_color_override("font_color",
 			Color(1.0, 0.20, 0.16) if flesh else Color(1, 1, 1, 0.85))
 		_hitmarker.add_theme_font_size_override("font_size",
-			54 if strong else (44 if flesh else 22))
+			34 if strong else (28 if flesh else 18))
 		# Phase 5 WS-A pop: marker lands big and settles, so a
 		# hit reads in peripheral vision at phone size.
 		_hitmarker.pivot_offset = _hitmarker.size * 0.5
-		var pop := 1.60 if strong else (1.40 if flesh else 1.10)
+		var pop := 1.25 if strong else (1.18 if flesh else 1.05)
 		_hitmarker.scale = Vector2(pop, pop)
 
 ## PROF WS-C: if `pos` projects inside the hero silhouette (target
@@ -2619,8 +2650,8 @@ func spawn_blood_realistic(pos: Vector3, dir: Vector3,
 			continue
 		var age := float(s["life"]) - float(s["t"])
 		var p := (s["node"] as MeshInstance3D).global_position
-		if age < 4.0 and Vector2(p.x - center.x, p.z - center.z) \
-				.length() < 0.85:
+		if age < 5.0 and Vector2(p.x - center.x, p.z - center.z) \
+				.length() < 1.30:
 			s["sx"] = minf(float(s["sx"]) * 1.16 + 0.03, 1.05)
 			s["sz"] = minf(float(s["sz"]) * 1.16 + 0.02, 0.92)
 			# Refresh life but keep age past the spread ramp so
@@ -2901,30 +2932,30 @@ func _build_health_overlay() -> void:
 	_health_bg.color = Color(0.02, 0.03, 0.05, 0.78)
 	_health_bg.anchor_top = 1.0
 	_health_bg.anchor_bottom = 1.0
-	_health_bg.offset_left = 14
-	_health_bg.offset_right = 258
-	_health_bg.offset_top = -74
-	_health_bg.offset_bottom = -50
+	_health_bg.offset_left = 14 # PROF9 WS-C slim health (was 244x24 + big label)
+	_health_bg.offset_right = 186
+	_health_bg.offset_top = -58
+	_health_bg.offset_bottom = -44
 	_health_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(_health_bg)
 	_health_fg = ColorRect.new()
 	_health_fg.color = Color(0.30, 0.90, 0.42)
 	_health_fg.anchor_top = 1.0
 	_health_fg.anchor_bottom = 1.0
-	_health_fg.offset_left = 17
-	_health_fg.offset_right = 255
-	_health_fg.offset_top = -71
-	_health_fg.offset_bottom = -53
+	_health_fg.offset_left = 16
+	_health_fg.offset_right = 184
+	_health_fg.offset_top = -56
+	_health_fg.offset_bottom = -46
 	_health_fg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(_health_fg)
-	_health_lbl = _hud_label(_hud_root, "HEALTH 100", 19,
-		Color(1.0, 0.45, 0.48))
+	_health_lbl = _hud_label(_hud_root, "HEALTH 100", 13,
+		Color(0.92, 0.94, 0.96, 0.92))
 	_health_lbl.anchor_top = 1.0
 	_health_lbl.anchor_bottom = 1.0
 	_health_lbl.offset_left = 16
-	_health_lbl.offset_right = 280
-	_health_lbl.offset_top = -102
-	_health_lbl.offset_bottom = -76
+	_health_lbl.offset_right = 200
+	_health_lbl.offset_top = -80
+	_health_lbl.offset_bottom = -60
 	_low_hp_lbl = _hud_label(_hud_root, "LOW HEALTH - FIND A HEART!",
 		26, Color(1.0, 0.25, 0.20))
 	_low_hp_lbl.anchor_left = 0.5
@@ -2942,7 +2973,13 @@ func _update_health_overlay(delta: float) -> void:
 	var hp := float(crime.get("player_hp"))
 	var frac := clampf(hp / maxf(float(crime.get("player_max_hp")), 1.0),
 		0.0, 1.0)
-	_health_fg.offset_right = 17.0 + 238.0 * frac
+	_health_fg.offset_right = 16.0 + 168.0 * frac
+	# PROF9 WS-C contextual fade: full HP + calm = quiet bar;
+	# any damage/flash brings it fully back. Touch discs untouched.
+	var health_a := 1.0 if (frac < 0.999 or _hp_flash_t > 0.0) else 0.60 # PROF9 WS-C calm but readable
+	_health_bg.modulate.a = health_a
+	_health_fg.modulate.a = health_a
+	_health_lbl.modulate.a = health_a
 	_health_fg.color = Color(0.92, 0.20, 0.16) if frac < 0.30 else \
 		(Color(0.98, 0.72, 0.20) if frac < 0.55 else Color(0.30, 0.90, 0.42))
 	_health_lbl.text = "HEALTH %d" % int(ceil(minf(hp, 100.0))) # WS-A cap
@@ -3003,7 +3040,11 @@ func show_enemy_hp_bar(target: Node3D, hp: float, max_hp: float) -> void:
 		float(slot.get("frac", new_frac)))
 	slot["ghost_delay"] = 0.35
 	slot["frac"] = new_frac
-	slot["t"] = 4.5 if hp > 0.0 else 2.8
+	# PROF20 WS-D KO marker: empty bar lingers 6.0 s (was 2.8)
+	# so the downed body stays findable during the chase-in.
+	# PROF21 WS-D: 6.0 -> 8.0 s (body still small at chase
+	# distance in R20; marker carries the findability).
+	slot["t"] = 4.5 if hp > 0.0 else 10.0 # PROF22 KO marker 8->10 s, chase findability
 	slot["pop"] = 1.0
 	(slot["node"] as Node3D).visible = true
 	var frac := float(slot["frac"])
@@ -3011,8 +3052,8 @@ func show_enemy_hp_bar(target: Node3D, hp: float, max_hp: float) -> void:
 	(slot["ghost_mi"] as MeshInstance3D).scale.x = \
 		maxf(float(slot["ghost"]), 0.001)
 	(slot["mat"] as StandardMaterial3D).albedo_color = \
-		Color(0.95, 0.18, 0.14) if frac < 0.30 else \
-		(Color(0.98, 0.72, 0.20) if frac < 0.55 else Color(0.32, 0.94, 0.40))
+		Color(0.78, 0.30, 0.24) if frac < 0.30 else \
+		(Color(0.82, 0.64, 0.30) if frac < 0.55 else Color(0.42, 0.72, 0.44))
 
 func _hp_bar_slot() -> Dictionary:
 	for slot in _hp_bar_pool:
@@ -3026,7 +3067,7 @@ func _hp_bar_slot() -> Dictionary:
 	node.visible = false
 	add_child(node)
 	var bgmat := StandardMaterial3D.new()
-	bgmat.albedo_color = Color(0.02, 0.02, 0.03, 0.80)
+	bgmat.albedo_color = Color(0.05, 0.05, 0.06, 0.55) # PROF19 calmer floating bar
 	bgmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	bgmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	bgmat.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -3041,7 +3082,7 @@ func _hp_bar_slot() -> Dictionary:
 	node.add_child(bg)
 	# White ghost (recently lost HP) behind the coloured fill.
 	var ghostmat := StandardMaterial3D.new()
-	ghostmat.albedo_color = Color(0.96, 0.96, 0.98, 0.92)
+	ghostmat.albedo_color = Color(0.90, 0.90, 0.92, 0.55)
 	ghostmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	ghostmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	ghostmat.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -3057,7 +3098,7 @@ func _hp_bar_slot() -> Dictionary:
 	ghost.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.add_child(ghost)
 	var fgmat := StandardMaterial3D.new()
-	fgmat.albedo_color = Color(0.35, 0.92, 0.42)
+	fgmat.albedo_color = Color(0.42, 0.72, 0.44)
 	fgmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	fgmat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	fgmat.no_depth_test = true
@@ -3073,17 +3114,17 @@ func _hp_bar_slot() -> Dictionary:
 	node.add_child(fg)
 	# Red diamond marker above the bar (damaged-enemy indicator).
 	var markmat := StandardMaterial3D.new()
-	markmat.albedo_color = Color(0.95, 0.16, 0.12)
+	markmat.albedo_color = Color(0.78, 0.30, 0.24)
 	markmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	markmat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	markmat.no_depth_test = true
 	markmat.render_priority = 2
 	var marker := MeshInstance3D.new()
 	var mq := QuadMesh.new()
-	mq.size = Vector2(0.11, 0.11)
+	mq.size = Vector2(0.07, 0.07)
 	marker.mesh = mq
 	marker.material_override = markmat
-	marker.position = Vector3(0, 0.19, -0.01)
+	marker.position = Vector3(0, 0.16, -0.01)
 	marker.rotation_degrees.z = 45.0
 	marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.add_child(marker)
@@ -3108,7 +3149,12 @@ func _update_hp_bars(delta: float) -> void:
 			dead.append(id)
 			continue
 		var node := slot["node"] as Node3D
-		var pos := (tgt as Node3D).global_position + Vector3(0, 2.05, 0)
+		# PROF20 WS-D: on KO (frac 0) the bar/marker drops from
+		# standing head height 2.05 to 0.95, just above the
+		# prone body, instead of floating disconnected at chase
+		# distance. Standing targets unchanged.
+		var bar_y := 1.18 if float(slot.get("frac", 1.0)) <= 0.001 else 2.05 # PROF24 KO only
+		var pos := (tgt as Node3D).global_position + Vector3(0, bar_y, 0)
 		# PROF WS-C: enemy behind hero -> bar slid beside hero's
 		# head (smoothed), never parked on top of it.
 		var want_off := _feedback_clear_offset(pos)
@@ -3125,8 +3171,13 @@ func _update_hp_bars(delta: float) -> void:
 		# rifle range instead of shrinking with the enemy.
 		# Cap close size too: min 0.85 made a 2 m bar fill the
 		# frame (integration 8.5 s). 0.36 at melee, ~1.7 at 18 m.
-		var s := clampf(dist / 10.5, 0.36, 1.85) \
+		# PROF19 scale cap 1.85->1.35 (calmer floating bar)
+		var s := clampf(dist / 10.5, 0.36, 1.35) \
 			* (1.0 + float(slot["pop"]) * 0.12)
+		# PROF21 WS-D: KO bar/marker 1.22x at chase distance so
+		# the downed body stays readable; standing unchanged.
+		if float(slot.get("frac", 1.0)) <= 0.001:
+			s *= 1.46 # PROF24 KO bar/marker scale, standing unchanged
 		node.scale = Vector3(s, s, s)
 		# Ghost drains to the real value after a short hold.
 		if float(slot.get("ghost_delay", 0.0)) > 0.0:
@@ -3138,7 +3189,10 @@ func _update_hp_bars(delta: float) -> void:
 				maxf(float(slot["ghost"]), 0.001)
 		var marker := slot.get("marker") as MeshInstance3D
 		if marker != null:
-			var pulse := 1.0 + 0.25 * sin(Time.get_ticks_msec() * 0.012)
+			# PROF20 WS-D: KO diamond 1.6x (calm colour kept),
+			# readable at 28 m chase; damaged-standing unchanged.
+			var ko_mul := 2.45 if float(slot.get("frac", 1.0)) <= 0.001 else 1.0 # PROF24 2.35->2.45
+			var pulse := (1.0 + 0.12 * sin(Time.get_ticks_msec() * 0.012)) * ko_mul
 			marker.scale = Vector3(pulse, pulse, 1.0)
 	for id in dead:
 		_hp_bars.erase(id)
@@ -3379,17 +3433,32 @@ func _update_npc_falls(delta: float) -> void:
 			done.append(id)
 			continue
 		st["t"] = float(st["t"]) + delta
-		var k := clampf(float(st["t"]) / 0.52, 0.0, 1.0)
-		var ease := k * k
+		# PROF8 WS-C: damped tip-over with ground contact, not a
+		# flip. Was -14 -> 85 deg in 0.52 s at k^2 (fastest at
+		# impact, airborne read). Now 0.9 s smoothstep to 82 deg,
+		# then a small damped settle to 85 deg as the body rests;
+		# height follows the same curve so it never floats.
+		# PROF9 WS-C crumple then tip: sink/kneel first (0-0.35 s),
+		# then gravity-accelerating tip to prone, damped settle.
+		var t := float(st["t"])
+		var kneel := clampf(t / 0.35, 0.0, 1.0)
+		kneel = kneel * kneel * (3.0 - 2.0 * kneel)
+		var k := clampf((t - 0.35) / 0.8, 0.0, 1.0)
+		var ease := pow(k, 1.6)
+		var settle_k := clampf((t - 1.15) / 0.45, 0.0, 1.0)
+		var settle := sin(settle_k * PI) * (1.0 - settle_k) * 2.0
 		var vm = npc.get("visual_mesh")
 		if vm != null and is_instance_valid(vm):
-			(vm as Node3D).rotation_degrees.x = lerpf(-14.0, 85.0, ease)
-			(vm as Node3D).position.y = lerpf(0.85, 0.28, ease)
+			(vm as Node3D).rotation_degrees.x = \
+				lerpf(lerpf(-8.0, 16.0, kneel), 84.0, ease) + settle
+			(vm as Node3D).position.y = \
+				lerpf(lerpf(0.85, 0.60, kneel), 0.28, ease)
 		var hm = npc.get("head_mesh")
 		if hm != null and is_instance_valid(hm):
 			(hm as Node3D).position = Vector3(0.0,
-				lerpf(1.72, 0.30, ease), lerpf(0.0, -0.85, ease))
-		if k >= 1.0:
+				lerpf(lerpf(1.72, 1.18, kneel), 0.30, ease),
+				lerpf(0.0, -0.85, ease))
+		if t >= 1.6:
 			done.append(id)
 			audio_call(["play_impact"],
 				{0: [], 1: ["soft"], 2: ["soft", (npc as Node3D).global_position],

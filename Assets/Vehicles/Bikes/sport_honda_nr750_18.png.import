@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://yytw0smydema"
-path="res://.godot/imported/sport_honda_nr750_18.png-8a4b74c448d8ac780957d69c5dc7f93b.ctex"
+path.s3tc="res://.godot/imported/sport_honda_nr750_18.png-8a4b74c448d8ac780957d69c5dc7f93b.s3tc.ctex"
+path.etc2="res://.godot/imported/sport_honda_nr750_18.png-8a4b74c448d8ac780957d69c5dc7f93b.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "7840d73d63b8aabf998cb0786e480fef"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Vehicles/Bikes/sport_honda_nr750_18.png"
-dest_files=["res://.godot/imported/sport_honda_nr750_18.png-8a4b74c448d8ac780957d69c5dc7f93b.ctex"]
+dest_files=["res://.godot/imported/sport_honda_nr750_18.png-8a4b74c448d8ac780957d69c5dc7f93b.s3tc.ctex", "res://.godot/imported/sport_honda_nr750_18.png-8a4b74c448d8ac780957d69c5dc7f93b.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

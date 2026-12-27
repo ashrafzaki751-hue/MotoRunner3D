@@ -354,6 +354,26 @@ class RealisticPedAgent extends Node3D:
 		body_kind = kind
 		var sp: Dictionary = _Bodies.spec(kind)
 		gender = str(sp.get("gender", "male"))
+		if kind.begins_with("mix_"):
+			# READY-ANIM: Mixamo street people build through the
+			# registry (native height, authored clothes, mix/*
+			# ready-clip library). No outfit tint / cap accessories
+			# over authored photo textures.
+			var built: Dictionary = _Bodies.build(kind, self, 0.80,
+				180.0, ped_id * 131 + 7)
+			if built.is_empty():
+				return
+			var minst: Node3D = built["node"]
+			add_child(minst)
+			_model_node = minst
+			_build_props()
+			skeleton = built["skeleton"]
+			anim_player = built["anim_player"]
+			anim_graph = built["graph"]
+			anim_graph.set_active(false) # until activate()
+			_configure_meshes(minst, opt_tex)
+			width_scale = 1.0
+			return
 		var inst := packed.instantiate()
 		# Rendered height per body (female 1.60-1.63 m, male 1.59-1.68 m);
 		# per-agent height_scale variety multiplies at the agent node.
@@ -899,7 +919,7 @@ class RealisticPedAgent extends Node3D:
 			_model_node.position.y = 0.0
 		_cur_speed = 0.0
 		if anim_graph:
-			anim_graph.speed_k = 0.80 * tempo * stride_k
+			anim_graph.speed_k = 0.80 # READY-ANIM: clip own cadence
 			anim_graph.set_active(true)
 			anim_graph.set_action_loop("", 0.0)
 			anim_graph.set_locomotion(Vector2.ZERO)
@@ -1356,6 +1376,16 @@ class RealisticPedAgent extends Node3D:
 					skeleton.set_bone_pose_position(bi, _idle_snapshot[bi][1])
 			else:
 				skeleton.reset_bone_poses()
+		# READY-ANIM (Ashraf: download ready movements, do not fix
+		# by code): when the animation graph is live, the ready
+		# clip owns the whole body. The old procedural overlay
+		# (lean/stoop, arm-swing, panic arms, ~20 sin behaviour/
+		# idle poses, phase read from the legacy player) fought
+		# the clip and read as disabled movement. Head tracking
+		# toward look_target is the only offset left.
+		if anim_graph and anim_graph.is_active_graph():
+			_apply_head_track()
+			return
 		var t := float(Time.get_ticks_msec()) * 0.001 + _phase
 		var fleeing := state == 6 or (state == 5 and walk_speed >= 2.6)
 		# Panic arms-up weight: fast raise, hold, melt into sprint pump.
@@ -2089,13 +2119,13 @@ class RealisticPedAgent extends Node3D:
 						gclip = "wsd/Gesture_Yes"
 					elif bucket % 3 == 2:
 						gclip = "wsd/Gesture_No"
-					anim_graph.set_action_loop(gclip, 0.92, tempo)
+					anim_graph.set_action_loop(gclip, 0.92, 1.0)
 				else:
 					anim_graph.set_action_loop(
 							"wsd/Idle_FoldArms_Loop" if ped_id % 2 == 0
-							else "wsd/Idle_Neutral_Loop", 0.55, tempo)
+							else "wsd/Idle_Neutral_Loop", 0.55, 1.0)
 			2, 3: # phone scroll / phone talk (standing)
-				anim_graph.set_action_loop("wsd/Idle_TalkingPhone_Loop", 0.92, tempo)
+				anim_graph.set_action_loop("wsd/Idle_TalkingPhone_Loop", 0.92, 1.0)
 			27: # bumped: annoyed gesture after the stumble flinch
 				anim_graph.set_action_loop("wsd/Gesture_No", 0.70, 1.15)
 			5: # sit (talking variant on even slots)
@@ -2109,7 +2139,7 @@ class RealisticPedAgent extends Node3D:
 				anim_graph.set_action_loop("wsb/Dance_Loop", 0.85)
 			4, 18, 8, 9: # window-shop / watch / wait: WS-D idle variety
 				anim_graph.set_action_loop(
-						_Life.idle_variant(idle_kind, gender), 0.88, tempo)
+						_Life.idle_variant(idle_kind, gender), 0.88, 1.0)
 			_:
 				anim_graph.set_action_loop("", 0.0)
 
@@ -2212,8 +2242,11 @@ func _ready() -> void:
 	# 10 (x3 = pool 30): 12 female (Emma bob/casual, Laura dress),
 	# 12 CHR male, 3 gang-jacket male, 3 mission-shirt male. Adjacent
 	# slots never share a body; outfit/skin/hair vary per slot on top.
+	# READY-ANIM: gang/mission slots recast to downloaded Mixamo
+	# Boss/Louise so street people play Mixamo Walking/Running/
+	# Talking/Punch/Kick, not only retargeted variety gaits.
 	const POOL_KINDS := ["chr_m02", "chr_c04", "emma", "chr_m02", "laura",
-		"gang", "chr_c04", "emma", "mission", "laura"]
+		"mix_boss", "chr_c04", "emma", "mix_louise", "laura"]
 
 	# Phase 6: heights come from a dedicated rng so the shared spawn
 	# stream (_rng) is bit-identical to the pre-Phase-6 sequence.

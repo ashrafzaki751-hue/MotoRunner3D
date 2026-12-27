@@ -322,6 +322,7 @@ func _combat_focus(delta: float) -> bool:
 
 func _process(delta: float) -> void:
 	_time += delta
+	_cycle_persons() # PROF18 WS-D
 	_combat_focus(delta)
 	if _d == null:
 		_find_director()
@@ -1048,11 +1049,39 @@ func _capsule(parent: Node3D, r: float, h: float, pos: Vector3,
 ## man path). Kind rotates by call so driver/robbers/racer differ;
 ## outfit colours dress the body by material-name keys; talk loop.
 var _person_seq: int = 0
+# PROF18 WS-D: event people kept ONE idle clip forever (prof17
+# widened the choice per spawn but never rotated it), so a driver/
+# robber standing through an event froze into one gesture. Track
+# spawned persons and rotate through the same existing licensed
+# repertoire every 4-7 s at a personal rate. Few persons, cheap.
+var _persons: Array = [] # [node, graph, seq, next_msec, idx]
+const _PERSON_IDLES := ["wsb/Idle_Talking_Loop", "wsd/Gesture_Yes",
+	"wsd/Idle_FoldArms_Loop", "wsd/Wave_Mocap",
+	"wsd/Idle_TalkingPhone_Loop", "wsd/Idle_Rail_Loop",
+	"wsd/Gesture_No", "wsd/Idle_Neutral_Loop"]
+
+func _cycle_persons() -> void:
+	if _persons.is_empty():
+		return
+	var now := Time.get_ticks_msec()
+	for i in range(_persons.size() - 1, -1, -1):
+		var e: Array = _persons[i]
+		if not is_instance_valid(e[0]) or e[1] == null:
+			_persons.remove_at(i)
+			continue
+		if now >= int(e[3]):
+			e[4] = (int(e[4]) + 1 + int(e[2]) % 3) % _PERSON_IDLES.size()
+			e[3] = now + 4000 + (int(e[2]) * 733) % 3000
+			e[1].set_action_loop(_PERSON_IDLES[int(e[4])], 0.9,
+				0.84 + 0.04 * float(int(e[2]) % 5))
 func _person(shirt: Color, pants: Color, skin := Color(0.72, 0.52, 0.38),
 		kind: String = "") -> Node3D:
 	_person_seq += 1
 	if kind == "":
-		kind = ["mission", "emma", "gang", "laura", "chr_m02"][
+		# PROF19 WS-D: licensed Mixamo people join the event
+		# rotation (boss/louise authored clothes; dress() is a
+		# no-op on them by design, shirt colour ignored).
+		kind = ["mix_boss", "emma", "gang", "laura", "mix_louise"][
 			_person_seq % 5]
 	var n := Node3D.new()
 	var built: Dictionary = _Bodies.build(kind, n)
@@ -1061,14 +1090,24 @@ func _person(shirt: Color, pants: Color, skin := Color(0.72, 0.52, 0.38),
 	n.add_child(built["node"])
 	var skin_mul := Color(minf(skin.r * 1.5, 1.3), minf(skin.g * 1.5, 1.25),
 		minf(skin.b * 1.5, 1.2))
-	_Bodies.dress(built["node"], shirt, pants, skin_mul,
+	# PROF17 WS-D mute saturated event shirts (bright blue/
+	# purple callers) toward warm grey at the source.
+	var shirt_muted := shirt.lerp(Color(0.40, 0.38, 0.36), 0.55) # PROF17 v2
+	_Bodies.dress(built["node"], shirt_muted, pants, skin_mul,
 		Color(0.22, 0.15, 0.10))
 	built["graph"].set_locomotion(Vector2.ZERO)
-	# WS-D event-person idle/gesture variety by spawn sequence.
+	# PROF17 WS-D wider idle repertoire + personal rate by
+	# spawn sequence (existing licensed clips).
 	built["graph"].set_action_loop(["wsb/Idle_Talking_Loop",
 			"wsd/Gesture_Yes", "wsd/Idle_FoldArms_Loop",
-			"wsd/Wave_Mocap"][_person_seq % 4], 0.9)
+			"wsd/Wave_Mocap", "wsd/Idle_TalkingPhone_Loop",
+			"wsd/Idle_Rail_Loop", "wsd/Gesture_No",
+			"wsd/Idle_Neutral_Loop"][_person_seq % 8], 0.9,
+		0.84 + 0.04 * float(_person_seq % 5))
 	n.set_meta("body_graph", built["graph"])
+	_persons.append([n, built["graph"], _person_seq,
+		Time.get_ticks_msec() + 3500 + (_person_seq * 733) % 3000,
+		_person_seq % 8]) # PROF18 WS-D idle cycling
 	return n
 
 func _marker(parent: Node3D, text: String, color: Color) -> Array:
@@ -1191,7 +1230,7 @@ func _build_broken_car(node: Node3D) -> void:
 	smoke.color = Color(0.35, 0.35, 0.35, 0.7)
 	smoke.position = Vector3(0, 0.95, -1.7)
 	node.add_child(smoke)
-	var driver := _person(Color(0.2, 0.45, 0.8), Color(0.2, 0.2, 0.25))
+	var driver := _person(Color(0.34, 0.42, 0.50), Color(0.2, 0.2, 0.25)) # PROF16 WS-D was bright blue
 	driver.position = Vector3(1.6, 0, -1.2)
 	driver.rotation.y = -PI / 2.0
 	node.add_child(driver)

@@ -361,7 +361,7 @@ func _spawn_attackers(faction: int) -> void:
 		label.position = Vector3(0, 2.15, 0)
 		label.font_size = 52
 		label.pixel_size = 0.0038
-		label.modulate = Color(1.0, 0.35, 0.30)
+		label.modulate = Color(0.92, 0.55, 0.42, 0.92) # PROF19 WS-D softened (was saturated red)
 		label.outline_size = 10
 		label.outline_modulate = Color(0, 0, 0, 0.85)
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -864,7 +864,7 @@ var _prev_pos: Dictionary = {}
 ## it follows the head animation and never floats).
 const _OUTFIT_TINTS: Array[Color] = [
 	Color(1.0, 1.0, 1.0),        # white tee / blue jeans (stock)
-	Color(0.40, 0.54, 0.88),     # slate-blue top
+	Color(0.45, 0.55, 0.72),     # slate-blue top (PROF16 WS-D softened)
 	Color(0.86, 0.50, 0.40),     # dusty rust top
 	Color(0.47, 0.64, 0.40),     # olive top
 	Color(0.34, 0.35, 0.40),     # charcoal top
@@ -873,7 +873,7 @@ const _OUTFIT_TINTS: Array[Color] = [
 const _CAPSULE_COLS: Array[Color] = [
 	Color(0.30, 0.34, 0.46), Color(0.42, 0.30, 0.26),
 	Color(0.32, 0.38, 0.28), Color(0.24, 0.24, 0.28),
-	Color(0.48, 0.42, 0.34), Color(0.36, 0.28, 0.40),
+	Color(0.48, 0.42, 0.34), Color(0.38, 0.32, 0.28), # PROF16 WS-D was purple capsule
 ]
 const _SKIN_COLS: Array[Color] = [
 	Color(0.84, 0.68, 0.56), Color(0.72, 0.54, 0.42),
@@ -922,7 +922,7 @@ func _ensure_caps() -> void:
 ## bodies) + bone-attached cap/bandana in muted gang colour
 ## (Ara/MH bone space +Y up/+Z front).
 func _dress_member(skel_root: Node, variant: int, accent: Color) -> void:
-	var tops: Array[Color] = [Color(0.32, 0.33, 0.38), Color(0.24, 0.32, 0.52),
+	var tops: Array[Color] = [Color(0.32, 0.33, 0.38), Color(0.27, 0.33, 0.43), # PROF16 WS-D blue softened
 		Color(0.52, 0.26, 0.20), Color(0.30, 0.38, 0.22),
 		Color(0.16, 0.16, 0.19), Color(0.55, 0.45, 0.30)]
 	var skins: Array[Color] = [Color(1.15, 1.05, 0.95), Color(0.95, 0.82, 0.70),

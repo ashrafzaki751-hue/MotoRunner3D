@@ -3,19 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://d2fin5hv2uleb"
-path="res://.godot/imported/show_leather_albedo.jpg-544fb0f4960e5cdc7805f63637dab80b.ctex"
+path.s3tc="res://.godot/imported/show_leather_albedo.jpg-544fb0f4960e5cdc7805f63637dab80b.s3tc.ctex"
+path.etc2="res://.godot/imported/show_leather_albedo.jpg-544fb0f4960e5cdc7805f63637dab80b.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://Assets/Showcase/show_leather_albedo.jpg"
-dest_files=["res://.godot/imported/show_leather_albedo.jpg-544fb0f4960e5cdc7805f63637dab80b.ctex"]
+dest_files=["res://.godot/imported/show_leather_albedo.jpg-544fb0f4960e5cdc7805f63637dab80b.s3tc.ctex", "res://.godot/imported/show_leather_albedo.jpg-544fb0f4960e5cdc7805f63637dab80b.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

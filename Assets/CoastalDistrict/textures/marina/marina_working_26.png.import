@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c35p4akstxrni"
-path="res://.godot/imported/marina_working_26.png-791e8c06c0e0a2c57c3e4c6959e0258b.ctex"
+path.s3tc="res://.godot/imported/marina_working_26.png-791e8c06c0e0a2c57c3e4c6959e0258b.s3tc.ctex"
+path.etc2="res://.godot/imported/marina_working_26.png-791e8c06c0e0a2c57c3e4c6959e0258b.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "cc877ed48641888b2ea042d0dfe527f3"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/CoastalDistrict/textures/marina/marina_working_26.png"
-dest_files=["res://.godot/imported/marina_working_26.png-791e8c06c0e0a2c57c3e4c6959e0258b.ctex"]
+dest_files=["res://.godot/imported/marina_working_26.png-791e8c06c0e0a2c57c3e4c6959e0258b.s3tc.ctex", "res://.godot/imported/marina_working_26.png-791e8c06c0e0a2c57c3e4c6959e0258b.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

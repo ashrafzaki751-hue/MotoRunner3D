@@ -1,0 +1,3 @@
+Character assets derive from MakeHuman (makehumancommunity.org), released as
+CC0 1.0 (public domain) by Data Collection AB, Joel Palmius and Jonas Hauquier.
+Free for commercial and non-commercial use, no attribution required.

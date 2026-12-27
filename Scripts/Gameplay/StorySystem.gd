@@ -1408,7 +1408,9 @@ func _dress_skeletal(skel_root: Node, vest: Color) -> void:
 	# Phase 2 WS-C: material-aware outfit (identity colour top, dark
 	# bottom, skin/hair variety by instance) on the mission-shirt /
 	# gang body — never a whole-body tint over skin and hair.
-	var tint := vest.lerp(Color(0.42, 0.43, 0.46), 0.38).darkened(0.10)
+	# PROF16 WS-D: 0.38 grey left the purple/blue mission vest
+	# saturated (wsD16 paths lineup); 0.58 matches the vest panel.
+	var tint := vest.lerp(Color(0.42, 0.43, 0.46), 0.82).darkened(0.16) # PROF16 v4
 	var v := absi(skel_root.get_instance_id()) % 4
 	var skins: Array[Color] = [Color(1.0, 0.95, 0.88), Color(0.88, 0.74, 0.62),
 		Color(0.72, 0.56, 0.45), Color(1.12, 1.02, 0.92)]
@@ -1421,7 +1423,7 @@ func _dress_skeletal(skel_root: Node, vest: Color) -> void:
 		if n.name in ["GangHeadwear", "ActorHeadwear", "BodyBandana"]:
 			return
 	_Bodies.add_cap(_Bodies.find_skeleton(skel_root),
-		_muted(vest).darkened(0.34), "ActorHeadwear")
+		_muted(vest).darkened(0.42), "ActorHeadwear")
 
 func _spawn_actor(faction: int, pos: Vector3, vest: Color, name_ar: String,
 		standing: bool = true):

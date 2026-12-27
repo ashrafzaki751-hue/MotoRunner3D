@@ -198,6 +198,11 @@ var _emergency: Dictionary = {}
 var _emergency_t: float = 0.0
 var _emergency_cd: float = 0.0
 var _rng := RandomNumberGenerator.new()
+# PROF8 WS-C: bribe relevance fade (0 hidden .. 1 shown). The star
+# only matters while wanted>0 (_collect already refuses at 0), so
+# it stays off the roadside during ordinary walk/switch (prof7
+# f16-31, f80-89) and fades in when a chase makes it relevant.
+var _bribe_k: float = 0.0
 
 func setup(hero: Node3D, hero_state: Node, crime: Node, svc: Node, bike: Node3D, hud: Node) -> void:
 	_hero = hero
@@ -206,6 +211,10 @@ func setup(hero: Node3D, hero_state: Node, crime: Node, svc: Node, bike: Node3D,
 	_svc = svc
 	_bike = bike
 	_rng.seed = 20261212
+	# PROF3 WS-C: run after the hero camera rig (priority 90) so the
+	# bribe near-camera yield reads THIS frame's camera position,
+	# not last frame's (one frame of full-size star at the edge).
+	process_priority = 95
 	add_to_group("pickups")
 	add_to_group("promo_banners")
 	for s in SPAWNS:
@@ -335,7 +344,8 @@ func _ring_mesh() -> TorusMesh:
 	if not _mesh_cache.has("ring"):
 		var tm := TorusMesh.new()
 		# P8-8: was inner 0.98/outer 1.20 (2.4 m cartoon ring).
-		tm.inner_radius = 0.68
+		# PROF17 wsB: thinner tube (0.09 -> 0.07 m half-width).
+		tm.inner_radius = 0.72
 		tm.outer_radius = 0.86
 		tm.rings = 40
 		tm.ring_segments = 6
@@ -376,10 +386,147 @@ func _item_color(kind: String, wid: int) -> Color:
 ## read as a giant bubble hiding a tiny box (Ashraf photo); removed.
 func _add_ring_glow(parent: Node3D, color: Color) -> MeshInstance3D:
 	# y offsets clear sidewalk slabs (~0.15) so glow is never buried.
-	_part(parent, _disc_mesh(1.05), _glow_mat(color, 0.07, true), Vector3(0, 0.17, 0))
-	_part(parent, _disc_mesh(0.74), _glow_mat(color, 0.13, true), Vector3(0, 0.19, 0))
-	var ring := _part(parent, _ring_mesh(), _glow_mat(color, 0.92), Vector3(0, 0.22, 0))
+	# PROF3 WS-C: discs are children OF the ring (relative y), so the
+	# per-kind ring scale and the bribe near-camera shrink/fade reach
+	# them too. As siblings they stayed r=1.05/0.74 m at full size and
+	# the bribe's 2.1 m yellow ellipse clipped the frame edge on every
+	# close pass (integration item 7) no matter how small the ring got.
+	# PROF17 wsB: ring alpha 0.92 -> 0.55, ground discs fainter;
+	# the spinning silhouette + label keep weapons findable.
+	# PROF19 wsB (ring only): desaturate 38% toward its own
+	# luminance + alpha 0.55 -> 0.38, discs fainter still. The
+	# yellow bribe/ammo ring read cartoon-neon in daylight;
+	# silhouette, label, spin and colour family unchanged.
+	# PROF21 wsB: one calmer step (R20 scan: yellow ring still
+	# prominent) — desaturate 52%, alpha 0.38 -> 0.30, discs
+	# fainter; silhouette/label/spin/colour family unchanged so
+	# pickups stay findable, ring just stops shouting.
+	# PROF22 wsB: pale-yellow ring still read in R21 scan - one
+	# more step: desaturate 64%, alpha 0.30 -> 0.24, discs
+	# 0.018/0.035 -> 0.012/0.024. Spinner+label+colour family
+	# still carry findability.
+	# PROF23 wsB: pale-yellow ring still read in R22 scan - one
+	# more measured step: desaturate 72%, alpha 0.24 -> 0.20,
+	# discs 0.012/0.024 -> 0.010/0.019. Silhouette/label/spin/
+	# colour family unchanged; ring stays findable, stops glowing.
+	var lum := color.r * 0.299 + color.g * 0.587 + color.b * 0.114
+	var calm := color.lerp(Color(lum, lum, lum), 0.72) # PROF23 wsB
+	var ring := _part(parent, _ring_mesh(), _glow_mat(calm, 0.22), Vector3(0, 0.22, 0)) # PROF24 wsB alpha lift, desat kept (R22 was 0.24)
+	_part(ring, _disc_mesh(1.05), _glow_mat(calm, 0.010, true), Vector3(0, -0.05, 0)) # PROF22 wsB
+	_part(ring, _disc_mesh(0.74), _glow_mat(calm, 0.019, true), Vector3(0, -0.03, 0)) # PROF22 wsB
 	return ring
+
+## PROF3 WS-C: bribe near-camera yield curve by CAMERA distance.
+## Returns Vector3(spinner_k, ring_k, label_k): full size from 5 m,
+## strongly shrunk/faded inside 5 m (at the natural pass's ~3.5 m:
+## star 0.34x, ring+discs 0.45x, label hidden), label only fades in
+## past 4 m. Collect radius/gameplay untouched.
+func _bribe_near(cam_dist: float) -> Vector3:
+	var near := smoothstep(2.0, 5.0, cam_dist)
+	return Vector3(0.05 + 0.95 * pow(near, 1.7),
+			0.15 + 0.85 * pow(near, 1.5),
+			smoothstep(4.0, 5.2, cam_dist))
+
+# PROF4 WS-C: Bribe yield in AIM / close / edge camera. Camera
+# distance alone was not enough (professional3 integration item 4):
+# in aim the camera is closer + FOV tighter, and once the hero passes
+# the bribe it sits at/behind the camera plane at the right edge, so
+# ring/star/label filled the bottom-right corner over FIRE even
+# though cam_d read ~4-5 m. Yield now combines: (1) distance curve
+# on an aim-discounted distance, (2) screen-space edge margin vs the
+# ring's projected radius (shrinks before it can clip any edge),
+# (3) FIRE-disc zone intersection, (4) behind-camera close pass.
+# Returns Vector4(spinner_k, ring_k, label_k, fade_k).
+var _fire_btn: Button = null
+func _aiming_now() -> bool:
+	var director := get_tree().get_first_node_in_group(
+		"gameplay_director") if is_inside_tree() else null
+	if director == null:
+		return false
+	if director.has_method("is_aiming_weapon") \
+			and bool(director.call("is_aiming_weapon")):
+		return true
+	return float(director.get("_aim_hold_t")) > 0.0
+
+func _bribe_yield(pos: Vector3, cam: Camera3D, aiming: bool) -> Vector4:
+	var center := pos + Vector3(0, 0.95, 0)
+	if cam == null:
+		var bk0 := _bribe_near(99.0)
+		return Vector4(bk0.x, bk0.y, bk0.z, 1.0)
+	var cam_d := cam.global_position.distance_to(center)
+	# Aim: closer camera + 50 deg FOV magnifies ~1.8x vs chase.
+	var eff_d := cam_d * (0.55 if aiming else 1.0)
+	var bk := _bribe_near(eff_d)
+	var spin_k := bk.x
+	var ring_k := bk.y
+	var label_k := bk.z
+	var fade_k := 0.10 + 0.90 * pow(smoothstep(2.0, 5.0, eff_d), 1.3)
+	if aiming:
+		# Label never rides the aim frame at readable range.
+		label_k *= smoothstep(7.0, 10.5, cam_d)
+	# Screen-space edge yield.
+	var vp := get_viewport().get_visible_rect().size
+	if cam.is_position_behind(center):
+		if cam_d < 7.0:
+			# At/behind the camera plane the ground ring still
+			# sweeps into the bottom corner (integration aim
+			# frame): collapse to a faint marker.
+			var bk_b := smoothstep(3.0, 7.0, cam_d)
+			spin_k = minf(spin_k, 0.05 + 0.5 * bk_b)
+			ring_k = minf(ring_k, 0.08 + 0.5 * bk_b)
+			label_k = 0.0
+			fade_k = minf(fade_k, 0.10 + 0.45 * bk_b)
+	else:
+		var scr := cam.unproject_position(center)
+		# Projected ring radius (ring+discs ~0.60 m world radius).
+		var scr_r := cam.unproject_position(center
+				+ cam.global_transform.basis.x * 0.60)
+		var r_px := maxf(scr.distance_to(scr_r), 1.0)
+		var margin := minf(minf(scr.x, vp.x - scr.x),
+				minf(scr.y, vp.y - scr.y))
+		# Full size while the whole ring fits with 24 px to spare;
+		# shrinks/fades as it approaches any edge so it can never
+		# clip. Label yields earlier (it is wider than the ring).
+		var edge_k := clampf((margin - 24.0) / r_px, 0.0, 1.0)
+		edge_k = edge_k * edge_k * (3.0 - 2.0 * edge_k)
+		var edge_label_k := clampf((margin - 70.0) / (r_px * 1.6),
+				0.0, 1.0)
+		spin_k *= 0.06 + 0.94 * edge_k
+		ring_k *= 0.08 + 0.92 * edge_k
+		label_k *= edge_label_k
+		fade_k *= 0.08 + 0.92 * edge_k
+		# FIRE zone: ring/star/label must never sit on the disc.
+		if _fire_btn == null or not is_instance_valid(_fire_btn):
+			_fire_btn = get_tree().root.find_child(
+					"TouchFire", true, false) as Button
+		var fire_rect := Rect2(vp.x - 210.0, vp.y - 210.0, 210.0, 210.0)
+		if _fire_btn != null and _fire_btn.is_visible_in_tree():
+			fire_rect = _fire_btn.get_global_rect().grow(46.0)
+		if fire_rect.has_point(scr) \
+				or fire_rect.grow(r_px * 0.55).has_point(scr):
+			spin_k = minf(spin_k, 0.10)
+			ring_k = minf(ring_k, 0.12)
+			label_k = 0.0
+			fade_k = minf(fade_k, 0.14)
+	return Vector4(spin_k, ring_k, label_k, fade_k)
+
+## Duplicate a bribe's shared materials so it can fade per-instance
+## without fading every yellow pickup. Returns [[mat, base_alpha]].
+func _collect_fade_mats(root: Node) -> Array:
+	var out: Array = []
+	var stack: Array = [root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		if n is MeshInstance3D:
+			var mi := n as MeshInstance3D
+			if mi.material_override is StandardMaterial3D:
+				var m := (mi.material_override as StandardMaterial3D).duplicate() as StandardMaterial3D
+				m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				mi.material_override = m
+				out.append([m, m.albedo_color.a])
+	return out
 
 ## P8-8: real 5-point star (extruded polygon) for the bribe pickup,
 ## replacing two crossed prisms that read as a yellow slab.
@@ -527,7 +674,7 @@ func _build_silhouette(kind: String, wid: int, color: Color) -> Node3D:
 			_part(root, _box_mesh(Vector3(0.20, 0.34, 0.46)), accent, Vector3.ZERO, Vector3(0, 18, 0))
 		"bribe": # SHOOTFIX WS-A: tasteful gold star, ~0.5 m final
 			# (see _spin_scale; was 1.19 m at eye height).
-			_part(root, _star_mesh(), _solid_mat(Color(0.85, 0.62, 0.18)), Vector3.ZERO)
+			_part(root, _star_mesh(), _solid_mat(Color(0.72, 0.56, 0.26)), Vector3.ZERO) # PROF9 WS-C muted gold
 		_:
 			_part(root, _box_mesh(Vector3(0.5, 0.5, 0.5)), accent, Vector3.ZERO)
 	# P8-8: procedural kinds were oversized/cartoonish; 0.8x reads
@@ -567,7 +714,7 @@ func _add_weapon_beam(parent: Node3D, color: Color) -> void:
 ## 1.19 m wide at 0.95 m height and dominated the frame when
 ## walked past (walk_shoot.mp4 error 2). Bribe: 0.75 -> 0.51 m.
 func _spin_scale(kind: String) -> float:
-	return 0.75 if kind == "bribe" else 1.75
+	return 0.52 if kind == "bribe" else 1.75 # PROF9 WS-C ~0.35 m star (was 0.51)
 
 func _add_item(kind: String, pos: Vector3, respawn_s: float, wid: int) -> void:
 	var color := _item_color(kind, wid)
@@ -578,7 +725,7 @@ func _add_item(kind: String, pos: Vector3, respawn_s: float, wid: int) -> void:
 	add_child(node)
 	var ring := _add_ring_glow(node, color)
 	if kind == "bribe":
-		ring.scale = Vector3(0.62, 1.0, 0.62) # ~1.07 m ring, not 1.72
+		ring.scale = Vector3(0.44, 1.0, 0.44) # PROF9 WS-C ~0.76 m ring (was 1.07)
 	if kind in ["weapon", "heart", "armor", "ammo", "health"]:
 		_add_weapon_beam(node, color)
 	var spinner := _build_silhouette(kind, wid, color)
@@ -588,9 +735,9 @@ func _add_item(kind: String, pos: Vector3, respawn_s: float, wid: int) -> void:
 	var label_text: String = ("WEAPON: " + weapon_name(wid)) if kind == "weapon" else _t({"health": "HEART +60", "heart": "HEART +60", "armor": "Armor", "bribe": "Bribe ★", "ammo": "Ammo", "cash": "Cash"}.get(kind, kind), str(LABELS.get(kind, kind)))
 	var lbl := Label3D.new()
 	lbl.text = label_text
-	lbl.position = Vector3(0, 1.45 if kind == "bribe" else 1.72, 0)
-	lbl.font_size = 64 if kind in ["weapon", "heart", "health", "armor"] else 52
-	lbl.pixel_size = 0.0028 if kind == "bribe" else \
+	lbl.position = Vector3(0, 1.18 if kind == "bribe" else 1.72, 0) # PROF9 WS-C
+	lbl.font_size = 64 if kind in ["weapon", "heart", "health", "armor"] else (44 if kind == "bribe" else 52)
+	lbl.pixel_size = 0.0021 if kind == "bribe" else \
 		(0.0042 if kind in ["weapon", "heart", "health", "armor"] else 0.0034)
 	lbl.modulate = color
 	lbl.outline_size = 12
@@ -600,9 +747,14 @@ func _add_item(kind: String, pos: Vector3, respawn_s: float, wid: int) -> void:
 	lbl.visibility_range_end = 12.0 if kind == "bribe" else \
 		(80.0 if kind in ["weapon", "heart", "health", "armor"] else 40.0)
 	node.add_child(lbl)
+	var fade_mats: Array = []
+	if kind == "bribe":
+		fade_mats = _collect_fade_mats(spinner) + _collect_fade_mats(ring)
 	_items.append({"kind": kind, "wid": wid, "pos": pos, "node": node,
-		"spinner": spinner, "ring": ring, "active": true, "respawn": 0.0,
-		"respawn_s": respawn_s, "phase": float(_items.size()) * 0.7, "pop": 1.0})
+		"spinner": spinner, "ring": ring, "label": lbl, "active": true,
+		"fade_mats": fade_mats,
+		"respawn": 0.0, "respawn_s": respawn_s,
+		"phase": float(_items.size()) * 0.7, "pop": 1.0})
 
 ## Give GameplayDirector's six plain pickups the same Vice-City ring,
 ## glow and silhouette at runtime (its file is another worker's
@@ -1149,6 +1301,21 @@ func _process(delta: float) -> void:
 	_last_hp = hp
 
 	var fp := _focus_pos()
+	# PROFESSIONAL2 WS-A: bribe star/label near-camera yield. The
+	# avenue bribe sits ~3 m off the hero's line, so the trailing
+	# camera passes within ~1 m of it and the 0.51 m star + label
+	# filled/clipped the right frame edge (integration f_2.0/f_6.5).
+	# Scale/fade by CAMERA distance: full size from 5 m, shrinking
+	# to a small marker by 1.6 m — readable at range, never loud
+	# up close, collect radius unchanged.
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	# PROF3 WS-C: curve strengthened (see _bribe_near) + real material
+	# fade + label hidden inside 4 m. PROF4 WS-C: _bribe_yield adds
+	# aim-discounted distance + screen-edge/FIRE/behind-camera yield
+	# (distance alone still clipped in aim/close camera).
+	var aiming_now := _aiming_now()
+	var bribe_target := 1.0 if int(_crime.get("wanted_level")) > 0 else 0.0
+	_bribe_k = move_toward(_bribe_k, bribe_target, delta * 2.5)
 	for it in _items:
 		var node := it["node"] as Node3D
 		if not bool(it["active"]):
@@ -1161,26 +1328,54 @@ func _process(delta: float) -> void:
 			continue
 		var pos: Vector3 = it["pos"]
 		var d := Vector2(fp.x - pos.x, fp.z - pos.z).length()
-		node.visible = d < 160.0
+		node.visible = d < 160.0 and (str(it["kind"]) != "bribe" \
+			or _bribe_k > 0.02) # PROF8 WS-C wanted gate
 		if d < 160.0:
 			var spinner := it["spinner"] as Node3D
 			spinner.rotate_y(delta * 1.7)
-			spinner.position.y = 0.95 \
-				+ sin(_time * 2.2 + float(it["phase"])) * 0.12
+			spinner.position.y = (0.72 if str(it["kind"]) == "bribe" else 0.95) \
+				+ sin(_time * 2.2 + float(it["phase"])) * (0.05 if str(it["kind"]) == "bribe" else 0.12) # PROF9 WS-C lower, calmer bob
 			var pulse := 1.0 + sin(_time * 3.4 + float(it["phase"])) * 0.07
 			it["pop"] = minf(float(it["pop"]) + delta * 2.6, 1.0)
 			var pop_e := 1.0 - pow(1.0 - float(it["pop"]), 3.0)
-			var ring_k := 0.62 if str(it["kind"]) == "bribe" else 1.0
+			var ring_k := 0.44 if str(it["kind"]) == "bribe" else 1.0 # PROF9 WS-C
+			var spin_k := 1.0
+			var ring_near_k := 1.0
+			if str(it["kind"]) == "bribe":
+				var bk := _bribe_yield(pos, cam, aiming_now)
+				spin_k = bk.x * _bribe_k # PROF8 WS-C relevance fade
+				ring_near_k = bk.y * _bribe_k
+				var lbl := it.get("label") as Label3D
+				if lbl != null:
+					lbl.visible = bk.z * _bribe_k > 0.02 # hidden close/aim/edge/irrelevant
+					var mc := lbl.modulate
+					mc.a = bk.z * _bribe_k
+					lbl.modulate = mc
+					lbl.pixel_size = 0.0021 * (0.6 + 0.4 * bk.z) # PROF9 WS-C
+				var fade_a := bk.w * _bribe_k # PROF8 WS-C
+				for fm in it.get("fade_mats", []):
+					var m := fm[0] as StandardMaterial3D
+					var ac := m.albedo_color
+					ac.a = float(fm[1]) * fade_a
+					m.albedo_color = ac
 			(it["ring"] as MeshInstance3D).scale = \
-				Vector3(pulse, 1.0, pulse) * ring_k * maxf(pop_e, 0.01)
+				Vector3(pulse, 1.0, pulse) * ring_k \
+				* ring_near_k * maxf(pop_e, 0.01)
 			spinner.scale = Vector3.ONE * _spin_scale(str(it["kind"])) \
-				* maxf(pop_e, 0.01)
+				* spin_k * maxf(pop_e, 0.01)
 		if d < 2.4 and absf(fp.y - pos.y) < 2.6:
 			_collect(it)
 	# Decorated director pickups: spin/bob/pulse in sync.
 	for dc in _decor:
 		var dnode := dc["node"] as Node3D
-		if not is_instance_valid(dnode) or not dnode.visible:
+		if not is_instance_valid(dnode):
+			continue
+		if str(dc.get("kind", "")) == "bribe" and _bribe_k <= 0.02:
+			# PROF8 WS-C: decorated bribe follows the same
+			# wanted gate (hide only; owner re-shows by range).
+			dnode.visible = false
+			continue
+		if not dnode.visible:
 			continue
 		if fp.distance_to(dnode.global_position) > 160.0:
 			continue
@@ -1188,11 +1383,17 @@ func _process(delta: float) -> void:
 		dsp.rotate_y(delta * 1.7)
 		dsp.position.y = 0.95 + sin(_time * 2.2 + float(dc["phase"])) * 0.12
 		var dpulse := 1.0 + sin(_time * 3.4 + float(dc["phase"])) * 0.07
-		var dring_k := 0.62 if str(dc.get("kind", "")) == "bribe" else 1.0
-		(dc["ring"] as MeshInstance3D).scale = \
-			Vector3(dpulse, 1.0, dpulse) * dring_k
+		var dring_k := 0.44 if str(dc.get("kind", "")) == "bribe" else 1.0 # PROF9 WS-C
+		var dspin_k := 1.0
+		var dring_near_k := 1.0
 		if str(dc.get("kind", "")) == "bribe":
-			dsp.scale = Vector3.ONE * _spin_scale("bribe")
+			var dbk := _bribe_yield(dnode.global_position, cam, aiming_now)
+			dspin_k = dbk.x * _bribe_k
+			dring_near_k = dbk.y * _bribe_k
+		(dc["ring"] as MeshInstance3D).scale = \
+			Vector3(dpulse, 1.0, dpulse) * dring_k * dring_near_k
+		if str(dc.get("kind", "")) == "bribe":
+			dsp.scale = Vector3.ONE * _spin_scale("bribe") * dspin_k
 
 	if _slowmo_t > 0.0:
 		_slowmo_t -= delta / maxf(Engine.time_scale, 0.01)
