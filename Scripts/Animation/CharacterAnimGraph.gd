@@ -120,6 +120,17 @@ var _census_seen: Dictionary = {} # per-graph locomotion census dedupe
 var turn_clips_enabled: bool = false # ped/NPC graphs opt in (setup)
 var _turn_cd: float = 0.0
 var walk_variety_clip: String = "" # applied walk blend clip (telemetry)
+# READY-ANIM (Ashraf 2026-12-26: people move like disabled people,
+# download ready movements and add them, do not fix by code):
+# Mixamo bodies (hero Remy, Boss, Louise, Racer) play the downloaded
+# Mixamo clips themselves (Breathing Idle / Walking / Running /
+# Jump / Talking / Punching / Mma Kick / Pistol Idle / Firing Rifle,
+# baked per body into Assets/Animation/mixamo_ready_*_animations.res)
+# instead of retargeted variety gaits (limp/sad/drunk/hurry...) or
+# code-amplified variants. States with no downloaded Mixamo clip
+# (strafe/back/crouch/turn/hit/death/get-up/sit/drive/swim/reload)
+# keep their ready Quaternius/CMU clips — stated plainly, not faked.
+var ready_mixamo: bool = false
 
 static func shared_library() -> AnimationLibrary:
 	if _shared_lib == null:
@@ -167,11 +178,95 @@ func has_clip(clip: String) -> bool:
 ## speed_k/TimeScale foot-sync construction stays honest. Any clip
 ## the player lacks is skipped (previous clip kept). Returns the
 ## walk clip actually applied.
+## READY-ANIM: attach the per-body Mixamo ready-clip library as
+## "mix" and (for NPC bodies) swap locomotion points to the pure
+## downloaded Idle/Walk/Run at their measured native speeds
+## (Walking root travel 1.72 m / 1.033 s = 1.67 m/s; Running
+## 3.11 m / 0.70 s = 4.44 m/s). Hero passes swap_locomotion=false:
+## his blend points/anchors already sit on his own baked Mixamo
+## Walk/Run, only action/oneshot/upper mapping changes.
+func enable_ready_mixamo(lib_path: String,
+		swap_locomotion: bool = true) -> bool:
+	if _pending_player == null:
+		return false
+	if not _pending_player.has_animation_library("mix"):
+		var lib := library_for(lib_path)
+		if lib == null:
+			return false
+		_pending_player.add_animation_library("mix", lib)
+	ready_mixamo = true
+	if not swap_locomotion and _point_clips.size() > 3 \
+			and str(_point_clips[3]) == "HeroSprint" \
+			and _pending_player.has_animation("Sprint"):
+		# Hero sprint: Mixamo Running variant, not Quaternius sprint.
+		(_loco_bs.get_blend_point_node(3) \
+			as AnimationNodeAnimation).animation = "Sprint"
+		_point_clips[3] = "Sprint"
+	if swap_locomotion:
+		set_walk_variety("mix/Walk", 1.67, "mix/Run", 4.44,
+			"mix/Idle")
+		# Sprint + diagonal points: pure Mixamo Running too (no
+		# Quaternius sprint/jog left on a Mixamo body).
+		for idx in [3, 7, 8]:
+			if idx < _point_clips.size():
+				(_loco_bs.get_blend_point_node(idx) \
+					as AnimationNodeAnimation).animation = "mix/Run"
+				_point_clips[idx] = "mix/Run"
+				_point_lens[idx] = maxf(
+					_pending_player.get_animation("mix/Run").length,
+					0.1)
+	return true
+
+## READY-ANIM clip routing: every caller asking for a talk/fight/
+## weapon/jump clip by its old wsb/wsd name gets the downloaded
+## Mixamo clip on a Mixamo body. Unmapped names pass through to
+## their ready Quaternius/CMU clip unchanged.
+func _map_ready(clip: String) -> String:
+	if not ready_mixamo or clip == "" or clip.begins_with("mix/"):
+		return clip
+	var c := clip.get_file()
+	match c:
+		"Idle_Talking_Loop", "Gesture_Yes", "Gesture_No", \
+		"Sitting_Talking_Loop":
+			return "mix/Talking"
+		"Idle_Loop", "Idle_Neutral_Loop", "Idle_Lady_Loop", \
+		"Idle_FoldArms_Loop", "Idle_Rail_Loop", "Idle_Rail_Call", \
+		"Idle_TalkingPhone_Loop", "Idle_Torch_Loop":
+			return "mix/Idle"
+		"Punch_Jab", "Punch_Cross", "Punch_Left", "Punch_Right", \
+		"Melee_Hook", "Melee_Hook_Rec", "Sword_Attack", \
+		"Push_Loop":
+			return "mix/Punch"
+		"Kick_Left", "Kick_Right":
+			return "mix/Kick"
+		"Jump_Start", "Jump_Loop", \
+		"Jump_Ninja_Start", "Jump_Ninja_Land":
+			return "mix/Jump"
+		"Pistol_Idle_Loop", "Pistol_Aim_Neutral", \
+		"Pistol_Aim_Up", "Pistol_Aim_Down", "Gun_Idle_Low_Loop", \
+		"Pistol_Shoot", "Gun_Shoot_OneHand":
+			return "mix/PistolIdle"
+		"Rifle_Aim", "Rifle_Run_Shoot":
+			return "mix/RifleFire"
+		"Walk_Loop", "Walk_Formal_Loop", "Walk_Casual_Loop", \
+		"Walk_Female_Loop", "Walk_Happy_Loop", "Walk_Hurry_Loop", \
+		"Walk_Sad_Loop", "Walk_Slow_Loop", "Walk_Limp_Loop", \
+		"Walk_Carry_Loop", "Walk_Drunk_Loop", "Walk_Swat_Loop", \
+		"Walk_Zombie_Loop":
+			return "mix/Walk"
+		"Jog_Fwd_Loop", "Sprint_Loop", "Run_Female_Loop", \
+		"Run_Swat_Loop":
+			return "mix/Run"
+	return clip
+
 func set_walk_variety(walk_clip: String, walk_native: float,
 		run_clip: String = "", run_native: float = 0.0,
 		idle_clip: String = "") -> String:
 	if _loco_bs == null:
 		return ""
+	if ready_mixamo and not walk_clip.begins_with("mix/"):
+		# Variety gaits never overwrite the ready Mixamo locomotion.
+		return walk_variety_clip
 	if idle_clip != "" and has_clip(idle_clip) and _point_clips.size() > 0:
 		(_loco_bs.get_blend_point_node(0) as AnimationNodeAnimation).animation = idle_clip
 		_point_clips[0] = idle_clip
@@ -180,6 +275,8 @@ func set_walk_variety(walk_clip: String, walk_native: float,
 		if walk_native > 0.2 and _loco_bs.has_method("set_blend_point_position"):
 			_loco_bs.set_blend_point_position(1, Vector2(0.0, walk_native))
 		_point_clips[1] = walk_clip
+		if _point_pos.size() > 1 and walk_native > 0.2:
+			_point_pos[1] = Vector2(0.0, walk_native)
 		if _point_lens.size() > 1 and _pending_player.has_animation(walk_clip):
 			_point_lens[1] = maxf(_pending_player.get_animation(walk_clip).length, 0.1)
 		walk_variety_clip = walk_clip
@@ -189,6 +286,8 @@ func set_walk_variety(walk_clip: String, walk_native: float,
 		if run_native > 0.2 and _loco_bs.has_method("set_blend_point_position"):
 			_loco_bs.set_blend_point_position(2, Vector2(0.0, run_native))
 		_point_clips[2] = run_clip
+		if _point_pos.size() > 2 and run_native > 0.2:
+			_point_pos[2] = Vector2(0.0, run_native)
 		if _point_lens.size() > 2 and _pending_player.has_animation(run_clip):
 			_point_lens[2] = maxf(_pending_player.get_animation(run_clip).length, 0.1)
 		_census_seen.erase(run_clip)
@@ -335,9 +434,16 @@ func gait_label() -> String:
 		return "Backpedal"
 	if absf(b.x) > absf(b.y) * 1.15:
 		return "StrafeLeft" if b.x < 0.0 else "StrafeRight"
-	# Forward bands split at midpoints between blend points; with
-	# hero anchors (2.24/4.64/6.32) these read Walk<3.4<Jog<5.5<Sprint.
-	var top := float(_anchors[_anchors.size() - 1][1]) if not _anchors.is_empty() else 4.94
+	# MOVEMENT-FIX: hero jog/sprint share the pure mix/Run blend
+	# point, so label by real speed when anchors are in use.
+	if not _anchors.is_empty():
+		var spd := _last_speed_local.length()
+		if spd > 6.0:
+			return "Sprint"
+		if spd > 3.4:
+			return "Jog"
+		return "Walk"
+	var top := 4.94
 	if b.y > top * 0.86:
 		return "Sprint"
 	if b.y > top * 0.52:
@@ -597,6 +703,7 @@ func set_action_loop(clip: String, weight: float,
 		time_scale: float = 1.0, blend_rate: float = 3.2) -> void:
 	if tree == null:
 		return
+	clip = _map_ready(clip)
 	if clip != "":
 		var node := (tree.tree_root as AnimationNodeBlendTree) \
 				.get_node("action_anim") as AnimationNodeAnimation
@@ -616,6 +723,7 @@ var _upper_clip: String = ""
 func set_upper_loop(clip: String, weight: float) -> void:
 	if tree == null:
 		return
+	clip = _map_ready(clip)
 	if clip != "":
 		var node := (tree.tree_root as AnimationNodeBlendTree) \
 				.get_node("upper_anim") as AnimationNodeAnimation
@@ -638,6 +746,13 @@ func _fire(anim_node: String, ts_node: String, shot_node: String,
 		clip: String, time_scale: float) -> void:
 	if tree == null or not tree.active:
 		return
+	var mapped := _map_ready(clip)
+	if mapped != clip and has_clip(mapped) and has_clip(clip):
+		# Preserve the caller's intended duration with the ready
+		# clip's own length (Mma Kick 1.67 s vs Kick_Right 0.92 s).
+		time_scale *= _pending_player.get_animation(mapped).length \
+			/ maxf(_pending_player.get_animation(clip).length, 0.01)
+		clip = mapped
 	if not has_clip(clip):
 		return # variety fallback: never fire a missing clip (T-pose)
 	_census(clip)
