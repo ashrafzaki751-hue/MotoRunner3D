@@ -1,5 +1,9 @@
 extends Node
 
+# PROF12 WS-A: same script resource every spawner preloads, so its
+# static _scene_cache below is the shared one (trim access only).
+const _CharacterBodies := preload("res://Scripts/Animation/CharacterBodies.gd")
+
 # 0:  (Buttons), 1:  (Swipe), 2:   (Tilt)
 var control_type: int = 0
 var score: int = 0 # Current run score
@@ -241,7 +245,11 @@ func _fix_materials(node: Node):
 ## first use (bike, hero, builder textures, then staged-boot fleet).
 const _STARTUP_PRELOADS: Array[String] = [
 	"res://Assets/Vehicles/Bikes/vinish_sport_bike.glb",
-	"res://Character_Integration_Test/Models/GTA_Male_Hero_V3.glb",
+	# PROF12 WS-A: was GTA_Male_Hero_V3.glb — since PROF11 the adapter
+	# loads hero_v11.glb, so preloading the old hero kept TWO full hero
+	# texture/mesh sets resident (the round-11 tex regression, +78 MB
+	# in the integration scenario). Preload the hero actually used.
+	"res://Assets/Characters/Mixamo/hero_remy.glb", # PROF19 Mixamo hero
 	"res://Assets/City/Realistic/asphalt_albedo.png",
 	"res://Assets/City/Realistic/asphalt_normal.png",
 	"res://Assets/City/Realistic/asphalt_roughness.png",
@@ -300,7 +308,9 @@ func _process(delta: float) -> void:
 	# district; a 10 s cadence left the previous district's caches
 	# resident through that whole window. The check itself is two
 	# RenderingServer counters, so 4 s costs nothing measurable.
-	if _trim_accum >= 4.0:
+	# PROF12 WS-A: 4 s -> 2 s; scenario residency regressed to
+	# 710-718 MB in round 11 and caches refill between 4 s passes.
+	if _trim_accum >= 2.0:
 		_trim_accum = 0.0
 		_trim_streaming_caches()
 	# Perf WS-B: this autoload _process ran forever, allocating a
@@ -330,7 +340,7 @@ func _process(delta: float) -> void:
 ## working-set floor. Live instances hold their own refs, so nothing
 ## on screen changes; a revisited model simply re-loads. Below the
 ## line this is a no-op, so normal play/variety is untouched.
-const _TRIM_PRESSURE_MB: float = 505.0  # Phase 4 integration: was 540; northbound Medium route settled 608.9
+const _TRIM_PRESSURE_MB: float = 470.0  # PROF12 WS-A: 505 -> 470 (round-11 scenario 710-718 vs 550 target; trim must engage before caches stack, not after)
 func _trim_streaming_caches() -> void:
 	var tex := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED) / 1048576.0
 	var buf := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_BUFFER_MEM_USED) / 1048576.0
@@ -340,18 +350,40 @@ func _trim_streaming_caches() -> void:
 	# pressure the cache is pure retention — live cells/vehicles/rooms
 	# hold their own refs, so a lower floor changes nothing on screen;
 	# a revisited model simply re-loads through the staged streamer.
-	# Building models: floor 8 under pressure.
-	while BuildingAssetLibrary._cache_order.size() > 8:
+	# PROF11 WS-D: floors tightened (building 8->4, upgraded mats
+	# 16->8) and the generated-paint texture caches added below:
+	# neutral/desat copies are up to 1024px RGBA8+mips (~5.6 MB
+	# each, caps 6+8) and were retained outside this trim while
+	# avenue residency sat at 632-641 MB vs the 550 MB target.
+	# Live vehicles/rooms hold their own refs; every cache here
+	# recreates on demand, so nothing on screen changes.
+	# Building models: floor 2 under pressure (PROF12 WS-A: was 4).
+	while BuildingAssetLibrary._cache_order.size() > 2:
 		BuildingAssetLibrary._cache.erase(BuildingAssetLibrary._cache_order.pop_front())
 	# Fleet packed GLBs: floor 2 (live pool vehicles hold their own).
 	while VehicleFleetRegistry._cache_order.size() > 2:
 		VehicleFleetRegistry._packed_cache.erase(VehicleFleetRegistry._cache_order.pop_front())
 	# Fleet upgraded mats: floor 16 under pressure (each retained mat
 	# pins its source GLB textures, defeating the fleet LRU above).
-	while VehicleFleetRegistry._upgraded_mat_order.size() > 16:
+	while VehicleFleetRegistry._upgraded_mat_order.size() > 4:
 		VehicleFleetRegistry._upgraded_mat_cache.erase(VehicleFleetRegistry._upgraded_mat_order.pop_front())
 	# Paint mats are recreated on demand; drop the whole bounded cache.
 	VehicleFleetRegistry._paint_mat_cache.clear()
+	# PROF11 WS-D: generated neutral/desat paint textures + plate/
+	# lightbar mats (recreated on demand; live vehicles hold refs).
+	VehicleFleetRegistry._neutral_paint_cache.clear()
+	VehicleFleetRegistry._neutral_paint_order.clear()
+	VehicleFleetRegistry._desat_paint_cache.clear()
+	VehicleFleetRegistry._desat_paint_order.clear()
+	VehicleFleetRegistry._plate_mats_cache.clear()
+	VehicleFleetRegistry._lightbar_mats_cache.clear()
+	VehicleInteriorAndFX._paint_cache.clear()
+	# Shared primitive meshes (buffer retention only).
+	WheelRig._arch_mesh_cache.clear()
+	CarDetailKit._box_cache.clear()
+	CarDetailKit._disc_cache.clear()
+	# Hero variant scenes retained by the UI picker cache.
+	hero_cache.clear()
 	# Wheel split meshes: floor 2 (live wheels hold their own).
 	while WheelRig._split_cache_order.size() > 2:
 		WheelRig._split_cache.erase(WheelRig._split_cache_order.pop_front())
@@ -359,4 +391,11 @@ func _trim_streaming_caches() -> void:
 	# under pressure (live rooms hold their own refs via their meshes).
 	EnterableInterior._npc_scene_cache.clear()
 	EnterableInterior.clear_caches()
+	# PROF12 WS-A: ped/gang/police body scenes were retained forever
+	# (unbounded _scene_cache, one GLB texture+mesh set per kind ever
+	# spawned) and outside this trim. Live bodies hold their own
+	# refs; a respawned kind simply re-loads. Same for the traffic
+	# shared-primitive mesh cache (buffer retention).
+	_CharacterBodies._scene_cache.clear()
+	TrafficDriver._mesh_cache.clear()
 	print("[Global] cache trim at %.0f MB residency" % (tex + buf))
