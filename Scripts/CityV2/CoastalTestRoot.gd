@@ -53,28 +53,45 @@ var _resort_villas: Node3D = null
 var _expansion: Node3D = null
 # VRAM round 3 coastal streaming state (see _update_coastal_streaming).
 const _DISTRICT_CENTRE := Vector2(-350.0, -885.0)
-const _DISTRICT_PRELOAD_DIST := 950.0
+# PROF13 WS-G: preload 950 -> 820 m. A threaded preload pins the
+# district's UNCOMPRESSED embedded textures (~+140 MB measured by
+# wsE standing downtown, 888 m out) long before the sliced build
+# converts them to S3TC. Preload now starts just outside the 800 m
+# build radius, so downtown/avenue never pin coastal residency.
+const _DISTRICT_PRELOAD_DIST := 700.0 # PROF22 wsC was 820: preload pins originals; start later
 const _DISTRICT_LOAD_DIST := 620.0
 # Polish2 item4: sliced detached build starts earlier (800 m) and is
 # stepped a few ms per frame, so it is complete before the old 620 m
 # build radius with no single-frame prepare() hitch. Residency peak is
 # unchanged (same module, same free radius); nothing loads at spawn
 # (spawn is ~1,154 m from the district centre).
-const _DISTRICT_BUILD_START_DIST := 800.0
-const _DISTRICT_FREE_DIST := 900.0
+const _DISTRICT_BUILD_START_DIST := 680.0 # PROF22 wsC was 800: sliced build still done before 520 visibility
+const _DISTRICT_FREE_DIST := 535.0 # PROF24 wsC was 545 (PROF23; PROF22 870): invisible past 520, free sooner, 15 m hysteresis kept; .scn textures pre-baked S3TC so rebuild overlap is buffers only
 const _DISTRICT_PATHS: Array[String] = [
 	"res://Assets/CoastalDistrict/marina_optimized.tscn",
 	"res://Assets/CoastalDistrict/road_base_optimized.scn",
-	"res://Assets/CoastalDistrict/building_12_optimized.scn",
 	"res://Assets/CoastalDistrict/street_props_optimized.scn",
-	"res://Assets/CityV2_Rehab/Experimental/frickies_yacht_opt.scn",
+	# PROF22 wsC: building_12 + yacht REMOVED from threaded preload.
+	# Their original uncompressed textures (~112 MB class for b12)
+	# were pinned in the loader cache from 820 m, overlapping the
+	# whole city residency (coastal peak 661.7 MB measured). They
+	# now load synchronously at their build stages (680 m start,
+	# still >150 m before visibility) and convert immediately.
 ]
 const _VILLA_CENTRE := Vector2(100.0, -850.0)
-const _VILLA_PRELOAD_DIST := 800.0
+# PROF13 WS-G: villa preload 800 -> 448 m, build 560 -> 442 m, free
+# 760 -> 540 m. Villas are only visible within 400 m
+# (CoastalResortVillasModule STREAM_DIST); the old radii pinned villa
+# textures from the NE highway (658 m) and built the invisible module
+# while standing in the marina district (453 m). Sliced-build budget
+# ramps up inside 470 m (see _update_coastal_streaming) so the build
+# still completes before the 400 m visibility radius.
+const _VILLA_PRELOAD_DIST := 448.0
 const _VILLA_LOAD_DIST := 430.0
-const _VILLA_BUILD_START_DIST := 560.0 # sliced build, done by 430 m
-const _VILLA_FREE_DIST := 760.0
+const _VILLA_BUILD_START_DIST := 442.0 # sliced build, done by 400 m
+const _VILLA_FREE_DIST := 425.0 # PROF24 wsC was 435 (PROF23; PROF22 540): invisible past 400, free sooner, 25 m hysteresis kept; villa .scn pre-baked S3TC
 const _VILLA_PATH := "res://Assets/CoastalDistrict/villa_optimized_17_24_2.scn"
+var _showcase: Node3D = null # PROF13 WS-G distance-streamed showcase
 var _district_preload_requested := false
 var _villa_preload_requested := false
 var _district_pending: Node3D = null # detached, prepare_step in flight
@@ -307,11 +324,14 @@ func _ready() -> void:
 	add_child(wsd)
 	wsd.setup(hero, hero_state, _gameplay, hud)
 	# FIX WS-F: AAA visual prototype showcase (spawn avenue/hero/sedan).
-	if not OS.get_cmdline_user_args().has("--wsf-off"):
-		var wsf = load("res://Scripts/CityV2/ShowcaseAvenue.gd").new()
-		wsf.name = "ShowcaseAvenue"
-		add_child(wsf)
-		wsf.setup(hero, hero_state, _gameplay, hud)
+	# PROF13 WS-G: distance-streamed like the coastal modules. The
+	# showcase (avenue street/towers/parked fleet/sedan, ~25 Mpx of
+	# textures) used to stay resident citywide; it now frees beyond
+	# 560 m from the avenue centre and rebuilds inside 470 m. A taken
+	# Prof9 car is safe: TrafficManager adopts its visual out of the
+	# showcase before freeing the static body. Spawn is ~40 m from the
+	# centre, so boot behaviour is unchanged.
+	_update_showcase_streaming(hero.global_position)
 
 	_build_phase_g_touch_buttons(hud)
 
@@ -492,6 +512,37 @@ func finish_startup_now() -> void:
 	if _game_ui:
 		_game_ui.finish_loading()
 
+const _SHOWCASE_CENTRE := Vector2(550.0, -110.0)
+const _SHOWCASE_BUILD_DIST := 470.0
+const _SHOWCASE_FREE_DIST := 560.0
+
+func _update_showcase_streaming(focus_pos: Vector3) -> void:
+	if OS.get_cmdline_user_args().has("--wsf-off"):
+		return
+	var d := Vector2(focus_pos.x, focus_pos.z).distance_to(_SHOWCASE_CENTRE)
+	if _showcase == null and d <= _SHOWCASE_BUILD_DIST:
+		_showcase = load("res://Scripts/CityV2/ShowcaseAvenue.gd").new()
+		_showcase.name = "ShowcaseAvenue"
+		add_child(_showcase)
+		_showcase.setup(hero, hero_state, _gameplay, get_node_or_null("HUD"))
+	elif _showcase != null and d > _SHOWCASE_FREE_DIST:
+		remove_child(_showcase)
+		_showcase.free() # PROF22 wsC immediate: queue_free overlapped rebuilds (return peak)
+		_showcase = null
+
+## PROF13 WS-G: a threaded preload that was requested but never built
+## (player approached, then left) stayed pinned in the loader cache
+## for the whole session — the retention wsE measured after downtown.
+## Once the player is beyond the free radius with no module/pending
+## build, retrieve-and-drop finished loads and re-arm the request.
+## In-progress loads are left for the next 0.25 s tick (never block).
+func _release_abandoned_preload(paths: Array) -> bool:
+	for p in paths:
+		if ResourceLoader.load_threaded_get_status(p) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			return false
+	_drain_threaded(paths)
+	return true
+
 ## VRAM round 3: distance-stream the two heavy coastal modules.
 ## Preload (threaded) starts far out so the synchronous build inside each
 ## module's _ready hits the resource cache; the build radius is still
@@ -503,6 +554,10 @@ func _update_coastal_streaming(focus_pos: Vector3) -> void:
 	var fp := Vector2(focus_pos.x, focus_pos.z)
 	var d_district := fp.distance_to(_DISTRICT_CENTRE)
 	if _coastal_district == null:
+		if _district_pending == null and _district_preload_requested \
+				and d_district > _DISTRICT_FREE_DIST \
+				and _release_abandoned_preload(_DISTRICT_PATHS):
+			_district_preload_requested = false
 		if d_district <= _DISTRICT_PRELOAD_DIST and not _district_preload_requested:
 			_district_preload_requested = true
 			for p in _DISTRICT_PATHS:
@@ -515,10 +570,13 @@ func _update_coastal_streaming(focus_pos: Vector3) -> void:
 				_district_pending.free()
 				_district_pending = null
 				_district_preload_requested = false
+				_drain_threaded(_DISTRICT_PATHS)
 			else:
 				# Detached sliced build+convert (item0 pattern); force-
 				# complete only if the player is already very close.
 				var budget := 4.0
+				if d_district <= 600.0:
+					budget = 12.0 # PROF13 WS-G: finish before 520 m visibility
 				if d_district <= 420.0:
 					budget = 1000000.0
 				if _district_pending.call("prepare_step", budget):
@@ -527,17 +585,22 @@ func _update_coastal_streaming(focus_pos: Vector3) -> void:
 					add_child(_coastal_district)
 	elif d_district > _DISTRICT_FREE_DIST:
 		remove_child(_coastal_district)
-		_coastal_district.queue_free()
+		_coastal_district.free() # PROF22 wsC immediate release (return peak 594.4)
 		_coastal_district = null
 		_district_preload_requested = false
 		_drain_threaded(_DISTRICT_PATHS)
 
 	var d_villa := fp.distance_to(_VILLA_CENTRE)
 	if _resort_villas == null:
+		if _villa_pending == null and _villa_preload_requested \
+				and d_villa > _VILLA_FREE_DIST \
+				and _release_abandoned_preload([_VILLA_PATH]):
+			_villa_preload_requested = false
 		if d_villa <= _VILLA_PRELOAD_DIST and not _villa_preload_requested:
 			_villa_preload_requested = true
 			ResourceLoader.load_threaded_request(_VILLA_PATH)
-		if _villa_pending == null and d_villa <= _VILLA_BUILD_START_DIST and _threaded_ready([_VILLA_PATH], d_villa, 380.0):
+		# PROF13 WS-G: force-start build at 435 m, before 400 m visibility.
+		if _villa_pending == null and d_villa <= _VILLA_BUILD_START_DIST and _threaded_ready([_VILLA_PATH], d_villa, 435.0):
 			_villa_pending = load("res://Scripts/CityV2/CoastalResortVillasModule.gd").new()
 			_villa_pending.name = "CoastalResortVillas"
 		if _villa_pending != null:
@@ -545,9 +608,12 @@ func _update_coastal_streaming(focus_pos: Vector3) -> void:
 				_villa_pending.free()
 				_villa_pending = null
 				_villa_preload_requested = false
+				_drain_threaded([_VILLA_PATH])
 			else:
 				var budget := 4.0
-				if d_villa <= 320.0:
+				if d_villa <= 470.0:
+					budget = 12.0 # PROF13 WS-G: finish before 400 m visibility
+				if d_villa <= 385.0:
 					budget = 1000000.0
 				if _villa_pending.call("prepare_step", budget):
 					_resort_villas = _villa_pending
@@ -555,7 +621,7 @@ func _update_coastal_streaming(focus_pos: Vector3) -> void:
 					add_child(_resort_villas)
 	elif d_villa > _VILLA_FREE_DIST:
 		remove_child(_resort_villas)
-		_resort_villas.queue_free()
+		_resort_villas.free() # PROF22 wsC immediate release
 		_resort_villas = null
 		_villa_preload_requested = false
 		_drain_threaded([_VILLA_PATH])
@@ -920,6 +986,7 @@ func _process(_delta: float) -> void:
 	if _coastal_stream_timer <= 0.0 or _district_pending != null or _villa_pending != null:
 		_coastal_stream_timer = 0.25
 		_update_coastal_streaming(focus_pos)
+		_update_showcase_streaming(focus_pos)
 	if streamer.total_loaded_events != _last_streamer_loaded_events:
 		_last_streamer_loaded_events = streamer.total_loaded_events
 		_apply_shadow_filter_to_new_cells()
@@ -1253,7 +1320,9 @@ func _build_ws3_signposting() -> void:
 	face_mat.roughness = 0.55
 	face_mat.emission_enabled = true
 	face_mat.emission_texture = face_mat.albedo_texture
-	face_mat.emission_energy_multiplier = 0.30
+	# PROF21 wsG: 0.30 -> 0.15, signs stay readable landmarks without
+	# the orange desert face glowing salmon under sun+ambient.
+	face_mat.emission_energy_multiplier = 0.15
 	face_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var face_mi := MeshInstance3D.new()
 	face_mi.name = "DirectionSignFaces"

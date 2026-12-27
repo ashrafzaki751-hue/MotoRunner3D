@@ -77,7 +77,39 @@ func setup_body(kind: String, palette: Array, height_scale: float) -> void:
 	body_kind = kind
 	set_meta("body_kind", kind)
 	_phase_seed = float((ped_id * 37) % 100) / 100.0
-	var built: Dictionary = _Bodies.build(kind, self, 0.80)
+	# PROF9 WS-D: every pool slot is now a Rocketbox MIT realistic
+	# person (photographic clothes, own walk/idle/talk clips) —
+	# the remaining MakeHuman half (chr_c04/laura/chr_m02/laura)
+	# replaced by Male/Female_Adult_03/04, so the street crowd
+	# is 8 distinct authored outfits, no flat-colour dresser.
+	# Slot gender is preserved (pool census/spec lookups use
+	# body_kind, which stays the original kind). Palette dress()
+	# is a no-op on authored Rocketbox bodies by design.
+	var build_kind := kind
+	# PROF19 MIXAMO: slots 8/9 are ready-made Mixamo people
+	# (Louise suit woman, The Boss) on the Ara rig + wsb clips.
+	match ped_id % 10:
+		0:
+			build_kind = "rb_male"
+		1:
+			build_kind = "rb_female"
+		2:
+			build_kind = "rb_male3"
+		3:
+			build_kind = "rb_female3"
+		4:
+			build_kind = "rb_male2"
+		5:
+			build_kind = "rb_female2"
+		6:
+			build_kind = "rb_male4"
+		7:
+			build_kind = "rb_female4"
+		8:
+			build_kind = "mix_louise"
+		9:
+			build_kind = "mix_boss"
+	var built: Dictionary = _Bodies.build(build_kind, self, 0.80)
 	if built.is_empty():
 		return
 	_body = built["node"]
@@ -87,13 +119,22 @@ func setup_body(kind: String, palette: Array, height_scale: float) -> void:
 	if height_scale != 1.0:
 		_body.scale *= height_scale
 	for n in _body.find_children("*", "MeshInstance3D", true, false):
-		# 75 m: bodies are ~10 surfaces each; beyond this the
-		# ped is a few pixels and culling saves draw calls.
-		(n as MeshInstance3D).visibility_range_end = 75.0
-		(n as MeshInstance3D).cast_shadow = \
-				GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# PROF9 WS-D distant people: peds spawn up to 95 m away
+		# (PedestrianManager SPAWN_MAX_DIST) but culled at 75 m,
+		# so they popped in as small dark figures. Rocketbox
+		# bodies are 2-3 surfaces, so keep them visible to
+		# 115 m with a 30 m self-fade instead of a hard pop.
+		var mi := n as MeshInstance3D
+		mi.visibility_range_end = 115.0
+		mi.visibility_range_end_margin = 30.0
+		mi.visibility_range_fade_mode = \
+			GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		# PROF7 WS-C: cast_shadow left as CharacterBodies.build set
+		# it (on at Medium/High) so peds ground like the hero.
 	if _graph:
 		_graph.set_active(false)
+
+var _base_albedo: Dictionary = {} # PROF15 WS-D surface -> albedo
 
 ## Outfit re-tint on acquire (district shirt colour etc.).
 func apply_appearance(top: Color, bottom: Color, skin: Color,
@@ -101,6 +142,67 @@ func apply_appearance(top: Color, bottom: Color, skin: Color,
 	style_hash = p_hash
 	if _body:
 		_Bodies.dress(_body, top, bottom, skin, hair)
+		# PROF19: Mixamo authored photo textures keep true colour;
+		# the cloth tint would paint faces (no head/skin mat keys).
+		if not str(_body.get_meta("authored_body", "")).begins_with("mix_"):
+			_spawn_tint(top, skin, p_hash)
+
+## PROF15 WS-D: Rocketbox bodies are authored, so dress() above
+## is a no-op and every pool recycle showed the identical 8
+## outfits (clone crowd, prof14 right-side purple suit read).
+## Apply a subtle per-spawn multiply tint instead: cloth tint
+## derived from the district top colour but heavily desaturated
+## with blue capped (no blue/purple mannequins), skin tone
+## rotated per spawn. Base albedos are captured once per slot
+## so recycles never compound the tint.
+func _spawn_tint(top: Color, skin: Color, p_hash: int) -> void:
+	var lum := 0.299 * top.r + 0.587 * top.g + 0.114 * top.b
+	var tint := top.lerp(Color(lum, lum, lum), 0.68)
+	var mx := maxf(tint.r, maxf(tint.g, tint.b))
+	if mx > 0.01:
+		tint = tint * (1.04 / mx)
+	tint.b = minf(tint.b, tint.r + 0.10) # cap blue dominance
+	tint = tint.lerp(Color.WHITE, 0.35)
+	var skin_muls := [Color(1.0, 1.0, 1.0), Color(0.93, 0.84, 0.74),
+		Color(0.82, 0.67, 0.55), Color(1.03, 0.98, 0.93)]
+	var skin_mul: Color = skin_muls[absi(p_hash) % skin_muls.size()] \
+		* Color(minf(skin.r, 1.05), minf(skin.g, 1.02),
+			minf(skin.b, 1.0)).lerp(Color.WHITE, 0.6)
+	for n in _body.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		for surf in range(mi.mesh.get_surface_count()):
+			var base := mi.get_surface_override_material(surf)
+			if base == null:
+				base = mi.mesh.surface_get_material(surf)
+			if not (base is StandardMaterial3D):
+				continue
+			var mname := base.resource_name.to_lower()
+			var skip := false
+			for k in ["opacity", "eye", "eyebrow", "eyelash",
+					"teeth", "tongue", "hair"]:
+				if k in mname:
+					skip = true
+			if skip:
+				continue
+			var dup := base as StandardMaterial3D
+			if mi.get_surface_override_material(surf) == null:
+				dup = dup.duplicate() as StandardMaterial3D
+				mi.set_surface_override_material(surf, dup)
+			var key := "%d_%d" % [mi.get_instance_id(), surf]
+			if not _base_albedo.has(key):
+				_base_albedo[key] = dup.albedo_color
+			var orig: Color = _base_albedo[key]
+			# Rocketbox surfaces are body/head photo maps; the
+			# head map carries the face, so it takes the skin
+			# multiplier, the body map the cloth tint.
+			if "head" in mname or "skin" in mname:
+				dup.albedo_color = orig * skin_mul
+			else:
+				dup.albedo_color = orig * tint
+			if dup.emission_enabled:
+				dup.emission = dup.albedo_color
 
 func apply_shirt_material(shirt_mat: Material) -> void:
 	if shirt_mat is StandardMaterial3D and _body:
@@ -126,7 +228,11 @@ func activate(spawn_pos: Vector3, p_target: Vector3, p_speed: float) -> void:
 			ped_id * 131 + _spawn_serial * 17,
 			str(_Bodies.spec(body_kind).get("gender", "male")))
 	gait_style = str(vv["style"])
-	walk_speed = p_speed * float(vv["speed_mul"])
+	# PROF15 WS-D: individual pace per spawn (0.90..1.10) on top
+	# of the gait multiplier; locomotion graph reads actual
+	# velocity, so foot-sync is preserved.
+	walk_speed = p_speed * float(vv["speed_mul"]) \
+		* (0.90 + 0.05 * float((ped_id + _spawn_serial) % 5))
 	_is_crossing = false
 	state = State.WALK
 	_state_timer = 0.0
@@ -142,7 +248,9 @@ func activate(spawn_pos: Vector3, p_target: Vector3, p_speed: float) -> void:
 	_yaw_rate = 0.0
 	_lean = 0.0
 	if _graph:
-		_graph.speed_k = 0.80 * float(_Life.gait_profile(ped_id * 131 + _spawn_serial * 17)["tempo"]) * stride_k
+		# READY-ANIM: every ped walks at the ready clip's own
+		# cadence; no tempo/stride code distortion on top.
+		_graph.speed_k = 0.80
 		_graph.set_active(true)
 		_graph.set_action_loop("", 0.0)
 		_graph.reset_state(Vector2(0.0, walk_speed))
@@ -286,8 +394,11 @@ func _apply_motion(delta: float, _desired_speed: float) -> void:
 	var want_lean := clampf(-_yaw_rate * spd * 0.055, -0.14, 0.14)
 	_lean = lerpf(_lean, want_lean, clampf(6.0 * delta, 0.0, 1.0))
 	if _body:
-		_body.rotation.z = _lean + sin(Time.get_ticks_msec() * 0.004 + _phase_seed * TAU) * 0.02 * sway_k * clampf(spd, 0.0, 1.0)
-		_body.rotation.x = -(0.03 + posture_lean) * clampf(spd / 1.6, 0.0, 1.0) - 0.55 * _duck_k
+		# READY-ANIM: pure downloaded clip (Mixamo / Rocketbox MIT)
+		# for every street ped — no code glance sway, hip sway,
+		# posture lean, turn lean or step bob layered on top.
+		# Duck is a gameplay crouch offset only.
+		_body.rotation = Vector3(-0.55 * _duck_k, 0.0, 0.0)
 		_body.position.y = -0.42 * _duck_k
 
 func _drive_graph(spd: float, talking: bool) -> void:
@@ -311,8 +422,22 @@ func _drive_graph(spd: float, talking: bool) -> void:
 		# Idle repertoire by per-spawn kind: talk/phone-look/stretch
 		# read through existing CC0 loops at personal rates.
 		# WS-D idle repertoire: fold-arms / phone / rail / lady...
-		if idle_kind == 5:
+		# PROF17 WS-D idle life cycles every ~6 s per ped
+		# (was one clip forever): own idle -> talk/phone ->
+		# fold-arms, bucket offset by ped so a waiting crowd
+		# never switches as one. Existing licensed clips.
+		var idle_bucket := int(Time.get_ticks_msec() / 6000) \
+			+ ped_id * 3 + _spawn_serial
+		if idle_kind == 5 and idle_bucket % 3 == 0:
 			_graph.set_action_loop("wsb/Wave", 0.5, 0.45) # slow stretch-wave
+		elif idle_bucket % 3 == 1:
+			_graph.set_action_loop(["wsb/Idle_Talking_Loop",
+				"wsd/Idle_TalkingPhone_Loop",
+				"wsd/Gesture_Yes"][absi(ped_id) % 3],
+				0.85, 0.88 + sway_k * 0.12)
+		elif idle_bucket % 3 == 2:
+			_graph.set_action_loop("wsd/Idle_FoldArms_Loop",
+				0.8, 0.82 + sway_k * 0.12)
 		else:
 			_graph.set_action_loop(_Life.idle_variant(idle_kind,
 					str(_Bodies.spec(body_kind).get("gender", "male"))),

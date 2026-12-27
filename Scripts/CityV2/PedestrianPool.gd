@@ -16,27 +16,31 @@ const PedestrianControllerScript := preload("res://Scripts/CityV2/PedestrianCont
 const KINDS := ["chr_m02", "emma", "chr_c04", "laura",
 		"mission", "emma", "chr_m02", "laura"]
 # [top, bottom, skin_mul, hair] per slot rotation.
+# PROF15 WS-D: palettes were saturated primaries (bright blue
+# 0.20/0.45/0.78, pink, orange, sky) — the "blue/stiff NPC"
+# read. Natural muted clothes now: denim, rust, olive,
+# burgundy, off-white, slate, mustard, terracotta.
 const PALETTES := [
-	[Color(0.20, 0.45, 0.78), Color(0.16, 0.20, 0.26), Color.WHITE, Color(0.10, 0.08, 0.07)],
-	[Color(0.82, 0.36, 0.24), Color(0.24, 0.22, 0.19), Color(0.92, 0.80, 0.68), Color(0.32, 0.22, 0.14)],
-	[Color(0.22, 0.60, 0.44), Color(0.12, 0.14, 0.18), Color(0.78, 0.60, 0.46), Color(0.10, 0.09, 0.09)],
-	[Color(0.68, 0.28, 0.52), Color(0.20, 0.24, 0.38), Color(1.05, 0.98, 0.90), Color(0.48, 0.36, 0.20)],
-	[Color(0.88, 0.88, 0.90), Color(0.24, 0.26, 0.30), Color(0.85, 0.70, 0.58), Color(0.16, 0.12, 0.10)],
-	[Color(0.30, 0.62, 0.78), Color(0.86, 0.80, 0.64), Color.WHITE, Color(0.22, 0.15, 0.10)],
-	[Color(0.88, 0.46, 0.12), Color(0.32, 0.38, 0.44), Color(0.70, 0.54, 0.42), Color(0.10, 0.08, 0.07)],
-	[Color(0.92, 0.52, 0.36), Color(0.16, 0.24, 0.38), Color(0.95, 0.82, 0.70), Color(0.62, 0.50, 0.38)],
+	[Color(0.34, 0.42, 0.55), Color(0.20, 0.22, 0.26), Color.WHITE, Color(0.10, 0.08, 0.07)],
+	[Color(0.62, 0.34, 0.26), Color(0.26, 0.24, 0.21), Color(0.92, 0.80, 0.68), Color(0.32, 0.22, 0.14)],
+	[Color(0.38, 0.48, 0.34), Color(0.18, 0.19, 0.20), Color(0.78, 0.60, 0.46), Color(0.10, 0.09, 0.09)],
+	[Color(0.48, 0.26, 0.30), Color(0.24, 0.26, 0.32), Color(1.05, 0.98, 0.90), Color(0.48, 0.36, 0.20)],
+	[Color(0.82, 0.80, 0.76), Color(0.28, 0.30, 0.34), Color(0.85, 0.70, 0.58), Color(0.16, 0.12, 0.10)],
+	[Color(0.40, 0.50, 0.52), Color(0.72, 0.66, 0.54), Color.WHITE, Color(0.22, 0.15, 0.10)],
+	[Color(0.68, 0.48, 0.24), Color(0.30, 0.34, 0.38), Color(0.70, 0.54, 0.42), Color(0.10, 0.08, 0.07)],
+	[Color(0.70, 0.44, 0.34), Color(0.22, 0.26, 0.34), Color(0.95, 0.82, 0.70), Color(0.62, 0.50, 0.38)],
 ]
 const DISTRICT_TOPS := {
-	0: [Color(0.20, 0.45, 0.78), Color(0.82, 0.36, 0.24),
-		Color(0.22, 0.60, 0.44), Color(0.68, 0.28, 0.52)],
-	1: [Color(0.24, 0.26, 0.30), Color(0.88, 0.88, 0.90),
-		Color(0.16, 0.24, 0.38), Color(0.36, 0.22, 0.24)],
-	2: [Color(0.88, 0.46, 0.12), Color(0.32, 0.38, 0.44),
-		Color(0.84, 0.76, 0.16), Color(0.26, 0.44, 0.32)],
-	3: [Color(0.32, 0.38, 0.44), Color(0.88, 0.46, 0.12),
-		Color(0.26, 0.44, 0.32), Color(0.84, 0.76, 0.16)],
-	4: [Color(0.86, 0.80, 0.64), Color(0.30, 0.62, 0.78),
-		Color(0.85, 0.85, 0.85), Color(0.92, 0.52, 0.36)],
+	0: [Color(0.34, 0.42, 0.55), Color(0.62, 0.34, 0.26),
+		Color(0.38, 0.48, 0.34), Color(0.48, 0.26, 0.30)],
+	1: [Color(0.28, 0.30, 0.34), Color(0.82, 0.80, 0.76),
+		Color(0.30, 0.36, 0.48), Color(0.42, 0.30, 0.28)],
+	2: [Color(0.68, 0.48, 0.24), Color(0.36, 0.42, 0.48),
+		Color(0.66, 0.58, 0.34), Color(0.34, 0.46, 0.36)],
+	3: [Color(0.36, 0.42, 0.48), Color(0.68, 0.48, 0.24),
+		Color(0.34, 0.46, 0.36), Color(0.66, 0.58, 0.34)],
+	4: [Color(0.74, 0.68, 0.56), Color(0.40, 0.50, 0.52),
+		Color(0.78, 0.78, 0.76), Color(0.70, 0.44, 0.34)],
 }
 
 var _pool: Array = []

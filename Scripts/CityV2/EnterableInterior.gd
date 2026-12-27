@@ -288,12 +288,13 @@ func _process(delta: float) -> void:
 		# cycle (step along the counter, lean in as if wiping/sorting/
 		# typing, straighten), and turning to face the hero when he is
 		# inside — staff notice you. Single batched mesh, zero extra DC.
-		var phase := float(hash(str(def.get("id", ""))) % 17) * 0.37
-		var work := sin(_time * 0.32 + phase)
-		_npc.position.y = sin(_time * 1.7 + phase) * 0.012
-		_npc.position.x = _npc_local.x + work * 0.35
-		_npc.rotation.x = maxf(sin(_time * 0.64 + phase), 0.0) * 0.06
-		var want_yaw := PI + sin(_time * 0.45 + phase) * 0.10
+		# READY-ANIM: staff play their Rocketbox idle/talk clip
+		# pure; no code slide/bob/lean (feet sliding on an idle
+		# clip read as disabled movement). Only facing turns.
+		_npc.position.y = 0.0
+		_npc.position.x = _npc_local.x
+		_npc.rotation.x = 0.0
+		var want_yaw := PI
 		var director := get_tree().get_first_node_in_group("gameplay_director")
 		if director != null and director.has_method("player_pos"):
 			var hp: Vector3 = director.call("player_pos")
@@ -1226,8 +1227,19 @@ func _build_npc() -> void:
 	# keep CHR variety. Body native front +Z, NPC root yaw PI faces
 	# door/hero, so no extra model rotation here.
 	var body_kind := str(def.get("npc_body", ""))
-	if body_kind == "":
-		body_kind = "chr_m02" if h % 2 == 0 else "chr_c04"
+	# PROF9 WS-D: interior staff are seen closest, so all are
+	# Rocketbox MIT realistic people (own idle/talk/phone clips);
+	# the police station gets the authored Rocketbox officer /
+	# SWAT bodies. The remaining chr_m02 / Emma / Laura staff
+	# slots joined the crowd swap (Adult_03/04 cast).
+	if str(def["kind"]) == "police":
+		body_kind = "rb_police" if h % 2 == 0 else "rb_swat"
+	elif body_kind == "":
+		body_kind = ["rb_male", "rb_male2", "rb_male3",
+			"rb_male4"][h % 4]
+	elif body_kind in ["emma", "laura"]:
+		body_kind = ["rb_female", "rb_female2", "rb_female3",
+			"rb_female4"][h % 4]
 	var built: Dictionary = _Bodies.build(body_kind, _npc, 0.80, 0.0)
 	if not built.is_empty():
 		var inst: Node3D = built["node"]
@@ -1248,7 +1260,10 @@ func _build_npc() -> void:
 		else:
 			graph.set_action_loop(["wsb/Idle_Talking_Loop",
 					"wsd/Gesture_Yes"][h % 2], 0.92)
-		if kind in ["police", "garage"]:
+		if kind in ["police", "garage"] \
+				and not body_kind.begins_with("rb_"):
+			# Rocketbox officer/SWAT already wear authored
+			# cap/helmet; never stack the in-house cap on them.
 			_Bodies.add_cap(built["skeleton"],
 				Color(def["accent"]).darkened(0.25), "NPCHeadwear")
 	var label := Label3D.new()
@@ -1275,56 +1290,15 @@ func _build_npc() -> void:
 ## cloth, never candy. No attached panels of any kind.
 func _dress_npc_model(inst: Node3D, shirt: Color, pants: Color,
 		skin: Color, hair: Color) -> void:
-	var top := shirt.lerp(Color(0.40, 0.41, 0.44), 0.32).darkened(0.08)
-	var bottom := pants.lerp(Color(0.36, 0.37, 0.40), 0.25).darkened(0.06)
+	# PROF7 WS-C: one dresser for every actor. This interior copy
+	# had drifted (own fabric, skin multiplier up to 1.15, glossy
+	# hair) and kept producing saturated/orange staff while street
+	# actors were fixed centrally in CharacterBodies.dress.
 	for n in inst.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.visibility_range_end = 60.0
-		if mi.mesh == null:
-			continue
-		for surf in range(mi.mesh.get_surface_count()):
-			var base := mi.mesh.surface_get_material(surf)
-			if not (base is StandardMaterial3D):
-				continue
-			var mname := base.resource_name.to_lower()
-			var dup := (base as StandardMaterial3D).duplicate() \
-				as StandardMaterial3D
-			if "shirt" in mname or "uniform" in mname or "resort" in mname \
-					or "fitted" in mname or "sleeve" in mname \
-					or "collar" in mname or "pocket" in mname:
-				dup.albedo_texture = _npc_fabric()
-				dup.albedo_color = top
-				dup.roughness = 0.88
-			elif "trousers" in mname or "shorts" in mname \
-					or "waistband" in mname or "stitching" in mname \
-					or "creases" in mname:
-				dup.albedo_texture = _npc_fabric()
-				dup.albedo_color = bottom
-				dup.roughness = 0.90
-			elif "loafer" in mname or "shoes" in mname or "boot" in mname \
-					or "sneaker" in mname or "horsebit" in mname:
-				dup.albedo_texture = _npc_fabric()
-				dup.albedo_color = Color(0.16, 0.15, 0.16)
-				dup.roughness = 0.55
-			elif "skin" in mname:
-				# Tint toward the def skin tone without painting the
-				# face a flat colour: multiply by a softened factor.
-				dup.albedo_color = dup.albedo_color * skin.lerp(
-					Color(1.15, 1.08, 1.0), 0.55)
-				dup.roughness = 0.58
-			elif "hair" in mname or "beard" in mname or "eyebrow" in mname:
-				var hc: Color = hair.lerp(Color(0.45, 0.42, 0.40), 0.35) \
-					if "hair" in mname else hair
-				if "hair" in mname and str(def.get("gender", "")) == "female":
-					hc = Color(minf(hc.r * 1.15, 1.2), minf(hc.g * 1.15, 1.2),
-						minf(hc.b * 1.15, 1.2)) # MH grey-detail hair lift
-				dup.albedo_color = hc
-				dup.roughness = 0.48
-			else:
-				continue
-			dup.emission_enabled = false
-			mi.set_surface_override_material(surf, dup)
+	_Bodies.dress(inst, shirt, pants, skin, hair)
 
 ## Small baseball cap on the head bone (CHR bone-space +Y up/+Z front,
 ## same placement as pedestrian caps) for uniformed staff.

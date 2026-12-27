@@ -87,8 +87,8 @@ const C_ROCK_B := Color(0.72, 0.52, 0.36)
 const C_ROCK_C := Color(0.55, 0.46, 0.42)
 const C_SAND := Color(0.66, 0.52, 0.32)
 const C_SCRUB := Color(0.45, 0.48, 0.28)
-const C_GRASS := Color(0.26, 0.46, 0.20)
-const C_GRASS_D := Color(0.18, 0.36, 0.16)
+const C_GRASS := Color(0.22, 0.38, 0.18) # PROF17 wsC
+const C_GRASS_D := Color(0.16, 0.30, 0.14) # PROF17 wsC
 const C_DIRT := Color(0.52, 0.42, 0.28)
 const C_WHITE := Color(0.95, 0.96, 0.97)
 const C_YELLOW := Color(0.98, 0.78, 0.18)
@@ -703,7 +703,7 @@ func _bush(b: Dictionary, pos: Vector3, s: float,
 	_sphere(b, "leaf", pos + Vector3(0, s * 0.45, 0), s, col, 0.72, 7, 5)
 
 func _cactus(b: Dictionary, pos: Vector3, s: float) -> void:
-	var col := Color(0.22, 0.52, 0.30)
+	var col := Color(0.18, 0.40, 0.24) # PROF17 wsC pine calmer
 	_cyl(b, "vc", pos + Vector3(0, 1.5 * s, 0), 0.34 * s, 3.0 * s, col, 7)
 	_sphere(b, "vc", pos + Vector3(0, 3.0 * s, 0), 0.34 * s, col, 0.8, 7, 4)
 	for side: float in [-1.0, 1.0]:

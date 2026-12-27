@@ -72,19 +72,19 @@ static func get_storefront_material() -> StandardMaterial3D:
 	var em_img := Image.create(512, 512, false, Image.FORMAT_RGBA8)
 	em_img.fill(Color.BLACK)
 	_draw_emission_rect(em_img, Rect2i(24, 76, 136, 140), Color(0.92, 0.82, 0.55) * 0.45) # Cafe interior warm light
-	_draw_emission_rect(em_img, Rect2i(280, 76, 140, 140), Color(0.85, 0.88, 0.95) * 0.40) # Seafood interior light
+	_draw_emission_rect(em_img, Rect2i(280, 76, 140, 140), Color(0.95, 0.86, 0.68) * 0.45) # Seafood interior light
 	_draw_emission_rect(em_img, Rect2i(24, 332, 144, 140), Color(0.95, 0.95, 0.92) * 0.55) # Supermarket bright light
 	_draw_emission_rect(em_img, Rect2i(280, 332, 144, 140), Color(0.98, 0.85, 0.60) * 0.50) # Boutique spotlight
 	var em_tex := ImageTexture.create_from_image(em_img)
 
 	var mat := StandardMaterial3D.new()
 	mat.albedo_texture = tex
-	mat.roughness = 0.24
-	mat.metallic = 0.35
-	mat.metallic_specular = 0.55
+	mat.roughness = 0.46 # PROF18 wsC matte atlas, no sky sheen
+	mat.metallic = 0.02
+	mat.metallic_specular = 0.22
 	mat.emission_enabled = true
 	mat.emission_texture = em_tex
-	mat.emission_energy_multiplier = 0.22
+	mat.emission_energy_multiplier = 0.18 # PROF20 wsC lit interiors (0.10 read dark boxes from far)
 
 	_cached_storefront_mat = mat
 	return _cached_storefront_mat
@@ -103,16 +103,16 @@ static func get_awning_material() -> StandardMaterial3D:
 	for y in range(0, 128):
 		for x in range(0, 128):
 			var is_color := ((x / 16) % 2 == 0)
-			var c := Color(0.62, 0.20, 0.18) if is_color else Color(0.95, 0.93, 0.90)
+			var c := Color(0.55, 0.16, 0.14) if is_color else Color(0.93, 0.89, 0.82) # PROF17 wsC crimson/cream
 			# Fabric weave noise
 			var noise := (float((x * 17 + y * 31) % 11) / 100.0) - 0.05
 			img.set_pixel(x, y, Color(c.r + noise, c.g + noise, c.b + noise, 1.0))
 
-	# Q1: Ocean Blue & White stripes
+	# Q1: Warm charcoal-brown & cream stripes (PROF16 wsC)
 	for y in range(0, 128):
 		for x in range(128, 256):
 			var is_color := (((x - 128) / 16) % 2 == 0)
-			var c := Color(0.16, 0.34, 0.52) if is_color else Color(0.96, 0.96, 0.96)
+			var c := Color(0.30, 0.22, 0.16) if is_color else Color(0.93, 0.89, 0.82) # PROF17 wsC espresso/cream
 			var noise := (float((x * 17 + y * 31) % 11) / 100.0) - 0.05
 			img.set_pixel(x, y, Color(c.r + noise, c.g + noise, c.b + noise, 1.0))
 
@@ -120,15 +120,15 @@ static func get_awning_material() -> StandardMaterial3D:
 	for y in range(128, 256):
 		for x in range(0, 128):
 			var is_color := ((x / 16) % 2 == 0)
-			var c := Color(0.20, 0.40, 0.26) if is_color else Color(0.94, 0.92, 0.84)
+			var c := Color(0.32, 0.38, 0.20) if is_color else Color(0.92, 0.89, 0.80) # PROF17 wsC olive/cream
 			var noise := (float((x * 17 + y * 31) % 11) / 100.0) - 0.05
 			img.set_pixel(x, y, Color(c.r + noise, c.g + noise, c.b + noise, 1.0))
 
-	# Q3: Navy Blue & Gold stripes
+	# Q3: Burgundy & gold stripes (PROF16 wsC)
 	for y in range(128, 256):
 		for x in range(128, 256):
 			var is_color := (((x - 128) / 16) % 2 == 0)
-			var c := Color(0.10, 0.14, 0.24) if is_color else Color(0.72, 0.60, 0.36)
+			var c := Color(0.34, 0.12, 0.16) if is_color else Color(0.74, 0.58, 0.34) # PROF17 wsC burgundy/gold
 			var noise := (float((x * 17 + y * 31) % 11) / 100.0) - 0.05
 			img.set_pixel(x, y, Color(c.r + noise, c.g + noise, c.b + noise, 1.0))
 
@@ -203,7 +203,7 @@ static func get_roof_equipment_material() -> StandardMaterial3D:
 			elif busbar:
 				img.set_pixel(x, y, Color(0.85, 0.85, 0.88, 1.0)) # Silver wire
 			else:
-				img.set_pixel(x, y, Color(0.08, 0.16, 0.32, 1.0)) # Blue silicon cell
+				img.set_pixel(x, y, Color(0.10, 0.15, 0.24, 1.0)) # PROF18 wsC calmer solar cell
 
 	var tex := ImageTexture.create_from_image(img)
 	var mat := StandardMaterial3D.new()
@@ -245,9 +245,10 @@ static func get_balcony_glass_material() -> StandardMaterial3D:
 		return _cached_balcony_glass_mat
 
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.25, 0.50, 0.65, 0.72) # Ocean blue-green architectural glass
-	mat.roughness = 0.14
-	mat.metallic = 0.10
+	mat.albedo_color = Color(0.32, 0.30, 0.27, 0.62) # PROF17 wsC warm smoked glass (blue-grey removed)
+	mat.roughness = 0.34 # PROF18 wsC
+	mat.metallic = 0.04
+	mat.metallic_specular = 0.15
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_cached_balcony_glass_mat = mat
@@ -261,7 +262,7 @@ static func get_wall_ac_material() -> StandardMaterial3D:
 		return _cached_wall_ac_mat
 
 	var img := Image.create(128, 128, false, Image.FORMAT_RGBA8)
-	img.fill(Color(0.88, 0.89, 0.90, 1.0)) # Enamelled off-white metal casing
+	img.fill(Color(0.84, 0.82, 0.78, 1.0)) # PROF18 wsC warm enamel casing, no blue-grey
 
 	# Circular fan grille on right side
 	var c_fan := Vector2(84, 64)
@@ -285,13 +286,13 @@ static func get_wall_ac_material() -> StandardMaterial3D:
 				img.set_pixel(x, y, Color(0.35, 0.36, 0.38, 1.0))
 
 	# Top brand logo badge
-	_draw_rect(img, Rect2i(14, 12, 28, 6), Color(0.15, 0.35, 0.65, 1.0))
+	_draw_rect(img, Rect2i(14, 12, 28, 6), Color(0.45, 0.36, 0.24, 1.0)) # PROF16 wsC bronze badge
 
 	var tex := ImageTexture.create_from_image(img)
 	var mat := StandardMaterial3D.new()
 	mat.albedo_texture = tex
-	mat.roughness = 0.50
-	mat.metallic = 0.35
+	mat.roughness = 0.58 # PROF18 wsC
+	mat.metallic = 0.20
 	_cached_wall_ac_mat = mat
 	return _cached_wall_ac_mat
 
@@ -347,7 +348,16 @@ static func _draw_storefront_cafe(img: Image, ox: int, oy: int) -> void:
 	_draw_sign_text(img, ox + 128, oy + 33, "COASTAL CAFE", Color(0.95, 0.85, 0.58, 1.0), 3) # P7-5
 	# Main panoramic storefront window (left side, 136 wide)
 	_draw_rect(img, Rect2i(ox + 18, oy + 68, 140, 156), Color(0.10, 0.08, 0.06, 1.0)) # Frame
-	_draw_rect(img, Rect2i(ox + 22, oy + 72, 132, 148), Color(0.25, 0.22, 0.18, 1.0)) # Warm lit interior glass
+	_draw_rect(img, Rect2i(ox + 22, oy + 72, 132, 148), Color(0.46, 0.37, 0.26, 1.0)) # PROF20 wsC warm lit interior
+	for sl20 in [oy + 104, oy + 140, oy + 176]: # PROF20 wsC lit shelf strips + goods silhouettes
+		_draw_rect(img, Rect2i(ox + 26, sl20, 124, 5), Color(0.95, 0.84, 0.58, 1.0))
+		for bx20 in range(ox + 30, ox + 140, 18): # PROF21 wsC varied products + labels
+			var gc21: Color = [Color(0.62, 0.30, 0.20), Color(0.78, 0.58, 0.28), Color(0.38, 0.52, 0.34), Color(0.85, 0.76, 0.58), Color(0.50, 0.36, 0.44)][(bx20 / 18 + sl20 / 36) % 5]
+			_draw_rect(img, Rect2i(bx20, sl20 - 18, 13, 18), gc21)
+			_draw_rect(img, Rect2i(bx20 + 10, sl20 - 18, 3, 18), gc21.darkened(0.35)) # PROF22 wsC side shade = volume
+			_draw_rect(img, Rect2i(bx20 + 1, sl20 - 18, 2, 18), gc21.lightened(0.30)) # PROF22 wsC edge highlight
+			_draw_rect(img, Rect2i(bx20 + 2, sl20 - 13, 9, 6), Color(0.94, 0.90, 0.80, 1.0))
+			_draw_rect(img, Rect2i(bx20 + 4, sl20 - 21, 5, 3), Color(0.85, 0.80, 0.68, 1.0))
 	# Window wooden muntin divider bars
 	_draw_rect(img, Rect2i(ox + 86, oy + 72, 4, 148), Color(0.22, 0.14, 0.08, 1.0))
 	_draw_rect(img, Rect2i(ox + 22, oy + 130, 132, 4), Color(0.22, 0.14, 0.08, 1.0))
@@ -357,25 +367,41 @@ static func _draw_storefront_cafe(img: Image, ox: int, oy: int) -> void:
 	_draw_rect(img, Rect2i(ox + 190, oy + 68, 52, 164), Color(0.18, 0.10, 0.05, 1.0)) # Frame
 	_draw_rect(img, Rect2i(ox + 194, oy + 72, 44, 156), Color(0.30, 0.26, 0.22, 1.0)) # Door glass
 	_draw_rect(img, Rect2i(ox + 230, oy + 135, 4, 28), Color(0.85, 0.75, 0.35, 1.0)) # Brass handle
+	# PROF17 wsC cafe interior: counter, tables, pendant lamps
+	_draw_rect(img, Rect2i(ox + 26, oy + 168, 124, 14), Color(0.16, 0.10, 0.06, 1.0))
+	for tx17 in [ox + 40, ox + 84, ox + 124]:
+		_draw_rect(img, Rect2i(tx17, oy + 196, 26, 5), Color(0.72, 0.66, 0.56, 1.0))
+		_draw_rect(img, Rect2i(tx17 + 11, oy + 201, 4, 18), Color(0.14, 0.12, 0.10, 1.0))
+		_draw_rect(img, Rect2i(tx17 + 8, oy + 92, 10, 8), Color(0.95, 0.82, 0.52, 1.0))
 
 static func _draw_storefront_seafood(img: Image, ox: int, oy: int) -> void:
-	# Marine navy blue & brass facade
-	_draw_rect(img, Rect2i(ox, oy, 256, 256), Color(0.08, 0.14, 0.24, 1.0))
-	_draw_rect(img, Rect2i(ox, oy + 236, 256, 20), Color(0.18, 0.20, 0.22, 1.0))
+	# Deep slate-teal & brass facade (PROF15 wsC: was marine navy blue)
+	_draw_rect(img, Rect2i(ox, oy, 256, 256), Color(0.20, 0.17, 0.14, 1.0)) # PROF16 wsC warm charcoal (slate-teal removed)
+	_draw_rect(img, Rect2i(ox, oy + 236, 256, 20), Color(0.22, 0.20, 0.18, 1.0))
 	# Top fascia sign: "SEAFOOD & GRILL |  "
-	_draw_rect(img, Rect2i(ox + 12, oy + 12, 232, 44), Color(0.05, 0.08, 0.15, 1.0))
+	_draw_rect(img, Rect2i(ox + 12, oy + 12, 232, 44), Color(0.10, 0.09, 0.08, 1.0))
 	_draw_rect(img, Rect2i(ox + 16, oy + 16, 224, 36), Color(0.82, 0.68, 0.26, 1.0)) # Brass border
-	_draw_rect(img, Rect2i(ox + 18, oy + 18, 220, 32), Color(0.08, 0.16, 0.28, 1.0))
+	_draw_rect(img, Rect2i(ox + 18, oy + 18, 220, 32), Color(0.16, 0.13, 0.10, 1.0)) # PROF16 wsC
 	# Fish emblem in sign center
 	_draw_sign_text(img, ox + 128, oy + 34, "SEAFOOD & GRILL", Color(0.95, 0.82, 0.40, 1.0), 3) # P7-5
 	# Dual display windows
-	_draw_rect(img, Rect2i(ox + 18, oy + 70, 96, 154), Color(0.05, 0.08, 0.14, 1.0))
-	_draw_rect(img, Rect2i(ox + 22, oy + 74, 88, 146), Color(0.20, 0.25, 0.35, 1.0)) # Glass
+	_draw_rect(img, Rect2i(ox + 18, oy + 70, 96, 154), Color(0.10, 0.09, 0.08, 1.0))
+	_draw_rect(img, Rect2i(ox + 22, oy + 74, 88, 146), Color(0.50, 0.42, 0.32, 1.0)) # PROF20 wsC lit interior
 	_draw_rect(img, Rect2i(ox + 18, oy + 132, 96, 4), Color(0.82, 0.68, 0.26, 1.0)) # Brass horizontal mullion
 	# Center double entrance doors
-	_draw_rect(img, Rect2i(ox + 126, oy + 70, 112, 162), Color(0.05, 0.08, 0.14, 1.0))
-	_draw_rect(img, Rect2i(ox + 130, oy + 74, 50, 154), Color(0.22, 0.28, 0.38, 1.0))
-	_draw_rect(img, Rect2i(ox + 184, oy + 74, 50, 154), Color(0.22, 0.28, 0.38, 1.0))
+	_draw_rect(img, Rect2i(ox + 126, oy + 70, 112, 162), Color(0.10, 0.09, 0.08, 1.0))
+	_draw_rect(img, Rect2i(ox + 130, oy + 74, 50, 154), Color(0.36, 0.32, 0.26, 1.0)) # PROF16 wsC
+	_draw_rect(img, Rect2i(ox + 184, oy + 74, 50, 154), Color(0.36, 0.32, 0.26, 1.0)) # PROF16 wsC
+	# PROF17 wsC seafood interior: display counter + shelf rows
+	_draw_rect(img, Rect2i(ox + 26, oy + 176, 80, 30), Color(0.20, 0.16, 0.12, 1.0))
+	_draw_rect(img, Rect2i(ox + 26, oy + 168, 80, 8), Color(0.78, 0.72, 0.62, 1.0))
+	for sy17 in [oy + 104, oy + 128, oy + 152]:
+		_draw_rect(img, Rect2i(ox + 134, sy17, 96, 5), Color(0.18, 0.14, 0.10, 1.0))
+		for bx17 in range(ox + 138, ox + 224, 14): # PROF21 wsC varied jars + labels
+			var gc21b: Color = [Color(0.80, 0.62, 0.38), Color(0.55, 0.68, 0.60), Color(0.85, 0.76, 0.58), Color(0.68, 0.42, 0.30)][(bx17 / 14 + sy17 / 24) % 4]
+			_draw_rect(img, Rect2i(bx17, sy17 - 16, 10, 16), gc21b)
+			_draw_rect(img, Rect2i(bx17 + 1, sy17 - 11, 8, 5), Color(0.94, 0.90, 0.80, 1.0))
+			_draw_rect(img, Rect2i(bx17, sy17 - 18, 10, 2), Color(0.72, 0.66, 0.54, 1.0))
 	# Vertical brass handles
 	_draw_rect(img, Rect2i(ox + 176, oy + 132, 3, 30), Color(0.85, 0.75, 0.30, 1.0))
 	_draw_rect(img, Rect2i(ox + 186, oy + 132, 3, 30), Color(0.85, 0.75, 0.30, 1.0))
@@ -391,15 +417,24 @@ static func _draw_storefront_market(img: Image, ox: int, oy: int) -> void:
 	_draw_sign_text(img, ox + 128, oy + 34, "FRESH MARKET", Color(0.98, 0.98, 0.98, 1.0), 3) # P7-5
 	# Wide panoramic display window with produce silhouettes
 	_draw_rect(img, Rect2i(ox + 18, oy + 68, 130, 156), Color(0.12, 0.14, 0.15, 1.0))
-	_draw_rect(img, Rect2i(ox + 22, oy + 72, 122, 148), Color(0.35, 0.40, 0.38, 1.0)) # Glass with bright retail light
+	_draw_rect(img, Rect2i(ox + 22, oy + 72, 122, 148), Color(0.58, 0.52, 0.42, 1.0)) # PROF20 wsC bright market interior
 	# Produce display baskets on shelf
 	_draw_rect(img, Rect2i(ox + 28, oy + 170, 110, 36), Color(0.55, 0.35, 0.18, 1.0))
 	# Sliding glass automatic doors
 	_draw_rect(img, Rect2i(ox + 158, oy + 68, 86, 164), Color(0.12, 0.14, 0.15, 1.0))
-	_draw_rect(img, Rect2i(ox + 162, oy + 72, 36, 156), Color(0.32, 0.36, 0.40, 1.0))
-	_draw_rect(img, Rect2i(ox + 204, oy + 72, 36, 156), Color(0.32, 0.36, 0.40, 1.0))
+	_draw_rect(img, Rect2i(ox + 162, oy + 72, 36, 156), Color(0.38, 0.36, 0.32, 1.0)) # PROF16 wsC
+	_draw_rect(img, Rect2i(ox + 204, oy + 72, 36, 156), Color(0.38, 0.36, 0.32, 1.0)) # PROF16 wsC
 	# Overhead motion sensor box
 	_draw_rect(img, Rect2i(ox + 188, oy + 64, 26, 6), Color(0.1, 0.1, 0.1, 1.0))
+	# PROF17 wsC market interior: shelf rows with produce blocks
+	for sy17 in [oy + 108, oy + 134, oy + 160]:
+		_draw_rect(img, Rect2i(ox + 26, sy17, 114, 5), Color(0.16, 0.18, 0.14, 1.0))
+		for bx17 in range(ox + 30, ox + 132, 16): # PROF21 wsC produce colours + labels
+			var gc21c: Color = [Color(0.72, 0.30, 0.20), Color(0.85, 0.62, 0.24), Color(0.40, 0.62, 0.32), Color(0.88, 0.80, 0.62), Color(0.60, 0.44, 0.28)][(bx17 / 16 + sy17 / 26) % 5]
+			_draw_rect(img, Rect2i(bx17, sy17 - 18, 14, 18), gc21c)
+			_draw_rect(img, Rect2i(bx17 + 11, sy17 - 18, 3, 18), gc21c.darkened(0.35)) # PROF22 wsC side shade
+			_draw_rect(img, Rect2i(bx17 + 1, sy17 - 18, 2, 18), gc21c.lightened(0.30)) # PROF22 wsC highlight
+			_draw_rect(img, Rect2i(bx17 + 2, sy17 - 12, 10, 5), Color(0.94, 0.90, 0.80, 1.0))
 
 static func _draw_storefront_boutique(img: Image, ox: int, oy: int) -> void:
 	# Luxury black marble & champagne gold trim
@@ -415,13 +450,22 @@ static func _draw_storefront_boutique(img: Image, ox: int, oy: int) -> void:
 	_draw_sign_text(img, ox + 140, oy + 34, "BOUTIQUE", Color(0.92, 0.82, 0.55, 1.0), 3) # P7-5
 	# Floor-to-ceiling glass display window with mannequin spotlight
 	_draw_rect(img, Rect2i(ox + 18, oy + 68, 140, 158), Color(0.08, 0.08, 0.10, 1.0))
-	_draw_rect(img, Rect2i(ox + 22, oy + 72, 132, 150), Color(0.24, 0.22, 0.26, 1.0)) # Warm luxury display glass
+	_draw_rect(img, Rect2i(ox + 22, oy + 72, 132, 150), Color(0.44, 0.36, 0.29, 1.0)) # PROF20 wsC lit display
+	for sl20 in [oy + 100, oy + 150]: # PROF20 wsC spotlight strips
+		_draw_rect(img, Rect2i(ox + 26, sl20, 124, 5), Color(0.95, 0.86, 0.62, 1.0))
 	# Mannequin silhouette
 	_draw_rect(img, Rect2i(ox + 76, oy + 108, 24, 52), Color(0.08, 0.08, 0.08, 1.0))
 	# Glass entrance door with gold frame
 	_draw_rect(img, Rect2i(ox + 172, oy + 68, 70, 164), Color(0.85, 0.72, 0.42, 1.0)) # Gold door frame
 	_draw_rect(img, Rect2i(ox + 176, oy + 72, 62, 156), Color(0.26, 0.24, 0.28, 1.0))
 	_draw_rect(img, Rect2i(ox + 182, oy + 130, 4, 32), Color(0.92, 0.82, 0.48, 1.0)) # Gold handle
+	# PROF17 wsC boutique interior: second mannequin + garment rail
+	_draw_rect(img, Rect2i(ox + 118, oy + 116, 20, 46), Color(0.42, 0.20, 0.22, 1.0))
+	_draw_rect(img, Rect2i(ox + 30, oy + 98, 40, 4), Color(0.70, 0.62, 0.48, 1.0))
+	for gx17 in range(ox + 32, ox + 66, 9): # PROF21 wsC varied garments
+		var gc21d: Color = [Color(0.55, 0.28, 0.30), Color(0.78, 0.68, 0.52), Color(0.36, 0.44, 0.40), Color(0.85, 0.80, 0.70)][(gx17 / 9) % 4]
+		_draw_rect(img, Rect2i(gx17, oy + 102, 7, 44), gc21d)
+		_draw_rect(img, Rect2i(gx17 + 2, oy + 98, 3, 4), Color(0.72, 0.66, 0.54, 1.0))
 
 static func _draw_rect(img: Image, rect: Rect2i, col: Color) -> void:
 	var x0 := clampi(rect.position.x, 0, img.get_width() - 1)

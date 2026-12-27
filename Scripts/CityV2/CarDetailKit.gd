@@ -34,7 +34,7 @@ static func _mat(key: String) -> StandardMaterial3D:
 			m.roughness = 0.12
 			m.metallic_specular = 1.0
 		"mirror_glass":
-			m.albedo_color = Color(0.55, 0.65, 0.72)
+			m.albedo_color = Color(0.62, 0.64, 0.66) # PROF19 wsC neutral chrome, was blue
 			m.metallic = 1.0
 			m.roughness = 0.05
 		"grille":
@@ -188,17 +188,21 @@ static func _roof_paint_mat(col: Color) -> StandardMaterial3D:
 	# Slight lift: the textured body product lands a touch darker
 	# than the raw palette colour; match it, keep clearcoat gloss
 	# so the chase camera sees a sky reflection sweep, not a slab.
-	m.albedo_color = Color(minf(col.r * 0.9, 1.0), minf(col.g * 0.9, 1.0),
-		minf(col.b * 0.9, 1.0))
+	var rc20 := col # PROF20 wsC: blue-dominant roof colour -> warm slate like body
+	if col.b > col.r * 1.15:
+		var g20 := (col.r + col.g + col.b) / 3.0
+		rc20 = Color(lerpf(col.r, g20, 0.80) * 1.15, lerpf(col.g, g20, 0.80) * 1.08, lerpf(col.b, g20, 0.80) * 0.95)
+	m.albedo_color = Color(minf(rc20.r * 1.02, 1.0), minf(rc20.g * 1.02, 1.0), # PROF21 wsC roof matches lifted body
+		minf(rc20.b * 0.9, 1.0))
 	# Match the registry body-paint finish (metallic 0, roughness
 	# 0.34, specular 0.55): the glossier roof reflected the sky as a
 	# pale grey slab even when its colour was right.
 	m.metallic = 0.0
-	m.roughness = 0.30
-	m.metallic_specular = 0.55
+	m.roughness = 0.48 # PROF20 wsC match body
+	m.metallic_specular = 0.28 # PROF20 wsC
 	m.clearcoat_enabled = true
-	m.clearcoat = 1.0
-	m.clearcoat_roughness = 0.07
+	m.clearcoat = 0.30 # PROF21 wsC
+	m.clearcoat_roughness = 0.28 # PROF20 wsC
 	if _roof_paint_mats.size() >= 12:
 		_roof_paint_mats.clear()
 	_roof_paint_mats[key] = m

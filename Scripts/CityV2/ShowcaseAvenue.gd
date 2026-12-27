@@ -21,6 +21,10 @@ var _hero: Node3D
 var _mats: Dictionary = {}
 var _built := false
 var stats := {}
+var _sign_boxes: Array = [] # PROF11: sign backing boxes, one batch
+var _sign_cols: Array = [] # PROF15 wsC per-sign backing colour
+var _car_detail: Dictionary = {} # PROF11: parked-car detail, world-space buckets
+var _car_detail_col: Dictionary = {} # PROF12 instance colours (wheel well+hub one batch)
 
 func setup(hero: Node3D, _hs: Node = null, _g: Node = null, _hud: Node = null) -> void:
 	_hero = hero
@@ -86,30 +90,38 @@ func _cyl(parent: Node3D, r0: float, r1: float, h: float, pos: Vector3, mat: Mat
 	return mi
 
 ## MultiMesh batch: one draw call for N copies of a unit box/cylinder/sphere.
-func _batch(parent: Node3D, kind: String, mat: Material, xforms: Array, shadow := false) -> void:
+func _batch(parent: Node3D, kind: String, mat: Material, xforms: Array, shadow := false, vis := 220.0, colors: Array = []) -> void:
 	if xforms.is_empty(): return
 	var mesh: PrimitiveMesh
 	match kind:
 		"box": mesh = BoxMesh.new(); (mesh as BoxMesh).size = Vector3.ONE
 		"cyl": mesh = CylinderMesh.new(); (mesh as CylinderMesh).top_radius = 0.5; (mesh as CylinderMesh).bottom_radius = 0.5; (mesh as CylinderMesh).height = 1.0; (mesh as CylinderMesh).radial_segments = 12
 		"sph": mesh = SphereMesh.new(); (mesh as SphereMesh).radius = 0.5; (mesh as SphereMesh).height = 1.0; (mesh as SphereMesh).radial_segments = 14; (mesh as SphereMesh).rings = 10
+		"cone": mesh = CylinderMesh.new(); (mesh as CylinderMesh).top_radius = 0.10; (mesh as CylinderMesh).bottom_radius = 0.5; (mesh as CylinderMesh).height = 1.0; (mesh as CylinderMesh).radial_segments = 14
+		"quad": mesh = QuadMesh.new(); (mesh as QuadMesh).size = Vector2.ONE
 	mesh.material = mat
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = mesh
+	# PROF13 root fix: use_colors MUST be toggled while instance_count
+	# is still 0, else engine ERROR x6 and colours never apply.
+	if colors.size() == xforms.size():
+		mm.use_colors = true
 	mm.instance_count = xforms.size()
 	for i in xforms.size():
 		mm.set_instance_transform(i, xforms[i])
+		if mm.use_colors:
+			mm.set_instance_color(i, colors[i])
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mmi.visibility_range_end = 220.0
+	mmi.visibility_range_end = vis
 	parent.add_child(mmi)
 	stats["batches"] = int(stats.get("batches", 0)) + 1
 	stats["instances"] = int(stats.get("instances", 0)) + xforms.size()
 
 func _xf(pos: Vector3, scale: Vector3, yaw_deg: float = 0.0, pitch_deg: float = 0.0) -> Transform3D:
-	var b := Basis.from_euler(Vector3(deg_to_rad(pitch_deg), deg_to_rad(yaw_deg), 0.0)).scaled(scale)
+	var b := Basis.from_euler(Vector3(deg_to_rad(pitch_deg), deg_to_rad(yaw_deg), 0.0)).scaled_local(scale) # PROF13: scaled() scaled in parent space -> wheel discs became horizontal white plates
 	return Transform3D(b, pos)
 
 func _build() -> void:
@@ -117,7 +129,12 @@ func _build() -> void:
 	_built = true
 	_upgrade_hero()
 	_build_sedan()
+	_build_road15()
 	_build_street()
+	if not OS.get_cmdline_user_args().has("--wse9-off"):
+		_build_prof9()
+	if not OS.get_cmdline_user_args().has("--wse10-off"):
+		_build_prof10()
 	print("[WSF] showcase built ", stats)
 
 # ---------------------------------------------------------------- hero
@@ -192,22 +209,27 @@ func _build_sedan() -> void:
 			var lum := (c.r + c.g + c.b) / 3.0
 			if sm.albedo_texture == null and lum > 0.08 and lum < 0.75 and sm.metallic > 0.2:
 				# body paint: deep metallic + clearcoat (real car paint stack)
-				sm.metallic = 0.85
-				sm.roughness = 0.22
+				sm.metallic = 0.15 # PROF19 wsC was 0.35: metallic sky tint saturated the paint
+				sm.roughness = 0.38
+				sm.metallic_specular = 0.38
+				if c.b > c.r * 1.15: # PROF20 wsC blue paint -> warm slate (0.55 desat still navy)
+					var g19 := (c.r + c.g + c.b) / 3.0
+					sm.albedo_color = Color(lerpf(c.r, g19, 0.85) * 1.18, lerpf(c.g, g19, 0.85) * 1.10, lerpf(c.b, g19, 0.85) * 0.94, c.a)
 				sm.clearcoat_enabled = true
-				sm.clearcoat = 1.0
-				sm.clearcoat_roughness = 0.08
+				sm.clearcoat = 0.25 # PROF20 wsC was 0.40
+				sm.clearcoat_roughness = 0.32
 				paint += 1
 			elif sm.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or (lum < 0.2 and sm.metallic > 0.5):
-				sm.metallic = 0.9
-				sm.roughness = 0.06 # glass mirror response
+				sm.metallic = 0.12 # PROF20 wsC calmer glass (was 0.25)
+				sm.roughness = 0.26 # PROF20 wsC less sky mirror
+				sm.metallic_specular = 0.35
 			m.set_surface_override_material(s, sm)
 	stats["sedan_paint_surfaces"] = paint
 	# Detail kit in car-local space (GLB forward -Z assumed; verified
 	# against before-shot orientation). Dimensions from fleet spec.
 	var d := Node3D.new(); d.name = "ShowcaseDetail"; car.add_child(d)
 	d.rotation.y = PI # GLB nose is +Z; kit authored forward -Z
-	var chrome := _flat("chrome", Color(0.78, 0.81, 0.85), 0.14, 1.0)
+	var chrome := _flat("chrome", Color(0.83, 0.82, 0.80), 0.14, 1.0)
 	var black := _flat("trim", Color(0.04, 0.04, 0.05), 0.5, 0.25)
 	var gap := _flat("gap", Color(0.015, 0.015, 0.02), 0.7, 0.0)
 	var leather := _pbr("leather", 2.0, 0.85, Color(0.55, 0.42, 0.34))
@@ -249,61 +271,231 @@ func _build_sedan() -> void:
 	wheel.position = Vector3(-0.48, 0.98, -0.48); wheel.rotation_degrees = Vector3(72, 0, 0)
 	d.add_child(wheel)
 	_cyl(d, 0.035, 0.035, 0.30, Vector3(-0.48, 0.94, -0.62), black, Vector3(72, 0, 0), 10)
+	# PROF14 WS-C: the showcase sedan is static display (not enterable
+	# no WheelRig), so merge its GLB + detail-kit surfaces by material
+	# with the same guarded merge as the parked cars.
+	if not OS.get_cmdline_user_args().has("--wsc14-nomerge"):
+		_merge_parked_visual(car)
+
+# ---------------------------------------------------------------- road15
+## PROF15 wsC defect 7: resurface both showcase roads with downloaded
+## Poly Haven clean_asphalt (CC0 1.0, polyhaven.com/a/clean_asphalt,
+## 1k diff/nor_gl/rough -> show_15_asphalt_*). The resident road
+## texture is asphalt_02: its crack + high-contrast speckle repeats
+## every tile (noisy/repetitive). clean_asphalt has no crack and calm
+## grain; large 10 m world-triplanar tile + lane-polish strips break
+## repetition. Visual only (no collision), top at y=0.018 under the
+## existing paint/manholes (y>=0.028). 2 slabs + 1 strip batch.
+func _build_road15() -> void:
+	if not ResourceLoader.exists("res://Assets/Showcase/show_15_asphalt_albedo.jpg"):
+		return
+	var root := Node3D.new(); root.name = "Prof15Road"; add_child(root)
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = load("res://Assets/Showcase/show_15_asphalt_albedo.jpg")
+	m.albedo_color = Color(0.92, 0.91, 0.89) # neutral warm grey
+	m.normal_enabled = true
+	m.normal_texture = load("res://Assets/Showcase/show_15_asphalt_normal.jpg")
+	m.normal_scale = 0.45 # calm: no speckle sparkle at grazing angle
+	m.roughness_texture = load("res://Assets/Showcase/show_15_asphalt_roughness.jpg")
+	m.roughness = 0.97
+	m.metallic = 0.0
+	m.metallic_specular = 0.12
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	m.uv1_triplanar = true
+	m.uv1_world_triplanar = true
+	m.uv1_scale = Vector3(0.10, 0.10, 0.10) # 10 m tile
+	var slabs: Array = [
+		_xf(Vector3(550, 0.0, -100), Vector3(16.6, 0.036, 188.0)), # N-S clip avenue
+		_xf(Vector3(562, -0.004, -176), Vector3(118.0, 0.036, 15.4))] # E-W showcase street
+	_batch(root, "box", m, slabs, false, 300.0)
+	# lane polish: darker worn wheel tracks, translucent, breaks tiling
+	var polish := _flat("roadpolish15", Color(0.05, 0.05, 0.055, 0.20), 0.55)
+	polish.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var strips: Array = []
+	for lx in [-4.4, -1.6, 1.6, 4.4]:
+		strips.append(_xf(Vector3(550 + lx, 0.021, -100), Vector3(1.15, 0.006, 186.0)))
+	for lz in [-4.2, -1.5, 1.5, 4.2]:
+		strips.append(_xf(Vector3(562, 0.017, -176 + lz), Vector3(116.0, 0.006, 1.15)))
+	_batch(root, "box", polish, strips, false, 220.0)
+	stats["prof15_road_slabs"] = slabs.size()
 
 # ---------------------------------------------------------------- street
 func _build_street() -> void:
 	var root := Node3D.new(); root.name = "ShowcaseStreet"; add_child(root)
-	var stone := _pbr("stone", 3.0, 0.9)
+	var stone := _pbr("stone", 3.0, 0.9, Color(1.24, 1.05, 0.80)) # PROF16 wsC warm stone (pilasters read green-grey)
 	var marble := _pbr("marble", 2.0, 0.55, Color(0.72, 0.72, 0.74))
 	var pave := _pbr("pavement", 14.0, 0.95, Color(0.60, 0.60, 0.62))
-	var fabric := _pbr("fabric", 2.0, 0.9)
+	var fabric := _pbr("16_fabric", 2.0, 0.9) # PROF16 wsC warm cotton_jersey CC0 (old show_fabric albedo was blue 78,113,142: root of teal awnings/umbrellas)
 	var wood := _pbr("wood", 1.5, 0.7)
-	var glass := _flat("shopglass", Color(0.20, 0.30, 0.40), 0.12, 0.65)
-	var chrome := _flat("chrome", Color(0.78, 0.81, 0.85), 0.14, 1.0)
+	var glass := _flat("shopglass18", Color(0.84, 0.82, 0.78, 0.09), 0.06, 0.0) # PROF18 wsC slight reflection layer separates glass from interior depth
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass.cull_mode = BaseMaterial3D.CULL_DISABLED
+	glass.metallic_specular = 0.45 # PROF18 wsC warm glass sheen (shared both streets)
+	var intback := _flat("intback20", Color(1.0, 1.0, 1.0), 0.85, 0.0, Color(0.58, 0.42, 0.22), 0.48) # PROF20 wsC lit interior (R19 0.36 read dark boxes)
+	intback.albedo_texture = _tex("16_intwall", "albedo")
+	intback.emission_texture = intback.albedo_texture
+	intback.uv1_scale = Vector3(2.0, 1.2, 1.0) # PROF15 wsC: per-shop instance tint (vertex colour)
+	intback.vertex_color_use_as_albedo = true
+	var intlight := _flat("intlight19", Color(1.0, 0.95, 0.85), 0.4, 0.0, Color(1.0, 0.90, 0.72), 1.9) # PROF19 wsC no white strip blowout
+	var chrome := _flat("chrome", Color(0.83, 0.82, 0.80), 0.14, 1.0)
 	var iron := _flat("iron", Color(0.10, 0.11, 0.13), 0.45, 0.7)
-	var leaf := _flat("leaf", Color(0.62, 0.95, 0.60), 0.9)
+	var leaf := _flat("leaf19", Color(0.98, 1.00, 0.90), 0.9) # PROF24 wsC no >1 vivid multiply (R23 still saturated blob)
 	if ResourceLoader.exists("res://Assets/CityV2/Textures/city_leaf_cutout_albedo.png"):
 		leaf.albedo_texture = load("res://Assets/CityV2/Textures/city_leaf_cutout_albedo.png")
 		leaf.uv1_scale = Vector3(3, 3, 3)
 	var names_n := ["FRESH MARKET", "BOUTIQUE", "CITY BANK", "COASTAL CAFE", "PHARMACY", "BOOKS & CO", "HOTEL AZURE", "GYM"]
 	var names_s := ["BAKERY", "JEWELLERY", "TRAVEL", "BARBER", "FLORIST", "ELECTRONICS", "RESTAURANT", "OPTICS"]
 	var pil: Array = []; var mul: Array = []; var shrubs: Array = []
+	var intbacks: Array = []; var intback_col: Array = []; var intlights: Array = []; var counters: Array = [] # PROF15 wsC intback colours
 	var boll: Array = []; var bands: Array = []; var poles: Array = []
 	var arms: Array = []; var heads: Array = []; var slats: Array = []
 	var legs: Array = []; var planters: Array = []; var trunks: Array = []
-	var canopies: Array = []; var awn: Array = []; var banners: Array = []
+	var canopies: Array = []; var can_col: Array = []; var awn: Array = []; var awn_col: Array = []; var banners: Array = [] # PROF20 wsC canopy instance colours
+	var glass_xf: Array = []; var pave_xf: Array = [] # PROF11 merged
+	var goods_xf: Array = []; var goods_col: Array = [] # PROF12 E-W shop goods, 1 batch
+	var bottle_xf: Array = []; var bottle_col: Array = [] # PROF13 bottles/jars, 1 batch
 	for side_i in 2:
 		var north := side_i == 0
 		var zf := -189.0 if north else -163.0 # facade line
 		var dir := 1.0 if north else -1.0 # toward road
 		var zc := zf + dir * 2.6 # sidewalk centre
 		# photographic pavement slab + marble plinth + stone cornice
-		_box(root, Vector3(118, 0.06, 5.6), Vector3(562, 0.10, zc), pave)
-		_box(root, Vector3(118, 0.55, 0.35), Vector3(562, 0.30, zf + dir * 0.18), marble)
-		_box(root, Vector3(118, 0.32, 0.55), Vector3(562, 4.35, zf + dir * 0.28), stone)
-		_box(root, Vector3(118, 0.14, 0.30), Vector3(562, 4.02, zf + dir * 0.20), marble)
+		pave_xf.append(_xf(Vector3(562, 0.10, zc), Vector3(118, 0.06, 5.6)))
+		planters.append(_xf(Vector3(562, 0.30, zf + dir * 0.18), Vector3(118, 0.55, 0.35)))
+		pil.append(_xf(Vector3(562, 4.35, zf + dir * 0.28), Vector3(118, 0.32, 0.55)))
+		planters.append(_xf(Vector3(562, 4.02, zf + dir * 0.20), Vector3(118, 0.14, 0.30)))
 		var names := names_n if north else names_s
 		for i in 16:
 			var x := 508.0 + i * 7.2
 			pil.append(_xf(Vector3(x, 2.25, zf + dir * 0.30), Vector3(0.55, 4.5, 0.55)))
-			# storefront glass bay between pilasters + mullions
-			_box(root, Vector3(6.4, 3.3, 0.10), Vector3(x + 3.6, 2.05, zf + dir * 0.16), glass)
+			# storefront: lit interior + transparent glass between pilasters
+			var arch17 := _shop_arch16(names[(i / 2) % names.size()]) # PROF17 wsC
+			intbacks.append(_xf(Vector3(x + 3.6, 2.05, zf + dir * 0.05), Vector3(6.4, 3.3, 0.10)))
+			intback_col.append(_int17_color(arch17, i + side_i * 3)) # PROF17 wsC tint by trade
+			intlights.append(_xf(Vector3(x + 3.6, 3.55, zf + dir * 0.42), Vector3(5.8, 0.07, 0.5)))
+			counters.append(_xf(Vector3(x + 3.0, 0.95, zf + dir * 0.42), Vector3(4.2, 0.9, 0.55)))
+			# PROF13: readable products on real shelves - varied boxes
+			# stacks and bottle rows at product scale, muted palette.
+			var arch16 := _shop_arch16(names[(i / 2) % names.size()]) # PROF16 wsC
+			var palette13: Array = _shop_palette16(arch16)
+			for row in 3:
+				var shelf_y := 1.42 + row * 0.72
+				counters.append(_xf(Vector3(x + 3.6, shelf_y, zf + dir * 0.34), Vector3(5.6, 0.05, 0.42)))
+				var gx := x + 1.05
+				var gd := 0
+				while gx < x + 6.0:
+					var gh := absi(i * 17 + row * 31 + gd * 7 + side_i * 13)
+					var kind13 := gh % 4
+					if kind13 == 0: # bottle row
+						for bt in 3:
+							var bh := 0.34 + float((gh + bt) % 3) * 0.05
+							bottle_xf.append(_xf(Vector3(gx + bt * 0.17, shelf_y + 0.03 + bh * 0.5, zf + dir * 0.34), Vector3(0.13, bh, 0.13)))
+							bottle_col.append(palette13[(gh + bt) % palette13.size()])
+							goods_xf.append(_xf(Vector3(gx + bt * 0.17, shelf_y + 0.06 + bh, zf + dir * 0.34), Vector3(0.07, 0.06, 0.07)))
+							goods_col.append(Color(0.85, 0.80, 0.68)) # PROF21 cap (box, prims)
+						gx += 0.62
+					elif kind13 == 1: # stacked boxes / folded goods
+						for st in 3:
+							goods_xf.append(_xf(Vector3(gx + 0.24, shelf_y + 0.09 + st * 0.13, zf + dir * 0.34), Vector3(0.48 - st * 0.05, 0.12, 0.34)))
+							goods_col.append(palette13[(gh + st * 3) % palette13.size()])
+						gx += 0.66
+					elif kind13 == 2: # tall cartons
+						for ct in 2:
+							var ch := 0.46 + float((gh + ct) % 2) * 0.10
+							goods_xf.append(_xf(Vector3(gx + 0.13 + ct * 0.27, shelf_y + 0.03 + ch * 0.5, zf + dir * 0.34), Vector3(0.23, ch, 0.30)))
+							goods_col.append(palette13[(gh + ct * 5) % palette13.size()])
+							goods_xf.append(_xf(Vector3(gx + 0.13 + ct * 0.27, shelf_y + 0.03 + ch * 0.55, zf + dir * 0.50), Vector3(0.16, 0.15, 0.02)))
+							goods_col.append(Color(0.92, 0.88, 0.78)) # PROF21 carton label (PROF22 wsC duplicate xf without colour removed)
+						gx += 0.68
+					else: # jars / tins
+						for jr in 2:
+							bottle_xf.append(_xf(Vector3(gx + 0.12 + jr * 0.25, shelf_y + 0.16, zf + dir * 0.34), Vector3(0.20, 0.26, 0.20)))
+							bottle_col.append(palette13[(gh + jr * 2) % palette13.size()])
+						gx += 0.62
+					gd += 1
+			for pd in 3: # pendant lamps read at chase distance
+				intlights.append(_xf(Vector3(x + 1.8 + pd * 1.8, 3.05, zf + dir * 0.45), Vector3(0.30, 0.24, 0.30)))
+			for sl20 in 3: # PROF20 wsC lit shelf strips (existing batch, 0 draws)
+				intlights.append(_xf(Vector3(x + 3.6, 2.02 + sl20 * 0.72, zf + dir * 0.50), Vector3(5.4, 0.05, 0.08)))
+			# PROF16 wsC interior depth (existing batches, 0 new draws):
+			# back-wall panel strips, side jambs, ceiling soffit, front
+			# display plinth with larger goods nearer the glass.
+			for bs in 4: # PROF21 wsC segmented panels, not giant slabs
+				for seg21 in 3:
+					goods_xf.append(_xf(Vector3(x + 1.15 + bs * 1.65, 0.95 + seg21 * 1.10, zf + dir * 0.16), Vector3(0.48, 0.96, 0.06)))
+					goods_col.append(palette13[(bs + i + seg21) % palette13.size()].lightened(0.10)) # PROF25 wsC back panels deeper still
+			for jb in [0.55, 6.65]:
+				counters.append(_xf(Vector3(x + jb, 2.05, zf + dir * 0.44), Vector3(0.22, 3.3, 0.80)))
+			counters.append(_xf(Vector3(x + 3.6, 3.74, zf + dir * 0.44), Vector3(6.4, 0.10, 0.80))) # soffit
+			counters.append(_xf(Vector3(x + 2.6, 0.62, zf + dir * 0.62), Vector3(3.4, 0.85, 0.30))) # display plinth
+			for fg in 5:
+				var fh := 0.34 + float((i + fg) % 3) * 0.12
+				goods_xf.append(_xf(Vector3(x + 1.25 + fg * 0.68, 1.05 + fh * 0.5, zf + dir * (0.56 + float(fg % 2) * 0.12)), Vector3(0.40, fh, 0.24))) # PROF25 wsC staggered depth
+				goods_col.append(palette13[(i * 3 + fg * 2) % palette13.size()])
+				goods_xf.append(_xf(Vector3(x + 1.25 + fg * 0.68, 1.05 + fh * 0.55, zf + dir * (0.69 + float(fg % 2) * 0.12)), Vector3(0.24, 0.11, 0.02))) # PROF25 wsC smaller label
+				goods_col.append(Color(0.92, 0.88, 0.78)) # PROF21 label band
+				goods_xf.append(_xf(Vector3(x + 1.25 + fg * 0.68, 1.13 + fh, zf + dir * 0.62), Vector3(0.24, 0.13, 0.16))) # PROF23 wsC small item on carton
+				goods_col.append(palette13[(i * 3 + fg * 3 + 1) % palette13.size()])
+			if arch16 == 1: # cafe tables in front layer
+				for tb in 2:
+					bottle_xf.append(_xf(Vector3(x + 5.3, 1.02, zf + dir * (0.38 + tb * 0.001)), Vector3(0.85, 0.06, 0.85)))
+					bottle_col.append(Color(0.88, 0.84, 0.76))
+					bottle_xf.append(_xf(Vector3(x + 5.3, 0.55, zf + dir * 0.38), Vector3(0.10, 0.95, 0.10)))
+					bottle_col.append(Color(0.25, 0.23, 0.21))
+					break
+			elif arch16 == 2: # clothing rail + hanging garments
+				mul.append(_xf(Vector3(x + 5.45, 2.55, zf + dir * 0.52), Vector3(1.9, 0.05, 0.05)))
+				for hg in 5:
+					goods_xf.append(_xf(Vector3(x + 4.75 + hg * 0.36, 1.95, zf + dir * 0.52), Vector3(0.30, 1.15, 0.10)))
+					goods_col.append(palette13[(i + hg * 3) % palette13.size()])
+			elif arch16 == 3: # PROF17 wsC lobby armchairs (E-W parity)
+				for ac17 in 2:
+					goods_xf.append(_xf(Vector3(x + 4.9 + ac17 * 1.1, 0.78, zf + dir * 0.50), Vector3(0.95, 0.42, 0.62)))
+					goods_col.append(palette13[1])
+					goods_xf.append(_xf(Vector3(x + 4.9 + ac17 * 1.1, 1.22, zf + dir * 0.30), Vector3(0.95, 0.95, 0.18)))
+					goods_col.append(palette13[1])
+			elif arch16 == 0: # PROF17 wsC market crate stack (E-W parity)
+				for cr17 in 3:
+					goods_xf.append(_xf(Vector3(x + 5.6, 0.72 + cr17 * 0.42, zf + dir * 0.58), Vector3(0.78, 0.40, 0.44)))
+					goods_col.append(palette13[(i + cr17 * 3) % palette13.size()])
+			# PROF17 wsC hanging disc sign near glass: big readable
+			# silhouette at street distance, existing bottle batch.
+			bottle_xf.append(_xf(Vector3(x + 5.95, 3.02, zf + dir * 0.66), Vector3(0.88, 0.06, 0.88), 0.0, 90.0)) # PROF18 wsC bigger hanging disc
+			bottle_col.append(palette13[5].lightened(0.15))
+			glass_xf.append(_xf(Vector3(x + 3.6, 2.05, zf + dir * 0.78), Vector3(6.4, 3.3, 0.05)))
 			for k in 4:
-				mul.append(_xf(Vector3(x + 1.2 + k * 1.6, 2.05, zf + dir * 0.24), Vector3(0.07, 3.3, 0.07)))
-			mul.append(_xf(Vector3(x + 3.6, 3.45, zf + dir * 0.24), Vector3(6.4, 0.09, 0.07)))
-			# fabric awning, angled, alternating tint via two batches below
-			awn.append(_xf(Vector3(x + 3.6, 3.62, zf + dir * 1.05), Vector3(6.2, 0.07, 1.9), 0.0, dir * 24.0))
+				mul.append(_xf(Vector3(x + 1.2 + k * 1.6, 2.05, zf + dir * 0.84), Vector3(0.07, 3.3, 0.07)))
+			mul.append(_xf(Vector3(x + 3.6, 3.45, zf + dir * 0.84), Vector3(6.4, 0.09, 0.07)))
+			# fabric awning: PROF17 wsC colour by shop name (8 warm
+			# tones) + cream stripes on every 3rd shop, same batch.
+			var shop17: String = names[(i / 2) % names.size()]
+			var awn_ang := dir * (19.0 + float((i + side_i) % 3) * 5.0)
+			awn.append(_xf(Vector3(x + 3.6, 3.48, zf + dir * 1.05), Vector3(6.2, 0.07, 1.9), 0.0, awn_ang)) # PROF21 wsC lowered
+			awn_col.append(_awn17_color(shop17, side_i))
+			if _awn17_striped(shop17, side_i):
+				var nrm17 := Vector3(0.0, cos(deg_to_rad(awn_ang)), sin(deg_to_rad(awn_ang)))
+				for sx17 in [-2.0, 0.0, 2.0]:
+					awn.append(_xf(Vector3(x + 3.6 + sx17, 3.48, zf + dir * 1.05) + nrm17 * 0.055, Vector3(0.62, 0.02, 1.86), 0.0, awn_ang))
+					awn_col.append(Color(0.92, 0.86, 0.74))
 			if i % 2 == 0 and i / 2 < names.size():
-				_sign(root, names[i / 2], Vector3(x + 3.6, 4.62, zf + dir * 0.55), north)
+				_sign(root, names[i / 2], Vector3(x + 3.6, 5.44, zf + dir * 1.10), north) # PROF25 wsC higher+prouder vs canopy (SPORTS SHOP clip)
 		for i in 12:
 			var x := 512.0 + i * 9.5
 			planters.append(_xf(Vector3(x, 0.38, zf + dir * 4.35), Vector3(2.6, 0.62, 1.0)))
-			shrubs.append(_xf(Vector3(x - 0.7, 0.92, zf + dir * 4.35), Vector3(1.15, 0.75, 0.85)))
-			shrubs.append(_xf(Vector3(x + 0.65, 0.98, zf + dir * 4.35), Vector3(1.3, 0.85, 0.9)))
+			shrubs.append(_xf(Vector3(x, 0.95, zf + dir * 4.35), Vector3(2.45, 0.62, 0.92)))
 			if i % 3 == 1: # street tree in planter
-				trunks.append(_xf(Vector3(x, 1.9, zf + dir * 4.35), Vector3(0.34, 3.2, 0.34)))
-				canopies.append(_xf(Vector3(x, 4.6, zf + dir * 4.35), Vector3(3.4, 2.9, 3.4)))
-				canopies.append(_xf(Vector3(x + 0.9, 3.9, zf + dir * 4.1), Vector3(2.3, 2.0, 2.3)))
+				trunks.append(_xf(Vector3(x, 2.35, zf + dir * 4.35), Vector3(0.34, 4.1, 0.34))) # PROF25 wsC trunk follows raised canopy
+				for cd in 4: # PROF20 wsC per-card tint: sunlit/shaded/warm-cool layers
+					canopies.append(_xf(Vector3(x, 6.38, zf + dir * 4.35), Vector3(4.4, 3.0, 1.0), float(cd) * 45.0 + float(i) * 17.0)) # PROF23 wsC canopy bottom above sign band
+					can_col.append([Color(1.06, 1.02, 0.86), Color(0.96, 1.02, 0.90), Color(0.94, 0.94, 0.80), Color(0.88, 0.98, 0.84)][(cd + i) % 4]) # PROF23 wsC desat layers
+				canopies.append(_xf(Vector3(x + 0.9, 6.38, zf + dir * 4.35 + 0.5), Vector3(3.1, 2.2, 1.0), 68.0 + float(i) * 17.0)) # PROF23 wsC
+				can_col.append(Color(1.14, 1.08, 0.88)) # PROF23 wsC sunlit crown, less lime
+				canopies.append(_xf(Vector3(x - 0.85, 6.12, zf + dir * 4.35 - 0.6), Vector3(2.6, 1.8, 1.0), 112.0 + float(i) * 17.0)) # PROF23 wsC
+				can_col.append(Color(0.90, 0.97, 0.86)) # PROF25 wsC shade underside lift
+				canopies.append(_xf(Vector3(x + 1.45, 6.30, zf + dir * 4.35 - 0.9), Vector3(2.3, 1.7, 1.0), 24.0 + float(i) * 17.0)) # PROF23 wsC
+				can_col.append(Color(0.88, 0.90, 0.76)) # PROF23 wsC offset sub-card
+				canopies.append(_xf(Vector3(x - 1.5, 6.10, zf + dir * 4.35 + 0.8), Vector3(2.1, 1.6, 1.0), 140.0 + float(i) * 17.0)) # PROF23 wsC
+				can_col.append(Color(0.89, 0.94, 0.83)) # PROF25 wsC underside lift
 			if i % 2 == 0: # bench: wood slats + iron legs
 				var bz := zf + dir * 3.4
 				for s in 4:
@@ -324,32 +516,54 @@ func _build_street() -> void:
 			var bz2 := zf + dir * 5.55
 			boll.append(_xf(Vector3(x, 0.45, bz2), Vector3(0.20, 0.9, 0.20)))
 			bands.append(_xf(Vector3(x, 0.74, bz2), Vector3(0.215, 0.10, 0.215)))
+	_batch(root, "box", pave, pave_xf)
+	_batch(root, "box", glass, glass_xf, false, 170.0)
+	_batch(root, "box", intback, intbacks, false, 220.0, intback_col) # PROF15 wsC
+	_batch(root, "box", intlight, intlights)
+	_batch(root, "box", wood, counters)
+	var goods_m := _flat("goods20", Color.WHITE, 0.75, 0.0, Color(0.50, 0.40, 0.26), 0.05) # PROF25 wsC goods emission down (carton wash)
+	goods_m.vertex_color_use_as_albedo = true
+	_batch(root, "box", goods_m, goods_xf, false, 220.0, goods_col)
+	var bottle_m := _flat("bottle20", Color.WHITE, 0.35, 0.05, Color(0.48, 0.38, 0.24), 0.14) # PROF20 wsC lit bottles/jars
+	bottle_m.vertex_color_use_as_albedo = true
+	_batch(root, "cyl", bottle_m, bottle_xf, false, 220.0, bottle_col)
 	_batch(root, "box", stone, pil, true)
 	_batch(root, "box", iron, mul)
-	_batch(root, "box", fabric, awn)
+	var fabric15 := _pbr("16_fabric", 2.0, 0.9, Color.WHITE) # PROF15 wsC instance-coloured awnings
+	fabric15.vertex_color_use_as_albedo = true
+	_batch(root, "box", fabric15, awn, false, 220.0, awn_col)
 	_batch(root, "box", marble, planters, true)
-	_batch(root, "sph", leaf, shrubs, true)
-	_batch(root, "cyl", _pbr("wood", 2.0, 0.95, Color(0.55, 0.42, 0.32)), trunks, true)
-	_batch(root, "sph", leaf, canopies, true)
+	_batch(root, "box", _pbr10("leaves", 2.5, 1.2, Color(0.62, 0.72, 0.58)), shrubs, true) # PROF24 wsC hedge desat
+	_batch(root, "cyl", _pbr10("bark", 2.0, 3.0, Color(0.66, 0.58, 0.50)), trunks, true)
+	_batch(root, "quad", _canopy_mat("canopy21", Color(0.99, 1.03, 0.95)), canopies, true, 220.0, can_col) # PROF24 wsC calmer canopy (was 1.28 vivid)
 	_batch(root, "box", wood, slats)
 	_batch(root, "box", iron, legs)
 	_batch(root, "cyl", iron, poles)
 	_batch(root, "box", iron, arms)
 	_batch(root, "box", _flat("lamphead", Color(0.9, 0.93, 0.97), 0.3, 0.4, Color(1, 0.97, 0.9), 0.35), heads)
 	_batch(root, "cyl", chrome, boll)
-	_batch(root, "cyl", _flat("refl", Color(0.95, 0.85, 0.25), 0.35, 0.2, Color(0.9, 0.75, 0.2), 0.5), bands)
-	_batch(root, "box", _pbr("fabric", 1.0, 0.9, Color(0.25, 0.45, 0.85)), banners)
+	_batch(root, "cyl", _flat("refl18", Color(0.82, 0.72, 0.38), 0.45, 0.1, Color(0.8, 0.68, 0.3), 0.22), bands) # PROF18 wsC
+	_batch(root, "box", _pbr("16_fabric", 1.0, 0.9, Color(0.48, 0.30, 0.24)), banners) # PROF15 wsC muted clay, was saturated blue
 	# cafe set on north sidewalk + bus shelter south
+	var cafe_marble: Array = []; var cafe_iron: Array = []; var cafe_wood_c: Array = []; var cafe_wood_b: Array = []; var cafe_umb: Array = []; var cafe_umb_col: Array = [] # PROF17 wsC
 	for i in 3:
 		var cx := 548.0 + i * 5.0
-		_cyl(root, 0.55, 0.55, 0.05, Vector3(cx, 0.86, -184.6), marble, Vector3.ZERO, 20)
-		_cyl(root, 0.05, 0.05, 0.8, Vector3(cx, 0.45, -184.6), iron)
-		_cyl(root, 0.04, 0.04, 2.5, Vector3(cx, 1.55, -184.6), wood)
-		_cyl(root, 0.06, 1.65, 0.55, Vector3(cx, 2.75, -184.6), _pbr("fabric", 2.0, 0.9, Color(0.92, 0.88, 0.80)), Vector3.ZERO, 18)
+		cafe_marble.append(_xf(Vector3(cx, 0.86, -184.6), Vector3(1.1, 0.05, 1.1)))
+		cafe_iron.append(_xf(Vector3(cx, 0.45, -184.6), Vector3(0.10, 0.8, 0.10)))
+		cafe_wood_c.append(_xf(Vector3(cx, 1.55, -184.6), Vector3(0.08, 2.5, 0.08)))
+		cafe_umb.append(_xf(Vector3(cx, 2.75, -184.6), Vector3(3.3, 0.55, 3.3)))
+		cafe_umb_col.append([Color(0.62, 0.20, 0.12), Color(0.34, 0.40, 0.22), Color(0.85, 0.72, 0.52)][i % 3]) # PROF17 wsC
 		for a in [0.0, 120.0, 240.0]:
 			var off := Vector3(cos(deg_to_rad(a)), 0, sin(deg_to_rad(a))) * 0.95
-			_box(root, Vector3(0.45, 0.05, 0.45), Vector3(cx, 0.52, -184.6) + off, wood, Vector3(0, -a, 0))
-			_box(root, Vector3(0.45, 0.55, 0.05), Vector3(cx, 0.85, -184.6) + off * 1.25, wood, Vector3(0, -a + 90, 0))
+			cafe_wood_b.append(_xf(Vector3(cx, 0.52, -184.6) + off, Vector3(0.45, 0.05, 0.45), -a))
+			cafe_wood_b.append(_xf(Vector3(cx, 0.85, -184.6) + off * 1.25, Vector3(0.45, 0.55, 0.05), -a + 90.0))
+	_batch(root, "cyl", marble, cafe_marble)
+	_batch(root, "cyl", iron, cafe_iron)
+	_batch(root, "cyl", wood, cafe_wood_c)
+	_batch(root, "box", wood, cafe_wood_b)
+	var umb17 := _pbr("16_fabric", 2.0, 0.9, Color.WHITE) # PROF17 wsC
+	umb17.vertex_color_use_as_albedo = true
+	_batch(root, "cone", umb17, cafe_umb, false, 220.0, cafe_umb_col)
 	_box(root, Vector3(4.6, 0.08, 1.5), Vector3(592, 2.62, -165.6), glass) # shelter roof
 	_box(root, Vector3(4.6, 2.3, 0.06), Vector3(592, 1.35, -164.95), glass)
 	for sx in [-2.2, 2.2]:
@@ -359,20 +573,31 @@ func _build_street() -> void:
 	# road furniture: manholes, drains, fresh paint, asphalt patches
 	var holes: Array = []; var drains: Array = []; var paint_w: Array = []
 	for i in 8:
-		holes.append(_xf(Vector3(515 + i * 14.0, 0.035, -176 + (3.5 if i % 2 else -3.5)), Vector3(0.85, 0.03, 0.85)))
+		holes.append(_xf(Vector3(515 + i * 14.0, 0.024, -176 + (3.5 if i % 2 else -3.5)), Vector3(0.38, 0.012, 0.38))) # PROF24 wsC smaller still
 		drains.append(_xf(Vector3(512 + i * 14.0, 0.035, -182.6), Vector3(1.1, 0.03, 0.4)))
 		drains.append(_xf(Vector3(512 + i * 14.0, 0.035, -169.4), Vector3(1.1, 0.03, 0.4)))
 	for i in 20:
 		paint_w.append(_xf(Vector3(508 + i * 5.8, 0.04, -176.0), Vector3(3.0, 0.02, 0.16)))
-	_batch(root, "cyl", iron, holes)
-	_batch(root, "box", iron, drains)
+	var mh21 := _flat("manhole21", Color(0.258, 0.268, 0.282), 0.98, 0.0) # PROF24 wsC darker cast iron (R23 pale oval vs asphalt)
+	mh21.metallic_specular = 0.05 # PROF21 no sky sheen oval
+	_batch(root, "cyl", mh21, holes)
+	_batch(root, "box", mh21, drains)
 	_batch(root, "box", _flat("roadpaint", Color(0.94, 0.95, 0.96), 0.55), paint_w)
-	_box(root, Vector3(7, 0.025, 3.2), Vector3(545, 0.03, -179), _flat("patch", Color(0.09, 0.09, 0.10), 0.92))
-	_box(root, Vector3(5, 0.025, 2.6), Vector3(596, 0.03, -173), _flat("patch", Color(0.09, 0.09, 0.10), 0.92))
+	# PROF10: flush tar seams instead of dark patch slabs.
+	var tar := _flat("tar10", Color(0.07, 0.07, 0.08), 0.85)
+	_batch(root, "box", tar, [_xf(Vector3(545, 0.032, -179), Vector3(6.5, 0.012, 0.09)),
+		_xf(Vector3(547, 0.032, -178), Vector3(0.09, 0.012, 3.0)),
+		_xf(Vector3(596, 0.032, -173), Vector3(4.5, 0.012, 0.09))])
+	var signbg15 := _flat("signbg15", Color.WHITE, 0.42, 0.35) # PROF15 wsC
+	signbg15.vertex_color_use_as_albedo = true
+	_batch(root, "box", signbg15, _sign_boxes, false, 160.0, _sign_cols)
+	_sign_boxes.clear()
+	_sign_cols.clear()
 
 func _sign(parent: Node3D, text: String, pos: Vector3, north: bool) -> void:
-	_box(parent, Vector3(5.6, 0.85, 0.14), pos + Vector3(0, 0, -0.10 if north else 0.10),
-		_flat("signbg", Color(0.06, 0.09, 0.14), 0.35, 0.5))
+	# PROF11: backing box into shared batch (was 1 draw per sign)
+	_sign_boxes.append(_xf(pos + Vector3(0, 0, -0.10 if north else 0.10), Vector3(5.6, 0.85, 0.14)))
+	_sign_cols.append([Color(0.10, 0.11, 0.12), Color(0.34, 0.16, 0.15), Color(0.42, 0.32, 0.20), Color(0.24, 0.22, 0.18), Color(0.20, 0.18, 0.20)][_sign_boxes.size() % 5]) # PROF16 wsC
 	var l := Label3D.new()
 	l.text = text
 	l.font_size = 128
@@ -382,6 +607,1183 @@ func _sign(parent: Node3D, text: String, pos: Vector3, north: bool) -> void:
 	l.outline_modulate = Color(0.05, 0.05, 0.08)
 	l.position = pos + Vector3(0, 0, 0.02 if north else -0.02)
 	if not north: l.rotation.y = PI
-	l.visibility_range_end = 180.0
+	l.visibility_range_end = 90.0
 	parent.add_child(l)
 	stats["signs"] = int(stats.get("signs", 0)) + 1
+
+# ---------------------------------------------------------------- prof9
+## PROF9 WS-E: clip avenue (N-S road x=550, hero framing z=-145 looking
+## south) street wall + density. Additive podium facades in front of the
+## flat cartoon tower bases (Atlanta at cell 16,8 SW quad x~625 untouched),
+## licensed Poly Haven CC0 PBR (show_9_*, CREDITS), batched MultiMesh,
+## parked fleet cars (resident-set bound in VehicleFleetRegistry).
+## --wse9-off disables for before/after capture.
+func _pbr9(name: String, u: float, v: float, tint := Color.WHITE) -> StandardMaterial3D:
+	var key := "9|%s|%s|%s|%s" % [name, u, v, tint]
+	if _mats.has(key): return _mats[key]
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = _tex("9_" + name, "albedo")
+	m.albedo_color = tint
+	m.normal_enabled = true
+	m.normal_texture = _tex("9_" + name, "normal")
+	m.normal_scale = 0.9
+	m.roughness_texture = _tex("9_" + name, "roughness")
+	m.roughness = 1.0
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	m.uv1_scale = Vector3(u, v, 1.0)
+	_mats[key] = m
+	return m
+
+func _xfz(pos: Vector3, scale: Vector3, roll_deg: float) -> Transform3D:
+	var b := Basis.from_euler(Vector3(0.0, 0.0, deg_to_rad(roll_deg))).scaled_local(scale)
+	return Transform3D(b, pos)
+
+func _xfe(pos: Vector3, scale: Vector3, euler_deg: Vector3) -> Transform3D:
+	var b := Basis.from_euler(Vector3(deg_to_rad(euler_deg.x), deg_to_rad(euler_deg.y), deg_to_rad(euler_deg.z))).scaled_local(scale)
+	return Transform3D(b, pos)
+
+## PROF10 downloaded-texture PBR (show_10_*, CC0, CREDITS.md).
+func _pbr10(name: String, u: float, v: float, tint := Color.WHITE, rough_mul := 1.0, metal := 0.0) -> StandardMaterial3D:
+	var key := "10|%s|%s|%s|%s|%s|%s" % [name, u, v, tint, rough_mul, metal]
+	if _mats.has(key): return _mats[key]
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = _tex("10_" + name, "albedo")
+	m.albedo_color = tint
+	m.normal_enabled = true
+	m.normal_texture = _tex("10_" + name, "normal")
+	m.normal_scale = 0.9
+	m.roughness_texture = _tex("10_" + name, "roughness")
+	m.roughness = rough_mul
+	m.metallic = metal
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	m.uv1_scale = Vector3(u, v, 1.0)
+	_mats[key] = m
+	return m
+
+func _canopy_mat(key: String, tint: Color) -> StandardMaterial3D:
+	if _mats.has(key): return _mats[key]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = tint
+	if ResourceLoader.exists("res://Assets/CityV2/Textures/city_leaf_cutout_albedo.png"):
+		m.albedo_texture = load("res://Assets/CityV2/Textures/city_leaf_cutout_albedo.png")
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	m.alpha_scissor_threshold = 0.42 # PROF23 wsC lacier silhouette vs solid blob (was 0.36)
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.roughness = 0.92
+	m.backlight_enabled = true
+	m.backlight = Color(0.17, 0.23, 0.12) # PROF25 wsC underside lift (R24 dark blob)
+	m.metallic_specular = 0.08 # PROF20 wsC
+	m.vertex_color_use_as_albedo = true # PROF20 wsC per-card instance tint variety (flat-blob fix, same batch)
+	m.uv1_scale = Vector3(1.0, 0.76, 1.0) # crop texture trunk spikes
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_mats[key] = m
+	return m
+
+func _label9(parent: Node3D, text: String, pos: Vector3, rot_y_deg: float, px: float, col := Color(0.98, 0.93, 0.80)) -> void:
+	var l := Label3D.new()
+	l.text = text
+	l.font_size = 128
+	l.pixel_size = px
+	l.modulate = col
+	l.outline_size = 8
+	l.outline_modulate = Color(0.04, 0.04, 0.06)
+	l.position = pos
+	l.rotation_degrees.y = rot_y_deg
+	l.visibility_range_end = 90.0
+	parent.add_child(l)
+	stats["prof9_signs"] = int(stats.get("prof9_signs", 0)) + 1
+
+## PROF16 wsC shop interior archetypes by trade name: 0 shelves/market,
+## 1 food/cafe, 2 fashion/beauty, 3 hotel/bank lobby. Drives goods
+## palette + front-layer props so interiors differ by shop type.
+func _shop_arch16(n: String) -> int:
+	for w in ["CAFE", "COFFEE", "PIZZA", "RESTAURANT", "GRILL", "STEAK", "SUSHI", "ICE CREAM", "DELI", "BAKERY", "SEAFOOD"]:
+		if w in n: return 1
+	for w in ["FASHION", "BOUTIQUE", "JEWELLERY", "FLORIST", "BARBER", "HAIR"]:
+		if w in n: return 2
+	for w in ["HOTEL", "BANK"]:
+		if w in n: return 3
+	return 0
+
+func _shop_palette16(arch: int) -> Array:
+	match arch:
+		1: return [Color(0.72, 0.50, 0.26), Color(0.86, 0.70, 0.44), Color(0.58, 0.30, 0.16), Color(0.40, 0.48, 0.24), Color(0.92, 0.84, 0.68), Color(0.48, 0.20, 0.16), Color(0.68, 0.44, 0.20), Color(0.34, 0.26, 0.19)] # PROF20 wsC brighter warm goods
+		2: return [Color(0.78, 0.69, 0.57), Color(0.52, 0.24, 0.28), Color(0.30, 0.30, 0.34), Color(0.72, 0.54, 0.36), Color(0.90, 0.85, 0.77), Color(0.42, 0.34, 0.28), Color(0.62, 0.44, 0.30), Color(0.28, 0.24, 0.26)] # PROF20 wsC
+		3: return [Color(0.66, 0.54, 0.38), Color(0.36, 0.32, 0.28), Color(0.86, 0.80, 0.68), Color(0.48, 0.36, 0.24), Color(0.74, 0.63, 0.47), Color(0.34, 0.36, 0.32), Color(0.60, 0.47, 0.32), Color(0.90, 0.85, 0.73)] # PROF20 wsC
+		_: return [Color(0.62, 0.24, 0.17), Color(0.36, 0.40, 0.44), Color(0.76, 0.56, 0.22), Color(0.30, 0.52, 0.30), Color(0.84, 0.76, 0.60), Color(0.44, 0.42, 0.44), Color(0.66, 0.40, 0.24), Color(0.46, 0.56, 0.34)] # PROF21 wsC product accents
+	return []
+
+## PROF17 wsC awning colour by shop name: 8 warm natural fabric tones
+## (terracotta/wine/mustard/clay/espresso/olive/sand/charcoal-brown),
+## deep enough to survive the warm fabric texture multiply + linear
+## brightening that washed R16 awnings to uniform beige. No teal/blue.
+func _awn17_color(shop: String, seed_v: int) -> Color:
+	var h := seed_v * 3
+	for ch in shop.to_utf8_buffer():
+		h += int(ch)
+	return [Color(0.62, 0.20, 0.12), Color(0.40, 0.10, 0.14),
+		Color(0.78, 0.48, 0.14), Color(0.66, 0.34, 0.28),
+		Color(0.30, 0.20, 0.14), Color(0.34, 0.40, 0.22),
+		Color(0.85, 0.72, 0.52), Color(0.22, 0.20, 0.18)][absi(h) % 8]
+
+func _awn17_striped(shop: String, seed_v: int) -> bool:
+	var h := seed_v * 5
+	for ch in shop.to_utf8_buffer():
+		h += int(ch)
+	return absi(h) % 3 == 0
+
+## PROF17 wsC interior back-wall tint by archetype: deeper, distinct
+## per trade (R16 pale cream + strong emission blew out to white).
+func _int17_color(arch: int, seed_v: int) -> Color:
+	var sets := [[Color(0.62, 0.60, 0.44), Color(0.55, 0.58, 0.42), Color(0.68, 0.62, 0.46)],
+		[Color(0.66, 0.48, 0.30), Color(0.60, 0.42, 0.28), Color(0.72, 0.54, 0.34)],
+		[Color(0.64, 0.58, 0.52), Color(0.58, 0.50, 0.46), Color(0.70, 0.62, 0.54)],
+		[Color(0.52, 0.44, 0.34), Color(0.46, 0.40, 0.32), Color(0.58, 0.48, 0.36)]]
+	return sets[clampi(arch, 0, 3)][absi(seed_v) % 3]
+
+func _parked9(parent: Node3D, cat: String, pos: Vector3, yaw_deg: float, seed_v: int) -> void:
+	var fleet = load("res://Scripts/CityV2/VehicleFleetRegistry.gd")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_v
+	var vis: Node3D = fleet.build_normalized_vehicle(cat, false, rng, true)
+	if vis == null: return
+	var body := StaticBody3D.new()
+	body.name = "Prof9Parked_" + cat
+	body.position = pos
+	body.rotation_degrees.y = yaw_deg
+	body.add_to_group("enterable_static_cars")
+	body.set_meta("car_cat", cat)
+	body.set_meta("car_name", str(fleet.get_car_spec(cat)["name"]))
+	var col := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = fleet.get_car_spec(cat)["col"]
+	col.shape = bs
+	col.position = Vector3(0.0, bs.size.y * 0.5, 0.0)
+	body.add_child(col)
+	body.add_child(vis)
+	parent.add_child(body)
+	_upgrade_parked(body, vis, fleet.get_car_spec(cat)["col"], pos, yaw_deg)
+	# PROF14 WS-C: merge re-enabled with the strip-expansion root fix
+	# + AABB guard in _merge_parked_visual (PROF13 merge dropped
+	# TRIANGLE_STRIP bodies). Verified visually before/after.
+	# --wsc14-nomerge = measurement gate (same style as --wse9-off).
+	if not OS.get_cmdline_user_args().has("--wsc14-nomerge"):
+		_merge_parked_visual(vis)
+	stats["prof9_parked"] = int(stats.get("prof9_parked", 0)) + 1
+
+## PROF10 parked-car realism: clearcoat paint stack, mirror glass,
+## tyre/chrome/light response, anisotropy, mirrors/handles/plates/
+## chrome beltline, contact shadow. Existing fleet models, no download.
+func _upgrade_parked(body: Node3D, vis: Node3D, col: Vector3, wpos := Vector3.ZERO, wyaw := 0.0) -> void:
+	var n := 0
+	# PROF13 WS-G: cache the upgraded duplicate per original material
+	# (+ mesh-name keyword flags, the only node-dependent branch input).
+	# Was: one duplicate per surface (economy 136 surfaces / 23 original
+	# materials), which also blocked merging surfaces by material.
+	var upgraded_cache := {}
+	for mi in vis.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		if m.mesh == null: continue
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		for s in m.mesh.get_surface_count():
+			var mat := m.get_surface_override_material(s)
+			if mat == null: mat = m.mesh.surface_get_material(s)
+			if not (mat is StandardMaterial3D): continue
+			var mlow := m.name.to_lower()
+			var cache_key := "%d|%d%d%d%d" % [mat.get_instance_id(),
+				1 if ("tyre" in mlow or "tire" in mlow or "wheel" in mlow) else 0,
+				1 if ("glass" in mlow or "window" in mlow or "windshield" in mlow) else 0,
+				1 if ("chrome" in mlow or "metal" in mlow) else 0,
+				1 if ("light" in mlow or "lamp" in mlow or "headlight" in mlow) else 0]
+			if upgraded_cache.has(cache_key):
+				m.set_surface_override_material(s, upgraded_cache[cache_key])
+				continue
+			var sm := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+			sm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+			var nm := (m.name + " " + sm.resource_name).to_lower()
+			var c := sm.albedo_color
+			var lum := (c.r + c.g + c.b) / 3.0
+			var sat := maxf(c.r, maxf(c.g, c.b)) - minf(c.r, minf(c.g, c.b))
+			if "tyre" in nm or "tire" in nm or "wheel" in nm or (sm.albedo_texture == null and lum < 0.06):
+				sm.roughness = 0.92; sm.metallic = 0.0
+				if sm.albedo_texture == null: sm.albedo_color = Color(0.035, 0.035, 0.04)
+			elif "glass" in nm or "window" in nm or "windshield" in nm or sm.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+				sm.metallic = 0.10; sm.roughness = 0.30; sm.metallic_specular = 0.30 # PROF20 wsC less sky-blue mirror on parked glass (was 0.18/0.22/0.45)
+				if sm.albedo_texture == null: sm.albedo_color = Color(0.30, 0.30, 0.295) # PROF20 wsC iter3 warm grey glass (0.17 read navy-black)
+			elif "chrome" in nm or "metal" in nm:
+				sm.metallic = 1.0; sm.roughness = 0.16
+			elif "light" in nm or "lamp" in nm or "headlight" in nm:
+				sm.roughness = 0.18; sm.metallic = 0.3
+				sm.emission_enabled = true
+				sm.emission = Color(0.9, 0.88, 0.75) if lum > 0.4 else Color(0.55, 0.08, 0.06)
+				sm.emission_energy_multiplier = 0.35
+			elif sm.albedo_texture != null or sat > 0.08 or (lum > 0.12 and lum < 0.85):
+				# body paint / livery: clearcoat over colour
+				if sm.albedo_texture == null and sat > 0.25: # PROF12: tame toy saturation
+					var g := (c.r + c.g + c.b) / 3.0
+					sm.albedo_color = Color(lerpf(c.r, g, 0.58), lerpf(c.g, g, 0.58), lerpf(c.b, g, 0.58)) * 0.96 # PROF19 wsC stronger calm (was 0.40/0.92)
+				elif sm.albedo_texture != null and sat > 0.015: # PROF20 wsC: blue-dominant -> warm slate 0.85 lerp + warm lift (0.62 still navy in integration shade)
+					var g17 := (c.r + c.g + c.b) / 3.0
+					if c.b > c.r * 1.15:
+						sm.albedo_color = Color(lerpf(c.r, g17, 0.85) * 1.22, lerpf(c.g, g17, 0.85) * 1.14, lerpf(c.b, g17, 0.85) * 0.96, c.a)
+					else:
+						sm.albedo_color = Color(lerpf(c.r, g17, 0.50), lerpf(c.g, g17, 0.50), lerpf(c.b, g17, 0.50), c.a) * 1.04
+				# PROF20 wsC iter2 dark-paint floor: near-black albedo x dark
+				# atlas crushes to navy-black in shade; lift toward warm grey.
+				var lum20 := (sm.albedo_color.r + sm.albedo_color.g + sm.albedo_color.b) / 3.0
+				if lum20 < 0.44: # PROF21 wsC slate still too dark in R20 integration
+					sm.albedo_color = sm.albedo_color.lerp(Color(0.58, 0.56, 0.52, sm.albedo_color.a), clampf((0.44 - lum20) * 1.9, 0.0, 0.80))
+				sm.clearcoat_enabled = true
+				sm.clearcoat = 0.22 # PROF20 wsC: was 0.35, sky rim still blued shade side
+				sm.clearcoat_roughness = 0.34 # PROF20 wsC was 0.26
+				sm.roughness = clampf(sm.roughness, 0.44, 0.56) # PROF20 wsC was 0.38-0.50
+				sm.metallic = clampf(sm.metallic, 0.0, 0.06) # PROF20 wsC was 0.10
+				sm.metallic_specular = 0.25 # PROF20 wsC cut sky specular
+				n += 1
+			upgraded_cache[cache_key] = sm
+			m.set_surface_override_material(s, sm)
+	stats["prof10_car_paint"] = int(stats.get("prof10_car_paint", 0)) + n
+	# PROF11: detail accumulated in world-space buckets, flushed once
+	# for all parked cars (was 4 batches/car = 28 draws; now ~7 total).
+	# Stronger contact shadow + bumpers/lights/pillars (skirt/arch
+	# panels removed: protruded as black slabs on narrower fleet bodies).
+	var hw := col.x * 0.5
+	var body_xf := Transform3D(Basis(Vector3.UP, deg_to_rad(wyaw)), wpos)
+	var put_c := func(k: String, local: Transform3D, colr := Color.WHITE) -> void:
+		if not _car_detail.has(k): _car_detail[k] = []; _car_detail_col[k] = []
+		_car_detail[k].append(body_xf * local)
+		_car_detail_col[k].append(colr)
+	# PROF12: elliptical (cylinder) contact shadow, darker + tighter core
+	put_c.call("carshadow", _xf(Vector3(0, 0.016, 0), Vector3(col.x + 0.55, 0.012, col.z + 0.55)))
+	put_c.call("carshadow", _xf(Vector3(0, 0.020, 0), Vector3(col.x + 0.05, 0.012, col.z - 0.05)))
+	put_c.call("carshadow", _xf(Vector3(0, 0.024, 0), Vector3(col.x - 0.45, 0.012, col.z - 0.75)))
+	for side in [-1.0, 1.0]:
+		put_c.call("trim", _xf(Vector3(side * (hw + 0.07), col.y * 0.72, -col.z * 0.16), Vector3(0.16, 0.11, 0.24))) # mirror
+		for hz in [-0.06, 0.20]:
+			put_c.call("trim", _xf(Vector3(side * (hw - 0.01), col.y * 0.58, col.z * hz), Vector3(0.03, 0.03, 0.15))) # handle, dark+inset
+		# PROF13: chrome beltline REMOVED - read as floating white stripe
+		# across narrower/curved fleet bodies (SUV in prof12 clip).
+		for pz in [-0.14, 0.10]: # window pillars
+			put_c.call("trim", _xf(Vector3(side * (hw - 0.10), col.y * 0.78, col.z * pz), Vector3(0.05, col.y * 0.34, 0.07)))
+	for side in [-1.0, 1.0]: # PROF13 wells/hubs/spokes (discs now vertical)
+		for wz in [-0.32, 0.32]:
+			put_c.call("wheel", _xfe(Vector3(side * (hw - 0.06), 0.43, col.z * wz), Vector3(0.82, 0.07, 0.82), Vector3(0, 0, 90)), Color(0.03, 0.03, 0.035))
+			put_c.call("wheel", _xfe(Vector3(side * (hw + 0.01), 0.43, col.z * wz), Vector3(0.36, 0.05, 0.36), Vector3(0, 0, 90)), Color(0.58, 0.57, 0.54))
+			put_c.call("wheel", _xfe(Vector3(side * (hw + 0.045), 0.43, col.z * wz), Vector3(0.13, 0.04, 0.13), Vector3(0, 0, 90)), Color(0.10, 0.10, 0.11))
+			for sp in [0.0, 60.0, 120.0]: # alloy spokes over dark well
+				put_c.call("chrome", _xfe(Vector3(side * (hw + 0.035), 0.43, col.z * wz), Vector3(0.025, 0.34, 0.055), Vector3(sp, 0, 0)))
+		for dz in [-0.17, 0.15]: # door shut lines
+			put_c.call("trim", _xf(Vector3(side * (hw + 0.006), col.y * 0.50, col.z * dz), Vector3(0.015, col.y * 0.52, 0.02)))
+		if col.y > 1.75: # tall SUV/van roof rails only (side step read as slab)
+			put_c.call("trim", _xf(Vector3(side * (hw - 0.34), col.y + 0.02, 0), Vector3(0.05, 0.05, col.z * 0.48))) # dark roof rail
+	put_c.call("trim", _xf(Vector3(0, col.y * 0.44, -(col.z * 0.5 + 0.01)), Vector3(col.x * 0.56, 0.30, 0.04))) # grille
+	for ez in [-1.0, 1.0]:
+		put_c.call("trim", _xf(Vector3(0, 0.26, ez * (col.z * 0.5 - 0.06)), Vector3(col.x * 0.88, 0.22, 0.08))) # valance
+		put_c.call("plate", _xf(Vector3(0, 0.48, ez * (col.z * 0.5 + 0.01)), Vector3(0.44, 0.12, 0.03)))
+		# PROF13: chrome bumper strip REMOVED (floating white bar).
+		for side in [-1.0, 1.0]:
+			put_c.call("headlight" if ez < 0.0 else "taillight",
+				_xf(Vector3(side * hw * 0.62, col.y * 0.52, ez * (col.z * 0.5 + 0.005)), Vector3(0.42, 0.13, 0.04)))
+
+## PROF13 WS-G: merge a parked car's static surfaces by material into
+## one MeshInstance3D per material (Prof9 was 469 surfaces, 403 of them
+## parked fleet cars: economy 136, offroad 129, sedan 34x2, suv 26x2,
+## taxi 18). Wheel components stay separate nodes (named Wheel_*/Spare
+## or geometric thin-X/square-YZ/on-ground) so WheelRig can still find
+## and spin them when the player takes the car; steering likewise.
+## Merged meshes get a 260 m visibility range (street batches: 220 m).
+## PROF13 WS-G: material identity by properties, not instance. Fleet
+## GLBs carry one material resource per surface (economy: 124 unique
+## resources, ~23 distinct looks); equal-property materials merge into
+## one surface with no visual change.
+func _mat_key(mat: Material) -> String:
+	if not (mat is StandardMaterial3D):
+		return "id:%d" % mat.get_instance_id()
+	var sm := mat as StandardMaterial3D
+	var tex_id := func(t: Texture2D) -> int:
+		return t.get_instance_id() if t != null else 0
+	return "|".join([
+		sm.resource_name, str(sm.albedo_color), str(tex_id.call(sm.albedo_texture)),
+		str(sm.roughness), str(tex_id.call(sm.roughness_texture)),
+		str(sm.metallic), str(tex_id.call(sm.metallic_texture)), str(sm.metallic_specular),
+		str(sm.normal_enabled), str(tex_id.call(sm.normal_texture)), str(sm.normal_scale),
+		str(sm.emission_enabled), str(sm.emission), str(sm.emission_energy_multiplier),
+		str(tex_id.call(sm.emission_texture)),
+		str(sm.transparency), str(sm.alpha_scissor_threshold), str(sm.cull_mode),
+		str(sm.shading_mode), str(sm.vertex_color_use_as_albedo),
+		str(sm.uv1_scale), str(sm.uv1_offset), str(sm.texture_filter),
+		str(sm.clearcoat_enabled), str(sm.clearcoat), str(sm.clearcoat_roughness),
+		str(sm.backlight_enabled), str(sm.backlight), str(sm.refraction_enabled)])
+
+func _merge_parked_visual(vis: Node3D) -> void:
+	# Manual array append (not SurfaceTool.append_from: that queries the
+	# source surface material and engine-ERRORs on null-material
+	# surfaces, and ignores surface-override materials).
+	# PROF14 WS-C root fix: fleet GLBs are NOT all PRIMITIVE_TRIANGLES.
+	# The parked SUV model (both avenue SUVs, seed 9102/9109) carries
+	# PRIMITIVE_TRIANGLE_STRIP (4) on every GLB surface; the PROF13,
+	# merge skipped non-triangle surfaces but still freed their nodes
+	# so the bodies vanished (only named rim wheels + BoxMesh detail
+	# remained) and draws fell by the missing geometry. In the full
+	# game generic categories can also wear resident strip models, so
+	# every parked body could disappear. Fix: expand strips/fans to
+	# triangles with alternating winding, and NEVER remove a node
+	# unless every one of its surfaces was bucketed. An AABB-union
+	# guard aborts the whole merge (originals kept) if the merged
+	# bounds do not match the source bounds.
+	var buckets := {}
+	var remove_nodes: Array = []
+	var kept_list: Array = [] # wheel/steering/unsupported: never freed
+	var vis_inv := vis.global_transform.affine_inverse()
+	var src_surfaces := 0
+	var src_verts := 0
+	var kept_nodes := 0
+	var src_aabb := AABB()
+	var have_src_aabb := false
+	for mi in vis.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		if m.mesh == null or m.skin != null:
+			kept_list.append(m)
+			continue
+		var lname := m.name.to_lower()
+		var rel := vis_inv * m.global_transform
+		var ab := rel * m.mesh.get_aabb()
+		var is_wheel := "wheel" in lname or "spare" in lname or "steering" in lname \
+			or "rim" in lname or "tyre" in lname or "tire" in lname \
+			or (ab.size.x < 0.45 and ab.size.y > 0.4 and ab.size.y < 1.0 \
+				and absf(ab.size.y - ab.size.z) < 0.2 and ab.position.y < 0.12)
+		if is_wheel:
+			kept_list.append(m)
+			m.visibility_range_end = 260.0
+			m.visibility_range_end_margin = 20.0
+			continue
+		# Pre-scan: unsupported primitive anywhere -> keep node intact.
+		var prim_types: Array = []
+		var supported := true
+		for si in range(m.mesh.get_surface_count()):
+			var prim := Mesh.PRIMITIVE_TRIANGLES
+			if m.mesh is ArrayMesh:
+				prim = (m.mesh as ArrayMesh).surface_get_primitive_type(si)
+			prim_types.append(prim)
+			if prim != Mesh.PRIMITIVE_TRIANGLES \
+					and prim != Mesh.PRIMITIVE_TRIANGLE_STRIP:
+				supported = false
+		if not supported:
+			kept_list.append(m)
+			kept_nodes += 1
+			m.visibility_range_end = 260.0
+			m.visibility_range_end_margin = 20.0
+			continue
+		for si in range(m.mesh.get_surface_count()):
+			# PROF14: material_override wins over surface materials in
+			# the renderer (CarDetailKit + showcase detail use it);
+			# ignoring it merged detail boxes as plain grey.
+			var mat: Material = m.material_override
+			if mat == null:
+				mat = m.get_surface_override_material(si)
+			if mat == null:
+				mat = m.mesh.surface_get_material(si)
+			if mat == null:
+				mat = _flat("merged_default", Color(0.5, 0.5, 0.5), 0.8)
+			var key := _mat_key(mat)
+			if not buckets.has(key):
+				buckets[key] = {"mat": mat, "verts": [], "normals": [], "uvs": [],
+					"colors": [], "tangents": [], "indices": [],
+					"has_color": false, "has_tangent": true}
+			var b: Dictionary = buckets[key]
+			var arr := m.mesh.surface_get_arrays(si)
+			var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var normals: PackedVector3Array = arr[Mesh.ARRAY_NORMAL] if arr[Mesh.ARRAY_NORMAL] != null else PackedVector3Array()
+			var uvs: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV] if arr[Mesh.ARRAY_TEX_UV] != null else PackedVector2Array()
+			var colors: PackedColorArray = arr[Mesh.ARRAY_COLOR] if arr[Mesh.ARRAY_COLOR] != null else PackedColorArray()
+			var tangents: PackedFloat32Array = arr[Mesh.ARRAY_TANGENT] if arr[Mesh.ARRAY_TANGENT] != null else PackedFloat32Array()
+			var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+			var base: int = (b["verts"] as Array).size()
+			var nb := rel.basis.inverse().transposed()
+			for v in verts:
+				(b["verts"] as Array).append(rel * v)
+			if normals.size() == verts.size():
+				for nrm in normals:
+					(b["normals"] as Array).append((nb * nrm).normalized())
+			else:
+				for i in verts.size():
+					(b["normals"] as Array).append(Vector3.UP)
+			# PROF14: UV array always emitted (zeros where a surface has
+			# none) so a textured bucket never loses its UV channel.
+			if uvs.size() == verts.size():
+				(b["uvs"] as Array).append_array(uvs)
+			else:
+				for i in verts.size():
+					(b["uvs"] as Array).append(Vector2.ZERO)
+			if colors.size() == verts.size():
+				if not b["has_color"]:
+					# backfill white for earlier colour-less surfaces
+					for i in base:
+						(b["colors"] as Array).append(Color.WHITE)
+					b["has_color"] = true
+				(b["colors"] as Array).append_array(colors)
+			elif b["has_color"]:
+				for i in verts.size():
+					# PROF14: plain Array append (a PackedColorArray cast
+					# appends to a converted copy and is lost).
+					(b["colors"] as Array).append(Color.WHITE)
+			if tangents.size() == verts.size() * 4:
+				for i in verts.size():
+					var t := (rel.basis * Vector3(tangents[i * 4], tangents[i * 4 + 1], tangents[i * 4 + 2])).normalized()
+					(b["tangents"] as Array).append_array([t.x, t.y, t.z, tangents[i * 4 + 3]])
+			else:
+				b["has_tangent"] = false
+				for i in verts.size():
+					(b["tangents"] as Array).append_array([1.0, 0.0, 0.0, 1.0])
+			# Vertex sequence in primitive order, expanded to triangles.
+			var seq: Array = []
+			if idx.is_empty():
+				seq.resize(verts.size())
+				for i in verts.size():
+					seq[i] = i
+			else:
+				seq.append_array(idx)
+			var flip := rel.basis.determinant() < 0.0
+			var tris: Array = []
+			match prim_types[si]:
+				Mesh.PRIMITIVE_TRIANGLE_STRIP:
+					for k in range(0, seq.size() - 2):
+						if k % 2 == 0:
+							tris.append_array([seq[k], seq[k + 1], seq[k + 2]])
+						else:
+							tris.append_array([seq[k + 1], seq[k], seq[k + 2]])
+				_:
+					tris = seq
+			for i in range(0, tris.size() - 2, 3):
+				if flip:
+					(b["indices"] as Array).append_array([base + tris[i], base + tris[i + 2], base + tris[i + 1]])
+				else:
+					(b["indices"] as Array).append_array([base + tris[i], base + tris[i + 1], base + tris[i + 2]])
+			src_surfaces += 1
+			src_verts += verts.size()
+		remove_nodes.append(m)
+		if have_src_aabb:
+			src_aabb = src_aabb.merge(ab)
+		else:
+			src_aabb = ab
+			have_src_aabb = true
+	if buckets.is_empty() or remove_nodes.is_empty():
+		return
+	# Build merged meshes first; swap only after the AABB guard passes.
+	var merged_nodes: Array = []
+	var merged_verts := 0
+	var merged_aabb := AABB()
+	var have_merged_aabb := false
+	for key in buckets:
+		var b: Dictionary = buckets[key]
+		if (b["verts"] as Array).is_empty():
+			continue
+		var arrays: Array = []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array(b["verts"])
+		arrays[Mesh.ARRAY_NORMAL] = PackedVector3Array(b["normals"])
+		arrays[Mesh.ARRAY_TEX_UV] = PackedVector2Array(b["uvs"])
+		if b["has_color"]:
+			arrays[Mesh.ARRAY_COLOR] = PackedColorArray(b["colors"])
+		if b["has_tangent"]:
+			arrays[Mesh.ARRAY_TANGENT] = PackedFloat32Array(b["tangents"])
+		arrays[Mesh.ARRAY_INDEX] = PackedInt32Array(b["indices"])
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		mesh.surface_set_material(0, b["mat"])
+		var mi2 := MeshInstance3D.new()
+		mi2.name = "MergedParked"
+		mi2.mesh = mesh
+		mi2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		mi2.visibility_range_end = 260.0
+		mi2.visibility_range_end_margin = 20.0
+		merged_nodes.append(mi2)
+		merged_verts += (b["verts"] as Array).size()
+		if have_merged_aabb:
+			merged_aabb = merged_aabb.merge(mesh.get_aabb())
+		else:
+			merged_aabb = mesh.get_aabb()
+			have_merged_aabb = true
+	var center_d := merged_aabb.get_center().distance_to(src_aabb.get_center())
+	var size_ok := true
+	for axis in 3:
+		if absf(merged_aabb.size[axis] - src_aabb.size[axis]) > 0.25 + 0.15 * src_aabb.size[axis]:
+			size_ok = false
+	if merged_verts != src_verts or not size_ok \
+			or center_d > maxf(0.5, 0.1 * src_aabb.size.length()):
+		# Guard tripped: keep every original node, drop merged meshes.
+		stats["prof14_merge_aborted"] = int(stats.get("prof14_merge_aborted", 0)) + 1
+		push_warning("[WS-C14] merge aborted vis=%s verts %d/%d center_d=%.3f src_aabb=%s merged_aabb=%s" % [
+			vis.name, merged_verts, src_verts, center_d, src_aabb, merged_aabb])
+		return
+	# PROF14: kept nodes may be CHILDREN of a merged node (vinish
+	# offroad wheels/spare hang under Body) — freeing the parent,
+	# would take the wheels with it. Reparent them to vis first
+	# preserving global transform and names (WheelRig lookup).
+	for k in kept_list:
+		if not is_instance_valid(k):
+			continue
+		var anc: Node = k.get_parent()
+		while anc != null and anc != vis:
+			if anc in remove_nodes:
+				k.reparent(vis, true)
+				break
+			anc = anc.get_parent()
+	for m in remove_nodes:
+		if is_instance_valid(m):
+			m.visible = false
+			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			# Deferred free: immediate free() of these nodes ERRORs in
+			# GLES3 (null mesh-surface materials on detail-kit nodes).
+			m.queue_free()
+	for mi2 in merged_nodes:
+		vis.add_child(mi2)
+	stats["prof9_merged_src"] = int(stats.get("prof9_merged_src", 0)) + src_surfaces
+	stats["prof9_merged_meshes"] = int(stats.get("prof9_merged_meshes", 0)) + merged_nodes.size()
+	stats["prof14_merge_kept_nodes"] = int(stats.get("prof14_merge_kept_nodes", 0)) + kept_nodes
+func _flush_car_detail(parent: Node3D) -> void:
+	if _car_detail.is_empty(): return
+	var shadow_m := _flat("carshadow11", Color(0.02, 0.02, 0.03, 0.52), 1.0)
+	shadow_m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var mats := {"carshadow": shadow_m,
+		"trim": _flat("trim", Color(0.04, 0.04, 0.05), 0.5, 0.25),
+		"chrome": _flat("chrome", Color(0.83, 0.82, 0.80), 0.14, 1.0),
+		"plate": _flat("plate10", Color(0.92, 0.93, 0.95), 0.4, 0.1),
+		"headlight": _flat("head11", Color(0.92, 0.94, 0.88), 0.15, 0.3, Color(0.9, 0.88, 0.72), 0.5),
+		"taillight": _flat("tail11", Color(0.55, 0.07, 0.06), 0.2, 0.3, Color(0.7, 0.08, 0.06), 0.6),
+		"wheel": _flat("wheel13", Color.WHITE, 0.42, 0.15)} # PROF13 low metal: hubs no longer sky-blue
+	mats["wheel"].vertex_color_use_as_albedo = true
+	for k in _car_detail.keys():
+		_batch(parent, "cyl" if k in ["carshadow", "wheel"] else "box", mats[k], _car_detail[k], false, 170.0, _car_detail_col.get(k, []) if k == "wheel" else [])
+		stats["prof11_car_detail"] = int(stats.get("prof11_car_detail", 0)) + _car_detail[k].size()
+	_car_detail.clear()
+	_car_detail_col.clear()
+
+func _build_prof9() -> void:
+	var root := Node3D.new(); root.name = "Prof9ClipStreet"; add_child(root)
+	var stone := _pbr("stone", 3.0, 0.9, Color(1.24, 1.05, 0.80)) # PROF16 wsC warm stone (pilasters read green-grey)
+	var marble := _pbr("marble", 2.0, 0.55, Color(0.72, 0.72, 0.74))
+	var wood := _pbr("wood", 1.5, 0.7)
+	var iron := _flat("iron", Color(0.10, 0.11, 0.13), 0.45, 0.7)
+	var chrome := _flat("chrome", Color(0.83, 0.82, 0.80), 0.14, 1.0)
+	var ac_mat := _flat("ac9", Color(0.62, 0.64, 0.66), 0.6, 0.35)
+	var dark := _flat("dark9", Color(0.07, 0.08, 0.10), 0.7, 0.2)
+	var signbg := _flat("signbg15", Color.WHITE, 0.42, 0.35) # PROF15 wsC per-shop instance colour
+	signbg.vertex_color_use_as_albedo = true
+	var leaf := _flat("leaf19b", Color(0.90, 0.94, 0.84), 0.9) # PROF24 wsC desat lift
+	if ResourceLoader.exists("res://Assets/CityV2/Textures/city_leaf_cutout_albedo.png"):
+		leaf.albedo_texture = load("res://Assets/CityV2/Textures/city_leaf_cutout_albedo.png")
+		leaf.uv1_scale = Vector3(3, 3, 3)
+	# PROF18 wsC: 4 facade textures instance-tinted (was 8 tinted
+	# materials = 8 batches); per-segment + per-half tints below give
+	# MORE variety at -4 draws. Warm tints only, no blue-grey.
+	var facades: Array = [
+		_pbr9("cladding", 9.0, 5.0), _pbr9("tiles", 9.0, 5.0),
+		_pbr9("beige", 6.0, 3.5), _pbr9("darkbrick", 11.0, 6.0)]
+	for fm18 in facades:
+		(fm18 as StandardMaterial3D).vertex_color_use_as_albedo = true
+		(fm18 as StandardMaterial3D).metallic_specular = 0.18
+	var glass_tints: Array = [
+		_flat("g15a", Color(0.15, 0.16, 0.17), 0.18, 0.35),
+		_flat("g15b", Color(0.33, 0.34, 0.33), 0.18, 0.30), # PROF15 wsC neutral charcoal glass
+		_flat("g9c", Color(0.40, 0.34, 0.26), 0.30, 0.10, Color(0.30, 0.20, 0.10), 0.22),
+		_flat("g9d", Color(0.55, 0.54, 0.50), 0.60, 0.05)]
+	# PROF10: real transparent shop glass + lit interior behind it
+	# (was opaque dark slab). Interior sits in the 0.7m vitrine depth
+	# between podium face and glass plane.
+	var shop_glass := _flat("shopglass18", Color(0.84, 0.82, 0.78, 0.09), 0.06, 0.0) # PROF18 wsC shared with E-W street
+	shop_glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	shop_glass.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var shop_warm := shop_glass
+	# PROF17 wsC: awnings are ONE instance-coloured batch (awn17,
+	# colour by shop name) instead of 4 material batches: -3 draws.
+	var poster_mats: Array = [
+		_flat("post9a", Color(0.45, 0.24, 0.20), 0.65), _flat("post9b", Color(0.40, 0.30, 0.22), 0.65),
+		_flat("post9c", Color(0.52, 0.44, 0.28), 0.65), _flat("post9d", Color(0.34, 0.28, 0.20), 0.65)]
+	var names_w := ["COASTAL CAFE", "FRESH MARKET", "CITY BANK", "BOOKS & CO", "PHARMACY", "BAKERY", "HOTEL AZURE", "BARBER", "FLORIST", "GYM CLUB", "OPTICS", "TRAVEL CO", "BOUTIQUE", "DELI HOUSE", "JEWELLERY", "NEWS STAND"]
+	var names_e := ["SEAFOOD GRILL", "ELECTRONICS", "RESTAURANT", "COFFEE BAR", "SPORTS SHOP", "PIZZA HOUSE", "HAIR STUDIO", "MOBILE STORE", "STEAK HOUSE", "ICE CREAM", "FASHION CO", "PET SHOP", "SUSHI BAR", "HARDWARE", "GIFT SHOP", "LAUNDRY"]
+	var blade := ["CAFE", "MARKET", "BANK", "BOOKS", "GRILL", "SHOP", "PIZZA", "GYM"]
+	# batch buckets
+	var B := {}
+	var BC := {} # PROF13 instance colours: goods/post/glass/bottle merged
+	var put := func(k: String, xf: Transform3D) -> void:
+		if not B.has(k): B[k] = []
+		B[k].append(xf)
+	var putc := func(k: String, xf: Transform3D, colr: Color) -> void:
+		if not B.has(k): B[k] = []; BC[k] = []
+		B[k].append(xf); BC[k].append(colr)
+	var seg_z := [-192.0, -134.0, -92.0, -34.0]
+	var fac_buckets := {} # PROF11: podium facade boxes merged per material
+	var fac_tints := {} # PROF18 wsC per-instance facade tints
+	for side_i in 2:
+		var sgn := -1.0 if side_i == 0 else 1.0 # west, east
+		var dir := -sgn # toward road centre x=550
+		var fx := 550.0 + sgn * 15.0
+		var front := fx + dir * 0.20
+		var names := names_w if side_i == 0 else names_e
+		for seg_i in seg_z.size():
+			var z0: float = seg_z[seg_i]
+			var zc := z0 + 13.0
+			var fi := (seg_i * 2 + side_i) % facades.size()
+			if not fac_buckets.has(fi): fac_buckets[fi] = []; fac_tints[fi] = []
+			# PROF18 wsC split slab into two 13m halves, alternate half
+			# recessed 0.22m + own tint: breaks flat repeated facade
+			# read with real depth/shadow, same batch.
+			var ft18: Color = [Color(1.0, 0.97, 0.92), Color(0.88, 0.84, 0.80), Color(0.94, 0.90, 0.84), Color(1.06, 0.97, 0.89), Color(0.84, 0.80, 0.76), Color(0.92, 0.88, 0.82), Color(0.87, 0.84, 0.80), Color(1.02, 0.94, 0.87)][(seg_i * 2 + side_i) % 8]
+			for half18 in 2:
+				var rec18 := 0.22 if (half18 + seg_i + side_i) % 2 == 0 else 0.0
+				fac_buckets[fi].append(_xf(Vector3(fx + sgn * rec18, 7.3, z0 + 6.5 + half18 * 13.0), Vector3(0.4, 14.6, 13.0)))
+				fac_tints[fi].append(ft18 * (1.0 if half18 == 0 else 0.93))
+			put.call("dark", _xf(Vector3(fx + sgn * 1.8, 14.7, zc), Vector3(3.6, 0.3, 26.0)))
+			for ez in [z0 + 0.2, z0 + 25.8]: # return walls: no thin-slab read at gaps
+				fac_buckets[fi].append(_xf(Vector3(fx + sgn * 1.8, 7.3, ez), Vector3(3.6, 14.6, 0.4)))
+				fac_tints[fi].append(ft18 * 0.90) # PROF18 wsC
+			put.call("stone", _xf(Vector3(front + dir * 0.10, 14.85, zc), Vector3(0.75, 0.5, 26.4)))
+			put.call("marble", _xf(Vector3(front + dir * 0.08, 0.35, zc), Vector3(0.55, 0.7, 26.2)))
+			for by in [4.95, 8.15, 11.35]:
+				put.call("marble", _xf(Vector3(front + dir * 0.08, by, zc), Vector3(0.55, 0.28, 26.2)))
+			for i in 5: # pilasters + roof plant
+				put.call("stone", _xf(Vector3(front + dir * 0.12, 7.3, z0 + i * 6.5), Vector3(0.38, 14.6, 0.6)))
+			for i in 3:
+				put.call("ac", _xf(Vector3(fx + sgn * (1.2 + i * 0.9), 15.35, z0 + 5.0 + i * 8.0), Vector3(1.4, 1.0, 2.2)))
+			# upper windows: 3 floors x 8 cols, recessed frame/glass/sill/AC/balcony
+			for fl in 3:
+				var wy := 6.55 + fl * 3.2
+				for c in 8:
+					var wz := z0 + 1.7 + c * 3.25
+					var h := absi(int(z0) * 7 + c * 13 + fl * 29 + side_i * 41)
+					put.call("iron", _xf(Vector3(front + dir * 0.06, wy, wz), Vector3(0.20, 2.35, 1.75)))
+					putc.call("glass", _xf(Vector3(front + dir * 0.17, wy, wz), Vector3(0.10, 2.10, 1.50)), [Color(0.13, 0.12, 0.11), Color(0.30, 0.28, 0.24), Color(0.40, 0.34, 0.27), Color(0.48, 0.44, 0.38)][h % 4]) # PROF17 wsC warm glass (blue-grey bands removed)
+					if h % 3 == 1: # PROF15 wsC half-blind: lived-in window variety
+						putc.call("post", _xf(Vector3(front + dir * 0.24, wy + 0.52, wz), Vector3(0.04, 1.0, 1.42)), Color(0.82, 0.79, 0.72))
+					put.call("iron", _xf(Vector3(front + dir * 0.23, wy, wz), Vector3(0.06, 2.10, 0.08)))
+					put.call("iron", _xf(Vector3(front + dir * 0.23, wy + 0.35, wz), Vector3(0.06, 0.08, 1.50)))
+					put.call("marble", _xf(Vector3(front + dir * 0.18, wy - 1.24, wz), Vector3(0.42, 0.13, 1.95)))
+					if h % 3 == 0 and fl > 0:
+						put.call("ac", _xf(Vector3(front + dir * 0.42, wy - 1.72, wz + 0.35), Vector3(0.55, 0.55, 0.95)))
+						put.call("dark", _xf(Vector3(front + dir * 0.72, wy - 1.72, wz + 0.35), Vector3(0.06, 0.42, 0.70)))
+					if fl == 1 and c % 2 == 0: # balcony
+						put.call("stone", _xf(Vector3(front + dir * 0.70, wy - 1.28, wz), Vector3(1.25, 0.15, 2.3)))
+						put.call("balc", _xf(Vector3(front + dir * 1.28, wy - 0.72, wz), Vector3(0.06, 0.95, 2.3)))
+						put.call("iron", _xf(Vector3(front + dir * 1.28, wy - 0.22, wz), Vector3(0.08, 0.08, 2.3)))
+						put.call("hedge", _xf(Vector3(front + dir * 1.05, wy - 1.05, wz - 0.7), Vector3(0.45, 0.4, 0.6)))
+			# ground storefront bays: lit interior + transparent glass
+			for i in 4:
+				var bz := z0 + 3.25 + i * 6.5
+				var h2 := absi(int(z0) + i * 17 + side_i * 7)
+				# PROF15 wsC per-shop identity: sign band, interior tint
+				# door and accent colours vary bay to bay (instance colour,
+				# same batches/draws). No Arabic text, names unchanged.
+				var sign_c: Color = [Color(0.10, 0.11, 0.12), Color(0.34, 0.16, 0.15), Color(0.42, 0.32, 0.20), Color(0.24, 0.22, 0.18), Color(0.20, 0.18, 0.20), Color(0.30, 0.20, 0.14)][h2 % 6] # PROF16 wsC sign bands warm/charcoal (green/slate removed)
+				var int_c: Color = _int17_color(_shop_arch16(names[(seg_i * 4 + i) % names.size()]), h2 / 3) # PROF17 wsC tint by trade
+				putc.call("intback", _xf(Vector3(front + dir * 0.10, 2.15, bz), Vector3(0.10, 3.3, 5.5)), int_c)
+				putc.call("post", _xf(Vector3(front + dir * 0.17, 2.15, bz + 2.05), Vector3(0.05, 3.3, 1.15)), sign_c.lightened(0.05)) # PROF23 wsC feature panel darker (was blank grey slab)
+				put.call("intfloor", _xf(Vector3(front + dir * 0.42, 0.55, bz), Vector3(0.75, 0.10, 5.5)))
+				put.call("intlight", _xf(Vector3(front + dir * 0.42, 3.62, bz), Vector3(0.55, 0.07, 5.2)))
+				# PROF13 readable products: bottles/jars/stacks/cartons at
+				# product scale on shelved bays with uprights + shelf edge.
+				var arch16 := _shop_arch16(names[(seg_i * 4 + i) % names.size()]) # PROF16 wsC
+				var pal9: Array = _shop_palette16(arch16)
+				for sh in 3:
+					var sy := 1.08 + sh * 0.84
+					put.call("intshelf", _xf(Vector3(front + dir * 0.34, sy, bz - 0.55), Vector3(0.42, 0.07, 3.9)))
+					putc.call("post", _xf(Vector3(front + dir * 0.57, sy + 0.02, bz - 0.55), Vector3(0.03, 0.09, 3.9)), Color(0.78, 0.74, 0.66)) # shelf edge strip
+					if sh == 0:
+						for up in 4:
+							put.call("intshelf", _xf(Vector3(front + dir * 0.34, 1.95, bz - 2.45 + up * 1.28), Vector3(0.40, 2.55, 0.06))) # uprights
+					var gz := bz - 2.38
+					var gd := 0
+					while gz < bz + 1.15:
+						var gh := absi(h2 + sh * 31 + gd * 7)
+						match gh % 4:
+							0: # bottle row
+								for bt in 3:
+									var bh := 0.34 + float((gh + bt) % 3) * 0.05
+									putc.call("bottle", _xf(Vector3(front + dir * 0.34, sy + 0.04 + bh * 0.5, gz + 0.10 + bt * 0.17), Vector3(0.13, bh, 0.13)), pal9[(gh + bt) % 8])
+									putc.call("goods", _xf(Vector3(front + dir * 0.34, sy + 0.07 + bh, gz + 0.10 + bt * 0.17), Vector3(0.07, 0.06, 0.07)), Color(0.85, 0.80, 0.68)) # PROF21 cap
+									putc.call("goods", _xf(Vector3(front + dir * 0.42, sy + 0.04 + bh * 0.45, gz + 0.10 + bt * 0.17), Vector3(0.02, 0.13, 0.10)), Color(0.92, 0.88, 0.78)) # PROF21 bottle label
+								gz += 0.62
+							1: # stacked boxes / folded goods
+								for st in 3:
+									putc.call("goods", _xf(Vector3(front + dir * 0.34, sy + 0.10 + st * 0.13, gz + 0.24), Vector3(0.34, 0.12, 0.48 - st * 0.05)), pal9[(gh + st * 3) % 8])
+								gz += 0.66
+							2: # tall cartons
+								for ct in 2:
+									var ch := 0.46 + float((gh + ct) % 2) * 0.10
+									putc.call("goods", _xf(Vector3(front + dir * 0.34, sy + 0.04 + ch * 0.5, gz + 0.13 + ct * 0.27), Vector3(0.30, ch, 0.23)), pal9[(gh + ct * 5) % 8])
+									putc.call("post", _xf(Vector3(front + dir * 0.50, sy + 0.04 + ch * 0.55, gz + 0.13 + ct * 0.27), Vector3(0.02, 0.15, 0.16)), Color(0.92, 0.88, 0.78)) # PROF21 carton label
+								gz += 0.68
+							_: # jars / tins
+								for jr in 2:
+									putc.call("bottle", _xf(Vector3(front + dir * 0.34, sy + 0.17, gz + 0.12 + jr * 0.25), Vector3(0.20, 0.26, 0.20)), pal9[(gh + jr * 2) % 8])
+									putc.call("goods", _xf(Vector3(front + dir * 0.34, sy + 0.32, gz + 0.12 + jr * 0.25), Vector3(0.21, 0.04, 0.21)), Color(0.72, 0.66, 0.54)) # PROF21 jar lid
+								gz += 0.62
+						gd += 1
+				for pd in 3: # pendant lamps
+					put.call("intlight", _xf(Vector3(front + dir * 0.46, 3.18, bz - 1.7 + pd * 1.7), Vector3(0.32, 0.26, 0.32)))
+					put.call("iron", _xf(Vector3(front + dir * 0.46, 3.48, bz - 1.7 + pd * 1.7), Vector3(0.04, 0.34, 0.04)))
+				for sl20 in 3: # PROF20 wsC lit shelf strips (existing batch, 0 draws)
+					put.call("intlight", _xf(Vector3(front + dir * 0.52, 1.80 + sl20 * 0.84, bz - 0.55), Vector3(0.06, 0.05, 3.8)))
+				put.call("intshelf", _xf(Vector3(front + dir * 0.48, 0.95, bz + 1.55), Vector3(0.55, 0.85, 1.5))) # counter
+				# PROF16 wsC interior depth + trade props (existing
+				# batches only, 0 new draws): back panel strips, jambs,
+				# soffit, front display plinth with larger goods, then
+				# cafe tables / clothing rail / lobby chairs / crates.
+				for bs in 3: # PROF21 wsC segmented wall panels (full-height slabs read as giant boxes)
+					for seg21 in 3:
+						putc.call("post", _xf(Vector3(front + dir * 0.17, 1.02 + seg21 * 1.10, bz - 1.85 + bs * 1.85), Vector3(0.05, 0.96, 0.78)), pal9[(bs + h2 + seg21) % pal9.size()].lightened(0.10)) # PROF25 wsC back panels deeper still
+				for jb in [-2.68, 2.68]:
+					putc.call("post", _xf(Vector3(front + dir * 0.42, 2.15, bz + jb), Vector3(0.72, 3.3, 0.14)), sign_c.darkened(0.10))
+				putc.call("post", _xf(Vector3(front + dir * 0.42, 3.78, bz), Vector3(0.72, 0.10, 5.5)), Color(0.86, 0.80, 0.70)) # soffit
+				put.call("intshelf", _xf(Vector3(front + dir * 0.60, 0.62, bz - 0.85), Vector3(0.34, 0.85, 3.1))) # display plinth
+				for fg in 4:
+					var fh2 := 0.48 + float((h2 + fg) % 3) * 0.16 # PROF21 wsC product scale, varied
+					putc.call("goods", _xf(Vector3(front + dir * (0.54 + float(fg % 2) * 0.12), 1.05 + fh2 * 0.5, bz - 2.05 + fg * 0.80), Vector3(0.34, fh2, 0.50)), pal9[(h2 + fg * 2) % pal9.size()]) # PROF25 wsC staggered depth
+					putc.call("post", _xf(Vector3(front + dir * (0.72 + float(fg % 2) * 0.12), 1.05 + fh2 * 0.55, bz - 2.05 + fg * 0.80), Vector3(0.02, 0.13, 0.30)), Color(0.88, 0.84, 0.74)) # PROF25 wsC smaller calmer label
+					putc.call("post", _xf(Vector3(front + dir * 0.78, 1.05 + fh2 * 0.82, bz - 2.05 + fg * 0.80), Vector3(0.02, 0.07, 0.30)), pal9[(h2 + fg * 2 + 3) % pal9.size()].lightened(0.25)) # PROF21 brand stripe
+					putc.call("post", _xf(Vector3(front + dir * 0.60, 1.07 + fh2, bz - 2.05 + fg * 0.80), Vector3(0.36, 0.03, 0.54)), pal9[(h2 + fg * 2) % pal9.size()].lightened(0.35)) # PROF22 wsC carton top flap (existing batch)
+					putc.call("goods", _xf(Vector3(front + dir * 0.60, 1.16 + fh2, bz - 2.05 + fg * 0.80), Vector3(0.20, 0.15, 0.30)), pal9[(h2 + fg * 3 + 1) % pal9.size()]) # PROF23 wsC small item on carton (boxy-goods fix)
+					putc.call("post", _xf(Vector3(front + dir * 0.79, 0.98, bz - 2.05 + fg * 0.80), Vector3(0.02, 0.10, 0.22)), Color(0.94, 0.90, 0.80)) # PROF23 wsC price tag on plinth edge
+				putc.call("post", _xf(Vector3(front + dir * 0.30, 0.92, bz), Vector3(0.06, 0.55, 5.3)), sign_c.darkened(0.35)) # PROF19 wsC dark counter silhouette band, existing batch
+				match arch16:
+					1: # cafe: round tables + chairs + menu board with lit lines
+						for tb in 2:
+							var tz2 := bz + 0.55 + tb * 1.55
+							putc.call("bottle", _xf(Vector3(front + dir * 0.52, 1.04, tz2), Vector3(0.88, 0.06, 0.88)), Color(0.88, 0.84, 0.76))
+							putc.call("bottle", _xf(Vector3(front + dir * 0.52, 0.55, tz2), Vector3(0.10, 0.95, 0.10)), Color(0.25, 0.23, 0.21))
+							putc.call("goods", _xf(Vector3(front + dir * 0.52, 0.72, tz2 - 0.62), Vector3(0.42, 0.06, 0.42)), pal9[5])
+							putc.call("goods", _xf(Vector3(front + dir * 0.52, 1.05, tz2 - 0.82), Vector3(0.42, 0.62, 0.07)), pal9[5])
+						putc.call("post", _xf(Vector3(front + dir * 0.18, 2.85, bz + 1.55), Vector3(0.05, 1.05, 1.70)), Color(0.16, 0.15, 0.14))
+						for ml in 3:
+							put.call("intlight", _xf(Vector3(front + dir * 0.22, 3.12 - ml * 0.28, bz + 1.55), Vector3(0.03, 0.07, 1.35)))
+					2: # fashion: rail of garments + mannequin stand
+						put.call("chrome", _xf(Vector3(front + dir * 0.56, 2.62, bz + 1.35), Vector3(0.05, 0.05, 2.1)))
+						for hg in 6:
+							putc.call("goods", _xf(Vector3(front + dir * 0.56, 1.98, bz + 0.48 + hg * 0.35), Vector3(0.10, 1.22, 0.30)), pal9[(h2 + hg * 3) % pal9.size()])
+						putc.call("bottle", _xf(Vector3(front + dir * 0.56, 0.85, bz - 2.25), Vector3(0.09, 1.15, 0.09)), Color(0.30, 0.28, 0.26))
+						putc.call("goods", _xf(Vector3(front + dir * 0.56, 1.78, bz - 2.25), Vector3(0.34, 0.78, 0.46)), pal9[(h2 + 1) % pal9.size()])
+					3: # lobby: armchairs + plant + wall panel
+						for ac2 in 2:
+							var az := bz + 0.75 + ac2 * 1.35
+							putc.call("goods", _xf(Vector3(front + dir * 0.50, 0.78, az), Vector3(0.62, 0.42, 0.95)), pal9[1])
+							putc.call("goods", _xf(Vector3(front + dir * 0.30, 1.22, az), Vector3(0.18, 0.95, 0.95)), pal9[1])
+						put.call("hedge", _xf(Vector3(front + dir * 0.50, 1.15, bz - 2.30), Vector3(0.55, 1.15, 0.55)))
+						putc.call("post", _xf(Vector3(front + dir * 0.17, 2.45, bz + 1.55), Vector3(0.05, 1.55, 2.30)), pal9[6].lightened(0.15))
+					_: # market/shelves: crate stack in front layer
+						for cr in 3:
+							putc.call("goods", _xf(Vector3(front + dir * 0.58, 0.72 + cr * 0.42, bz + 1.95), Vector3(0.44, 0.40, 0.78)), pal9[(h2 + cr * 3) % pal9.size()])
+						putc.call("bottle", _xf(Vector3(front + dir * 0.58, 1.42, bz + 1.95), Vector3(0.62, 0.34, 0.62)), pal9[(h2 + 4) % pal9.size()])
+				put.call("shop", _xf(Vector3(front + dir * 0.74, 2.15, bz), Vector3(0.05, 3.3, 5.5)))
+				var mull_n: int = [2, 3, 4, 3][h2 % 4] # PROF15 wsC pane rhythm varies
+				for k in mull_n:
+					put.call("iron", _xf(Vector3(front + dir * 0.80, 2.15, bz - 2.2 + k * (4.4 / maxf(1.0, float(mull_n - 1)))), Vector3(0.08, 3.3, 0.09)))
+				put.call("iron", _xf(Vector3(front + dir * 0.80, 3.55, bz), Vector3(0.08, 0.10, 5.5)))
+				if h2 % 2 == 0: # transom bar on half the shops
+					put.call("iron", _xf(Vector3(front + dir * 0.80, 2.95, bz), Vector3(0.08, 0.08, 5.5)))
+				putc.call("post", _xf(Vector3(front + dir * 0.80, 0.62, bz), Vector3(0.08, 0.24, 5.5)), sign_c) # kick plate in shop colour
+				putc.call("post", _xf(Vector3(front + dir * 0.72, 1.55, bz + 2.25), Vector3(0.12, 2.7, 1.05)), sign_c.darkened(0.15)) # door in shop colour
+				put.call("chrome", _xf(Vector3(front + dir * 0.84, 1.45, bz + 1.85), Vector3(0.06, 0.5, 0.06)))
+				for k in 2: # window posters inside glass
+					putc.call("post", _xf(Vector3(front + dir * 0.68, 2.35 + k * 0.55, bz - 2.35 + k * 0.75), Vector3(0.04, 0.90, 0.64)), [Color(0.45, 0.24, 0.20), Color(0.52, 0.40, 0.26), Color(0.52, 0.44, 0.28), Color(0.38, 0.30, 0.22)][(h2 + k) % 4]) # PROF16 wsC warm posters
+					putc.call("post", _xf(Vector3(front + dir * 0.71, 2.62 + k * 0.55, bz - 2.35 + k * 0.75), Vector3(0.02, 0.16, 0.50)), Color(0.92, 0.88, 0.78)) # PROF23 wsC poster headline strip
+				# awning + valance: PROF17 wsC colour by shop name,
+				# cream stripes/valance on striped shops, same batch;
+				# every 5th shop gets a flat canopy slab instead.
+				var shop17n: String = names[(seg_i * 4 + i) % names.size()]
+				var awn_c17 := _awn17_color(shop17n, seg_i + side_i)
+				var striped17 := _awn17_striped(shop17n, seg_i + side_i)
+				var val_c17 := Color(0.92, 0.86, 0.74) if striped17 else awn_c17.darkened(0.18)
+				if h2 % 5 == 4:
+					putc.call("awn17", _xf(Vector3(front + dir * 0.85, 3.90, bz), Vector3(1.7, 0.10, 5.9)), awn_c17) # PROF21 wsC below sign
+					putc.call("awn17", _xf(Vector3(front + dir * 1.68, 3.78, bz), Vector3(0.06, 0.30, 5.9)), val_c17)
+				else:
+					var awn_d := 1.65 + float(h2 % 3) * 0.30
+					var roll17 := -dir * (17.0 + float(h2 % 3) * 5.0)
+					var slope_c := Vector3(front + dir * (awn_d * 0.52), 3.86, bz) # PROF21 wsC
+					putc.call("awn17", _xfz(slope_c, Vector3(awn_d, 0.08, 5.9), roll17), awn_c17)
+					if striped17:
+						var nrm17n := Vector3(-sin(deg_to_rad(roll17)), cos(deg_to_rad(roll17)), 0.0)
+						for sz17 in [-1.9, 0.0, 1.9]:
+							putc.call("awn17", _xfz(slope_c + nrm17n * 0.06 + Vector3(0, 0, sz17), Vector3(awn_d * 0.98, 0.02, 0.60), roll17), Color(0.92, 0.86, 0.74))
+					putc.call("awn17", _xf(Vector3(front + dir * (awn_d * 0.97), 3.48 - float(h2 % 3) * 0.10, bz), Vector3(0.06, 0.38, 5.9)), val_c17)
+				# PROF17 wsC hanging disc sign near glass (bottle batch)
+				putc.call("bottle", _xfz(Vector3(front + dir * 0.66, 3.02, bz + 2.35), Vector3(0.88, 0.06, 0.88), 90.0), sign_c.lightened(0.25)) # PROF18 wsC bigger hanging disc
+				# sign band + lettering (per-shop colour)
+				putc.call("signbg", _xf(Vector3(front + dir * 0.96, 5.44, bz), Vector3(0.28, 0.72, 6.3)), sign_c) # PROF25 wsC higher+prouder vs canopy sightline
+				putc.call("post", _xf(Vector3(front + dir * 0.98, 5.02, bz), Vector3(0.30, 0.09, 6.3)), sign_c.lightened(0.45)) # PROF25 wsC fascia trim follows sign
+				_label9(root, names[(seg_i * 4 + i) % names.size()], Vector3(front + dir * 1.14, 5.44, bz), 90.0 if side_i == 0 else -90.0, 0.0041) # PROF25 wsC letters proud of canopy
+				if i % 2 == 0: # perpendicular blade sign
+					var blz := bz - 3.25
+					put.call("iron", _xf(Vector3(front + dir * 0.55, 4.32, blz), Vector3(1.1, 0.07, 0.07)))
+					putc.call("signbg", _xf(Vector3(front + dir * 0.95, 3.62, blz), Vector3(1.15, 1.15, 0.12)), sign_c)
+					_label9(root, blade[(seg_i * 2 + i / 2 + side_i * 3) % blade.size()], Vector3(front + dir * 0.95, 3.62, blz + 0.09), 0.0, 0.0032, Color(0.96, 0.90, 0.76)) # PROF15 wsC warm cream, was cyan
+					_label9(root, blade[(seg_i * 2 + i / 2 + side_i * 3) % blade.size()], Vector3(front + dir * 0.95, 3.62, blz - 0.09), 180.0, 0.0032, Color(0.96, 0.90, 0.76)) # PROF15 wsC warm cream, was cyan
+				# crates / barrels by the shopfront
+				if h2 % 3 == 0:
+					put.call("wood", _xf(Vector3(front + dir * 0.85, 0.55, bz - 2.6), Vector3(0.65, 0.65, 0.65), float(h2 % 30)))
+					put.call("wood", _xf(Vector3(front + dir * 0.85, 1.18, bz - 2.55), Vector3(0.55, 0.55, 0.55), float(h2 % 20)))
+				if h2 % 4 == 1:
+					put.call("barrel", _xf(Vector3(front + dir * 0.75, 0.62, bz + 2.8), Vector3(0.62, 0.95, 0.62)))
+		# sidewalk density: planters/trees/benches/bins/bollards/lamps
+		var zi := 0
+		var z := -190.0
+		while z < -12.0:
+			if not (z > -162.0 and z < -140.0) and not (z > -62.0 and z < -40.0): # cross streets
+				var px := 550.0 + sgn * 9.7 # PROF22 wsC trees toward road: canopy off the sign sightline (f186 clip)
+				put.call("marble", _xf(Vector3(px, 0.42, z), Vector3(1.05, 0.62, 2.7)))
+				put.call("hedge", _xf(Vector3(px, 1.00, z), Vector3(0.92, 0.62, 2.45)))
+				put.call("flower", _xf(Vector3(px, 1.34, z), Vector3(0.42, 0.20, 1.1)))
+				if zi % 2 == 0: # street tree: bark trunk+branches, leaf-card canopy
+					var tz := z + 6.5 # PROF23 wsC tree on shop boundary (tz=-121 PIZZA/HAIR), was z+4.6 on PIZZA centre
+					var th := absi(int(z) + side_i * 13)
+					put.call("trunk", _xf(Vector3(px, 2.30, tz), Vector3(0.34, 4.6, 0.34))) # PROF25 wsC trunk follows raised canopy
+					for br in 4:
+						var ba := float(br) * 90.0 + float(th % 40)
+						put.call("trunk", _xfe(Vector3(px + cos(deg_to_rad(ba)) * 0.42, 4.50, tz + sin(deg_to_rad(ba)) * 0.42), Vector3(0.17, 1.45, 0.17), Vector3(sin(deg_to_rad(ba)) * 38.0, 0.0, -cos(deg_to_rad(ba)) * 38.0))) # PROF23 wsC branches follow raised canopy
+					var cw := 4.35 + float(th % 5) * 0.28 # PROF23 wsC narrower + varied width (clone-blob fix)
+					for cd in 4: # PROF20 wsC per-card instance tints (same batches)
+						putc.call("canopy" if cd % 2 == 0 else "canopy2", _xf(Vector3(px, 6.58, tz), Vector3(cw * 0.94, cw * 0.60, 1.0), float(cd) * 45.0 + float(th % 25)), [Color(0.98, 0.96, 0.86), Color(0.90, 0.96, 0.88), Color(0.88, 0.88, 0.80), Color(0.84, 0.92, 0.84)][(cd + th) % 4]) # PROF24 wsC instance desat + raised
+					putc.call("canopy2", _xf(Vector3(px, 6.28, tz), Vector3(cw * 0.54, cw * 0.36, 1.0), 30.0 + float(th % 25)), Color(0.89, 0.95, 0.86)) # PROF25 wsC underside higher off sign + lifted
+					# PROF11: offset sub-canopies break the single dark blob / card edge
+					putc.call("canopy", _xf(Vector3(px + 0.85, 6.72, tz + 0.6), Vector3(cw * 0.52, cw * 0.42, 1.0), 68.0 + float(th % 25)), Color(1.02, 1.00, 0.88)) # PROF24 wsC sunlit crown desat
+					putc.call("canopy2", _xf(Vector3(px - 0.8, 6.32, tz - 0.7), Vector3(cw * 0.46, cw * 0.35, 1.0), 112.0 + float(th % 25)), Color(0.90, 0.95, 0.86)) # PROF25 wsC
+					putc.call("canopy", _xf(Vector3(px + 1.15, 6.50, tz - 1.25), Vector3(cw * 0.40, cw * 0.32, 1.0), 24.0 + float(th % 25)), Color(0.88, 0.90, 0.80)) # PROF24 wsC
+					putc.call("canopy2", _xf(Vector3(px - 1.2, 6.40, tz + 1.15), Vector3(cw * 0.36, cw * 0.30, 1.0), 140.0 + float(th % 25)), Color(0.90, 0.90, 0.82)) # PROF24 wsC
+				else: # bench + bin
+					var bx := 550.0 + sgn * 11.6
+					for s in 4:
+						put.call("wood", _xf(Vector3(bx - 0.27 + s * 0.18, 0.55, z + 4.6), Vector3(0.14, 0.06, 2.2)))
+					for s in 3:
+						put.call("wood", _xfz(Vector3(bx + sgn * 0.34, 0.82 + s * 0.18, z + 4.6), Vector3(0.06, 0.14, 2.2), sgn * 12.0))
+					for lz in [-0.95, 0.95]:
+						put.call("iron", _xf(Vector3(bx, 0.27, z + 4.6 + lz), Vector3(0.6, 0.54, 0.09)))
+					put.call("bin", _xf(Vector3(550.0 + sgn * 9.3, 0.48, z + 2.2), Vector3(0.55, 0.85, 0.55)))
+				if zi % 2 == 1: # lamp + banner
+					var lx := 550.0 + sgn * 9.0
+					put.call("iron", _xf(Vector3(lx, 3.1, z - 0.5), Vector3(0.17, 6.2, 0.17))) # PROF23 wsC pole on shop boundary (was z-3.0 = HAIR centre)
+					put.call("iron", _xf(Vector3(lx + dir * 0.85, 6.15, z - 0.5), Vector3(1.8, 0.10, 0.10))) # PROF23 wsC
+					put.call("lamphead", _xf(Vector3(lx + dir * 1.7, 6.08, z - 0.5), Vector3(0.9, 0.15, 0.36))) # PROF23 wsC
+					put.call("banner", _xf(Vector3(lx, 4.55, z - 0.05), Vector3(0.05, 2.0, 0.78))) # PROF23 wsC banner follows pole
+					put.call("banner2", _xf(Vector3(lx, 5.35, z - 0.05), Vector3(0.06, 0.4, 0.78))) # PROF23 wsC
+			zi += 1
+			z += 12.5
+		for i in 30: # bollards along kerb
+			var bz2 := -188.0 + i * 6.0
+			if bz2 > -160.0 and bz2 < -142.0: continue
+			put.call("chrome", _xf(Vector3(550.0 + sgn * 8.55, 0.48, bz2), Vector3(0.21, 0.92, 0.21)))
+			put.call("refl", _xf(Vector3(550.0 + sgn * 8.55, 0.78, bz2), Vector3(0.225, 0.11, 0.225)))
+	for fi in fac_buckets.keys():
+		_batch(root, "box", facades[fi], fac_buckets[fi], true, 280.0, fac_tints[fi]) # PROF18 wsC instance tints
+	# cafe set west, bus shelter east, hydrant, bike rack, cones
+	var cafe9_m: Array = []; var cafe9_i: Array = []; var cafe9_w: Array = []
+	for i in 3:
+		var cz := -124.0 + i * 4.5
+		cafe9_m.append(_xf(Vector3(539.2, 0.88, cz), Vector3(1.1, 0.05, 1.1)))
+		cafe9_i.append(_xf(Vector3(539.2, 0.45, cz), Vector3(0.10, 0.85, 0.10)))
+		cafe9_w.append(_xf(Vector3(539.2, 1.6, cz), Vector3(0.08, 2.5, 0.08)))
+		_cyl(root, 0.06, 1.65, 0.55, Vector3(539.2, 2.85, cz), _pbr("16_fabric", 2.0, 0.9, [Color(0.40, 0.10, 0.14), Color(0.78, 0.48, 0.14), Color(0.34, 0.40, 0.22)][i % 3]), Vector3.ZERO, 18) # PROF17 wsC varied umbrellas
+		for a in [30.0, 150.0, 270.0]:
+			var off := Vector3(cos(deg_to_rad(a)), 0, sin(deg_to_rad(a))) * 0.95
+			put.call("wood", _xf(Vector3(539.2, 0.52, cz) + off, Vector3(0.45, 0.06, 0.45), -a))
+			put.call("wood", _xf(Vector3(539.2, 0.85, cz) + off * 1.28, Vector3(0.45, 0.55, 0.06), -a + 90.0))
+	_batch(root, "cyl", marble, cafe9_m)
+	_batch(root, "cyl", iron, cafe9_i)
+	_batch(root, "cyl", wood, cafe9_w)
+	_box(root, Vector3(1.5, 0.08, 4.6), Vector3(560.6, 2.65, -98.0), shop_glass)
+	_box(root, Vector3(0.06, 2.3, 4.6), Vector3(561.3, 1.38, -98.0), shop_glass)
+	for sz in [-2.2, 2.2]:
+		_cyl(root, 0.06, 0.06, 2.6, Vector3(560.0, 1.3, -98.0 + sz), chrome)
+	put.call("wood", _xf(Vector3(560.9, 0.65, -98.0), Vector3(0.45, 0.07, 4.2)))
+	putc.call("post", _xf(Vector3(561.22, 1.45, -99.6), Vector3(0.05, 1.5, 1.1)), Color(0.42, 0.34, 0.26)) # shelter ad panel
+	_label9(root, "BUS STOP", Vector3(560.6, 3.1, -98.0), -90.0, 0.0035)
+	put.call("hydrant", _xf(Vector3(541.3, 0.42, -136.0), Vector3(0.34, 0.72, 0.34)))
+	put.call("hydrant", _xf(Vector3(541.3, 0.85, -136.0), Vector3(0.22, 0.22, 0.22)))
+	for i in 4: # bike rack hoops east
+		var rz := -116.0 + i * 1.1
+		put.call("chrome", _xf(Vector3(559.6, 0.45, rz), Vector3(0.07, 0.9, 0.07)))
+		put.call("chrome", _xf(Vector3(560.4, 0.45, rz), Vector3(0.07, 0.9, 0.07)))
+		put.call("chrome", _xf(Vector3(560.0, 0.9, rz), Vector3(0.85, 0.07, 0.07)))
+	for i in 3: # traffic cones by a parked car
+		put.call("cone", _xf(Vector3(554.6, 0.32, -112.0 + i * 2.4), Vector3(0.55, 0.65, 0.55)))
+		put.call("coneband", _xf(Vector3(554.6, 0.40, -112.0 + i * 2.4), Vector3(0.46, 0.18, 0.46)))
+	# road detail: parking bays, patches, manholes, drains
+	for sgn in [-1.0, 1.0]:
+		for i in 16:
+			var pz := -182.0 + i * 11.0
+			if pz > -160.0 and pz < -142.0: continue
+			put.call("paint", _xf(Vector3(550.0 + sgn * 5.5, 0.035, pz), Vector3(0.15, 0.02, 6.2)))
+			put.call("paint", _xf(Vector3(550.0 + sgn * 6.7, 0.035, pz + 3.1), Vector3(2.5, 0.02, 0.15)))
+	for i in 9:
+		# PROF11: round flush manhole (was 0.9m square iron box = the
+		# dark blue-grey "slab" centre-road in prof10 integration f1-37)
+		var mh := Vector3(550.0 + (3.2 if i % 2 else -3.2), 0.022, -178.0 + i * 18.0)
+		put.call("patch", _xf(mh + Vector3(0, -0.004, 0), Vector3(0.47, 0.010, 0.47))) # PROF23 wsC rim shadow ring reads as cover, not oval blob
+		put.call("manhole", _xf(mh, Vector3(0.38, 0.012, 0.38))) # PROF24 wsC smaller/flusher
+		# PROF10: no centre-road patch slab (read as floating panel);
+		# flush tar seams + translucent oil stain only.
+		var pz2 := -168.0 + i * 17.0
+		put.call("tar", _xf(Vector3(550.0 + (1.8 if i % 2 else -2.4), 0.032, pz2), Vector3(0.09, 0.012, 3.4), float(i % 3) * 4.0))
+		put.call("tar", _xf(Vector3(550.0 + (0.6 if i % 2 else -1.2), 0.032, pz2 + 1.2), Vector3(2.2, 0.012, 0.09)))
+		put.call("oil", _xf(Vector3(550.0 + (2.6 if i % 2 else -3.0), 0.030, pz2 - 2.6), Vector3(1.35, 0.010, 0.85), float(i * 23 % 50))) # PROF19 wsC smaller
+	# parked cars both kerbs (fleet resident-set bound; enterable)
+	_parked9(root, "sedan", Vector3(556.85, 0.0, -160.0), 0.0, 9101)
+	_parked9(root, "suv", Vector3(556.85, 0.0, -136.0), 0.0, 9102)
+	_parked9(root, "taxi", Vector3(556.85, 0.0, -114.0), 0.0, 9103)
+	_parked9(root, "economy", Vector3(556.85, 0.0, -88.0), 0.0, 9104)
+	_parked9(root, "offroad", Vector3(543.15, 0.0, -126.0), 180.0, 9107)
+	_parked9(root, "sedan", Vector3(543.15, 0.0, -102.0), 180.0, 9108)
+	_parked9(root, "suv", Vector3(543.15, 0.0, -78.0), 180.0, 9109)
+	_flush_car_detail(root)
+	# flush batches
+	var mats := {"stone": stone, "marble": marble, "iron": iron, "chrome": chrome, "ac": ac_mat,
+		"dark": dark, "signbg": signbg, "wood": wood, "shop": shop_glass, "shopw": shop_warm,
+		"balc": _flat("balc18", Color(0.28, 0.26, 0.23), 0.44, 0.06), # PROF18 wsC warm smoked balcony glass, "leaf": leaf
+		"flower": _flat("flower9", Color(0.52, 0.34, 0.36), 0.85), # PROF17 wsC muted
+		"trunk": _pbr("wood", 2.0, 0.95, Color(0.55, 0.42, 0.32)),
+		"bin": _flat("bin9", Color(0.16, 0.30, 0.22), 0.5, 0.5),
+		"barrel": _flat("barrel15", Color(0.42, 0.44, 0.45), 0.50, 0.55), # PROF15 wsC galvanised, was blue
+		"hydrant": _flat("hyd18b", Color(0.30, 0.11, 0.09), 0.6, 0.1), # PROF18 wsC weathered red, darker under ACES+sun
+		"cone": _flat("cone18b", Color(0.45, 0.23, 0.11), 0.75), # PROF18 wsC faded cone orange
+		"refl": _flat("refl18", Color(0.82, 0.72, 0.38), 0.45, 0.1, Color(0.8, 0.68, 0.3), 0.22), # PROF18 wsC calmer bollard band
+		"paint": _flat("roadpaint", Color(0.94, 0.95, 0.96), 0.55),
+		"lamphead": _flat("lamphead", Color(0.9, 0.93, 0.97), 0.3, 0.4, Color(1, 0.97, 0.9), 0.35),
+		"banner": _pbr("16_fabric", 1.0, 0.9, Color(0.44, 0.28, 0.24)), # PROF15 wsC muted clay banner
+		"banner2": _pbr("16_fabric", 1.0, 0.9, Color(0.92, 0.90, 0.86)),
+		"canopy": _canopy_mat("canopy21", Color(0.99, 1.03, 0.95)), # PROF24 wsC calmer canopy
+		"canopy2": _canopy_mat("canopy21b", Color(0.97, 1.00, 0.92)), # PROF24 wsC shaded-side canopy desat
+		"hedge": _pbr10("leaves", 2.5, 1.2, Color(0.62, 0.72, 0.58)), # PROF24 wsC hedge desat
+		"intback": _flat("intback20b", Color.WHITE, 0.85, 0.0, Color(0.58, 0.42, 0.22), 0.48), # PROF20 wsC lit interior
+		"intfloor": _pbr("wood", 2.0, 0.6, Color(0.75, 0.62, 0.48)),
+		"intshelf": _pbr("wood", 1.5, 0.7, Color(0.42, 0.31, 0.22)),
+		"intlight": _flat("intlight19", Color(1.0, 0.95, 0.85), 0.4, 0.0, Color(1.0, 0.90, 0.72), 1.8), # PROF19 wsC
+		"manhole": _flat("manhole21", Color(0.258, 0.268, 0.282), 0.98, 0.0), # PROF24 wsC darker cast iron (shared cached mat)
+		"tar": _flat("tar10", Color(0.07, 0.07, 0.08), 0.85),
+		"oil": _flat("oil19", Color(0.09, 0.085, 0.08, 0.15), 0.9), # PROF19 wsC fainter stain (was black oval in foreground)
+		"patch": _flat("patch9", Color(0.16, 0.16, 0.17), 0.95)}
+	mats["oil"].transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mats["intback"].vertex_color_use_as_albedo = true # PROF15 wsC
+	mats["intback"].albedo_texture = _tex("16_intwall", "albedo") # PROF16 wsC CC0 painted plaster
+	mats["intback"].emission_texture = mats["intback"].albedo_texture
+	mats["intback"].uv1_scale = Vector3(2.0, 1.2, 1.0)
+	mats["trunk"] = _pbr10("bark", 2.0, 3.0, Color(0.66, 0.58, 0.50))
+	mats["coneband"] = mats["refl"]
+	# PROF13: goods/glass/posters merged to ONE instance-coloured batch
+	# each (was 4+4+4) + 1 bottle batch = net -8 draws in this street.
+	mats["goods"] = _flat("goods20b", Color.WHITE, 0.75, 0.0, Color(0.50, 0.40, 0.26), 0.12) # PROF20 wsC
+	mats["goods"].vertex_color_use_as_albedo = true
+	mats["bottle"] = _flat("bottle20b", Color.WHITE, 0.35, 0.05, Color(0.48, 0.38, 0.24), 0.14) # PROF20 wsC
+	mats["bottle"].vertex_color_use_as_albedo = true
+	mats["glass"] = _flat("glass18", Color.WHITE, 0.34, 0.05) # PROF18 wsC matte warm glass, no blue sky mirror
+	mats["glass"].metallic_specular = 0.12
+	mats["glass"].vertex_color_use_as_albedo = true
+	mats["post"] = _flat("post13", Color.WHITE, 0.65)
+	mats["post"].vertex_color_use_as_albedo = true
+	mats["awn17"] = _pbr("16_fabric", 2.0, 0.9, Color.WHITE) # PROF17 wsC
+	mats["awn17"].vertex_color_use_as_albedo = true
+	var kinds := {"leaf": "sph", "flower": "sph", "trunk": "cyl", "bin": "cyl", "barrel": "cyl", "manhole": "cyl", "bottle": "cyl", # PROF18 wsC manhole2 gone
+		"hydrant": "cyl", "cone": "cone", "coneband": "cone", "chrome": "box", "canopy": "quad", "canopy2": "quad", "oil": "cyl"}
+	for k in B.keys():
+		var vis9 := 150.0 if k in ["tar", "oil", "paint", "cone", "coneband", "hydrant", "bin", "barrel", "flower", "refl"] else 220.0
+		_batch(root, kinds.get(k, "box"), mats[k], B[k], k in ["stone", "marble", "leaf", "trunk", "canopy", "canopy2", "hedge"], vis9, BC.get(k, []))
+		stats["prof9_instances"] = int(stats.get("prof9_instances", 0)) + B[k].size()
+	print("[WSE9] prof9 built ", stats)
+
+# ---------------------------------------------------------------- prof10
+## PROF10 WS-E towers: realistic setback tower skins above the 14.6m
+## podium, occluding the flat blue-glass cartoon GLB fronts on the clip
+## avenue (probe 2026-12-24: west fronts x<=533.1, east fronts x>=565.9;
+## Atlanta x610.7..631.3 z-137..-105 untouched, nothing built x>577.5).
+## Downloaded ambientCG CC0 facade PBR (show_10_facade*, CREDITS.md),
+## triplanar world-scale UV, aluminium fin strips + floor ledges +
+## setback crown + roof plant for real depth/shadow lines.
+## --wse10-off disables.
+func _facade10(name: String, tint: Color, metal: float, rough_mul: float, uv := Vector3(0.085, 0.085, 0.085)) -> StandardMaterial3D:
+	var key := "fac10|%s|%s|%s" % [name, tint, uv]
+	if _mats.has(key): return _mats[key]
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = _tex("10_" + name, "albedo")
+	m.albedo_color = tint
+	m.normal_enabled = true
+	m.normal_texture = _tex("10_" + name, "normal")
+	m.normal_scale = 0.7
+	m.roughness_texture = _tex("10_" + name, "roughness")
+	m.roughness = rough_mul
+	m.metallic = metal
+	m.metallic_specular = 0.06 # PROF18 wsC: near-matte, no blue-sky sheen on tower window bands
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	m.uv1_triplanar = true
+	m.vertex_color_use_as_albedo = true # PROF12 per-tower instance tint
+	m.uv1_scale = uv # PROF12 anisotropic: taller window rows, less tiny-grid
+	m.uv1_world_triplanar = true
+	_mats[key] = m
+	return m
+
+func _build_prof10() -> void:
+	var root := Node3D.new(); root.name = "Prof10Towers"; add_child(root)
+	# PROF12: facade albedos are intrinsically dark (mean 53-99/255), so
+	# HDR warm tints >1 lift them out of blue-black; stone-pier facade021
+	# leads, glass variants warmed. Same textures: zero tex memory.
+	# PROF13: stone-pier facades lead 6 of 8 towers (warm + pale-cool
+	# variants, different window rhythm); the two glass towers are
+	# bronze-warmed hard (r>>b) so blue-glass no longer dominates.
+	# PROF14 wsD: blue curtain-wall still dominated the right avenue
+	# (prof13 f80 right-tower crop 74% blue-dominant pixels). Root,
+	# causes in material values: pale-cool stone variant (b>r)
+	# metallic 0.12-0.32 + specular 0.65 reflecting blue sky, blue
+	# per-tower tints, glass tower in the right foreground run.
+	# Now: warm stone + warm-grey concrete variants of facade021
+	# (metal 0, rough ~0.95, wider piers), the two glass facades,
+	# dark neutral bronze-charcoal (metal <=0.08, rough >=0.85)
+	# glass pushed to mid/far segments only. Same textures: zero
+	# new tex memory.
+	var facades: Array = [
+		_facade10("facade021", Color(1.58, 1.34, 1.02), 0.0, 0.95, Vector3(0.050, 0.042, 0.050)),
+		_facade10("facade021", Color(1.42, 1.30, 1.10), 0.0, 0.92, Vector3(0.042, 0.034, 0.042)),
+		_facade10("facade001", Color(1.90, 1.52, 0.98), 0.0, 0.96, Vector3(0.078, 0.046, 0.078)), # PROF18 wsC warmer, blue-grey bands calmed
+		_facade10("facade023", Color(2.02, 1.64, 1.00), 0.0, 0.96, Vector3(0.072, 0.044, 0.072))] # PROF18 wsC bronze-charcoal, warmer
+	var alu := _flat("fin12", Color(0.34, 0.31, 0.28), 0.50, 0.60) # dark bronze, was bright alu strips
+	var stone := _pbr("stone", 3.0, 0.9, Color(1.24, 1.05, 0.80)) # PROF16 wsC warm stone (pilasters read green-grey)
+	var dark := _flat("dark9", Color(0.07, 0.08, 0.10), 0.7, 0.2)
+	var ac_mat := _flat("ac9", Color(0.62, 0.64, 0.66), 0.6, 0.35)
+	var beacon := _flat("beacon18", Color(0.55, 0.14, 0.11), 0.4, 0.0, Color(0.9, 0.16, 0.10), 1.0) # PROF18 wsC calmer aviation beacon
+	var B := {}
+	var put := func(k: String, xf: Transform3D) -> void:
+		if not B.has(k): B[k] = []
+		B[k].append(xf)
+	# segment z0 -> skin height (matched to probed GLB heights behind)
+	var seg_z := [-192.0, -134.0, -92.0, -34.0]
+	var heights := [[78.0, 46.0, 44.0, 86.0], [86.0, 52.0, 40.0, 72.0]] # west, east
+	var towers := 0
+	var tower_buckets := {} # PROF11: tower skins merged per facade material
+	var tower_tints := {} # PROF12: per-instance tint variation, same draws
+	for side_i in 2:
+		var sgn := -1.0 if side_i == 0 else 1.0
+		var dir := -sgn
+		var front_x := 534.0 if side_i == 0 else 565.6
+		var cx := front_x + sgn * 5.5 # 11m deep skin
+		for seg_i in seg_z.size():
+			var z0: float = seg_z[seg_i]
+			var zc := z0 + 13.0
+			var h: float = heights[side_i][seg_i]
+			var fi2: int = [[0, 1, 2, 0], [1, 0, 1, 3]][side_i][seg_i] # PROF14 wsD stone/concrete foreground both sides, glass mid/far only
+			if not tower_buckets.has(fi2): tower_buckets[fi2] = []; tower_tints[fi2] = []
+			var tw := 23.4 + float((seg_i + side_i) % 3) * 0.9 # varied width
+			var tint12: Color = [Color(1.14, 1.05, 0.92), Color(1.02, 0.98, 0.90), Color(1.08, 0.99, 0.86), Color(0.98, 0.96, 0.90), Color(1.10, 1.02, 0.94), Color(0.96, 0.94, 0.90), Color(1.06, 0.98, 0.88), Color(1.00, 0.98, 0.94)][seg_i + side_i * 4] # PROF14 wsD warm/neutral per-tower tints only (no blue)
+			# PROF12 mid-height setback: lower shaft + recessed upper shaft
+			var split_y := h * 0.62
+			tower_buckets[fi2].append(_xf(Vector3(cx, split_y * 0.5, zc), Vector3(11.0, split_y, tw)))
+			tower_tints[fi2].append(tint12)
+			tower_buckets[fi2].append(_xf(Vector3(cx + sgn * 0.55, (split_y + h) * 0.5, zc), Vector3(9.9, h - split_y, tw - 1.8)))
+			tower_tints[fi2].append(tint12 * 1.04)
+			put.call("stone", _xf(Vector3(front_x + dir * 0.12, split_y, zc), Vector3(0.65, 0.45, tw + 0.3))) # setback band
+			# setback crown (top 7m, narrower) + parapet + roof plant
+			tower_buckets[fi2].append(_xf(Vector3(cx + sgn * 0.8, h + 3.5, zc), Vector3(8.5, 7.0, 19.0)))
+			tower_tints[fi2].append(tint12)
+			put.call("stone", _xf(Vector3(front_x + dir * 0.15, h + 0.25, zc), Vector3(0.6, 0.5, 24.9)))
+			# PROF13 stepped crown tier 2 + cornice, podium-top base band
+			tower_buckets[fi2].append(_xf(Vector3(cx + sgn * 1.4, h + 8.75, zc), Vector3(6.6, 3.5, 14.5)))
+			tower_tints[fi2].append(tint12 * 0.97)
+			put.call("stone", _xf(Vector3(front_x + dir * 0.05, h + 7.05, zc), Vector3(0.55, 0.4, 19.6)))
+			put.call("stone", _xf(Vector3(front_x + dir * 0.22, 14.85, zc), Vector3(0.8, 0.55, tw + 0.6)))
+			put.call("dark", _xf(Vector3(front_x + dir * 0.10, 14.45, zc), Vector3(0.5, 0.28, tw + 0.4)))
+			# PROF13 vertical recess slot breaks the flat curtain wall
+			put.call("dark", _xf(Vector3(front_x + dir * 0.04, (14.6 + split_y) * 0.5, zc), Vector3(0.16, split_y - 14.6, 1.35)))
+			put.call("alu", _xf(Vector3(front_x + dir * 0.10, (14.6 + split_y) * 0.5, zc - 0.78), Vector3(0.14, split_y - 14.6, 0.16)))
+			put.call("alu", _xf(Vector3(front_x + dir * 0.10, (14.6 + split_y) * 0.5, zc + 0.78), Vector3(0.14, split_y - 14.6, 0.16)))
+			put.call("dark", _xf(Vector3(cx, h + 7.15, zc), Vector3(8.9, 0.3, 19.4)))
+			for i in 3:
+				put.call("ac", _xf(Vector3(cx + sgn * (i - 1) * 2.2, h + 7.8, zc - 5.0 + i * 5.0), Vector3(1.8, 1.0, 2.6)))
+			if h > 70.0: # antenna + beacon on tall towers
+				put.call("alu", _xf(Vector3(cx, h + 11.5, zc), Vector3(0.14, 8.0, 0.14)))
+				put.call("beacon", _xf(Vector3(cx, h + 15.6, zc), Vector3(0.42, 0.42, 0.42)))
+			# PROF12: slim dark fins (11, shallow) + ledge every 2 floors
+			# with dark spandrel shadow line; upper shaft fins on recessed face
+			if fi2 >= 2: # PROF13 fins only on the two glass towers
+				for i in 11:
+					var fz := zc - tw * 0.5 + 1.1 + i * (tw - 2.2) / 10.0
+					put.call("alu", _xf(Vector3(front_x + dir * 0.06, (14.6 + split_y) * 0.5, fz), Vector3(0.12, split_y - 14.6, 0.14)))
+					put.call("alu", _xf(Vector3(front_x - dir * 0.84, (split_y + h) * 0.5, fz), Vector3(0.12, h - split_y, 0.14)))
+			else: # stone towers: balcony slabs + dark rails, 4 bays/floor
+				var by := 20.9
+				while by < h - 3.0:
+					var recess13 := 0.9 if by > split_y else 0.0
+					for bb in 4:
+						var bz13 := zc - tw * 0.375 + bb * tw * 0.25
+						if absf(bz13 - zc) < 1.6: continue # keep recess slot clear
+						put.call("stone", _xf(Vector3(front_x + dir * (0.42 - recess13), by, bz13), Vector3(0.85, 0.16, 3.4)))
+						put.call("alu", _xf(Vector3(front_x + dir * (0.82 - recess13), by + 0.55, bz13), Vector3(0.07, 0.95, 3.4)))
+					by += 6.4
+			var ly := 21.0
+			while ly < h - 2.0:
+				var recess := 0.9 if ly > split_y else 0.0
+				put.call("stone", _xf(Vector3(front_x + dir * (0.08 - recess), ly, zc), Vector3(0.30, 0.14, tw - recess * 2.0)))
+				put.call("dark", _xf(Vector3(front_x + dir * (0.05 - recess), ly - 0.16, zc), Vector3(0.20, 0.10, tw - recess * 2.0)))
+				ly += 6.4
+			# corner piers (lower shaft)
+			for ez in [zc - tw * 0.5 + 0.35, zc + tw * 0.5 - 0.35]:
+				put.call("stone", _xf(Vector3(front_x + dir * 0.16, (14.6 + split_y) * 0.5, ez), Vector3(0.5, split_y - 14.6, 0.7)))
+				put.call("stone", _xf(Vector3(front_x - dir * 0.74, (split_y + h) * 0.5, ez), Vector3(0.5, h - split_y, 0.7))) # upper corner piers
+			towers += 1
+	# PROF18 wsC skyline backdrop: distant towers flanking both avenue
+	# ends + E-W street ends close the grey void at the horizon (road
+	# corridor left open). Same tower buckets = 0 new draws, no new
+	# textures. Visual only like the tower skins above.
+	var sky18 := [ # PROF20 wsC terminators stone facade, narrower than R19 72m wall
+		[529.5, 44.0, 88.0, 35.0, 0], [570.5, 44.0, 74.0, 35.0, 1],
+		[528.5, 104.0, 122.0, 34.0, 2], [571.1, 104.0, 106.0, 34.0, 3],
+		[550.0, 185.0, 132.0, 56.0, 1],
+		[528.5, -262.0, 100.0, 34.0, 1], [571.1, -262.0, 86.0, 34.0, 0],
+		[550.0, -345.0, 128.0, 56.0, 0],
+		[462.0, -206.0, 82.0, 34.0, 3], [462.0, -146.0, 68.0, 34.0, 0],
+		[665.0, -206.0, 92.0, 34.0, 1], [665.0, -146.0, 74.0, 34.0, 2],
+		[405.0, -176.0, 118.0, 52.0, 0], [725.0, -176.0, 122.0, 52.0, 1]]
+	var sky_i20 := 0
+	for sk18 in sky18:
+		var sfi: int = int(sk18[4])
+		if not tower_buckets.has(sfi): tower_buckets[sfi] = []; tower_tints[sfi] = []
+		var sh18: float = sk18[2]
+		var sw20: float = sk18[3]
+		var ew18: bool = absf(float(sk18[0]) - 550.0) > 60.0
+		# PROF20 wsC ROOT FIX: width ACROSS the street (R19 axes swapped:
+		# 11m edge faced the street = flat pale pillar centre-frame).
+		var tint20: Color = [Color(0.82, 0.76, 0.68), Color(0.74, 0.70, 0.64), Color(0.88, 0.80, 0.70), Color(0.70, 0.66, 0.60)][sky_i20 % 4]
+		# stepped tiers: shaft / recessed upper / crown (same bucket)
+		for tier20 in [[0.0, 0.62, 1.0], [0.62, 0.86, 0.82], [0.86, 1.0, 0.60]]:
+			var y0_20: float = sh18 * tier20[0]
+			var y1_20: float = sh18 * tier20[1]
+			var w20: float = sw20 * tier20[2]
+			var sz20 := Vector3(w20, y1_20 - y0_20, 12.0) if not ew18 else Vector3(12.0, y1_20 - y0_20, w20)
+			tower_buckets[sfi].append(_xf(Vector3(sk18[0], (y0_20 + y1_20) * 0.5, sk18[1]), sz20))
+			tower_tints[sfi].append(tint20 * (1.0 + tier20[0] * 0.10))
+		# stone bands + dark slots + alu piers on the street-facing side
+		# (existing stone/dark/alu batches = 0 new draws)
+		var face20 := 6.15 # half depth + proud
+		var fdir20 := 1.0
+		if ew18:
+			fdir20 = 1.0 if float(sk18[0]) < 550.0 else -1.0
+		else:
+			fdir20 = 1.0 if float(sk18[1]) < -176.0 else -1.0
+		for band20 in [0.30, 0.62, 0.86]:
+			var by20: float = sh18 * band20
+			var bw20: float = sw20 * (1.0 if band20 < 0.5 else (0.86 if band20 < 0.8 else 0.64))
+			if ew18:
+				put.call("stone", _xf(Vector3(float(sk18[0]) + fdir20 * face20, by20, sk18[1]), Vector3(0.5, 1.1, bw20)))
+			else:
+				put.call("stone", _xf(Vector3(sk18[0], by20, float(sk18[1]) + fdir20 * face20), Vector3(bw20, 1.1, 0.5)))
+		for slot20 in [-0.30, 0.0, 0.30]:
+			var off20: float = sw20 * slot20
+			if ew18:
+				put.call("dark", _xf(Vector3(float(sk18[0]) + fdir20 * face20, sh18 * 0.45, float(sk18[1]) + off20), Vector3(0.4, sh18 * 0.80, 1.6)))
+				put.call("alu", _xf(Vector3(float(sk18[0]) + fdir20 * (face20 + 0.1), sh18 * 0.45, float(sk18[1]) + off20 + 1.4), Vector3(0.4, sh18 * 0.80, 0.35)))
+			else:
+				put.call("dark", _xf(Vector3(float(sk18[0]) + off20, sh18 * 0.45, float(sk18[1]) + fdir20 * face20), Vector3(1.6, sh18 * 0.80, 0.4)))
+				put.call("alu", _xf(Vector3(float(sk18[0]) + off20 + 1.4, sh18 * 0.45, float(sk18[1]) + fdir20 * (face20 + 0.1)), Vector3(0.35, sh18 * 0.80, 0.4)))
+		sky_i20 += 1
+	for fi2 in tower_buckets.keys():
+		_batch(root, "box", facades[fi2], tower_buckets[fi2], true, 650.0, tower_tints[fi2])
+	var mats := {"alu": alu, "stone": stone, "dark": dark, "ac": ac_mat, "beacon": beacon}
+	for k in B.keys():
+		_batch(root, "sph" if k == "beacon" else "box", mats[k], B[k], k in ["stone", "alu"], 650.0)
+		stats["prof10_instances"] = int(stats.get("prof10_instances", 0)) + B[k].size()
+	stats["prof10_towers"] = towers
+	print("[WSE10] towers built ", stats)

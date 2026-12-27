@@ -299,24 +299,24 @@ func _init_materials() -> void:
 	# --- Luxury Skyline Materials (Task 17.1 + 17.2.3 realistic daytime reflection) ---
 	_luxury_glass_mat = StandardMaterial3D.new()
 	_luxury_glass_mat.albedo_texture = load("res://Assets/City/Realistic/facade_atlas_albedo.png")
-	_luxury_glass_mat.albedo_color = Color(0.86, 0.92, 0.98) # P13 neutral curtain glass
+	_luxury_glass_mat.albedo_color = Color(1.18, 1.08, 0.92) # PROF14 wsD warm bronze, de-blued
 	_luxury_glass_mat.normal_enabled = true
 	_luxury_glass_mat.normal_texture = load("res://Assets/City/Realistic/facade_atlas_normal.png")
 	_luxury_glass_mat.normal_scale = 0.65
-	_luxury_glass_mat.metallic = 0.55
-	_luxury_glass_mat.roughness = 0.17
+	_luxury_glass_mat.metallic = 0.12 # PROF14 wsD less blue-sky reflection
+	_luxury_glass_mat.roughness = 0.50
 	_luxury_glass_mat.emission_enabled = true
 	_luxury_glass_mat.emission_texture = load("res://Assets/City/Realistic/facade_atlas_emission.png")
 	_luxury_glass_mat.emission_energy_multiplier = 0.10
 
 	_glass_emerald_mat = StandardMaterial3D.new()
 	_glass_emerald_mat.albedo_texture = load("res://Assets/City/Realistic/facade_atlas_albedo.png")
-	_glass_emerald_mat.albedo_color = Color(0.82, 0.93, 0.90) # P13 muted green-grey glass
+	_glass_emerald_mat.albedo_color = Color(1.06, 1.08, 0.94) # PROF14 wsD muted warm stone-green
 	_glass_emerald_mat.normal_enabled = true
 	_glass_emerald_mat.normal_texture = load("res://Assets/City/Realistic/facade_atlas_normal.png")
 	_glass_emerald_mat.normal_scale = 0.65
-	_glass_emerald_mat.metallic = 0.52
-	_glass_emerald_mat.roughness = 0.19
+	_glass_emerald_mat.metallic = 0.12
+	_glass_emerald_mat.roughness = 0.52
 	_glass_emerald_mat.emission_enabled = true
 	_glass_emerald_mat.emission_texture = load("res://Assets/City/Realistic/facade_atlas_emission.png")
 	_glass_emerald_mat.emission_energy_multiplier = 0.09
@@ -335,12 +335,12 @@ func _init_materials() -> void:
 
 	_platinum_silver_mat = StandardMaterial3D.new()
 	_platinum_silver_mat.albedo_texture = load("res://Assets/City/Realistic/facade_atlas_albedo.png")
-	_platinum_silver_mat.albedo_color = Color(0.96, 0.98, 1.0)  # P8-B1 platinum
+	_platinum_silver_mat.albedo_color = Color(1.20, 1.14, 1.02)  # PROF14 wsD warm platinum
 	_platinum_silver_mat.normal_enabled = true
 	_platinum_silver_mat.normal_texture = load("res://Assets/City/Realistic/facade_atlas_normal.png")
 	_platinum_silver_mat.normal_scale = 0.70
-	_platinum_silver_mat.metallic = 0.50
-	_platinum_silver_mat.roughness = 0.22
+	_platinum_silver_mat.metallic = 0.12
+	_platinum_silver_mat.roughness = 0.52
 	_platinum_silver_mat.emission_enabled = true
 	_platinum_silver_mat.emission_texture = load("res://Assets/City/Realistic/facade_atlas_emission.png")
 	_platinum_silver_mat.emission_energy_multiplier = 0.09
@@ -408,12 +408,12 @@ func _init_materials() -> void:
 
 	_glass_tower_mat = StandardMaterial3D.new()
 	_glass_tower_mat.albedo_texture = load("res://Assets/City/Realistic/facade_atlas_albedo.png")
-	_glass_tower_mat.albedo_color = Color(0.90, 0.95, 0.99)
+	_glass_tower_mat.albedo_color = Color(1.14, 1.10, 0.98) # PROF14 wsD dark neutral warm glass
 	_glass_tower_mat.normal_enabled = true
 	_glass_tower_mat.normal_texture = load("res://Assets/City/Realistic/facade_atlas_normal.png")
 	_glass_tower_mat.normal_scale = 0.75
-	_glass_tower_mat.metallic = 0.55
-	_glass_tower_mat.roughness = 0.18
+	_glass_tower_mat.metallic = 0.14 # PROF14 wsD was blue-sky mirror
+	_glass_tower_mat.roughness = 0.48
 	_glass_tower_mat.emission_enabled = true
 	_glass_tower_mat.emission_texture = load("res://Assets/City/Realistic/facade_atlas_emission.png")
 	_glass_tower_mat.emission_energy_multiplier = 0.10
@@ -523,12 +523,18 @@ void fragment() {
 		if (bayer > keep) discard;
 	}
 	vec4 tex = texture(albedo_tex, UV);
-	if (tex.a < 0.34) discard;
+	if (tex.a < 0.40) discard; // PROF23 wsC lacier canopy vs solid blob
 	// P6-2: vertical AO gradient (dark canopy underside, lit crown) + desat
-	float ao_grad = mix(0.66, 1.14, 1.0 - UV.y);
-	ALBEDO = tex.rgb * COLOR.rgb * vec3(0.82, 0.94, 0.72) * ao_grad; // P13 dry photographic canopy
-	ROUGHNESS = 0.86;
-	SPECULAR = 0.22;
+	float ao_grad = mix(0.90, 1.30, 1.0 - UV.y); // PROF25 wsC underside floor raised (R24 dark blob)
+	// PROF20 wsC world-pos patch variation: sunlit warm patches vs cool
+	// shade patches across the canopy (uniform tint read flat blob).
+	float patch20 = sin(world_pos.x * 1.7 + world_pos.y * 2.3) * sin(world_pos.z * 1.9 - world_pos.y * 1.4);
+	vec3 patch_tint20 = mix(vec3(0.84, 0.92, 0.86), vec3(1.16, 1.10, 0.86), patch20 * 0.5 + 0.5); // PROF23 wsC desat patches
+	vec3 leaf21 = tex.rgb * COLOR.rgb * vec3(1.08, 1.08, 0.97) * ao_grad * patch_tint20; // PROF25 wsC calmer+cooler leaf
+	float lum21 = dot(leaf21, vec3(0.333));
+	ALBEDO = mix(leaf21, vec3(lum21 * 1.02, lum21, lum21 * 0.94), 0.50); // PROF25 wsC desat 50%
+	ROUGHNESS = 0.90;
+	SPECULAR = 0.12;
 }
 """
 	_leaf_cutout_mat = ShaderMaterial.new()
@@ -617,10 +623,10 @@ void fragment() {
 		"brick": [Color(0.904, 0.779, 0.731), 0.82, 0.05],
 		"sandstone": [Color(0.971, 0.923, 0.846), 0.78, 0.05],
 		"sage": [Color(0.87, 0.91, 0.87), 0.80, 0.05],
-		"dusty_blue": [Color(0.818, 0.866, 0.923), 0.62, 0.20],
+		"dusty_blue": [Color(0.92, 0.90, 0.88), 0.72, 0.08], # PROF14 wsD neutral stone-grey, name kept
 		"pastel_rose": [Color(0.94, 0.89, 0.86), 0.80, 0.04],
 		"pastel_mint": [Color(0.88, 0.93, 0.89), 0.80, 0.04],
-		"pastel_sky": [Color(0.87, 0.91, 0.95), 0.78, 0.04],
+		"pastel_sky": [Color(0.92, 0.93, 0.94), 0.78, 0.04], # PROF14 wsD de-blued
 		"pastel_cream": [Color(0.99, 0.962, 0.894), 0.80, 0.04],
 		"pastel_lilac": [Color(0.91, 0.90, 0.93), 0.80, 0.04],
 		"pastel_peach": [Color(0.95, 0.91, 0.86), 0.80, 0.04],
@@ -628,7 +634,7 @@ void fragment() {
 		"industrial_rust": [Color(0.875, 0.76, 0.702), 0.88, 0.22],
 		"industrial_slate": [Color(0.77, 0.798, 0.827), 0.84, 0.30],
 		"coastal_white": [Color(0.99, 0.995, 0.99), 0.62, 0.08],
-		"coastal_aqua": [Color(0.87, 0.93, 0.93), 0.58, 0.12],
+		"coastal_aqua": [Color(0.90, 0.94, 0.92), 0.62, 0.08], # PROF14 wsD de-blued
 		"coastal_sand": [Color(0.971, 0.952, 0.904), 0.72, 0.05],
 		"highway_concrete": [Color(0.904, 0.909, 0.914), 0.88, 0.10],
 	}
@@ -1520,10 +1526,10 @@ func _append_fire_hydrant(st_hazard: SurfaceTool, st_m: SurfaceTool, pos: Vector
 	_add_box_xf(st_m, xf, Vector3(0.0, 0.42, 0.20), Vector3(0.14, 0.14, 0.12))
 
 func _append_drain_grate(st_manhole: SurfaceTool, pos: Vector3, rot_y: float) -> void:
-	_add_textured_flat_quad(st_manhole, pos, 0.50, 0.75, rot_y)
+	_add_textured_flat_quad(st_manhole, pos, 0.40, 0.60, rot_y) # PROF22 wsC
 
 func _append_manhole_cover(st_manhole: SurfaceTool, pos: Vector3) -> void:
-	_add_textured_flat_quad(st_manhole, pos, 0.85, 0.85, 0.0)
+	_add_textured_flat_quad(st_manhole, pos, 0.42, 0.42, 0.0) # PROF23 wsC smaller still
 
 func _add_straight_arrow(st_w: SurfaceTool, center: Vector3, rot_y: float) -> void:
 	var b := Basis(Vector3.UP, deg_to_rad(rot_y))
@@ -3516,7 +3522,7 @@ func _append_shrub_tuft(st_leaf: SurfaceTool, pos: Vector3, sc: float) -> void:
 	for k in range(4):
 		var ang := seed_rot + float(k) * 45.0
 		var bright := 0.82 + fmod(absf(pos.x * 2.9 + float(k) * 11.3), 1.0) * 0.34
-		st_leaf.set_color(Color(0.92 * bright, 1.02 * bright, 0.86 * bright))
+		st_leaf.set_color(Color(0.94 * bright, 1.00 * bright, 0.88 * bright)) # PROF23 wsC shrub desat
 		var dir := Vector3(sin(deg_to_rad(ang)), 0.0, cos(deg_to_rad(ang)))
 		_add_textured_quad_xf(st_leaf, Transform3D(Basis(Vector3.UP, deg_to_rad(ang)), pos + dir * 0.28 * sc + Vector3(0.0, 0.70 * sc, 0.0)), 2.2 * sc, 1.55 * sc) # P7-6
 	st_leaf.set_color(Color.WHITE)
@@ -3535,8 +3541,8 @@ func _append_broadleaf_tree(st_c: SurfaceTool, st_bark: SurfaceTool, st_leaf: Su
 		var br_xf := Transform3D(br_basis, pos + Vector3(0.0, 2.6 * sc, 0.0))
 		_add_box_xf(st_bark, br_xf, Vector3(0.0, 0.85 * sc, 0.0), Vector3(0.15 * sc, 1.7 * sc, 0.15 * sc))
 	# Big leafy canopy: lower ring + crown ring, offset from axis.
-	_p234_card_ring(st_leaf, pos, sc, b_rot, Color(0.94, 1.04, 0.88), 6, 4.3, 1.35, 6.6, 5.0, -14.0) # P7-6 bigger canopy
-	_p234_card_ring(st_leaf, pos, sc, b_rot + 30.0, Color(0.98, 1.08, 0.90), 5, 5.9, 0.70, 5.4, 4.1, -8.0)
+	_p234_card_ring(st_leaf, pos, sc, b_rot, Color(0.84, 0.90, 0.74), 6, 4.5, 1.35, 6.3, 4.7, -14.0) # PROF23 wsC desat tint
+	_p234_card_ring(st_leaf, pos, sc, b_rot + 30.0, Color(0.88, 0.94, 0.76), 5, 6.1, 0.70, 5.1, 3.9, -8.0) # PROF23 wsC
 
 # ==============================================================================
 # PHASE 5 (VEGETATION) — DETERMINISTIC TREE SPECIES
@@ -3585,22 +3591,22 @@ func _append_tree_species(st_c: SurfaceTool, st_bark: SurfaceTool, st_leaf: Surf
 			for bi in range(3):
 				var br_basis := Basis(Vector3.UP, deg_to_rad(rot + float(bi) * 120.0)) * Basis(Vector3.FORWARD, deg_to_rad(36.0))
 				_add_box_xf(st_bark, Transform3D(br_basis, pos + Vector3(0.0, 2.2 * sc, 0.0)), Vector3(0.0, 0.75 * sc, 0.0), Vector3(0.14 * sc, 1.5 * sc, 0.14 * sc))
-			_p234_card_ring(st_leaf, pos, sc, rot, Color(0.92, 1.06, 0.86), 6, 3.9, 1.30, 6.4, 4.9, -16.0) # P7-6
-			_p234_card_ring(st_leaf, pos, sc, rot + 30.0, Color(0.96, 1.10, 0.88), 5, 5.5, 0.65, 5.3, 4.0, -8.0)
+			_p234_card_ring(st_leaf, pos, sc, rot, Color(0.82, 0.90, 0.72), 6, 4.1, 1.30, 6.1, 4.6, -16.0) # P7-6
+			_p234_card_ring(st_leaf, pos, sc, rot + 30.0, Color(0.86, 0.94, 0.74), 5, 5.7, 0.65, 5.0, 3.8, -8.0)
 		2: # Poplar — tall columnar
 			_add_tapered_cylinder(st_bark, pos, 0.24 * sc, 0.12 * sc, 4.6 * sc, 7)
 			for br in [-1.0, 1.0]:
 				var br_basis2 := Basis(Vector3.UP, deg_to_rad(rot)) * Basis(Vector3.FORWARD, deg_to_rad(16.0 * br))
 				_add_box_xf(st_bark, Transform3D(br_basis2, pos + Vector3(0.0, 3.6 * sc, 0.0)), Vector3(0.0, 0.6 * sc, 0.0), Vector3(0.12 * sc, 1.2 * sc, 0.12 * sc))
-			_p234_card_ring(st_leaf, pos, sc, rot, Color(0.80, 0.98, 0.82), 5, 4.6, 0.45, 3.4, 6.0, -6.0) # P7-6
-			_p234_card_ring(st_leaf, pos, sc, rot + 36.0, Color(0.84, 1.02, 0.84), 4, 6.8, 0.30, 3.0, 4.6, -4.0)
+			_p234_card_ring(st_leaf, pos, sc, rot, Color(0.76, 0.86, 0.70), 5, 4.8, 0.45, 3.2, 5.7, -6.0) # P7-6
+			_p234_card_ring(st_leaf, pos, sc, rot + 36.0, Color(0.78, 0.88, 0.72), 4, 7.0, 0.30, 2.9, 4.4, -4.0)
 		3: # Spreading shade tree — wide umbrella
 			_add_tapered_cylinder(st_bark, pos, 0.36 * sc, 0.19 * sc, 2.7 * sc, 7)
 			for bi in range(3):
 				var br_basis3 := Basis(Vector3.UP, deg_to_rad(rot + float(bi) * 120.0)) * Basis(Vector3.FORWARD, deg_to_rad(46.0))
 				_add_box_xf(st_bark, Transform3D(br_basis3, pos + Vector3(0.0, 2.0 * sc, 0.0)), Vector3(0.0, 0.95 * sc, 0.0), Vector3(0.15 * sc, 1.9 * sc, 0.15 * sc))
-			_p234_card_ring(st_leaf, pos, sc, rot, Color(0.90, 1.03, 0.88), 7, 4.0, 2.0, 7.0, 3.9, -24.0) # P7-6 wide shade canopy
-			_p234_card_ring(st_leaf, pos, sc, rot + 26.0, Color(0.94, 1.07, 0.90), 5, 5.2, 1.0, 5.9, 3.5, -14.0)
+			_p234_card_ring(st_leaf, pos, sc, rot, Color(0.82, 0.90, 0.74), 7, 4.2, 2.0, 6.7, 3.7, -24.0) # P7-6 wide shade canopy
+			_p234_card_ring(st_leaf, pos, sc, rot + 26.0, Color(0.86, 0.93, 0.76), 5, 5.4, 1.0, 5.6, 3.3, -14.0)
 
 func _append_palm_tree(st_bark: SurfaceTool, st_palm: SurfaceTool, pos: Vector3, sc: float) -> void:
 	_p8_tree_colliders.append([pos, 0.26 * sc]) # P9-WS3 slimmer palm trunk
@@ -3726,7 +3732,7 @@ func _p6_flower_bed(cell: CityGridData.CellData, st_w: SurfaceTool, st_leaf: Sur
 	for k in range(2):
 		var t := -0.25 if k == 0 else 0.25
 		var p := center + (Vector3(0.0, 0.60, t * size.y) if long_z else Vector3(t * size.x, 0.60, 0.0))
-		st_leaf.set_color(Color(0.62, 0.92, 0.58))
+		st_leaf.set_color(Color(0.45, 0.68, 0.42)) # PROF17 wsC
 		_add_textured_quad_xf(st_leaf, Transform3D(Basis(Vector3.UP, deg_to_rad(20.0 + float(k) * 65.0)), p), 1.25, 0.60)
 		st_leaf.set_color(Color.WHITE)
 	for d in range(20): # P6-2 denser flower carpet
@@ -3741,7 +3747,7 @@ func _p6_hedge(st_w: SurfaceTool, st_leaf: SurfaceTool, center: Vector3, size: V
 	_p6_tint_box(st_w, Transform3D.IDENTITY, center + Vector3(0.0, 0.14, 0.0), Vector3(size.x + 0.16, 0.28, size.y + 0.16), Color(0.88, 0.84, 0.78))
 	var long_z := size.y >= size.x
 	var length := maxf(size.x, size.y)
-	st_leaf.set_color(Color(0.48, 0.78, 0.46))
+	st_leaf.set_color(Color(0.36, 0.58, 0.34)) # PROF17 wsC
 	for k in range(4):
 		var t := float(k) / 3.0 - 0.5
 		var p := center + (Vector3(0.0, 0.66, t * (length - 0.8)) if long_z else Vector3(t * (length - 0.8), 0.66, 0.0))
@@ -3750,7 +3756,7 @@ func _p6_hedge(st_w: SurfaceTool, st_leaf: SurfaceTool, center: Vector3, size: V
 		var p := center + (Vector3(0.0, 0.66, e * (length - 0.3)) if long_z else Vector3(e * (length - 0.3), 0.66, 0.0))
 		_add_textured_quad_xf(st_leaf, Transform3D(Basis(Vector3.UP, deg_to_rad(90.0 if long_z else 0.0)), p), minf(size.x, size.y) + 0.3, 0.92)
 	# P6-2: tilted top cards so hedges read as clipped volumes from above
-	st_leaf.set_color(Color(0.58, 0.90, 0.54))
+	st_leaf.set_color(Color(0.43, 0.67, 0.40)) # PROF17 wsC
 	for k in range(3):
 		var t2 := float(k) / 2.0 - 0.5
 		var p2 := center + (Vector3(0.0, 0.92, t2 * (length - 1.0)) if long_z else Vector3(t2 * (length - 1.0), 0.92, 0.0))
@@ -3803,21 +3809,28 @@ func _p6_city_dressing(cell: CityGridData.CellData, st_m: SurfaceTool, st_w: Sur
 			var lane := (1.9 if h1 < 0.41 else -3.6) + (h1 - 0.5) * 1.6
 			var c := dir * (16.0 + h1 * 26.0) + side * lane + Vector3(0.0, 0.012, 0.0)
 			var rot := rad_to_deg(atan2(dir.x, dir.z)) + (h1 - 0.5) * 24.0
-			# P6-4 puddle: dark wet halo + sky-reflecting core (metal
-			# batch sheen), subtler than the old saturated blue slabs.
-			_p6_tint_quad(st_w, c + Vector3(0.0, -0.002, 0.0), 3.4 + h1 * 2.6, 4.6 + h1 * 3.4, rot, Color(0.56, 0.58, 0.60))
-			_p6_tint_quad(st_w, c + Vector3(0.0, 0.003, 0.0), 2.2 + h1 * 1.8, 3.0 + h1 * 2.4, rot, Color(0.62, 0.68, 0.76)) # P4-A grey sky puddle
-			_p6_tint_quad(st_w, c + side * 1.3 + dir * 1.8 + Vector3(0.0, 0.003, 0.0), 1.7, 2.4, rot + 18.0, Color(0.60, 0.65, 0.72))
+			# P6-4 puddle, PROF11: irregular overlapping quads in
+			# asphalt-close tones (was one sharp blue-grey rectangle
+			# reading as a floating panel centre-road).
+			for pk in range(5):
+				var poff := side * (float(pk % 3) - 1.0) * 0.85 + dir * (float(pk / 3) - 0.5) * 1.7
+				_p6_tint_quad(st_w, c + poff + Vector3(0.0, -0.002 + float(pk) * 0.001, 0.0),
+					1.5 + h1 * 1.1, 1.9 + h1 * 1.3, rot + float(pk) * 23.0 - 40.0, Color(0.40, 0.42, 0.44))
+			_p6_tint_quad(st_w, c + Vector3(0.0, 0.004, 0.0), 1.3 + h1 * 0.9, 1.8 + h1 * 1.1, rot + 12.0, Color(0.47, 0.50, 0.54))
+			_p6_tint_quad(st_w, c + side * 1.3 + dir * 1.8 + Vector3(0.0, 0.003, 0.0), 1.1, 1.6, rot + 31.0, Color(0.45, 0.48, 0.52))
 		var h2 := _p5_hash01(cell.gx, cell.gz, ai, 712)
 		if h2 < 0.75:
 			var c2 := dir * (13.0 + h2 * 30.0) + side * ((h2 - 0.5) * 7.0) + Vector3(0.0, 0.013, 0.0)
 			var rot2 := rad_to_deg(atan2(dir.x, dir.z)) + 90.0 + (h2 - 0.5) * 16.0
 			_p6_tint_quad(st_m, c2, 0.55, 5.5 + h2 * 3.0, rot2, Color(0.85, 0.85, 0.95))
-			# P6-4 repair patch (lighter asphalt, tar border) + cracks
+			# P6-4 repair patch + cracks, PROF11: smaller, lower
+			# contrast, slight rotation, broken edge (was a sharp
+			# 3.0x4.6 light rectangle = panel read).
 			var pc := dir * (22.0 + h2 * 18.0) + side * ((0.5 - h2) * 6.0) + Vector3(0.0, 0.011, 0.0)
-			var prot := rad_to_deg(atan2(dir.x, dir.z))
-			_p6_tint_quad(st_w, pc, 3.0, 4.6, prot, Color(0.36, 0.36, 0.38))
-			_p6_tint_quad(st_w, pc + Vector3(0.0, 0.002, 0.0), 2.75, 4.35, prot, Color(0.54, 0.53, 0.52))
+			var prot := rad_to_deg(atan2(dir.x, dir.z)) + (h2 - 0.5) * 7.0
+			_p6_tint_quad(st_w, pc, 2.55, 3.85, prot, Color(0.38, 0.38, 0.40))
+			_p6_tint_quad(st_w, pc + Vector3(0.0, 0.002, 0.0), 2.32, 3.62, prot, Color(0.46, 0.45, 0.44))
+			_p6_tint_quad(st_w, pc + side * 1.15 + dir * 1.4 + Vector3(0.0, 0.003, 0.0), 0.9, 1.3, prot + 24.0, Color(0.42, 0.42, 0.43))
 			for ck in range(3):
 				var cc := dir * (14.0 + h2 * 24.0 + float(ck) * 2.2) + side * ((h2 - 0.5) * 8.0 + float(ck - 1) * 0.8) + Vector3(0.0, 0.014, 0.0)
 				_p6_tint_quad(st_w, cc, 0.14, 2.4, prot + (h2 - 0.5) * 70.0 + float(ck) * 24.0, Color(0.30, 0.30, 0.32))
@@ -4847,11 +4860,11 @@ func _append_commercial_storefront(st_store: SurfaceTool, st_awn: SurfaceTool, s
 	var uv_board := Rect2(store_uv.position.x + store_uv.size.x * 0.04,
 		store_uv.position.y + store_uv.size.y * 0.035,
 		store_uv.size.x * 0.92, store_uv.size.y * 0.19)
-	_add_box_xf(st_m, xf, Vector3(0.0, 4.62, 0.14), Vector3(sign_w + 0.24, 1.06, 0.16))
-	_add_vertical_wall_quad_uv(st_store, xf, Vector3(0.0, 4.62, 0.235), sign_w, 0.94, uv_board)
+	_add_box_xf(st_m, xf, Vector3(0.0, 5.16, 0.42), Vector3(sign_w + 0.24, 1.06, 0.16)) # PROF23 wsC sign prouder+higher vs tree/awning
+	_add_vertical_wall_quad_uv(st_store, xf, Vector3(0.0, 5.16, 0.515), sign_w, 0.94, uv_board) # PROF23 wsC
 	# 3D Fabric sun awning protruding 1.35m over the storefront
 	# (lowered below the signboard: FIX WS-E)
-	_add_awning_wedge(st_awn, xf, Vector3(0.0, 3.55, 0.08), width * 0.88, 1.35, 0.65, awn_uv)
+	_add_awning_wedge(st_awn, xf, Vector3(0.0, 3.42, 0.08), width * 0.88, 1.35, 0.65, awn_uv) # PROF21 wsC awning lowered
 
 	# Side stone pillars, vertical window mullions & cornice frame for 3D depth
 	_add_box_xf(st_m, xf, Vector3(-width * 0.5 + 0.25, 2.4, 0.08), Vector3(0.5, 4.8, 0.24))
@@ -4886,7 +4899,7 @@ func _append_commercial_storefront(st_store: SurfaceTool, st_awn: SurfaceTool, s
 	# brackets + wall lanterns flanking the shopfront.
 	_add_box_xf(st_m, xf, Vector3(0.0, 0.62, 0.20), Vector3(width * 0.94, 0.09, 0.30))
 	for bx in [-sign_w * 0.42, sign_w * 0.42]:
-		_add_box_xf(st_m, xf, Vector3(bx, 4.18, 0.16), Vector3(0.09, 0.34, 0.24))
+		_add_box_xf(st_m, xf, Vector3(bx, 4.52, 0.28), Vector3(0.09, 0.40, 0.24)) # PROF23 wsC brackets follow sign
 	for lx in [-width * 0.44, width * 0.44]:
 		_add_box_xf(st_m, xf, Vector3(lx, 3.05, 0.24), Vector3(0.16, 0.30, 0.16))
 

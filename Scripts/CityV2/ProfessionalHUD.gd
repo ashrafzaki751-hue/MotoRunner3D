@@ -44,6 +44,14 @@ var _weapon_icons: Dictionary = {} # weapon_id -> Texture2D (optional art)
 # WS2: banner full->compact timing + foreign-HUD declutter cache.
 var _banner_key: String = ""
 var _banner_full_t: float = 0.0
+# PROF9 WS-C contextual top stack: mission pill is a glance, not
+# permanent furniture; feedback/WANTED pill likewise time-boxed
+# (stars carry wanted after). One top-centre row at a time.
+var _banner_age: float = 99.0
+var _banner_start_ms: int = -100000
+var _fb_key: String = ""
+var _fb_age: float = 99.0
+var _fb_start_ms: int = -100000
 var _declutter_t: float = 0.0
 var _label_sweep_t: float = 0.0
 var _dc: Dictionary = {} # name -> cached foreign Control
@@ -71,6 +79,19 @@ var _combat_t: float = 0.0 # linger timer, refreshed by combat
 var _combat_on: bool = false
 var _prev_hp_frac: float = -1.0
 var _director_ref: Node = null
+# PROF15 wsB clean screen: GPS destination chips hide behind one
+# GPS toggle (tap expands them for 10 s, then they fold away);
+# the TURF banner is a 6 s alert, then collapses to a small
+# DEFEND chip (the action stays one tap away, the text goes).
+# PROF16 wsB: DEFEND aged chip 168x36 bright-red -> 116x26 quiet
+# dark chip (alert 4.5 s, full strip 320 wide); left column
+# 148 wide ends y254 (was y276); phone/action idle alpha 0.38;
+# clock/money quieter; weapon info disc r37. No touch action
+# removed: every chip/disc keeps its tap (centres in wsB report).
+var _gps_toggle: Button = null
+var _gps_open_until_ms: int = 0
+var _turf_seen_ms: int = -1
+var _turf_head: String = ""
 
 func _ready() -> void:
 	process_priority = 60 # P10-WS3: after director (50) prompt writes
@@ -98,22 +119,26 @@ func _ready() -> void:
 	_pill_sb = _sb(Color(0.04, 0.06, 0.09, 0.62), 999)
 	_disc_sb = _sb(Color(0.10, 0.16, 0.24, 0.55), 999)
 	_fb_sb = _sb(Color(0.04, 0.06, 0.09, 0.85), 999)
-	_fb_wanted_sb = _sb(Color(0.28, 0.04, 0.04, 0.92), 999)
-	_fb_wanted_sb.border_color = Color(1.0, 0.35, 0.30, 0.95)
-	_fb_wanted_sb.set_border_width_all(2)
+	# PROF17 wsB: WANTED was a saturated red banner (R16 f49-72).
+	# Same slot/text/stars, calmer dress: dark neutral pill, thin
+	# muted-red edge, warm-white text (set in the arbiter row).
+	_fb_wanted_sb = _sb(Color(0.09, 0.07, 0.08, 0.88), 999)
+	_fb_wanted_sb.border_color = Color(0.92, 0.42, 0.34, 0.55)
+	_fb_wanted_sb.set_border_width_all(1)
 	_toast_sb = _sb(Color(0.04, 0.06, 0.09, 0.72), 999)
 	_title_lbl = _mk_label(18, Color.WHITE)
 	_desc_lbl = _mk_label(12, Color(0.88, 0.92, 0.98))
 	_desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_desc_lbl.max_lines_visible = 2
 	_desc_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_clock_lbl = _mk_label(16, Color(0.92, 0.96, 1.0), true)
-	_money_lbl = _mk_label(22, COL_MONEY, true)
+	_clock_lbl = _mk_label(13, Color(0.92, 0.96, 1.0), true) # PROF15 wsB
+	_money_lbl = _mk_label(16, COL_MONEY, true) # PROF16 wsB
 	_weapon_name_lbl = _mk_label(13, Color(0.92, 0.96, 1.0))
 	_pill_lbl = _mk_label(12, Color(0.95, 0.97, 1.0, 0.85))
 	_dist_lbl = _mk_label(13, COL_ORANGE, true)
 	_timer_lbl = _mk_label(15, Color(1.0, 0.45, 0.40), true)
 	resized.connect(queue_redraw)
+	_build_gps_toggle() # PROF15 wsB
 
 ## Load a weapon icon without error spam when the PNG exists but
 ## has not been imported yet (fresh checkout): imported texture if
@@ -175,13 +200,21 @@ func set_state(s: Dictionary) -> void:
 			+ Localization.pick(s, "banner_desc")
 	if key != _banner_key:
 		_banner_key = key
-		# WS-A: full banner is a brief glance (3.5 s), then the
-		# one-line objective; it never sits big over play.
-		_banner_full_t = 3.5 if key != "" else 0.0
+		# WS-A: full banner is a brief glance, then the one-line
+		# objective; it never sits big over play.
+		# PROF8 WS-C: 3.5 -> 2.2 s (walk phase stacked full
+		# mission + equipped + turf over the road, prof7 f16-31).
+		_banner_full_t = 2.2 if key != "" else 0.0
+		_banner_age = 0.0 # PROF9 WS-C
+		_banner_start_ms = Time.get_ticks_msec()
 	_layout_labels()
 	queue_redraw()
 
 func _process(delta: float) -> void:
+# PROF9 WS-C wall-clock ages: _process delta is capped on slow
+	# frames, so delta-accumulation never expired the pills in capture.
+	_banner_age = float(Time.get_ticks_msec() - _banner_start_ms) / 1000.0
+	_fb_age = float(Time.get_ticks_msec() - _fb_start_ms) / 1000.0
 	if _banner_full_t > 0.0:
 		_banner_full_t = maxf(_banner_full_t - delta, 0.0)
 		if visible:
@@ -243,24 +276,35 @@ func _process(delta: float) -> void:
 ## reloading, or hp just dropped; linger 2.5 s so the banner
 ## stack does not pop back between shots. Wanted alone is NOT
 ## combat (a chase still shows the objective).
+## PROFESSIONAL2 WS-A: the aim hold alone is NOT combat either —
+## select_weapon() also arms _aim_hold_t on equip/boot, which
+## pre-faded the discs and shrank the minimap in frame 0 before
+## any fight, then lingered 2.5 s into the walk. The hold only
+## counts with a gunshot in the last second (real post-shot
+## hold); aim-without-fire lingers 0.9 s after release instead
+## of 2.5 s, so discs/minimap restore promptly (shrink lag).
 func _update_combat_focus(delta: float) -> void:
 	if _director_ref == null or not is_instance_valid(_director_ref):
 		_director_ref = get_tree().get_first_node_in_group(
 			"gameplay_director")
 	var fighting := bool(_s.get("reloading", false))
+	var hard := fighting # shot/hurt/reload: full 2.5 s linger
 	if _director_ref != null:
-		if _director_ref.has_method("is_aiming_weapon") \
-				and bool(_director_ref.call("is_aiming_weapon")):
+		var shot_recent := Time.get_ticks_msec() \
+			- int(_director_ref.get("last_gunshot_msec")) < 1000
+		if shot_recent:
 			fighting = true
-		elif float(_director_ref.get("_aim_hold_t")) > 0.0 \
-				and int(_s.get("weapon_id", 0)) not in [0, 4]:
+			hard = true
+		elif _director_ref.has_method("is_aiming_weapon") \
+				and bool(_director_ref.call("is_aiming_weapon")):
 			fighting = true
 	var hp := float(_s.get("hp_frac", 1.0))
 	if _prev_hp_frac >= 0.0 and hp < _prev_hp_frac - 0.005:
 		fighting = true
+		hard = true
 	_prev_hp_frac = hp
 	if fighting:
-		_combat_t = 2.5
+		_combat_t = maxf(_combat_t, 2.5 if hard else 0.9)
 	else:
 		_combat_t = maxf(_combat_t - delta, 0.0)
 	var on := _combat_t > 0.0
@@ -289,7 +333,9 @@ func _combat() -> bool:
 	return _combat_on
 
 func _zone() -> Rect2:
-	var left := 232.0 if size.x >= 1050.0 else 10.0
+	# PROF15 wsB: left column ends x=160 (148 px minimap),
+	# so the banner safe zone starts at 172.
+	var left := 172.0 if size.x >= 1050.0 else 10.0
 	var right := size.x - (180.0 if size.x >= 1050.0 else 10.0)
 	return Rect2(left, 0.0, maxf(right - left, 200.0), size.y)
 
@@ -299,21 +345,33 @@ func _zone_rect(want_w: float, y: float, h: float) -> Rect2:
 	return Rect2(z.position.x + (z.size.x - w) * 0.5, y, w, h)
 
 func _banner_rect() -> Rect2:
-	# WS-C: full banner 46 px for 3.5 s, then a 28 px objective
-	# pill (was 540x52 / 500x30), centred in the safe zone.
-	var w := 440.0 if _banner_full_t > 0.0 else 420.0
-	var h := 42.0
+	# WS-C: full banner, then a one-line objective pill, centred
+	# in the safe zone. PROF8 WS-C: 440x42/420x26 -> 400x38/380x24
+	# so the top stack leaves the road centre clear at phone size.
+	var w := 360.0 if _banner_full_t > 0.0 else 340.0 # PROF9 WS-C
+	var h := 34.0
 	if _banner_full_t <= 0.0:
-		h = 26.0
+		h = 22.0
 	elif _banner_full_t < 0.6:
-		h = lerpf(26.0, 42.0, _banner_full_t / 0.6)
+		h = lerpf(22.0, 34.0, _banner_full_t / 0.6)
 	return _zone_rect(w, 8.0, h)
 
 ## One mission text at a time: banner yields to the intro pill,
 ## to the START JOB button at the giver, and to modal mission
 ## cards (briefing / travel / return own the screen).
 func _mission_visible() -> bool:
-	return bool(_s.get("banner_show", false)) and not _intro_active() \
+	# PROF9 WS-C: glance-only. Full+compact for ~7 s after the
+	# objective changes, then it fades out of the walk/combat frame;
+	# it returns when the objective is near (<90 m) or timed.
+	# Turf attack owns the single top row while it is up.
+	var fresh := _banner_age < 7.0 \
+		or float(_s.get("banner_timer", -1.0)) >= 0.0 \
+		or (float(_s.get("banner_dist", 9999.0)) < 90.0 \
+			and float(_s.get("banner_dist", 9999.0)) >= 0.0)
+	var turf := _find_arb("TurfAttackPill") as Control
+	var turf_up := turf != null and turf.is_visible_in_tree()
+	return fresh and not turf_up \
+		and bool(_s.get("banner_show", false)) and not _intro_active() \
 		and not _start_job_visible() and not _modal_open() \
 		and not _combat()
 
@@ -340,7 +398,7 @@ func _modal_open() -> bool:
 	return false
 
 func _weapon_centre() -> Vector2:
-	return Vector2(size.x - 70.0, 100.0)
+	return Vector2(size.x - 54.0, 82.0) # PROF16 wsB tighter stack
 
 ## P10-WS3: while the one-line intro guide is active it owns the
 ## objective line; the mission banner would only repeat it.
@@ -366,8 +424,8 @@ func _layout_labels() -> void:
 	if show:
 		# WS-C: drop the "Next Mission: " prefix in the slim pill
 		# so the mission name itself never truncates.
-		_title_lbl.text = Localization.pick(_s, "banner_title") \
-			.trim_prefix("Next Mission: ")
+		_title_lbl.text = _en_only(Localization.pick(_s, "banner_title") \
+			.trim_prefix("Next Mission: ")) # PROF15 wsB
 		_title_lbl.text_direction = Localization.text_direction()
 		_title_lbl.add_theme_font_size_override("font_size",
 			16 if full else 15)
@@ -376,29 +434,31 @@ func _layout_labels() -> void:
 			22 if full else 20)
 		_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_title_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		_desc_lbl.text = Localization.pick(_s, "banner_desc")
+		_desc_lbl.text = _en_only(Localization.pick(_s, "banner_desc")) # PROF15 wsB
 		_desc_lbl.text_direction = Localization.text_direction()
 		_desc_lbl.add_theme_font_size_override("font_size", 11)
-		_desc_lbl.position = br.position + Vector2(44, 24)
-		_desc_lbl.size = Vector2(br.size.x - 130, 22)
+		_desc_lbl.position = br.position + Vector2(44, 21)
+		_desc_lbl.size = Vector2(br.size.x - 130, 15)
 		_desc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_dist_lbl.text = Localization.t("%d m", "%d m") % int(_s.get("banner_dist", 0))
 		_dist_lbl.position = br.position + Vector2(
-			br.size.x - (76 if full else 122), 32 if full else 5)
+			br.size.x - (76 if full else 122), 27 if full else 3)
 		_dist_lbl.size = Vector2(68, 18 if full else 20)
 		_dist_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		var t := int(maxf(float(_s.get("banner_timer", 0.0)), 0.0))
 		_timer_lbl.text = "%d:%02d" % [t / 60, t % 60]
-		_timer_lbl.position = br.position + Vector2(4, 30 if full else 5)
+		_timer_lbl.position = br.position + Vector2(4, 26 if full else 3)
 		_timer_lbl.size = Vector2(44, 20)
 		_timer_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_clock_lbl.text = str(_s.get("clock", ""))
 	_clock_lbl.position = Vector2(size.x - 150, 6)
+	_clock_lbl.modulate.a = 0.25 if _combat() else 0.38 # PROF16 wsB
+	_money_lbl.modulate.a = 0.35 if _combat() else 0.70 # PROF16 wsB
 	_clock_lbl.size = Vector2(132, 22)
 	_clock_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_money_lbl.text = "$ " + _fmt_money(int(_s.get("cash", 0)))
-	_money_lbl.position = Vector2(size.x - 220, 148)
-	_money_lbl.size = Vector2(202, 28)
+	_money_lbl.position = Vector2(size.x - 220, 122) # PROF16 wsB
+	_money_lbl.size = Vector2(202, 24) # PROF15 wsB
 	_money_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_weapon_name_lbl.visible = false # FIX WS-C: name lives on WEAPON disc + in disc
 	var wname := Localization.pick(_s, "weapon_name")
@@ -413,7 +473,7 @@ func _layout_labels() -> void:
 	_weapon_name_lbl.position = wc + Vector2(-95, 18)
 	_weapon_name_lbl.size = Vector2(190, 20)
 	_weapon_name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var district := Localization.pick(_s, "district")
+	var district := _en_only(Localization.pick(_s, "district")) # PROF15 wsB
 	if district == "" or (not Localization.is_arabic()
 			and not _s.has("district_en")):
 		district = _district_en_fallback(str(_s.get("district_ar", "")))
@@ -424,6 +484,16 @@ func _layout_labels() -> void:
 	_pill_lbl.position = Vector2(38, 216)
 	_pill_lbl.size = Vector2(160, 18)
 	_pill_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+
+## PROF15 wsB: Arabic sentences are deleted from the game, never
+## translated. Any Arabic text reaching the HUD (legacy state keys
+## without an _en twin) is dropped, not displayed.
+func _en_only(t: String) -> String:
+	for i in t.length():
+		var cp := t.unicode_at(i)
+		if cp >= 0x0600 and cp <= 0x06FF:
+			return ""
+	return t
 
 ## Until the root feeds district_en, map the known Arabic district
 ## names so the English pill never shows Arabic.
@@ -438,7 +508,7 @@ func _district_en_fallback(ar: String) -> String:
 		"Coastal": return "Coastal"
 		"Corniche & Marina": return "Corniche & Marina"
 		"Suburbs": return "Suburbs"
-		_: return ar
+		_: return "" # PROF15 wsB: unknown/Arabic name deleted, not shown
 
 func _fmt_money(v: int) -> String:
 	var neg := v < 0
@@ -488,13 +558,13 @@ func _draw_banner() -> void:
 	var full := _banner_full_t > 0.6
 	# WS2: no decorative chevrons; compact panel, smaller icon/badge.
 	draw_style_box(_banner_sb, br)
-	var ic := br.position + Vector2(12, 10 if full else 7)
+	var ic := br.position + Vector2(12, 9 if full else 6)
 	draw_rect(Rect2(ic, Vector2(24, 18)), COL_ORANGE)
 	draw_rect(Rect2(ic + Vector2(6, -5), Vector2(12, 6)), COL_ORANGE, false, 2.5)
 	draw_rect(Rect2(ic + Vector2(0, 8), Vector2(24, 3)), Color(0.55, 0.28, 0.05))
 	draw_circle(ic + Vector2(12, 9), 2.5, Color.WHITE)
 	# Direction arrow badge right: triangle rotated by relative bearing.
-	var badge := br.position + Vector2(br.size.x - 40, 26 if full else 15)
+	var badge := br.position + Vector2(br.size.x - 40, 24 if full else 13)
 	draw_circle(badge, 15.0, Color(0.10, 0.16, 0.24, 0.85))
 	draw_arc(badge, 15.0, 0, TAU, 32,
 		Color(COL_ORANGE.r, COL_ORANGE.g, COL_ORANGE.b, 0.8), 2.0, true)
@@ -509,7 +579,7 @@ func _draw_banner() -> void:
 
 func _draw_weapon_disc() -> void:
 	var c := _weapon_centre()
-	var r := 54.0
+	var r := 37.0 # PROF16 wsB smaller disc, ammo stays readable
 	draw_circle(c, r, Color(0.04, 0.06, 0.10, 0.72))
 	draw_arc(c, r, 0, TAU, 48, Color(1, 1, 1, 0.28), 2.0, true)
 	var wid := int(_s.get("weapon_id", 0))
@@ -518,16 +588,16 @@ func _draw_weapon_disc() -> void:
 	# FIX WS-C merged readout: weapon name on top, icon centre,
 	# one ammo line "12 / 48" below — readable at phone size.
 	var wnames := ["FISTS", "PISTOL", "SMG", "SHOTGUN", "BAT", "RIFLE"]
-	_num_text(wnames[clampi(wid, 0, 5)], c + Vector2(0, -34), 15,
+	_num_text(wnames[clampi(wid, 0, 5)], c + Vector2(0, -25), 12,
 		Color(1.0, 0.80, 0.22))
 	if wid in [1, 2, 3, 5]:
-		_num_text("%d / %d" % [mag, reserve], c + Vector2(0, 42), 22,
+		_num_text("%d / %d" % [mag, reserve], c + Vector2(0, 29), 18,
 			Color(1.0, 0.40, 0.35) if mag == 0 else Color.WHITE)
 	else:
-		_num_text("∞", c + Vector2(0, 42), 20, Color(0.85, 0.90, 0.96, 0.9))
+		_num_text("∞", c + Vector2(0, 31), 17, Color(0.85, 0.90, 0.96, 0.9))
 	if _weapon_icons.has(wid):
 		var tex: Texture2D = _weapon_icons[wid]
-		var box := Vector2(76, 42)
+		var box := Vector2(52, 30) # PROF16 wsB
 		var sc := minf(box.x / maxf(tex.get_width(), 1.0),
 			box.y / maxf(tex.get_height(), 1.0))
 		var sz := Vector2(tex.get_width(), tex.get_height()) * sc
@@ -592,12 +662,24 @@ func _draw_stars() -> void:
 	var escaping := bool(_s.get("escaping", false))
 	var flash := escaping and (Time.get_ticks_msec() / 350) % 2 == 0
 	for i in 5:
-		var c := Vector2(size.x - 26.0 - i * 28.0, 192.0)
+		var c := Vector2(size.x - 22.0 - i * 21.0, 150.0) # PROF16 wsB
 		var filled := i < wanted
-		var col := Color(1, 1, 1, 0.45) if flash else COL_GOLD
+		# PROF21 wsB: calmer stars (R20 scan) — muted gold at
+		# 0.85 alpha instead of full COL_GOLD, slightly smaller
+		# (r 8.0 -> 7.2), unfilled/flash fainter. Centres and
+		# count unchanged; wanted level reads exactly as before.
+		# PROF22 wsB: gold (0.80,0.65,0.36) a0.78, r6.6, centres fixed.
+		# PROF23 wsB: gold a0.78->0.70 r6.6->6.2, empty/flash fainter,
+		# plus a soft dark underlay so the calmer star still reads
+		# against bright sky/buildings. Centres/count unchanged.
+		var col := Color(1, 1, 1, 0.26) if flash \
+			else Color(0.79, 0.65, 0.36, 0.76) # PROF24 wsB star lift (R22 was a0.78)
 		if not filled:
-			col = Color(1, 1, 1, 0.20)
-		draw_colored_polygon(_star_points(c, 11.0, 5.0), col)
+			col = Color(1, 1, 1, 0.14) # PROF24 wsB empty star reads
+		if filled:
+			draw_colored_polygon(_star_points(c + Vector2(0, 1), 6.9, 3.3),
+				Color(0.04, 0.05, 0.07, 0.28)) # PROF23 wsB underlay
+		draw_colored_polygon(_star_points(c, 6.4, 3.0), col) # PROF24 wsB (R22 r6.6)
 
 func _star_points(c: Vector2, r_out: float, r_in: float) -> PackedVector2Array:
 	var pts := PackedVector2Array()
@@ -763,20 +845,59 @@ func _style_pill_label(l: Label, font: int) -> void:
 ## one row of small dark pills under Map/Pause (RACE / FOREST /
 ## BRIDGE, coloured edge keeps each destination's identity, one
 ## tap still sets the route). Frees ~90 px of left column.
+## PROF15 wsB: chips are contextual — hidden until the GPS toggle
+## is tapped, then one row (46x32 each, column width 148) at
+## y244 for 10 s. Combat always folds them away.
+## PROF15 wsB: one GPS toggle pill in the left column; the three
+## destination chips only exist on screen for 10 s after a tap
+## (or until tapped again). Every destination stays reachable by
+## touch, none of them is permanent furniture any more.
+func _build_gps_toggle() -> void:
+	_gps_toggle = Button.new()
+	_gps_toggle.name = "WsBGpsToggleBtn"
+	_gps_toggle.text = "GPS \u25b8"
+	_gps_toggle.focus_mode = Control.FOCUS_NONE
+	_gps_toggle.add_theme_font_size_override("font_size", 12)
+	_gps_toggle.add_theme_color_override("font_color",
+		Color(1, 1, 1, 0.94))
+	_gps_toggle.add_theme_color_override("font_hover_color", Color.WHITE)
+	_gps_toggle.add_theme_color_override("font_pressed_color", Color.WHITE)
+	for state_name in ["normal", "hover", "pressed", "focus"]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.04, 0.06, 0.09, 0.85) \
+			if state_name == "pressed" \
+			else Color(0.04, 0.06, 0.09, 0.42) # PROF16 wsB
+		sb.border_color = Color(0.35, 0.85, 1.0, 0.50)
+		sb.set_border_width_all(1)
+		sb.set_corner_radius_all(999)
+		sb.anti_aliasing = true
+		_gps_toggle.add_theme_stylebox_override(state_name, sb)
+	_gps_toggle.pressed.connect(func() -> void:
+		if _gps_expanded():
+			_gps_open_until_ms = 0
+		else:
+			_gps_open_until_ms = Time.get_ticks_msec() + 10000
+		_arbiter_tick())
+	add_child(_gps_toggle)
+
+func _gps_expanded() -> bool:
+	return Time.get_ticks_msec() < _gps_open_until_ms
+
 func _gps_chip_row(combat: bool = false) -> void:
 	var specs := [["WsDGpsDesertBtn", "RACE", Color(1.0, 0.55, 0.15)],
 		["WsDGpsForestBtn", "FOREST", Color(0.35, 0.85, 0.45)],
 		["WsDGpsBridgeBtn", "BRIDGE", Color(0.40, 0.70, 1.0)]]
-	var x := 14.0
+	var expanded := _gps_expanded() and not combat # PROF15 wsB
+	var x := 12.0
 	for spec in specs:
 		var b := _find_arb(spec[0]) as Button
 		if b == null:
-			x += 69.0
+			x += 50.0
 			continue
 		if not b.has_meta("wsc_chip"):
 			b.set_meta("wsc_chip", true)
 			b.text = spec[1]
-			b.add_theme_font_size_override("font_size", 12)
+			b.add_theme_font_size_override("font_size", 11)
 			b.add_theme_color_override("font_color",
 				Color(1, 1, 1, 0.94))
 			b.add_theme_color_override("font_hover_color", Color.WHITE)
@@ -786,20 +907,21 @@ func _gps_chip_row(combat: bool = false) -> void:
 				var sb := StyleBoxFlat.new()
 				sb.bg_color = Color(edge.r, edge.g, edge.b, 0.85) \
 					if state_name == "pressed" \
-					else Color(0.04, 0.06, 0.09, 0.62)
-				sb.border_color = Color(edge.r, edge.g, edge.b, 0.85)
+					else Color(0.04, 0.06, 0.09, 0.52)
+				sb.border_color = Color(edge.r, edge.g, edge.b, 0.75)
 				sb.set_border_width_all(1)
 				sb.set_corner_radius_all(999)
 				sb.anti_aliasing = true
 				b.add_theme_stylebox_override(state_name, sb)
 			b.focus_mode = Control.FOCUS_NONE
-		b.custom_minimum_size = Vector2(66, 28)
-		_place(b, Rect2(x, 278, 66, 28))
-		# SHOOTFIX WS-A: destination chips are not combat UI.
-		b.modulate.a = 0.0 if combat else 1.0
-		b.mouse_filter = Control.MOUSE_FILTER_IGNORE if combat \
-			else Control.MOUSE_FILTER_STOP
-		x += 69.0
+		b.custom_minimum_size = Vector2(46, 28)
+		_place(b, Rect2(x, 218, 46, 28)) # PROF16 wsB expanded row
+		# PROF15 wsB: contextual only — no permanent chip row.
+		b.visible = expanded
+		b.modulate.a = 0.85 if expanded else 0.0
+		b.mouse_filter = Control.MOUSE_FILTER_STOP if expanded \
+			else Control.MOUSE_FILTER_IGNORE
+		x += 50.0
 
 ## WS-C turf one-line: restructure the owner's VBox (2-line label
 ## over a 56 px DEFEND bar) into one HBox row — condensed label
@@ -819,14 +941,15 @@ func _turf_one_line(turf: Control) -> void:
 		return
 	turf.set_meta("wsc_one_line", true)
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.22, 0.04, 0.04, 0.84)
-	sb.border_color = Color(1.0, 0.35, 0.30, 0.85)
+	# PROF17 wsB: aged DEFEND chip desaturated (was maroon/red).
+	sb.bg_color = Color(0.11, 0.07, 0.08, 0.84)
+	sb.border_color = Color(0.92, 0.42, 0.34, 0.45)
 	sb.set_border_width_all(1)
 	sb.set_corner_radius_all(999)
 	sb.content_margin_left = 14.0
 	sb.content_margin_right = 6.0
-	sb.content_margin_top = 4.0
-	sb.content_margin_bottom = 4.0
+	sb.content_margin_top = 2.0 # PROF16 wsB
+	sb.content_margin_bottom = 2.0
 	sb.anti_aliasing = true
 	turf.add_theme_stylebox_override("panel", sb)
 	var old_box := lbl.get_parent()
@@ -848,17 +971,17 @@ func _turf_one_line(turf: Control) -> void:
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(lbl)
 	btn.text = "DEFEND \u25b8"
-	btn.custom_minimum_size = Vector2(104, 28)
+	btn.custom_minimum_size = Vector2(96, 24) # PROF16 wsB
 	btn.add_theme_font_size_override("font_size", 13)
 	btn.add_theme_color_override("font_color", Color.WHITE)
 	btn.add_theme_color_override("font_hover_color", Color.WHITE)
 	btn.add_theme_color_override("font_pressed_color", Color.WHITE)
 	for state_name in ["normal", "hover", "pressed", "focus"]:
 		var bsb := StyleBoxFlat.new()
-		bsb.bg_color = Color(0.72, 0.16, 0.12, 0.95) \
+		bsb.bg_color = Color(0.62, 0.18, 0.13, 0.95) \
 			if state_name != "normal" \
-			else Color(0.55, 0.10, 0.09, 0.92)
-		bsb.border_color = Color(1.0, 0.55, 0.48, 0.8)
+			else Color(0.46, 0.15, 0.12, 0.92) # PROF17 wsB
+		bsb.border_color = Color(1.0, 0.55, 0.48, 0.55)
 		bsb.set_border_width_all(1)
 		bsb.set_corner_radius_all(999)
 		bsb.anti_aliasing = true
@@ -866,6 +989,7 @@ func _turf_one_line(turf: Control) -> void:
 	btn.focus_mode = Control.FOCUS_NONE
 	row.add_child(btn)
 	_dc["turf_lbl"] = lbl
+	_dc["turf_btn"] = btn # PROF15 wsB chip expand
 
 ## Condense the owner's two-line turf text to one line, keeping
 ## what / where / time left / distance. Cheap: no-op once done.
@@ -907,7 +1031,77 @@ func _turf_condense() -> void:
 		out += " \u00b7 " + dist
 	lbl.text = out
 
+## PROF11 WS-D: shorten the Economy context-button text to fit the
+## 164 px left column without ellipsis. Keeps the leading emoji +
+## JOBS prefix other code searches by; drops the duplicated job
+## emoji, the "x2" separators and the LV suffix (panel shows LV).
+func _compact_context_text(t: String) -> String:
+	# PROF15 wsB: JOBS is a half-row pill now; the featured-job
+	# detail lives in the panel it opens, not on the permanent HUD.
+	if t.begins_with("💼 JOBS"):
+		return "💼 JOBS"
+	if t.begins_with("🔫 WEAPON ROOM"):
+		return "🔫 WEAPON ROOM"
+	if t.begins_with("👕 OUTFITS"):
+		return "👕 OUTFITS"
+	var cut := t.find(" - tap")
+	if cut > 0:
+		return t.substr(0, cut)
+	return t
+
+## PROF17 wsB: crosshair smaller/calmer. Owner GameplayDirector
+## builds 13x4 ticks spanning 38 px and recolours the core
+## orange-red on lock every frame (R16 f40: big orange cross).
+## Presentation-only, same arbiter pattern as the WANTED pill:
+## scale the child offsets once (span 38 -> ~27 px, tick ~9x3)
+## and tint modulate RGB 0.82 (owner only writes modulate.a, so
+## the tint persists; lock still recolours, just less saturated
+## on screen). Aim point, lock logic and visibility untouched.
+func _calm_crosshair() -> void:
+	if _director_ref == null or not is_instance_valid(_director_ref):
+		_director_ref = get_tree().get_first_node_in_group(
+			"gameplay_director")
+	if _director_ref == null:
+		return
+	var ch := _director_ref.get("_crosshair") as Control
+	if ch == null or ch.has_meta("prof17_calm"):
+		return
+	ch.set_meta("prof17_calm", true)
+	for r in ch.get_children():
+		var cr := r as ColorRect
+		if cr == null:
+			continue
+		cr.offset_left *= 0.62 # PROF19 wsB span 38 -> ~24 px
+		cr.offset_right *= 0.62
+		cr.offset_top *= 0.62
+		cr.offset_bottom *= 0.62
+	# PROF19 wsB: cyan-leaning tint desaturates the owner's
+	# orange-red lock core to muted rust (white core stays
+	# near-white); owner only writes modulate.a, tint persists.
+	ch.modulate = Color(0.74, 0.90, 0.92, ch.modulate.a)
+
+## PROF21 wsB: hitmarker calmer. Owner GameplayDirector builds
+## the red X (font 28/34, colour 1.0,0.20,0.16) and rewrites
+## font colour/size/scale/visible on every hit, but never
+## modulate — same presentation-only pattern as _calm_crosshair.
+## Tint once: flesh red lands ~(0.80,0.14,0.11) at 0.78 alpha,
+## white world tick stays readable but grey-calm, dark outline
+## softens with it. Centre, size, timing and hit logic untouched.
+func _calm_hitmarker() -> void:
+	if _director_ref == null or not is_instance_valid(_director_ref):
+		_director_ref = get_tree().get_first_node_in_group(
+			"gameplay_director")
+	if _director_ref == null:
+		return
+	var hm := _director_ref.get("_hitmarker") as Control
+	if hm == null or hm.has_meta("prof21_calm"):
+		return
+	hm.set_meta("prof21_calm", true)
+	hm.modulate = Color(0.66, 0.58, 0.58, 0.66) # PROF24 wsB same hue, alpha lift for phone size
+
 func _arbiter_tick() -> void:
+	_calm_crosshair() # PROF17 wsB
+	_calm_hitmarker() # PROF21 wsB
 	if not visible or size.x < 10.0:
 		return
 	# Modal opened/closed between state feeds: sync own banner
@@ -926,26 +1120,54 @@ func _arbiter_tick() -> void:
 	# directly under the mission line; dark/red pill backing so
 	# the text reads over any building, clear of every banner.
 	var fb := _find_arb("InteriorFeedbackBanner") as Label
+	var fb_shown := false # PROF9 WS-C single top row
 	if fb != null:
 		_style_pill_label(fb, 16)
 		var wanted := fb.text.begins_with("WANTED")
+		if fb.visible and fb.text != _fb_key: # PROF9 WS-C
+			_fb_key = fb.text
+			_fb_age = 0.0
+			_fb_start_ms = Time.get_ticks_msec()
+		elif not fb.visible:
+			_fb_key = "" # re-arm alert for next WANTED
 		fb.add_theme_stylebox_override("normal",
 			_fb_wanted_sb if wanted else _fb_sb)
-		fb.add_theme_font_size_override("font_size", 15 if wanted else 14)
+		fb.add_theme_font_size_override("font_size", 14) # PROF17 wsB
+		fb.add_theme_color_override("font_color",
+			Color(1.0, 0.84, 0.76) if wanted else Color.WHITE)
 		# WS-C: a turf/defend feedback line duplicates the turf
 		# pill below it (same warning twice = the stacked look in
 		# Ashraf's video). WANTED always shows; the duplicate
 		# yields (alpha only, owner keeps visibility).
 		var turf_peek := _find_arb("TurfAttackPill") as Control
-		var fb_dup := (combat and not wanted) or (not wanted \
+		var turf_up := turf_peek != null \
+			and turf_peek.is_visible_in_tree()
+		# PROF8 WS-C: never stack full mission banner + feedback
+		# + turf in the walk phase (prof7 f16-31: three rows over
+		# the road). Turf up => mission collapses to its one-line
+		# pill at once and non-WANTED feedback (e.g. "Equipped:")
+		# yields; WANTED always shows.
+		if turf_up and _banner_full_t > 0.6:
+			_banner_full_t = 0.6
+			_layout_labels()
+			queue_redraw()
+		# PROF9 WS-C: WANTED pill is a 3 s alert; the stars under
+		# the weapon disc carry the state after. Non-WANTED feedback
+		# yields to the mission row too (one row, never a stack).
+		var fb_dup := (wanted and _fb_age > 3.0) \
+			or (combat and not wanted) \
+			or (not wanted and _mission_visible()) \
+			or (not wanted and turf_up) or (not wanted \
 			and turf_peek != null \
 			and turf_peek.is_visible_in_tree() \
 			and ("turf" in fb.text.to_lower()
 				or "defend" in fb.text.to_lower()))
 		fb.modulate.a = 0.0 if fb_dup else 1.0
 		if fb.visible and not fb_dup:
-			_place(fb, _zone_rect(420.0, y, 26.0))
-			y += 30.0
+			# PROF17 wsB: WANTED pill narrower (360 -> 300).
+			_place(fb, _zone_rect(300.0 if wanted else 360.0, y, 24.0))
+			y += 28.0
+			fb_shown = true
 	# Rows 3-5 yield to modal mission cards (alpha only: owners
 	# rewrite visible every frame, never modulate/mouse_filter).
 	var suppress := 0.0 if (modal or combat) else 1.0
@@ -959,12 +1181,73 @@ func _arbiter_tick() -> void:
 		turf.mouse_filter = Control.MOUSE_FILTER_IGNORE \
 			if (modal or combat) \
 			else Control.MOUSE_FILTER_STOP
+		# PROF15 wsB: temporary banner — full alert for 6 s after
+		# it appears (or escalates to fighting), then it collapses
+		# to a small DEFEND chip: text gone, action still tappable.
+		var turf_lbl := _dc.get("turf_lbl") as Label
+		var head := ""
+		if turf_lbl != null and is_instance_valid(turf_lbl):
+			head = turf_lbl.text.get_slice("\u00b7", 0).strip_edges()
 		if turf.is_visible_in_tree():
-			var w := minf(420.0, _zone().size.x)
-			turf.custom_minimum_size = Vector2(w, 32.0)
-			_place(turf, _zone_rect(w, y, 32.0))
+			if _turf_seen_ms < 0 or head != _turf_head:
+				_turf_seen_ms = Time.get_ticks_msec()
+				_turf_head = head
+		else:
+			_turf_seen_ms = -1
+			_turf_head = ""
+		var turf_aged := _turf_seen_ms >= 0 \
+			and Time.get_ticks_msec() - _turf_seen_ms > 4500 # PROF16 wsB
+		if turf_lbl != null and is_instance_valid(turf_lbl):
+			turf_lbl.visible = not turf_aged
+		var turf_btn := _dc.get("turf_btn") as Button
+		if turf_btn != null and is_instance_valid(turf_btn):
+			turf_btn.size_flags_horizontal = \
+				Control.SIZE_EXPAND_FILL if turf_aged \
+				else Control.SIZE_FILL
+		# PROF16 wsB: aged DEFEND is a quiet 116x26 dark chip,
+		# not a bright-red pill ruling the top centre; the tap
+		# target is the whole chip. Full alert strip 320 wide.
+		if turf_aged:
+			turf.modulate.a = suppress * 0.76 # PROF24 wsB DEFEND lift (R22 was 0.78)
+		var turf_btn2 := _dc.get("turf_btn") as Button
+		if turf_btn2 != null and is_instance_valid(turf_btn2) \
+				and bool(turf.get_meta("wsb16_aged", false)) != turf_aged:
+			turf.set_meta("wsb16_aged", turf_aged)
+			turf_btn2.add_theme_font_size_override("font_size",
+				12 if turf_aged else 13)
+			# PROF19 wsB: aged text softens; panel rim follows.
+			var fc := Color(0.88, 0.89, 0.91) if turf_aged else Color.WHITE
+			for cn in ["font_color", "font_hover_color", "font_pressed_color"]:
+				turf_btn2.add_theme_color_override(cn, fc)
+			var psb := turf.get_theme_stylebox("panel") as StyleBoxFlat
+			if psb != null:
+				psb.border_color = Color(0.78, 0.80, 0.84, 0.30) \
+					if turf_aged else Color(0.92, 0.42, 0.34, 0.45)
+			for state_name in ["normal", "hover", "pressed", "focus"]:
+				var qsb := StyleBoxFlat.new()
+				if turf_aged:
+					# PROF19 wsB: aged DEFEND neutral slate, not maroon
+					# (fresh alert below keeps its red).
+					qsb.bg_color = Color(0.10, 0.11, 0.13, 0.56) \
+						if state_name == "normal" \
+						else Color(0.20, 0.22, 0.26, 0.82)
+					qsb.border_color = Color(0.78, 0.80, 0.84, 0.24) # PROF23 wsB
+				else:
+					qsb.bg_color = Color(0.62, 0.16, 0.13, 0.92) \
+						if state_name != "normal" \
+						else Color(0.44, 0.12, 0.10, 0.88)
+					qsb.border_color = Color(1.0, 0.55, 0.48, 0.50) # PROF23 wsB
+				qsb.set_border_width_all(1)
+				qsb.set_corner_radius_all(999)
+				qsb.anti_aliasing = true
+				turf_btn2.add_theme_stylebox_override(state_name, qsb)
+		if turf.is_visible_in_tree():
+			var w := minf(116.0 if turf_aged else 320.0, _zone().size.x)
+			var th := 26.0 if turf_aged else 30.0
+			turf.custom_minimum_size = Vector2(w, th)
+			_place(turf, _zone_rect(w, y, th))
 			if not combat:
-				y += 36.0
+				y += th + 4.0
 	# Row 3b: intro guidance pill (was a 760 px bar at y=84,
 	# painted behind the turf pill). Compact, in the queue.
 	# WS-A finish: guidance yields entirely while an urgent row
@@ -996,7 +1279,9 @@ func _arbiter_tick() -> void:
 	# stack (mission + turf + 2 toasts + banner) over the road.
 	# Suppressed toasts keep their owner timers and expire quietly.
 	var promo := _find_arb("BannerPanel") as Control
-	var toast_shown := promo != null and promo.is_visible_in_tree()
+	var toast_shown := (promo != null and promo.is_visible_in_tree()) \
+			or _mission_visible() or fb_shown \
+			or (turf != null and turf.is_visible_in_tree()) # PROF9 WS-C
 	for spec in [["FlowToast", 14], ["LivingToast", 14],
 			["WsDRaceLabel", 14], ["WsDFlashLabel", 13],
 			["ProIdeasLabel", 13]]:
@@ -1011,7 +1296,7 @@ func _arbiter_tick() -> void:
 		l.modulate.a = 1.0 if show_toast else 0.0
 		if show_toast:
 			toast_shown = true
-			_place(l, _zone_rect(420.0, y, 24.0))
+			_place(l, _zone_rect(360.0, y, 23.0)) # PROF9 WS-C
 			y += 28.0
 	# Row 5: incoming-call banner (ANSWER/DECLINE stay tappable).
 	var call := _find_arb("LivingCallBanner") as Control
@@ -1043,10 +1328,12 @@ func _arbiter_tick() -> void:
 			var eh := event.get_combined_minimum_size().y
 			_place(event, Rect2((size.x - ew) * 0.5,
 				size.y - 46.0 - eh, ew, eh))
-	# Left column: JOBS under the GPS chip row (y 316), REPLAY
-	# under JOBS. Contextual: JOBS yields to intro/START JOB/
-	# modal/event; REPLAY yields to driving, wanted, START JOB,
-	# modal and event (it was stacked over the road in the video).
+	# Left column (PROF16 wsB, ends x160): minimap 140 y10-150,
+	# Map/Pause y154-182, GPS toggle + JOBS y186-214, expanded
+	# GPS chips OR REPLAY y218-246. Column ends y246 (R15 y276).
+	# Contextual: JOBS yields to intro/START JOB/modal/event;
+	# REPLAY yields to driving, wanted, START JOB, modal and
+	# event (it was stacked over the road in the video).
 	var jobs := _dc.get("jobs_btn") as Button
 	if (jobs == null or not is_instance_valid(jobs)) \
 			and Time.get_ticks_msec() >= int(_miss_t.get("jobs_btn", 0)):
@@ -1067,11 +1354,18 @@ func _arbiter_tick() -> void:
 		jobs.visible = not _intro_active() and not start_on \
 			and not modal and not event_on and not combat
 		if jobs.visible:
-			jobs.custom_minimum_size = Vector2(178, 34)
-			_place(jobs, Rect2(14, 314, 178, 34))
+			jobs.custom_minimum_size = Vector2(92, 28)
+			_place(jobs, Rect2(68, 186, 92, 28)) # PROF16 wsB half-row
+			jobs.modulate.a = 0.78
 			jobs.add_theme_font_size_override("font_size", 12)
 			jobs.text_overrun_behavior = \
 				TextServer.OVERRUN_TRIM_ELLIPSIS
+			# PROF11 WS-D: owner text ("JOBS - star Ambulance x2
+			# LV n") truncates to "Ambul..." in the 164 px column
+			# (prof10 integration). Display-compact it here; the
+			# owner rewrites the long form on its own cadence and
+			# this tick re-compacts it. Panel keeps full detail.
+			jobs.text = _compact_context_text(jobs.text)
 	var replay := _find_arb("ReplayPrompt") as Button
 	if replay != null:
 		# PROFESSIONAL WS-A: preset alpha/mouse even while hidden,
@@ -1081,13 +1375,13 @@ func _arbiter_tick() -> void:
 		# prompt timer until calm; this is the belt to its braces.
 		var busy := bool(_s.get("in_vehicle", false)) \
 			or int(_s.get("wanted", 0)) > 0 or start_on or modal \
-			or event_on or combat
+			or event_on or combat or _gps_expanded() # PROF15 wsB
 		replay.modulate.a = 0.0 if busy else 1.0
 		replay.mouse_filter = Control.MOUSE_FILTER_IGNORE if busy \
 			else Control.MOUSE_FILTER_STOP
 		if not busy and replay.is_visible_in_tree():
-			replay.custom_minimum_size = Vector2(178, 32)
-			_place(replay, Rect2(14, 354, 178, 32))
+			replay.custom_minimum_size = Vector2(132, 28)
+			_place(replay, Rect2(12, 218, 132, 28)) # PROF16 wsB
 			replay.add_theme_font_size_override("font_size", 13)
 			replay.text_overrun_behavior = \
 				TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -1100,17 +1394,32 @@ func _arbiter_tick() -> void:
 			"WsDRaceStartBtn", "LivingPhoneBtn", "LivingActionBtn"]:
 		var c := _find_arb(n) as Control
 		if c != null:
-			c.modulate.a = 0.0 if combat else 1.0
+			# PROF9 WS-C: news ticker also yields to the single top row
+			var ticker_dup: bool = n == "NewsTicker" and (_mission_visible() \
+					or fb_shown or (turf != null and turf.is_visible_in_tree()))
+			# PROF15 wsB: phone/action discs idle at half alpha.
+			var idle_a := 0.38 if n in ["LivingPhoneBtn", \
+					"LivingActionBtn"] else 1.0
+			c.modulate.a = 0.0 if (combat or ticker_dup) else idle_a
 			if c is Button:
 				c.mouse_filter = Control.MOUSE_FILTER_IGNORE \
 					if combat else Control.MOUSE_FILTER_STOP
 	# PROFESSIONAL WS-A: Map/Pause pills fade with the minimap in
-	# combat (still tappable; 0.60 is their idle alpha, restored
-	# after). Clock/cash/weapon/wanted stay readable by design.
-	for n in ["TouchMapBtn", "TouchPauseBtn"]:
-		var pill := _find_arb(n) as Control
+	# combat (still tappable; idle alpha restored after).
+	# PROF16 wsB: one slim row under the 140 px disc, 66x28 each.
+	# PROF17 wsB: idle alpha 0.42 -> 0.92 (R16: Map/Pause washed
+	# out, unreadable); combat 0.25 -> 0.45. Same rects/centres.
+	for spec in [["TouchMapBtn", 12.0], ["TouchPauseBtn", 82.0]]:
+		var pill := _find_arb(spec[0]) as Control
 		if pill != null:
-			pill.modulate.a = 0.30 if combat else 0.60
+			_place(pill, Rect2(float(spec[1]), 154, 66, 28))
+			pill.modulate.a = 0.45 if combat else 0.92
+	if _gps_toggle != null and is_instance_valid(_gps_toggle):
+		_place(_gps_toggle, Rect2(12, 186, 52, 28))
+		_gps_toggle.text = "GPS \u25be" if _gps_expanded() else "GPS \u25b8"
+		_gps_toggle.modulate.a = 0.0 if combat else 0.85 # PROF17 wsB
+		_gps_toggle.mouse_filter = Control.MOUSE_FILTER_IGNORE \
+			if combat else Control.MOUSE_FILTER_STOP
 	# Safe area: edge controls never clip at either aspect.
 	for n in ["Minimap", "WsDGpsDesertBtn", "WsDGpsForestBtn",
 			"WsDGpsBridgeBtn", "TouchMapBtn", "TouchPauseBtn",
@@ -1155,14 +1464,33 @@ func _declutter_tick() -> void:
 	var map_btn := _find_cached("TouchMapBtn") as Button
 	if map_btn and not map_btn.has_meta("ws2_small"):
 		map_btn.set_meta("ws2_small", true)
-		map_btn.position = Vector2(14, 242)
-		map_btn.custom_minimum_size = Vector2(64, 30)
-		map_btn.size = Vector2(64, 30)
+		# PROF15 wsB rect (arbiter re-places every tick).
+		map_btn.position = Vector2(12, 154) # PROF16 wsB
+		map_btn.custom_minimum_size = Vector2(66, 28)
+		map_btn.size = Vector2(66, 28)
 		map_btn.add_theme_font_size_override("font_size", 13)
-		_idle_fade(map_btn, 0.60)
+		# PROF17 wsB: Map gets the same readable dark pill as
+		# Pause (owner MapSystem left it near-transparent).
+		map_btn.add_theme_color_override("font_color", Color.WHITE)
+		map_btn.add_theme_color_override("font_hover_color", Color.WHITE)
+		map_btn.add_theme_color_override("font_pressed_color", Color.WHITE)
+		map_btn.add_theme_color_override("font_outline_color",
+			Color(0.02, 0.03, 0.05, 0.65))
+		map_btn.add_theme_constant_override("outline_size", 4)
+		for state_name in ["normal", "hover", "pressed"]:
+			var msb := StyleBoxFlat.new()
+			msb.bg_color = Color(0.06, 0.08, 0.12,
+				0.66 if state_name == "normal" else 0.82)
+			msb.border_color = Color(1, 1, 1, 0.45)
+			msb.set_border_width_all(1)
+			msb.set_corner_radius_all(999)
+			msb.anti_aliasing = true
+			map_btn.add_theme_stylebox_override(state_name, msb)
+		map_btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+		_idle_fade(map_btn, 0.92) # PROF17 wsB readable, not faint
 	var pause_btn := _find_cached("TouchPauseBtn") as Button
 	if pause_btn:
-		_idle_fade(pause_btn, 0.60)
+		_idle_fade(pause_btn, 0.92) # PROF17 wsB
 	# Radio: small, idle-faded, above the joystick corner.
 	var radio := _find_cached("RadioButton") as Button
 	if radio and not radio.has_meta("ws2_small"):
@@ -1332,7 +1660,13 @@ func _label3d_sweep() -> void:
 			continue
 		l.set_meta("ws2_capped", true)
 		var t := l.text
-		if t.length() <= 4 and t != "" and (t[0].is_valid_int() or t[0] == "-"):
+		# PROF10 WS-D: coalesced damage ("-104! x2", length > 4)
+		# and "KO!" used to fall through and get pixel-capped +
+		# depth-tested by this sweep. Damage/KO labels are owned
+		# by GameplayDirector; never cap them here.
+		if t == "KO!" or (t.length() >= 2 and t[0] == "-" \
+				and t[1].is_valid_int()) \
+				or (t.length() <= 4 and t != "" and t[0].is_valid_int()):
 			continue # damage numbers / counters: leave alone
 		var range_cap := 40.0
 		var pixel_cap := 0.005

@@ -281,7 +281,7 @@ func _zone(px: float, pz: float) -> bool:
 		if tdx * tdx + tdz * tdz < 3844.0: # 62 m turnaround
 			return false
 		_zone_y = 0.0
-		_zone_tint = Color(1.65, 1.28, 0.42)
+		_zone_tint = Color(1.38, 1.10, 0.40) # PROF17 wsC
 		_zone_dens = 0.34
 		return true
 	# WS-D Pinewood Forest + canyon scrub (clear of loop roads).
@@ -302,10 +302,10 @@ func _zone(px: float, pz: float) -> bool:
 			return false # canyon road band
 		_zone_y = 0.05
 		if px > 520.0:
-			_zone_tint = Color(0.85, 1.10, 0.80)
+			_zone_tint = Color(0.72, 0.92, 0.68) # PROF17 wsC
 			_zone_dens = 1.0
 		else:
-			_zone_tint = Color(1.15, 1.02, 0.62)
+			_zone_tint = Color(0.98, 0.88, 0.56) # PROF17 wsC
 			_zone_dens = 0.45
 		return true
 	# Harbor Island: lawns inside the sand rim, clear of loop/landing.
@@ -324,7 +324,7 @@ func _zone(px: float, pz: float) -> bool:
 		_zone_y = 1.5
 		if ir > 0.72:
 			_zone_y = lerpf(1.5, 0.55, clampf((ir - 0.72) / 0.20, 0.0, 1.0))
-		_zone_tint = Color(0.95, 1.08, 0.88)
+		_zone_tint = Color(0.82, 0.92, 0.76) # PROF17 wsC
 		_zone_dens = 0.95
 		return true
 	# Port Umbra: grey-green scrub on the island ellipse.
@@ -345,7 +345,7 @@ func _zone(px: float, pz: float) -> bool:
 	if px > -1000.0 and px < 1000.0 and pz > -1000.0 and pz < 1000.0:
 		if pz < -946.0 or px > 946.0:
 			_zone_y = 0.08
-			_zone_tint = Color(1.08, 1.02, 0.72)
+			_zone_tint = Color(0.92, 0.88, 0.64) # PROF17 wsC
 			_zone_dens = 0.30
 			return true # dune grass
 		var gx := clampi(int(floor((px + 1000.0) / 100.0)), 0, 19)
@@ -360,7 +360,7 @@ func _zone(px: float, pz: float) -> bool:
 		if lx < 8.5 or lx > 46.0 or lz < 8.5 or lz > 46.0:
 			return false # roads / pavements between quadrant pads
 		_zone_y = 0.14
-		_zone_tint = Color(1.05, 1.14, 0.96)
+		_zone_tint = Color(0.88, 0.96, 0.82) # PROF17 wsC
 		_zone_dens = 0.8
 		return true
 	return false
@@ -424,7 +424,7 @@ func _rebuild_rows(max_rows: int) -> bool:
 					.scaled(Vector3(bs, bs * lerpf(0.8, 1.15, _hash01(ix, iz, 8)), bs))
 				_rb_bush_mm.set_instance_transform(_rb_bi,
 					Transform3D(basis, Vector3(px, _zone_y, pz)))
-				_rb_bush_mm.set_instance_color(_rb_bi, tint * 1.35)
+				_rb_bush_mm.set_instance_color(_rb_bi, tint * 1.12) # PROF17 wsC
 				_rb_bi += 1
 			elif roll < dens and _rb_ti < TUFT_MAX:
 				var ts := lerpf(0.65, 1.25, _hash01(ix, iz, 6))

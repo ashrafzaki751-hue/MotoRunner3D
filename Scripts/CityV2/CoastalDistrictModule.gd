@@ -25,6 +25,47 @@ var _city_off := Vector3.ZERO
 var _b12_ps: PackedScene = null
 var _bldg_grp: Node3D = null
 var _conv_job: Dictionary = {}
+var _conv_replacements: Dictionary = {} # PROF22 wsC shared across stages (dedup kept)
+var _conv_stage := -1 # PROF22 wsC stage whose conversion is in flight
+# PROF14 WS-B: parked-fleet / yacht distance streaming. The marina
+# fleet (12 cars + 5 bikes, ~1300 surfaces) and the two GLB yachts
+# stayed resident whenever the district module was alive — including
+# standing at the villas 450+ m away, where their 210/160 m
+# visibility ranges already make them invisible. Their visuals now
+# free beyond 340 m and rebuild inside 300 m (before the 210 m
+# visibility range, so nothing visible ever pops). Holders/colliders
+# stay; a car the player has taken (visual adopted out of its
+# holder, or holder moved from its spot) is never freed.
+var _fleet_entries: Array[Dictionary] = []
+var _yacht_entries: Array[Dictionary] = []
+var _fleet_stream_ms: int = 0
+# PROF24 wsC: street-props subtree distance-streams like the fleet.
+# Props visibility_range_end is 260 m, yet the subtree (56,752 verts,
+# ~3.6 MB tex + ~1.8 MB buf measured probe24) stayed resident while
+# standing at the villas ~458 m from the district centre, inside the
+# district+villa buffer-overlap peak. Free beyond 340 m, rebuild
+# inside 300 m (before the 260 m visibility range, nothing visible
+# pops). Rebuild loads the pre-baked S3TC .scn (PROF23 bake caps =
+# runtime conversion caps, so no conversion pass is needed); props
+# are static/non-driveable, colliders rebuild with the subtree.
+var _props_node: Node3D = null
+# PROF24 wsC follow-up: building_12 small-detail batches (AC units /
+# chimneys / signs, mesh AABB length < 24 m — the same predicate that
+# gives them visibility_range_end 85 m at build) distance-stream like
+# the props. Probe (followup/probe3b.log): 14 batches, 54,061 of
+# 130,570 verts; freeing them from all 3 blocks drops tex 3.75 MB +
+# buf 2.09 MB = 5.84 MB (shared meshes, counted once; no PackedScene
+# ref is held after prepare, so the loader cache does not pin them).
+# They are invisible beyond 85 m yet stayed resident at the villas
+# (~458 m from the district centre) inside the district+villa peak
+# (coordinator tour MAX 552.4 MB @villas_s0). Free beyond 340 m,
+# rebuild inside 300 m — both far outside the 85 m visibility range,
+# so nothing visible pops. Rebuild re-instantiates the pre-baked S3TC
+# .scn and moves only the small-detail children into each block
+# (identity transforms, verified probe2); colliders/occluder and the
+# large skyline batches are never touched.
+var _b12_blocks: Array[Node3D] = []
+var _b12_detail_present := true
 
 ## Polish round 2 / item 0 (2,089 Vulkan errors on Ashraf's HD 620):
 ## build + texture conversion happen while this module is DETACHED
@@ -44,18 +85,66 @@ func prepare() -> void:
 func prepare_step(budget_ms: float) -> bool:
 	if _prepared:
 		return true
-	if _stage == 0:
+	# PROF22 wsC: force-complete budget (player already close /
+	# teleport) loops stages in one call, as the old single
+	# conversion did; sliced budgets keep one stage per call.
+	if budget_ms > 1000.0:
+		while not _prepare_step_sliced(budget_ms):
+			pass
+		return true
+	return _prepare_step_sliced(budget_ms)
+
+func _prepare_step_sliced(budget_ms: float) -> bool:
+	if _prepared:
+		return true
+	if _stage == 0 and _conv_stage < 0:
 		position = DISTRICT_WORLD_POS
+	# PROF22 wsC ROOT FIX (transition peaks 661.7 MB in the wsC22
+	# before-tour, tex +134 over settled): conversion used to run
+	# ONCE after all 7 build stages, so every asset's ORIGINAL
+	# uncompressed textures (~140 MB) were resident together, pinned
+	# by the threaded-preload cache, while the S3TC copies grew.
+	# Now each stage converts immediately after it builds, with one
+	# shared replacements dict (content dedup preserved), and the
+	# stage's threaded-preload pin is drained as soon as its
+	# originals are swapped out. Peak originals = largest single
+	# asset still converting, never the whole district.
+	if _conv_stage >= 0:
+		if step_conversion_job(_conv_job, budget_ms):
+			_conv_job = {}
+			_drain_stage_pin(_conv_stage)
+			_conv_stage = -1
+			_stage += 1
+			if _stage >= 7:
+				_conv_replacements = {}
+				_b12_ps = null
+				_prepared = true
+				return true
+		return false
 	if _stage < 7:
 		_build_stage(_stage)
-		_stage += 1
+		_conv_job = make_conversion_job(self, _conv_replacements)
+		_conv_stage = _stage
 		return false
-	if _conv_job.is_empty():
-		_conv_job = make_conversion_job(self)
-	if step_conversion_job(_conv_job, budget_ms):
-		_prepared = true
-		return true
-	return false
+	_prepared = true
+	return true
+
+## PROF22 wsC: release the threaded-preload pin for the asset a
+## finished stage just converted. The pin held the PackedScene (and
+## its original textures) in the loader cache for the module's
+## whole life; after conversion the materials point at S3TC copies,
+## so dropping the pin lets the originals actually free. No-op when
+## no threaded load was requested (direct prepare()).
+func _drain_stage_pin(stage: int) -> void:
+	var paths: Array = []
+	match stage:
+		0: paths = [MARINA_PATH]
+		1: paths = [ROAD_PATH, PROPS_PATH]
+		2: paths = [B12_PATH]
+		6: paths = [YACHT_PATH]
+	for p in paths:
+		if ResourceLoader.load_threaded_get_status(p) == ResourceLoader.THREAD_LOAD_LOADED:
+			ResourceLoader.load_threaded_get(p) # drop pin on purpose
 
 func prepare_progress() -> float:
 	if _prepared:
@@ -69,6 +158,17 @@ func _ready() -> void:
 	if not _prepared:
 		prepare()
 
+## PROF23 wsC: the staged .scn assets (district/villa/props/road +
+## Rehab atlanta/palm/gas/yacht/tesla/street_light/nathan) are now
+## PRE-BAKED S3TC on disk with these same caps (albedo 640 district /
+## 1024 Rehab, secondary 256/512) + FLAG_COMPRESS, so originals never
+## enter RAM and transition peaks lose the conversion transient.
+## ETC2 bake was tried and REVERTED: saved ETC2 ImageTextures reload
+## corrupted in the Compatibility renderer (in-memory ETC2 is fine;
+## CPU decompress of the encoder output is exact). S3TC matches the
+## runtime conversion below, which now only handles marina/yacht
+## leftovers and skips already-compressed textures.
+##
 ## VRAM round 3: the staged coastal .scn assets embed ~200 MB of
 ## uncompressed RGB8/RGBA8 ImageTextures (building_12 alone 112 MB).
 ## Convert each unique one to S3TC (BC1/BC3/RGTC normals; BPTC encode
@@ -103,14 +203,22 @@ static func compress_embedded_textures(root_node: Node) -> int:
 ## first (cheap tree walk), then convert/assign a few textures per
 ## step within a millisecond budget. Same replacements, same order of
 ## first encounter, same detached-only rule as item0.
-static func make_conversion_job(root_node: Node) -> Dictionary:
+static func make_conversion_job(root_node: Node, shared_replacements: Dictionary = {}) -> Dictionary:
+	# PROF14 WS-B: per-slot dimension caps. Albedo keeps 1024 (facade
+	# detail at walk-up distance); secondary maps cap at 512 — they
+	# were resident at 1024 DXT/RGTC across district+villas.
+	# PROF15 WS-E: albedo 1024 -> 768, secondary 512 -> 256. The
+	# district/villa facades are read at street distance (hero cam
+	# ~6 m, buildings tens of metres tall); 768 albedo keeps window/
+	# stone detail while cutting every embedded map to 56% and the
+	# secondary maps to 25% of their wsB14 resident size.
 	var slots: Array = [
-		["albedo_texture", false],
-		["normal_texture", true],
-		["roughness_texture", false],
-		["metallic_texture", false],
-		["emission_texture", false],
-		["ao_texture", false],
+		["albedo_texture", false, 640], # PROF22 wsC 768->640: settled+peak cut, facades read at street distance
+		["normal_texture", true, 256],
+		["roughness_texture", false, 256],
+		["metallic_texture", false, 256],
+		["emission_texture", false, 256],
+		["ao_texture", false, 256],
 	]
 	var jobs: Array = []
 	var stack: Array[Node] = [root_node]
@@ -128,10 +236,10 @@ static func make_conversion_job(root_node: Node) -> Dictionary:
 						for slot in slots:
 							var tex: Texture2D = sm.get(slot[0])
 							if tex != null:
-								jobs.append([sm, slot[0], tex, slot[1]])
+								jobs.append([sm, slot[0], tex, slot[1], slot[2]])
 		for ch in n.get_children():
 			stack.append(ch)
-	return {"jobs": jobs, "idx": 0, "total": jobs.size(), "replacements": {}, "converted": 0}
+	return {"jobs": jobs, "idx": 0, "total": jobs.size(), "replacements": shared_replacements, "converted": 0} # PROF22 wsC
 
 static func step_conversion_job(job: Dictionary, budget_ms: float) -> bool:
 	var jobs: Array = job["jobs"]
@@ -143,14 +251,27 @@ static func step_conversion_job(job: Dictionary, budget_ms: float) -> bool:
 		var sm: StandardMaterial3D = entry[0]
 		var prop: String = entry[1]
 		var tex: Texture2D = entry[2]
-		var key := "%d:%s" % [tex.get_instance_id(), entry[3]]
+		# PROF15 WS-E: identical embedded images (repeated window/
+		# stone maps across building_12 blocks and villa copies)
+		# share ONE compressed replacement, keyed by content hash
+		# instead of instance id. External textures keep id keying.
+		var key := "%d:%s:%d" % [tex.get_instance_id(), entry[3], entry[4]]
+		if tex is ImageTexture:
+			var src_img := (tex as ImageTexture).get_image()
+			if src_img != null:
+				key = "img:%dx%d:%d:%d:%d:%s:%d" % [src_img.get_width(),
+					src_img.get_height(), src_img.get_format(),
+					src_img.get_data().size(), hash(src_img.get_data()),
+					entry[3], entry[4]]
 		if not replacements.has(key):
-			replacements[key] = _compressed_replacement(tex, entry[3])
+			replacements[key] = _compressed_replacement(tex, entry[3], entry[4])
 			if replacements[key] != null:
 				job["converted"] = int(job["converted"]) + 1
 		var fresh: Texture2D = replacements[key]
 		if fresh != null and tex != fresh:
 			sm.set(prop, fresh)
+		entry[0] = null # PROF15 WS-E: release original refs as we go
+		entry[2] = null
 		if float(Time.get_ticks_usec() - t0) / 1000.0 >= budget_ms:
 			break
 	return int(job["idx"]) >= jobs.size()
@@ -158,20 +279,35 @@ static func step_conversion_job(job: Dictionary, budget_ms: float) -> bool:
 ## CPU-only conversion: duplicate the source image, S3TC-compress the
 ## copy, wrap it in a brand-new ImageTexture. Returns null when the
 ## texture must be kept as-is. Never touches the source texture.
-static func _compressed_replacement(tex: Texture2D, is_normal: bool) -> Texture2D:
+static func _compressed_replacement(tex: Texture2D, is_normal: bool, max_dim: int = 1024) -> Texture2D:
 	if tex == null or not (tex is ImageTexture):
 		return null
 	var img := (tex as ImageTexture).get_image()
 	if img == null:
 		return null
-	var fmt := img.get_format()
-	if fmt != Image.FORMAT_RGB8 and fmt != Image.FORMAT_RGBA8:
-		return null
-	if img.get_width() % 4 != 0 or img.get_height() % 4 != 0:
+	# PROF14 WS-B: the old version skipped NPOT, non-RGB8/RGBA8 and
+	# already-compressed textures outright, leaving ~1.8 Mpx of
+	# uncompressed L8/RGB8/RGBA8 resident in the district and every
+	# secondary map at full 1024. Now: compressed-and-within-cap is
+	# the only skip; anything else is decompressed (never resized in
+	# a compressed format — that is the resize/mipmaps ERROR class),
+	# converted, capped, mipmapped and S3TC-compressed on a copy.
+	if img.is_compressed() and maxi(img.get_width(), img.get_height()) <= max_dim:
 		return null
 	if img.get_width() < 64 or img.get_height() < 64:
 		return null
 	var work := img.duplicate() as Image
+	if work.is_compressed() and work.decompress() != OK:
+		return null
+	if work.get_format() != Image.FORMAT_RGB8 and work.get_format() != Image.FORMAT_RGBA8:
+		work.convert(Image.FORMAT_RGBA8)
+	var scale := minf(1.0, float(max_dim) / float(maxi(work.get_width(), work.get_height())))
+	var nw := maxi(16, int(float(work.get_width()) * scale) / 4 * 4)
+	var nh := maxi(16, int(float(work.get_height()) * scale) / 4 * 4)
+	if nw != work.get_width() or nh != work.get_height():
+		work.resize(nw, nh, Image.INTERPOLATE_BILINEAR)
+	if img.has_mipmaps():
+		work.generate_mipmaps()
 	var src := Image.COMPRESS_SOURCE_NORMAL if is_normal else Image.COMPRESS_SOURCE_GENERIC
 	if work.compress(Image.COMPRESS_S3TC, src) != OK:
 		return null
@@ -180,6 +316,109 @@ static func _compressed_replacement(tex: Texture2D, is_normal: bool) -> Texture2
 func update_distance_culling(focus_pos: Vector3) -> void:
 	var dist := Vector2(focus_pos.x - DISTRICT_WORLD_POS.x, focus_pos.z - DISTRICT_WORLD_POS.z).length()
 	visible = dist <= STREAM_VISIBILITY_DIST
+	# PROF25 wsC: props/b12-detail checks are two distance compares;
+	# run them every call (per frame) so a teleport frees ~11 MB on
+	# the first frame instead of up to 250 ms later, inside the
+	# villa-build overlap. Fleet loop keeps its 250 ms gate.
+	_stream_props(dist)
+	_stream_b12_detail(dist)
+	var now := Time.get_ticks_msec()
+	if now - _fleet_stream_ms >= 250:
+		_fleet_stream_ms = now
+		_stream_fleet(focus_pos)
+
+func _stream_fleet(focus_pos: Vector3) -> void:
+	for e in _fleet_entries:
+		if bool(e.get("taken", false)):
+			continue
+		var holder := e["holder"] as Node3D
+		if holder == null or not is_instance_valid(holder):
+			continue
+		var d := holder.global_position.distance_to(focus_pos)
+		var vis := e.get("vis") as Node3D
+		if vis != null and is_instance_valid(vis):
+			if vis.get_parent() != holder or holder.global_position.distance_to(e["spot_world"]) > 3.0:
+				e["taken"] = true # player took it; never free
+				continue
+			if d > 340.0:
+				holder.remove_child(vis)
+				vis.queue_free()
+				e["vis"] = null
+		elif d < 300.0:
+			var rng := RandomNumberGenerator.new()
+			rng.seed = int(e["seed"])
+			var fresh := FleetRegistry.build_normalized_vehicle(
+				str(e["cat"]), bool(e["is_bike"]), rng, not bool(e["is_bike"]))
+			_set_visibility_range(fresh, 160.0 if bool(e["is_bike"]) else 210.0)
+			holder.add_child(fresh)
+			e["vis"] = fresh
+	for e in _yacht_entries:
+		var holder := e["holder"] as Node3D
+		if holder == null or not is_instance_valid(holder):
+			continue
+		var d := holder.global_position.distance_to(focus_pos)
+		var inst := e.get("inst") as Node3D
+		if inst != null and is_instance_valid(inst):
+			if d > 340.0:
+				holder.remove_child(inst)
+				inst.queue_free()
+				e["inst"] = null
+		elif d < 300.0:
+			e["inst"] = _spawn_yacht(holder)
+
+## PROF24 wsC: free/rebuild the street-props subtree by district
+## distance (see _props_node note). dist is to DISTRICT_WORLD_POS.
+func _stream_props(dist: float) -> void:
+	if _props_node != null and is_instance_valid(_props_node):
+		if dist > 300.0: # PROF25 wsC was 340 (vis 260; free sooner)
+			remove_child(_props_node)
+			_props_node.free() # immediate: queue_free would overlap the villa build
+			_props_node = null
+	elif dist < 280.0 and _prepared: # PROF25 wsC rebuild before 260 m visibility
+		var props_ps: PackedScene = load(PROPS_PATH)
+		if props_ps == null:
+			return
+		var props: Node3D = props_ps.instantiate()
+		props.name = "UrbanStreetProps"
+		props.position = _city_off
+		_set_visibility_range(props, 260.0)
+		add_child(props)
+		_props_node = props
+
+## PROF24 wsC follow-up: free/rebuild building_12 small-detail
+## batches by district distance (see _b12_blocks note).
+func _stream_b12_detail(dist: float) -> void:
+	if _b12_detail_present:
+		if dist > 300.0: # PROF25 wsC was 340 (vis 85; free sooner)
+			for block in _b12_blocks:
+				if block == null or not is_instance_valid(block):
+					continue
+				for ch in block.get_children():
+					if ch is MeshInstance3D and (ch as MeshInstance3D).mesh != null \
+							and (ch as MeshInstance3D).mesh.get_aabb().size.length() < 24.0:
+						block.remove_child(ch)
+						ch.free() # immediate: queue_free would overlap the villa build
+			_b12_detail_present = false
+	elif dist < 280.0 and _prepared: # PROF25 wsC rebuild far outside 85 m visibility
+		var b12_ps: PackedScene = load(B12_PATH)
+		if b12_ps == null:
+			return
+		for block in _b12_blocks:
+			if block == null or not is_instance_valid(block):
+				continue
+			var fresh: Node3D = b12_ps.instantiate()
+			var move: Array[Node] = []
+			for ch in fresh.get_children():
+				if ch is MeshInstance3D and (ch as MeshInstance3D).mesh != null \
+						and (ch as MeshInstance3D).mesh.get_aabb().size.length() < 24.0:
+					move.append(ch)
+			for ch in move:
+				fresh.remove_child(ch)
+				(ch as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				(ch as MeshInstance3D).visibility_range_end = 85.0
+				block.add_child(ch)
+			fresh.free()
+		_b12_detail_present = true
 
 func _build_stage(stage: int) -> void:
 	if stage == 0:
@@ -210,8 +449,10 @@ func _build_stage(stage: int) -> void:
 		# 2. Urban Road.003 + Building Base + Street Props aligned South of Marina (+Z inland)
 		var road_ps: PackedScene = load(ROAD_PATH)
 		var props_ps: PackedScene = load(PROPS_PATH)
-		_b12_ps = load(B12_PATH)
-		if road_ps == null or props_ps == null or _b12_ps == null:
+		# PROF22 wsC: building_12 (largest originals) NOT loaded here;
+		# it loads at stage 2 after marina/road/props originals are
+		# converted+freed, so originals never overlap.
+		if road_ps == null or props_ps == null:
 			push_error("CoastalDistrictModule: Failed to load staged assets.")
 			return
 		var road_base: Node3D = road_ps.instantiate()
@@ -230,9 +471,16 @@ func _build_stage(stage: int) -> void:
 		var props: Node3D = props_ps.instantiate()
 		props.name = "UrbanStreetProps"
 		props.position = city_off
+		_set_visibility_range(props, 260.0) # PROF13 WS-G small props
 		add_child(props)
+		_props_node = props # PROF24 wsC distance-streamed (see _stream_props)
 
 	if stage >= 2 and stage <= 4:
+		if _b12_ps == null:
+			_b12_ps = load(B12_PATH) # PROF22 wsC delayed load (see stage 1)
+			if _b12_ps == null:
+				push_error("CoastalDistrictModule: Failed to load building_12.")
+				return
 		# 3. Building 12 Corniche hotel row, one block per stage.
 		var b12_placements := [
 			{"pos": Vector3(-155.2, 0.0, -95.6), "rot_y": 0.0, "scale": Vector3(1.0, 1.0, 1.0)},
@@ -258,6 +506,7 @@ func _build_stage(stage: int) -> void:
 					(ch as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 					(ch as MeshInstance3D).visibility_range_end = 85.0
 		_bldg_grp.add_child(b_inst)
+		_b12_blocks.append(b_inst) # PROF24 wsC follow-up detail streaming
 		return
 	if stage == 5:
 		# 3b. City Program 2 / Phase D — SIGNATURE TOWER: one instance of
@@ -855,10 +1104,6 @@ func _build_marina_vessels() -> void:
 	vmat.shader = vsh
 	_dst_commit(st, vmat, "WaterfrontVessels", 420.0)
 
-	var yacht_ps: PackedScene = load(YACHT_PATH)
-	if yacht_ps == null:
-		push_error("CoastalDistrictModule: Frickie yacht failed to load.")
-		return
 	var cfgs := [
 		{"pos": Vector3(-195.0, 0.0, -160.0), "yaw": 18.0},
 		{"pos": Vector3(-230.0, 0.0, -190.0), "yaw": -12.0},
@@ -870,25 +1115,36 @@ func _build_marina_vessels() -> void:
 		holder.position = cfg["pos"]
 		holder.rotation_degrees.y = cfg["yaw"]
 		add_child(holder)
-		var inst := yacht_ps.instantiate() as Node3D
-		holder.add_child(inst)
-		# Same normalisation as Task17_24's Grand Marina yacht:
-		# uniform scale to 11.5 m overall height, centred on the
-		# mooring point, then sunk 1.35 m so the hull sits in the
-		# water (water plane at y = -0.42).
-		var ab := _yacht_true_aabb(inst)
-		if ab.size.y > 0.001:
-			inst.scale = Vector3.ONE * (11.5 / ab.size.y)
-			ab = _yacht_true_aabb(inst)
-			inst.position = Vector3(-ab.get_center().x, -ab.position.y - 1.35, -ab.get_center().z)
-		var stack: Array[Node] = [inst]
-		while stack.size() > 0:
-			var n: Node = stack.pop_back()
-			for c in n.get_children():
-				stack.append(c)
-			if n is MeshInstance3D:
-				(n as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				(n as MeshInstance3D).visibility_range_end = 210.0
+		var inst := _spawn_yacht(holder)
+		_yacht_entries.append({"holder": holder, "inst": inst})
+
+## PROF14 WS-B: yacht instance spawn, shared by first build and the
+## distance-streaming rebuild in _stream_fleet.
+func _spawn_yacht(holder: Node3D) -> Node3D:
+	var yacht_ps: PackedScene = load(YACHT_PATH)
+	if yacht_ps == null:
+		push_error("CoastalDistrictModule: Frickie yacht failed to load.")
+		return null
+	var inst := yacht_ps.instantiate() as Node3D
+	holder.add_child(inst)
+	# Same normalisation as Task17_24's Grand Marina yacht:
+	# uniform scale to 11.5 m overall height, centred on the
+	# mooring point, then sunk 1.35 m so the hull sits in the
+	# water (water plane at y = -0.42).
+	var ab := _yacht_true_aabb(inst)
+	if ab.size.y > 0.001:
+		inst.scale = Vector3.ONE * (11.5 / ab.size.y)
+		ab = _yacht_true_aabb(inst)
+		inst.position = Vector3(-ab.get_center().x, -ab.position.y - 1.35, -ab.get_center().z)
+	var stack: Array[Node] = [inst]
+	while stack.size() > 0:
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		if n is MeshInstance3D:
+			(n as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			(n as MeshInstance3D).visibility_range_end = 210.0
+	return inst
 
 func _vsl_box(st: SurfaceTool, col: Color, xf: Transform3D, center: Vector3, size: Vector3) -> void:
 	st.set_color(col)
@@ -1083,7 +1339,9 @@ func _replace_marina_lowpoly_cars(marina: Node3D) -> void:
 	for idx in range(spots.size()):
 		var sp := spots[idx]
 		var cat: String = coastal_pool[idx % coastal_pool.size()]
-		var vis := FleetRegistry.build_normalized_vehicle(cat, false, rng, true)
+		var car_rng := RandomNumberGenerator.new()
+		car_rng.seed = 20261203 + idx * 7919
+		var vis := FleetRegistry.build_normalized_vehicle(cat, false, car_rng, true)
 		var holder := StaticBody3D.new()
 		holder.name = "StaticCoastalCar_%02d_%s" % [idx, cat]
 		holder.position = sp["pos"]
@@ -1098,7 +1356,16 @@ func _replace_marina_lowpoly_cars(marina: Node3D) -> void:
 		col.position = Vector3(0.0, bs.size.y * 0.5, 0.0)
 		holder.add_child(col)
 		holder.add_child(vis)
+		# PROF13 WS-G: CoastalParkedFleet is 1654 of MarinaDistrict's
+		# 1680 surfaces and had no visibility range at all — every
+		# parked car drew from anywhere in the district (coastal draw
+		# 3763, citywide worst). 210 m matches the yachts' range; a
+		# parked car is sub-readable beyond it at gameplay distances.
+		_set_visibility_range(vis, 210.0)
 		parked_root.add_child(holder)
+		_fleet_entries.append({"holder": holder, "vis": vis, "cat": cat,
+			"is_bike": false, "seed": 20261203 + idx * 7919, "taken": false,
+			"spot_world": DISTRICT_WORLD_POS + Vector3(0.0, 0.0, -75.0) + Vector3(sp["pos"].x, 0.0, sp["pos"].z)})
 		static_replaced_count += 1
 
 	# Add 5 realistic static parked motorcycles along Marina plaza edge (clear of sidewalks & lanes)
@@ -1111,7 +1378,9 @@ func _replace_marina_lowpoly_cars(marina: Node3D) -> void:
 	]
 	for b_idx in range(bike_spots.size()):
 		var bsp: Dictionary = bike_spots[b_idx]
-		var bvis := FleetRegistry.build_normalized_vehicle(str(bsp["cat"]), true, rng, false)
+		var bike_rng := RandomNumberGenerator.new()
+		bike_rng.seed = 20261311 + b_idx * 104729
+		var bvis := FleetRegistry.build_normalized_vehicle(str(bsp["cat"]), true, bike_rng, false)
 		var bholder := StaticBody3D.new()
 		bholder.name = "StaticCoastalBike_%02d_%s" % [b_idx, bsp["cat"]]
 		bholder.position = bsp["pos"]
@@ -1123,8 +1392,25 @@ func _replace_marina_lowpoly_cars(marina: Node3D) -> void:
 		bcol.position = Vector3(0.0, 0.58, 0.0)
 		bholder.add_child(bcol)
 		bholder.add_child(bvis)
+		_set_visibility_range(bvis, 160.0) # PROF13 WS-G, see cars above
 		parked_root.add_child(bholder)
+		_fleet_entries.append({"holder": bholder, "vis": bvis, "cat": str(bsp["cat"]),
+			"is_bike": true, "seed": 20261311 + b_idx * 104729, "taken": false,
+			"spot_world": DISTRICT_WORLD_POS + Vector3(0.0, 0.0, -75.0) + Vector3(bsp["pos"].x, 0.0, bsp["pos"].z)})
 		static_added_bikes_count += 1
+
+## PROF13 WS-G: visibility_range_end on every mesh under a holder.
+func _set_visibility_range(holder: Node3D, range_end: float) -> void:
+	var stack: Array[Node] = [holder]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for ch in n.get_children():
+			stack.append(ch)
+		if n is MeshInstance3D:
+			var mi := n as MeshInstance3D
+			if mi.visibility_range_end <= 0.0 or mi.visibility_range_end > range_end:
+				mi.visibility_range_end = range_end
+				mi.visibility_range_end_margin = 25.0
 
 func _uf_find(p: PackedInt32Array, x: int) -> int:
 	while p[x] != x:

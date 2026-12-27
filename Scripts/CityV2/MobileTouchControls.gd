@@ -7,7 +7,8 @@ extends Control
 ##  WEAPON-swap and RELOAD as smaller discs.
 ##  Driving: steering discs bottom-left, BRAKE / GAS pedals
 ##  bottom-right, EXIT disc above the pedals (reference layout).
-## All buttons are translucent dark discs with white Arabic labels;
+## All buttons are translucent dark discs with white English labels
+## (Arabic deleted from the game entirely, never translated);
 ## behaviour calls the same systems the old grid called.
 
 var _hero: Node3D = null
@@ -52,6 +53,7 @@ var _fire_t: float = 0.0
 var touch_aim_held: bool = false
 var touch_fire_held: bool = false
 var _disc_touches := {} # touch index -> Button (multitouch discs)
+var _active_touches := {} # PROF16 wsB touch index -> true (bridge)
 var _steer_held: float = 0.0
 var _gas_held: bool = false
 var _brake_held: bool = false
@@ -102,7 +104,7 @@ func setup(p_hero: Node3D, p_bike: Node3D, p_state: Node, p_crime: Node, p_ui: N
 func _disc_style(alpha: float) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.08, 0.10, 0.14, alpha)
-	sb.border_color = Color(1, 1, 1, 0.25)
+	sb.border_color = Color(1, 1, 1, 0.12) # PROF17 wsB quieter rim
 	sb.set_border_width_all(2)
 	sb.set_corner_radius_all(999)
 	sb.anti_aliasing = true
@@ -120,11 +122,22 @@ func _add_disc(name: String, text_en: String, radius: float, font_sz: int,
 	b.custom_minimum_size = Vector2(radius * 2.0, radius * 2.0)
 	b.size = Vector2(radius * 2.0, radius * 2.0)
 	b.add_theme_font_size_override("font_size", font_sz)
-	b.add_theme_color_override("font_color", Color(1, 1, 1, 0.92))
+	# PROF17 wsB: label a touch quieter but outlined, so it stays
+	# readable over bright road/sky at the lighter fill below.
+	b.add_theme_color_override("font_color", Color(1, 1, 1, 0.82))
+	b.add_theme_color_override("font_outline_color",
+		Color(0.02, 0.03, 0.05, 0.55))
+	b.add_theme_constant_override("outline_size", 4)
 	b.add_theme_color_override("font_pressed_color", Color.WHITE)
 	b.add_theme_color_override("font_hover_color", Color.WHITE)
-	b.add_theme_stylebox_override("normal", _disc_style(0.30))
-	b.add_theme_stylebox_override("hover", _disc_style(0.42))
+	# PROF16 wsB: lighter idle discs (fill 0.20 -> 0.15).
+	# PROF17 wsB: fill 0.15 -> 0.09 idle (0.13 for the combat-
+	# essential AIM/FIRE/WEAPON/RELOAD, set in _build_buttons)
+	# so 8 discs no longer wall off the corner in idle frames;
+	# pressed stays solid feedback. Every disc centre AND radius
+	# is UNCHANGED; no action loses its tap.
+	b.add_theme_stylebox_override("normal", _disc_style(0.09))
+	b.add_theme_stylebox_override("hover", _disc_style(0.20))
 	b.add_theme_stylebox_override("pressed", _disc_style(0.68))
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	b.focus_mode = Control.FOCUS_NONE
@@ -145,7 +158,7 @@ func _add_disc(name: String, text_en: String, radius: float, font_sz: int,
 
 func _build_buttons() -> void:
 	# ---- on foot cluster (bottom-right, reference arrangement)
-	var fire := _add_disc("TouchFire", "◎\nFIRE", 50, 16, false, "")
+	var fire := _add_disc("TouchFire", "◎\nFIRE", 48, 16, false, "") # PROF16 wsB
 	fire.button_down.connect(func() -> void:
 		_fire_held = true
 		touch_fire_held = true
@@ -154,12 +167,12 @@ func _build_buttons() -> void:
 	fire.button_up.connect(func() -> void:
 		_fire_held = false
 		touch_fire_held = false)
-	var run := _add_disc("TouchRun", "RUN", 40, 16, false, "")
+	var run := _add_disc("TouchRun", "RUN", 36, 15, false, "") # PROF16 wsB
 	run.button_down.connect(func() -> void:
 		if _hero: _hero.touch_sprint = true)
 	run.button_up.connect(func() -> void:
 		if _hero: _hero.touch_sprint = false)
-	var jump := _add_disc("TouchJump", "JUMP", 40, 16, false, "")
+	var jump := _add_disc("TouchJump", "JUMP", 36, 15, false, "") # PROF16 wsB
 	jump.button_down.connect(func() -> void:
 		if _hero: _hero.touch_jump = true)
 	# ANIMATION OVERHAUL: CROUCH toggle disc (WS-A graph crouch state
@@ -167,34 +180,34 @@ func _build_buttons() -> void:
 	# driving, like JUMP/RUN); label flips CROUCH/STAND and the disc
 	# brightens while crouched, synced from the hero each tick so a
 	# sprint/jump cancel never leaves a stale state. English only.
-	var crouch := _add_disc("TouchCrouch", "CROUCH", 36, 12, false, "")
+	var crouch := _add_disc("TouchCrouch", "CROUCH", 32, 11, false, "") # PROF16 wsB
 	_crouch_btn = crouch
 	crouch.pressed.connect(func() -> void:
 		if _hero:
 			_hero.touch_crouch = not bool(_hero.get("is_crouching")))
-	var aim := _add_disc("TouchAim", "AIM", 38, 15, false, "")
+	var aim := _add_disc("TouchAim", "AIM", 36, 15, false, "") # PROF16 wsB
 	aim.button_down.connect(func() -> void:
 		touch_aim_held = true
 		_update_combat_context()) # WS-A: melee discs yield same frame
 	aim.button_up.connect(func() -> void:
 		touch_aim_held = false
 		_update_combat_context())
-	var enter := _add_disc("TouchEnter", "RIDE", 38, 15, false, "")
+	var enter := _add_disc("TouchEnter", "RIDE", 34, 14, false, "") # PROF16 wsB
 	enter.pressed.connect(func() -> void:
 		if _hero_state: _hero_state.try_toggle_mount())
-	var interact := _add_disc("TouchInteract", "INTERACT", 36, 11, false, "")
+	var interact := _add_disc("TouchInteract", "INTERACT", 32, 11, false, "") # PROF16 wsB
 	interact.pressed.connect(func() -> void: _send_key(KEY_G))
 	# P10-WS3: WEAPON disc big + obvious, label shows the held weapon
 	# (updated in _process); pulses while fists are selected so the
 	# starting pistol is findable.
-	var weapon := _add_disc("TouchWeapon", "WEAPON\nFists", 42, 13, false, "")
+	var weapon := _add_disc("TouchWeapon", "WEAPON\nFists", 40, 13, false, "") # PROF16 wsB
 	_weapon_btn = weapon
 	weapon.pressed.connect(func() -> void:
 		if _crime_sys: _crime_sys.cycle_weapon())
 	var reload_b := _add_disc("TouchReload", "RELOAD", 30, 11, false, "")
 	# P10-WS3: ENTER disc ([E] doors / counter talk) - touch players
 	# could not enter the gun shop at all before.
-	var door := _add_disc("TouchEnterDoor", "ENTER", 38, 14, false, "")
+	var door := _add_disc("TouchEnterDoor", "ENTER", 34, 14, false, "") # PROF16 wsB
 	door.pressed.connect(func() -> void: _send_key(KEY_E))
 	reload_b.pressed.connect(func() -> void:
 		if _crime_sys: _crime_sys.try_reload())
@@ -206,14 +219,14 @@ func _build_buttons() -> void:
 		if flow and flow.has_method("take_photo"):
 			flow.call("take_photo"))
 	# ---- FIX WS-B contextual wrestler discs (see _combat_btns note)
-	var kick := _add_disc("TouchKick", "KICK", 36, 14, false, "")
+	var kick := _add_disc("TouchKick", "KICK", 34, 14, false, "") # PROF16 wsB
 	kick.pressed.connect(func() -> void: _melee_move("kick"))
-	var grab := _add_disc("TouchGrab", "GRAB", 36, 14, false, "")
+	var grab := _add_disc("TouchGrab", "GRAB", 34, 14, false, "") # PROF16 wsB
 	grab.pressed.connect(func() -> void: _melee_move("grab"))
-	var block := _add_disc("TouchBlock", "BLOCK", 36, 13, false, "")
+	var block := _add_disc("TouchBlock", "BLOCK", 34, 13, false, "") # PROF16 wsB
 	block.button_down.connect(func() -> void: _melee_move("block_on"))
 	block.button_up.connect(func() -> void: _melee_move("block_off"))
-	var dodge := _add_disc("TouchDodge", "DODGE", 36, 13, false, "")
+	var dodge := _add_disc("TouchDodge", "DODGE", 34, 13, false, "") # PROF16 wsB
 	dodge.pressed.connect(func() -> void: _melee_move("dodge"))
 	for b in [kick, grab, block, dodge]:
 		_foot_btns.erase(b)
@@ -239,6 +252,11 @@ func _build_buttons() -> void:
 	var exit_b := _add_disc("TouchExit", "EXIT", 40, 15, true, "")
 	exit_b.pressed.connect(func() -> void:
 		if _hero_state: _hero_state.try_toggle_mount())
+	# PROF17 wsB: combat-essential discs keep a slightly stronger
+	# idle fill (0.13 vs 0.09) so the fight controls read first.
+	for essential in [fire, aim, weapon, reload_b]:
+		essential.add_theme_stylebox_override("normal",
+			_disc_style(0.13))
 
 ## P10-WS3: touch gun-shop buy bar. Appears on foot at the outdoor
 ## kiosk or inside the gun-shop interior; each button sends the same
@@ -706,24 +724,56 @@ func _on_bridged_gui_input(event: InputEvent, b: BaseButton) -> void:
 	elif event is InputEventScreenTouch:
 		if event.pressed:
 			b.set_meta("touch_bridge_touch_idx", event.index)
+			# PROF16 wsB: touch->mouse emulation only ever fires
+			# for the FIRST finger down. A lone-finger tap is
+			# therefore always handled natively and the bridge
+			# must not fire at all (measured double-fire: GPS
+			# expanded then instantly folded). Only a tap made
+			# while another finger is held needs the bridge.
+			b.set_meta("touch_bridge_peak",
+				maxi(_active_touches.size(), 1))
 		else:
 			var idx := int(b.get_meta("touch_bridge_touch_idx", -999))
 			b.set_meta("touch_bridge_touch_idx", -999)
-			var mouse_ms := int(b.get_meta("touch_bridge_mouse_ms", -100000))
-			b.set_meta("touch_bridge_mouse_ms", -100000)
 			if idx != event.index:
 				return
-			if Time.get_ticks_msec() - mouse_ms < 2000:
-				return # emulated mouse already pressed this button
 			# gui_input event positions are LOCAL to the control.
 			if not Rect2(Vector2.ZERO, b.size).has_point(event.position):
 				return
-			b.accept_event()
-			b.button_down.emit()
-			b.pressed.emit()
-			b.button_up.emit()
+			# PROF16 wsB: the emulated-mouse press can arrive AFTER
+			# this ScreenTouch release (measured: GPS toggle fired
+			# twice per tap, expanding then instantly folding; Map/
+			# Pause would open+close). Defer the bridge fire 180 ms
+			# and skip it if a native mouse press landed meanwhile;
+			# genuine second-finger taps still fire, 180 ms later.
+			if int(b.get_meta("touch_bridge_peak", 1)) < 2:
+				return # lone finger: native emulation owns this tap
+			var mouse_ms0 := int(b.get_meta(
+				"touch_bridge_mouse_ms", -100000))
+			if Time.get_ticks_msec() - mouse_ms0 < 2000:
+				return # emulated mouse already pressed this button
+			get_tree().create_timer(0.18).timeout.connect(
+				_bridge_deferred_fire.bind(b, mouse_ms0))
+
+## PROF16 wsB: see _on_bridged_gui_input deferral note.
+func _bridge_deferred_fire(b: BaseButton, mouse_ms0: int) -> void:
+	if not is_instance_valid(b) or b.disabled \
+			or not b.is_visible_in_tree():
+		return
+	var mouse_ms := int(b.get_meta("touch_bridge_mouse_ms", -100000))
+	if mouse_ms != mouse_ms0 \
+			and Time.get_ticks_msec() - mouse_ms < 2000:
+		return # native emulated-mouse path handled this tap
+	b.button_down.emit()
+	b.pressed.emit()
+	b.button_up.emit()
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			_active_touches[event.index] = true
+		else:
+			_active_touches.erase(event.index)
 	if not _touch_enabled:
 		return
 	# INTEGRATION FIX: discs hit-test in _input, so a hidden touch
@@ -792,12 +842,15 @@ func _draw() -> void:
 	var oa: float = OPACITY_STEPS[touch_opacity_idx]
 	if _combat_focus:
 		oa *= 0.45 # WS-A: joystick yields while aiming/firing
-	draw_circle(_joy_center, _joy_radius, Color(0.08, 0.10, 0.14, 0.28 * oa))
+	# PROF16 wsB: lighter joystick furniture, same centre/radius.
+	# PROF17 wsB: joystick furniture one step quieter again,
+	# same centre/radius/knob travel.
+	draw_circle(_joy_center, _joy_radius, Color(0.08, 0.10, 0.14, 0.08 * oa))
 	draw_arc(_joy_center, _joy_radius, 0.0, TAU, 40,
-		Color(1, 1, 1, 0.35 * oa), 2.0, true)
+		Color(1, 1, 1, 0.15 * oa), 2.0, true)
 	draw_arc(_joy_center, _joy_radius * 0.62, 0.0, TAU, 32,
-		Color(1, 1, 1, 0.14), 1.5, true)
+		Color(1, 1, 1, 0.07), 1.5, true)
 	draw_circle(_joy_center + _joy_knob, 27.0 * SIZE_STEPS[touch_size_idx],
-		Color(1, 1, 1, 0.34 * oa))
+		Color(1, 1, 1, 0.17 * oa))
 	draw_arc(_joy_center + _joy_knob, 27.0, 0.0, TAU, 32,
-		Color(1, 1, 1, 0.55), 2.0, true)
+		Color(1, 1, 1, 0.36), 2.0, true)

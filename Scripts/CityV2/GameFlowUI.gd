@@ -479,15 +479,21 @@ func _build_touch_pause_btn() -> void:
 	_touch_pause_btn.position = Vector2(84, 242)
 	_touch_pause_btn.custom_minimum_size = Vector2(64, 30)
 	_touch_pause_btn.size = Vector2(64, 30)
-	_touch_pause_btn.modulate.a = 0.60
+	# PROF17 wsB: Map/Pause must READ at phone size (R16 frames:
+	# both washed out at a0.42) -- near-full alpha, darker pill,
+	# outlined label. Size/centre unchanged (arbiter places it).
+	_touch_pause_btn.modulate.a = 0.92
 	_touch_pause_btn.add_theme_font_size_override("font_size", 13)
-	_touch_pause_btn.add_theme_color_override("font_color", Color(1, 1, 1, 0.92))
+	_touch_pause_btn.add_theme_color_override("font_color", Color.WHITE)
+	_touch_pause_btn.add_theme_color_override("font_outline_color",
+		Color(0.02, 0.03, 0.05, 0.65))
+	_touch_pause_btn.add_theme_constant_override("outline_size", 4)
 	_touch_pause_btn.add_theme_color_override("font_hover_color", Color.WHITE)
 	_touch_pause_btn.add_theme_color_override("font_pressed_color", Color.WHITE)
 	for state_name in ["normal", "hover", "pressed"]:
 		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.08, 0.10, 0.14, 0.42 if state_name == "normal" else 0.62)
-		sb.border_color = Color(1, 1, 1, 0.35)
+		sb.bg_color = Color(0.06, 0.08, 0.12, 0.66 if state_name == "normal" else 0.82)
+		sb.border_color = Color(1, 1, 1, 0.45)
 		sb.set_border_width_all(2)
 		sb.set_corner_radius_all(999)
 		sb.anti_aliasing = true

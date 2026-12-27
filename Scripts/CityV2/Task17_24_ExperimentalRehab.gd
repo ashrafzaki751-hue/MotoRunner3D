@@ -18,6 +18,8 @@ const CYBERTRUCK_POS := Vector3(-442.0, 0.02, -948.0)    # Open CoastalUrban asp
 const YACHT_POS := Vector3(1035.0, -0.42, -220.0)        # GrandMarina open water East of piers
 
 var _atlanta_node: Node3D = null
+var _plaza_node: Node3D = null
+var _lights_root: Node3D = null
 var _palm_mm_root: Node3D = null
 var _cybertruck_node: Node3D = null
 var _yacht_node: Node3D = null
@@ -82,6 +84,41 @@ func _update_build_gates(focus_pos: Vector3) -> void:
 	if _gate(f, Vector2(YACHT_POS.x, YACHT_POS.z), 900.0, 600.0, "yacht", YACHT_PATH):
 		_built["yacht"] = true
 		_build_marina_yacht_lod()
+	# PROF14 WS-B: pieces used to stay resident for the whole session
+	# once built (Atlanta alone ~45 MB of textures riding along to
+	# the coast/villas/avenue-return). Free each piece well beyond
+	# its visibility range; the gates above rebuild it on approach,
+	# before it can be seen again. Hysteresis vs build radius:
+	# downtown build 500/free 540, palms 560/800, lights 500/800,
+	# cybertruck 420/500, yacht 600/700.
+	if _built.has("downtown") and f.distance_to(Vector2(DOWNTOWN_PLAZA_POS.x, DOWNTOWN_PLAZA_POS.z)) > 540.0:
+		_built.erase("downtown")
+		if _atlanta_node:
+			_atlanta_node.queue_free()
+			_atlanta_node = null
+		if _plaza_node:
+			_plaza_node.queue_free()
+			_plaza_node = null
+	if _built.has("palms") and palm_d > 800.0:
+		_built.erase("palms")
+		if _palm_mm_root:
+			_palm_mm_root.queue_free()
+			_palm_mm_root = null
+	if _built.has("lights") and light_d > 800.0:
+		_built.erase("lights")
+		if _lights_root:
+			_lights_root.queue_free()
+			_lights_root = null
+	if _built.has("cybertruck") and f.distance_to(Vector2(CYBERTRUCK_POS.x, CYBERTRUCK_POS.z)) > 500.0:
+		_built.erase("cybertruck")
+		if _cybertruck_node:
+			_cybertruck_node.queue_free()
+			_cybertruck_node = null
+	if _built.has("yacht") and f.distance_to(Vector2(YACHT_POS.x, YACHT_POS.z)) > 700.0:
+		_built.erase("yacht")
+		if _yacht_node:
+			_yacht_node.queue_free()
+			_yacht_node = null
 
 ## Synchronous completion (auto-test harnesses): the old _ready world.
 func build_all_now() -> void:
@@ -152,8 +189,11 @@ func _build_downtown_atlanta() -> void:
 			if mat is StandardMaterial3D:
 				var sm := mat as StandardMaterial3D
 				var mname := sm.resource_name
-				# Downscale secondary/interior textures to 256-512px to save VRAM
-				_optimize_mat_textures(sm, 512, 256, tex_cache)
+				# PROF14 WS-B: albedo cap stays 1024 — these material
+				# resources are shared with the Financial cell's
+				# signature Atlanta, so a 512 cap here would blur the
+				# avenue landmark too. Secondary maps cap at 512.
+				_optimize_mat_textures(sm, 1024, 512, tex_cache)
 				# Eliminate costly alpha-blended overdraw on huge tower faces
 				if mname == "Glass" or mname == "Windows" or mname == "Glass_Lobby":
 					sm.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
@@ -188,6 +228,7 @@ func _build_downtown_plaza_overhaul() -> void:
 	plaza.name = "DowntownPlazaOverhaul"
 	plaza.position = DOWNTOWN_PLAZA_POS
 	add_child(plaza)
+	_plaza_node = plaza
 
 	var stone_mat := StandardMaterial3D.new()
 	stone_mat.albedo_texture = load("res://Assets/CityV2/Textures/city_sidewalk_albedo.png")
@@ -417,6 +458,7 @@ func _build_arterial_street_lights_multimesh() -> void:
 	var sl_root := Node3D.new()
 	sl_root.name = "ArterialStreetLights_MM"
 	add_child(sl_root)
+	_lights_root = sl_root
 
 	var zones := [
 		{"name": "DowntownPlazaLights", "origin": Vector3(50.0, 0.0, -250.0), "spots": []},
@@ -534,27 +576,58 @@ func _build_marina_yacht_lod() -> void:
 				_optimize_mat_textures(mat as StandardMaterial3D, 512, 256, tex_cache)
 
 func _optimize_mat_textures(sm: StandardMaterial3D, max_albedo: int, max_secondary: int, cache: Dictionary) -> void:
-	_downscale_tex_ref(sm.albedo_texture, max_albedo, cache)
-	_downscale_tex_ref(sm.normal_texture, max_secondary, cache)
-	_downscale_tex_ref(sm.roughness_texture, max_secondary, cache)
-	_downscale_tex_ref(sm.metallic_texture, max_secondary, cache)
-	_downscale_tex_ref(sm.emission_texture, max_secondary, cache)
+	_replace_tex_slot(sm, "albedo_texture", max_albedo, cache, false)
+	_replace_tex_slot(sm, "normal_texture", max_secondary, cache, true)
+	_replace_tex_slot(sm, "roughness_texture", max_secondary, cache, false)
+	_replace_tex_slot(sm, "metallic_texture", max_secondary, cache, false)
+	_replace_tex_slot(sm, "emission_texture", max_secondary, cache, false)
 
-func _downscale_tex_ref(tex: Texture2D, max_dim: int, cache: Dictionary) -> void:
-	if tex is ImageTexture:
-		var it := tex as ImageTexture
-		var rid := it.get_rid()
-		if cache.has(rid):
-			return
-		cache[rid] = true
-		var img := it.get_image()
-		if img and (img.get_width() > max_dim or img.get_height() > max_dim):
-			var aspect := float(img.get_width()) / float(max(img.get_height(), 1))
-			var nw := max_dim if img.get_width() >= img.get_height() else int(round(max_dim * aspect))
-			var nh := max_dim if img.get_height() >= img.get_width() else int(round(max_dim / max(aspect, 0.01)))
-			img.resize(maxi(nw, 16), maxi(nh, 16), Image.INTERPOLATE_BILINEAR)
-			img.generate_mipmaps()
-			it.set_image(img)
+## PROF14 WS-B root fix for the downtown resize/mipmaps ERRORs
+## (18+18 in the prof13 wsG tour): the old code called
+## Image.resize()/generate_mipmaps() directly on whatever
+## get_image() returned and set_image()d it back in place. When the
+## shared Atlanta textures had already been S3TC-compressed by
+## CityCellBuilder's residency pass, resize/mipmaps on a compressed
+## format errored and the downscale silently never happened; the
+## in-place set_image also freed/recreated the texture RID under
+## live materials (the item0 Vulkan error pattern). Now: work on a
+## duplicate, decompress first, cap, mipmap, S3TC-compress, and
+## assign a FRESH ImageTexture to the material slot. The source
+## texture is never mutated, so other users of it are unaffected.
+func _replace_tex_slot(sm: StandardMaterial3D, prop: String, max_dim: int, cache: Dictionary, is_normal: bool) -> void:
+	var tex: Texture2D = sm.get(prop)
+	if tex == null or not (tex is ImageTexture):
+		return
+	var key := "%d:%d:%s" % [tex.get_instance_id(), max_dim, str(is_normal)]
+	if not cache.has(key):
+		cache[key] = _downscaled_texture(tex as ImageTexture, max_dim, is_normal)
+	var fresh: Texture2D = cache[key]
+	if fresh != null and fresh != tex:
+		sm.set(prop, fresh)
+
+func _downscaled_texture(tex: ImageTexture, max_dim: int, is_normal: bool) -> Texture2D:
+	var img := tex.get_image()
+	if img == null:
+		return null
+	if img.is_compressed() and maxi(img.get_width(), img.get_height()) <= max_dim:
+		return null # already VRAM-small
+	var work := img.duplicate() as Image
+	if work.is_compressed() and work.decompress() != OK:
+		return null
+	if work.get_format() != Image.FORMAT_RGB8 and work.get_format() != Image.FORMAT_RGBA8:
+		work.convert(Image.FORMAT_RGBA8)
+	var scale := minf(1.0, float(max_dim) / float(maxi(work.get_width(), work.get_height())))
+	var nw := maxi(16, int(float(work.get_width()) * scale) / 4 * 4)
+	var nh := maxi(16, int(float(work.get_height()) * scale) / 4 * 4)
+	if nw != work.get_width() or nh != work.get_height():
+		work.resize(nw, nh, Image.INTERPOLATE_BILINEAR)
+	work.generate_mipmaps()
+	var src := Image.COMPRESS_SOURCE_NORMAL if is_normal else Image.COMPRESS_SOURCE_GENERIC
+	if work.compress(Image.COMPRESS_S3TC, src) != OK:
+		# Still return the downscaled image: smaller than the source
+		# and, unlike the old path, error-free.
+		return ImageTexture.create_from_image(work)
+	return ImageTexture.create_from_image(work)
 
 func _normalize_height_and_ground(inst: Node3D, target_h: float, world_pos: Vector3) -> void:
 	var ab := _true_world_aabb(inst)

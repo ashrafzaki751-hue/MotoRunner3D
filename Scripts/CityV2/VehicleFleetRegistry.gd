@@ -81,7 +81,7 @@ const CAR_SPECS: Dictionary = {
 		"name": "Police Cruiser", "glb": "res://Assets/Vehicles/Cars/police_cruiser.glb",
 		"role": 2, "len": 4.90, "max_spd": 35.0, "accel": 17.5, "brake": 32.0, "turn": 2.20, "cam": 5.6,
 		"col": Vector3(2.00, 1.62, 4.90), "seat": Vector3(-0.34, 0.54, 0.05), "door": Vector3(-1.36, 0.0, 0.15),
-		"yaw": 180.0, "tintable": false, "livery_color": Color(0.025, 0.060, 0.270)
+		"yaw": 180.0, "tintable": false, "livery_color": Color(0.035, 0.065, 0.170) # PROF18 wsC police blue calmed, identity kept
 	},
 	"ambulance": {
 		"name": "Ambulance", "glb": "res://Assets/Vehicles/Cars/vinish_ambulance.glb",
@@ -106,7 +106,7 @@ const CAR_SPECS: Dictionary = {
 		"name": "Cargo Truck", "glb": "res://Assets/Vehicles/Cars/truck_cargo.glb",
 		"role": 1, "len": 9.20, "max_spd": 22.0, "accel": 8.6, "brake": 20.5, "turn": 1.40, "cam": 9.2,
 		"col": Vector3(2.50, 3.10, 9.20), "seat": Vector3(-0.46, 1.05, 2.50), "door": Vector3(-1.62, 0.0, 2.50),
-		"yaw": 180.0, "tintable": false, "livery_color": Color(0.030, 0.110, 0.340)
+		"yaw": 180.0, "tintable": false, "livery_color": Color(0.045, 0.095, 0.210) # PROF18 wsC truck blue calmed
 	}
 }
 
@@ -148,15 +148,15 @@ const BIKE_SPECS: Dictionary = {
 # palette was authored as if sRGB, so every colour rendered far
 # brighter/more saturated than named (toy blue, teal green on Low).
 # These are the linear equivalents of muted real-car sRGB tones.
-const PAINT_PALETTE: Array[Color] = [
-	Color(0.34, 0.37, 0.41), # Pearl Silver
-	Color(0.048, 0.052, 0.062), # Obsidian Graphite
-	Color(0.170, 0.020, 0.023), # Deep Crimson
-	Color(0.052, 0.112, 0.235), # Steel Blue (desaturated)
-	Color(0.026, 0.095, 0.070), # British Green
-	Color(0.320, 0.215, 0.105), # Champagne
-	Color(0.50, 0.52, 0.55), # Glacier White
-	Color(0.070, 0.048, 0.032)  # Espresso Bronze
+const PAINT_PALETTE: Array[Color] = [ # PROF17 wsC: hue ratios capped (x2.1 tint lift saturated steel-blue/crimson/green on parked cars)
+	Color(0.36, 0.36, 0.37), # Pearl Silver (PROF20 wsC warm-neutral, was blue-leaning)
+	Color(0.330, 0.315, 0.300), # Warm Graphite PROF25 wsC floor raised again (flat slab)
+	Color(0.235, 0.115, 0.112), # Crimson PROF21 (PROF20 wsC iter2 lighter, shade-safe)
+	Color(0.365, 0.372, 0.388), # Warm Slate PROF25 wsC lighter/cooler vs graphite
+	Color(0.160, 0.210, 0.175), # British Green PROF23 wsC shade floor
+	Color(0.320, 0.225, 0.125), # Champagne
+	Color(0.50, 0.52, 0.54), # Glacier White
+	Color(0.260, 0.205, 0.165)  # Espresso Bronze PROF23 wsC
 ]
 
 # District spawn weights matching CityGridData.District:
@@ -222,12 +222,12 @@ static var _neutral_paint_order: Array[String] = []
 # livery colour drives the roof skin / door skin. Every other fleet
 # car model takes the muted palette, whichever category wears it.
 const MODEL_LIVERY: Dictionary = {
-	"res://Assets/Vehicles/Cars/taxi_crown_vic.glb": Color(0.66, 0.52, 0.16),
-	"res://Assets/Vehicles/Cars/police_cruiser.glb": Color(0.025, 0.060, 0.270),
+	"res://Assets/Vehicles/Cars/taxi_crown_vic.glb": Color(0.58, 0.46, 0.17), # PROF17 wsC taxi identity, calmer
+	"res://Assets/Vehicles/Cars/police_cruiser.glb": Color(0.220, 0.235, 0.280), # PROF23 wsC lighter slate-blue, b/r 1.27
 	"res://Assets/Vehicles/Cars/vinish_ambulance.glb": Color(0.80, 0.82, 0.84),
 	"res://Assets/Vehicles/Cars/ambulance_unit.glb": Color(0.80, 0.82, 0.84),
 	"res://Assets/Vehicles/Cars/bus_coach.glb": Color(0.80, 0.82, 0.84),
-	"res://Assets/Vehicles/Cars/truck_cargo.glb": Color(0.030, 0.110, 0.340),
+	"res://Assets/Vehicles/Cars/truck_cargo.glb": Color(0.240, 0.260, 0.300), # PROF23 wsC cab slate lighter, b/r 1.25
 	"res://Assets/Vehicles/Cars/offroad_defender.glb": Color(0.30, 0.22, 0.12),
 	# BMW M4 variant: body panels are colour-split materials
 	# (Mesheswhite41 etc.), palette tint cannot recolour it whole;
@@ -661,7 +661,7 @@ static func _neutral_paint_texture(src_tex: Texture2D) -> Texture2D:
 	# brightness 1.85 lifts dark baked paint toward a tintable base
 	# (adjust_bcs brightness is ~0.23/unit additive), contrast 0.82
 	# compresses the pale roof toward the body, saturation 0.10.
-	img.adjust_bcs(1.85, 0.82, 0.10)
+	img.adjust_bcs(2.0, 0.82, 0.0) # PROF19 wsC fully neutral baked hue (classic sedan blue atlas survived 0.06) + lift dark panels
 	img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
 	while _neutral_paint_order.size() >= 6:
@@ -693,7 +693,7 @@ static func _desaturated_paint_texture(src_tex: Texture2D) -> Texture2D:
 		var f := 1024.0 / float(max_dim)
 		img.resize(maxi(1, int(img.get_width() * f)),
 			maxi(1, int(img.get_height() * f)), Image.INTERPOLATE_BILINEAR)
-	img.adjust_bcs(1.0, 1.0, 0.55)
+	img.adjust_bcs(1.0, 1.0, 0.18) # PROF20 wsC iter3: lamp/livery atlas blue fascia survived 0.45
 	img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
 	while _desat_paint_order.size() >= 8:
@@ -756,7 +756,12 @@ static func _upgrade_material(src: StandardMaterial3D, node_name: String, tint: 
 		m.metallic_specular = 0.9
 		m.emission_enabled = true
 		if has_tex:
-			m.emission_texture = m.albedo_texture
+			var dl19 = _desaturated_paint_texture(m.albedo_texture) # PROF20 wsC iter4 baked blue fascia in lamp atlas
+			if dl19 != null:
+				m.albedo_texture = dl19
+				m.emission_texture = dl19 # PROF20 wsC emission map was the ORIGINAL blue atlas
+			else:
+				m.emission_texture = m.albedo_texture
 			m.emission = Color(1.0, 0.55, 0.45)
 			m.emission_energy_multiplier = 1.15
 		else:
@@ -795,21 +800,25 @@ static func _upgrade_material(src: StandardMaterial3D, node_name: String, tint: 
 		# tail clusters where the model's own lamps stay dark.
 		m.emission = Color(0.85, 0.62, 0.55) if has_tex else _desaturate(m.albedo_color, 0.10)
 		m.emission_energy_multiplier = 0.32 if has_tex else 0.8
+		if has_tex: # PROF19 wsC desaturate baked blue in lamp atlas
+			var dl19b = _desaturated_paint_texture(m.albedo_texture)
+			if dl19b != null: m.albedo_texture = dl19b
 	elif "glass" in ms or "window" in ms or "windshield" in ms \
 			or "glass" in ns or "window" in ns or "windshield" in ns:
 		# WS-D: tinted automotive glass with sky reflection, not a
 		# near-black mirror (metallic .85 crushed it to black).
 		if has_tex:
-			m.albedo_color = Color(0.30, 0.38, 0.45, m.albedo_color.a)
+			m.albedo_color = Color(0.34, 0.36, 0.37, m.albedo_color.a) # PROF19 wsC neutral glass (was blue)
 		else:
-			m.albedo_color = Color(0.10, 0.15, 0.19, maxf(m.albedo_color.a, 0.62) if m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED else 1.0)
-		m.metallic = 0.35
-		m.roughness = 0.05
-		m.metallic_specular = 1.0
+			m.albedo_color = Color(0.24, 0.24, 0.235, # PROF20 wsC iter3 warm grey glass
+				 maxf(m.albedo_color.a, 0.62) if m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED else 1.0)
+		m.metallic = 0.12 # PROF20 wsC weaker sky mirror (was 0.20)
+		m.roughness = 0.20
+		m.metallic_specular = 0.45 # PROF20 wsC was 0.70
 		# WS-D natural2: clearcoat on every tier (Low glass was flat).
 		m.clearcoat_enabled = true
-		m.clearcoat = 0.7
-		m.clearcoat_roughness = 0.04
+		m.clearcoat = 0.25 # PROF20 wsC was 0.40
+		m.clearcoat_roughness = 0.22
 	elif "tyre" in ms or "tire" in ms or "rubber" in ms or "tread" in ms \
 			or "sidewall" in ms:
 		# WS-D: keep tread/sidewall detail visible — the old 0.55
@@ -888,13 +897,16 @@ static func _upgrade_material(src: StandardMaterial3D, node_name: String, tint: 
 			var neutral := _neutral_paint_texture(m.albedo_texture)
 			if neutral != null:
 				m.albedo_texture = neutral
-				m.albedo_color = Color(minf(tint.r * 2.1, 1.0),
-					minf(tint.g * 2.1, 1.0), minf(tint.b * 2.1, 1.0),
+				# PROF19 wsC: desaturate BEFORE the x2.1 lift (lift amplified
+				# hue ratio; blue rear in shade + blue ambient read navy).
+				var tc19 := _desaturate(tint, 0.65) # PROF20 wsC was 0.45 (navy survived R19)
+				m.albedo_color = Color(minf(tc19.r * 2.1, 1.0),
+					minf(tc19.g * 2.1, 1.0), minf(tc19.b * 2.1, 1.0),
 					m.albedo_color.a)
 			else:
 				m.albedo_color = _desaturate(tint, 0.35).lerp(Color(0.85, 0.85, 0.85), 0.45)
 		elif tint.a > 0.0:
-			m.albedo_color = tint
+			m.albedo_color = _desaturate(tint, 0.50) # PROF20 wsC was 0.30
 		elif livery_mode and has_tex:
 			# Taxi/special fix: desaturate the baked livery atlas
 			# instead of multiplying it by 0.94 and leaving the
@@ -906,20 +918,20 @@ static func _upgrade_material(src: StandardMaterial3D, node_name: String, tint: 
 		elif has_tex:
 			m.albedo_color = Color(m.albedo_color.r * 0.94, m.albedo_color.g * 0.94, m.albedo_color.b * 0.95, m.albedo_color.a)
 		elif livery_mode:
-			m.albedo_color = _desaturate(m.albedo_color, 0.45)
+			m.albedo_color = _desaturate(m.albedo_color, 0.60) # PROF20 wsC livery
 		else:
-			m.albedo_color = _desaturate(m.albedo_color, 0.30)
+			m.albedo_color = _desaturate(m.albedo_color, 0.50) # PROF20 wsC baked paint
 			if m.albedo_color.get_luminance() < 0.03:
 				m.albedo_color = Color(0.05, 0.05, 0.06, m.albedo_color.a)
 		# WS-D natural2: clearcoat on ALL tiers — Low previously had
 		# no gloss layer, so paint read flat/saturated and the roof
 		# a uniform slab. Low keeps a touch more clearcoat roughness.
 		m.metallic = 0.0
-		m.roughness = 0.34
-		m.metallic_specular = 0.55
+		m.roughness = 0.37 # PROF25 wsC paint gloss (0.44 read flat slate)
+		m.metallic_specular = 0.50 # PROF25 wsC
 		m.clearcoat_enabled = true
-		m.clearcoat = 1.0
-		m.clearcoat_roughness = 0.06 if high else 0.10
+		m.clearcoat = 0.48 # PROF25 wsC sharper clearcoat
+		m.clearcoat_roughness = 0.19 if high else 0.23 # PROF25 wsC
 		if m.roughness_texture == null:
 			m.roughness_texture = _get_rough_noise()
 			m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
@@ -939,11 +951,11 @@ static func _upgrade_material(src: StandardMaterial3D, node_name: String, tint: 
 			if desat2 != null:
 				m.albedo_texture = desat2
 			m.metallic = 0.0
-			m.roughness = 0.38
+			m.roughness = 0.34 # PROF25 wsC livery body gloss
 		if m.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED:
 			m.clearcoat_enabled = true
-			m.clearcoat = 0.8 if livery_mode else 0.5
-			m.clearcoat_roughness = 0.08 if high else 0.12
+			m.clearcoat = 0.40 if livery_mode else 0.32 # PROF20 wsC was 0.55/0.45
+			m.clearcoat_roughness = 0.24 if high else 0.28 # PROF20 wsC
 	else:
 		m.albedo_color = _desaturate(m.albedo_color, 0.18)
 		m.metallic = clampf(m.metallic, 0.0, 0.40)

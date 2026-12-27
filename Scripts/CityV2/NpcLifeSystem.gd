@@ -145,9 +145,9 @@ static func walk_variety(seed_value: int, gender: String) -> Dictionary:
 		elif roll < 0.85:
 			walk = "wsd/Walk_Hurry_Loop"; native = 2.35; mul = 1.24; style = "hurry"
 		elif roll < 0.92:
-			walk = "wsd/Walk_Sad_Loop"; native = 1.86; mul = 0.86; style = "sad"
+			walk = "wsd/Walk_Casual_Loop"; native = 1.83; style = "casual"
 		else:
-			walk = "wsd/Walk_Slow_Loop"; native = 1.40; mul = 0.76; style = "slow"
+			walk = "wsb/Walk_Formal_Loop"; native = 1.75; mul = 1.02; style = "formal"
 	else:
 		if roll < 0.24:
 			walk = "wsd/Walk_Casual_Loop"; native = 1.83; style = "casual"
@@ -156,13 +156,14 @@ static func walk_variety(seed_value: int, gender: String) -> Dictionary:
 		elif roll < 0.48:
 			walk = "wsd/Walk_Happy_Loop"; native = 2.11; mul = 1.10; style = "happy"
 		elif roll < 0.58:
-			walk = "wsd/Walk_Sad_Loop"; native = 1.86; mul = 0.86; style = "sad"
+			walk = "wsd/Walk_Casual_Loop"; native = 1.83; style = "casual"
 		elif roll < 0.68:
-			walk = "wsd/Walk_Slow_Loop"; native = 1.40; mul = 0.76; style = "slow"
+			walk = "wsb/Walk_Formal_Loop"; native = 1.75; mul = 1.02; style = "formal"
 		elif roll < 0.73:
-			# Injured limp: excursion native is meaningless (drag
-			# foot, WS-D); 1.15 is the by-eye playback speed.
-			walk = "wsd/Walk_Limp_Loop"; native = 1.15; mul = 0.62; style = "limp"
+			# READY-ANIM: limp/sad/slow removed from ordinary crowd
+			# (Ashraf: people move like disabled people); limp
+			# remains only as explicit injured-patient override.
+			walk = "wsd/Walk_Casual_Loop"; native = 1.83; style = "casual"
 		elif roll < 0.84:
 			walk = "wsb/Walk_Formal_Loop"; native = 1.75; mul = 1.02; style = "formal"
 		else:

@@ -12,6 +12,8 @@ var _prepared := false
 var _stage := 0
 var _villa_ps: PackedScene = null
 var _conv_job: Dictionary = {}
+var _conv_replacements: Dictionary = {} # PROF22 wsC shared across stages
+var _conv_stage := -1 # PROF22 wsC
 
 ## Polish round 2 / item 0: build + S3TC conversion while DETACHED
 ## (CoastalTestRoot calls prepare() before add_child) so no live
@@ -26,18 +28,44 @@ func prepare() -> void:
 func prepare_step(budget_ms: float) -> bool:
 	if _prepared:
 		return true
-	if _stage == 0:
+	# PROF22 wsC: force-complete budget (player already close /
+	# teleport) loops stages in one call, as the old single
+	# conversion did; sliced budgets keep one stage per call.
+	if budget_ms > 1000.0:
+		while not _prepare_step_sliced(budget_ms):
+			pass
+		return true
+	return _prepare_step_sliced(budget_ms)
+
+func _prepare_step_sliced(budget_ms: float) -> bool:
+	if _prepared:
+		return true
+	if _stage == 0 and _conv_stage < 0:
 		position = ZONE_WORLD_POS
+	# PROF22 wsC: convert right after the FIRST villa instance
+	# (stage 1) instead of after both, and drain the threaded
+	# preload pin then; the second instance shares the converted
+	# materials. See CoastalDistrictModule.prepare_step.
+	if _conv_stage >= 0:
+		if CoastalDistrictModule.step_conversion_job(_conv_job, budget_ms):
+			_conv_job = {}
+			if _conv_stage == 1 and ResourceLoader.load_threaded_get_status(VILLA_PATH) == ResourceLoader.THREAD_LOAD_LOADED:
+				ResourceLoader.load_threaded_get(VILLA_PATH) # PROF22 wsC drop pin
+			_conv_stage = -1
+			_stage += 1
+			if _stage >= 3:
+				_conv_replacements = {}
+				_villa_ps = null
+				_prepared = true
+				return true
+		return false
 	if _stage < 3:
 		_build_stage(_stage)
-		_stage += 1
+		_conv_job = CoastalDistrictModule.make_conversion_job(self, _conv_replacements)
+		_conv_stage = _stage
 		return false
-	if _conv_job.is_empty():
-		_conv_job = CoastalDistrictModule.make_conversion_job(self)
-	if CoastalDistrictModule.step_conversion_job(_conv_job, budget_ms):
-		_prepared = true
-		return true
-	return false
+	_prepared = true
+	return true
 
 func prepare_progress() -> float:
 	if _prepared:
