@@ -742,12 +742,20 @@ func _shoot(wid: int) -> bool:
 		hero.set("_cam_pitch", float(hero.get("_cam_pitch")) + kick)
 	_recoil_owed += kick * float(w.get("recover", 0.72))
 	rig.call("add_recoil", kick * 38.0)
-	# WS-B: real shoot clip on the upper-body layer (legs keep the
-	# locomotion blend; WeaponRig still owns exact barrel alignment).
+	# CLEAN-PRO P1: fire is a ready-clip upper-body one-shot (legs
+	# keep locomotion). Rifle/SMG/shotgun: downloaded Firing Rifle
+	# clip (mix/RifleFire, 0.267 s). Pistol: NO pistol-fire clip
+	# exists in the downloaded set -- gap named plainly; a short
+	# mix/PistolAim one-shot (7.1 s clip scaled to ~0.38 s) keeps
+	# the gun up through the shot and the gun-model recoil +
+	# camera kick above supply the kick. No code arm pose.
 	if hero and hero.has_method("anim_oneshot_upper"):
-		var ts: float = {W_PISTOL: 1.15, W_SMG: 2.1, W_SHOTGUN: 0.85,
-				W_RIFLE: 1.35}.get(wid, 1.15)
-		hero.call("anim_oneshot_upper", "wsb/Pistol_Shoot", ts)
+		if wid == W_PISTOL:
+			hero.call("anim_oneshot_upper", "mix/PistolAim", 7.1 / 0.38)
+		else:
+			var ts: float = {W_SMG: 2.1, W_SHOTGUN: 0.85,
+					W_RIFLE: 1.35}.get(wid, 1.35)
+			hero.call("anim_oneshot_upper", "mix/RifleFire", ts)
 	# P12 WS3 ROOT-CAUSE FIX (aimed shots missing people): the old
 	# spread was a random CUBE vector (magnitude up to sqrt(3)x) with
 	# bloom added BEFORE the shot and capped at 0.045 rad — after a
@@ -1203,9 +1211,15 @@ func damage_ped(ped, dmg: float, dir: Vector3, source: String, heavy: bool, kb_p
 			ped.call("anim_oneshot_full", "wsb/Death01", 1.25) # PROF9 WS-C damped, not launched
 			st["wsb_ko"] = true
 		else:
+			# CLEAN-PRO P1: ONE ready-clip reaction per hit (the
+			# old reel path fired a second clip over this one).
+			# Heavy knockback -> mix/StumbleBackwards, else
+			# mix/HitReaction (wsb Hit_Head/Chest map to it).
 			_hit_alt = not _hit_alt
 			ped.call("anim_oneshot_full",
-					"wsb/Hit_Head" if _hit_alt else "wsb/Hit_Chest", 1.5)
+					"wsd/Hit_Knockback" if kb_power >= 4.0
+					else ("wsb/Hit_Head" if _hit_alt
+					else "wsb/Hit_Chest"), 1.5)
 	if float(st["hp"]) <= 0.0:
 		st["mood"] = 3
 		st["timer"] = 20.0 # PROF9 WS-C stays prone
@@ -1297,7 +1311,6 @@ func _update_peds(delta: float) -> void:
 		var mood := int(st["mood"])
 		if mood != 3 and float(st.get("decide_t", 0.0)) > 0.0:
 			st["decide_t"] = float(st["decide_t"]) - delta
-			_ped_reel_pose(ped, st, kb_speed)
 			if float(st["decide_t"]) <= 0.0:
 				if bool(st.get("pending_fight", false)):
 					st["mood"] = 2
@@ -1314,8 +1327,6 @@ func _update_peds(delta: float) -> void:
 				ped.set("walk_speed", 1.2 if float(st["stagger"]) > 0.0 else 3.4)
 				if node.global_position.distance_to(player_pos()) < 14.0:
 					_set_flee_target(ped)
-				if float(st["flinch"]) > 0.0:
-					_ped_reel_pose(ped, st, kb_speed)
 				if float(st["timer"]) <= 0.0:
 					_restore_ped(ped, st)
 					dead_ids.append(id)
@@ -1336,69 +1347,6 @@ func _update_peds(delta: float) -> void:
 	for id in dead_ids:
 		_ped_state.erase(id)
 
-## Ped bone lookup with name-variant tolerance (CHR/Nathan rigs):
-## plain, mixamorig: prefixed, or substring match. Cached per ped.
-func _ped_bone(ped, st: Dictionary, bone_name: String) -> int:
-	var cache: Dictionary = st.get("bones", {})
-	if cache.has(bone_name):
-		return int(cache[bone_name])
-	var skel = ped.get("skeleton")
-	var idx := -1
-	if skel != null and is_instance_valid(skel):
-		idx = (skel as Skeleton3D).find_bone(bone_name)
-		if idx < 0:
-			idx = (skel as Skeleton3D).find_bone("mixamorig:" + bone_name)
-		if idx < 0:
-			for i in (skel as Skeleton3D).get_bone_count():
-				if bone_name in (skel as Skeleton3D).get_bone_name(i):
-					idx = i
-					break
-	cache[bone_name] = idx
-	st["bones"] = cache
-	return idx
-
-func _ped_pose_frame(ped, st: Dictionary) -> void:
-	if ped.has_method("graph_active") and bool(ped.call("graph_active")):
-		return # WS-B graph owns the pose; never reset to rest
-	var ap = ped.get("anim_player")
-	var skel = ped.get("skeleton")
-	if ap != null and is_instance_valid(ap) and not ap.is_playing() \
-			and skel != null and is_instance_valid(skel):
-		var frame := Engine.get_process_frames()
-		if int(st.get("pose_frame", -1)) != frame:
-			st["pose_frame"] = frame
-			(skel as Skeleton3D).reset_bone_poses()
-
-func _ped_bone_offset(ped, st: Dictionary, bone_name: String, euler: Vector3) -> void:
-	var skel = ped.get("skeleton")
-	if skel == null or not is_instance_valid(skel):
-		return
-	var idx := _ped_bone(ped, st, bone_name)
-	if idx < 0:
-		return
-	var q := (skel as Skeleton3D).get_bone_pose_rotation(idx) \
-		* Quaternion.from_euler(euler)
-	(skel as Skeleton3D).set_bone_pose_rotation(idx, q)
-
-## Reel/stumble pose. Peds are skeletal (RealisticPedAgent): the agent
-## node pitches back away from the blow while head/arms/legs pose on
-## the skeleton over the Idle clip. Director runs at priority 50,
-## after the ped manager + AnimationPlayer, so offsets win the frame.
-func _ped_reel_pose(ped, st: Dictionary, kb_speed: float) -> void:
-	# READY-ANIM: hit reaction is the ready Hit clip, fired once
-	# per stagger; no code flail/scissor pose over it.
-	if not bool(st.get("reel_clip_fired", false)):
-		st["reel_clip_fired"] = true
-		if ped.has_method("anim_oneshot_full"):
-			ped.call("anim_oneshot_full",
-				"wsd/Hit_Knockback" if kb_speed > 1.6
-				else "wsb/Hit_Chest", 1.35)
-
-func _ped_guard_pose(ped, st: Dictionary, lean: float) -> void:
-	# READY-ANIM: no code guard stance. The ready strike clip
-	# (fired at windup) and locomotion/idle clips own the body.
-	pass
-
 ## Tough-ped fight brain: circle at striking distance, telegraphed
 ## wind-up, contact-frame damage (block/dodge/step-out all work),
 ## recovery. Mirrors MeleeSystem.foe_tick for faction NPCs.
@@ -1414,7 +1362,6 @@ func _update_fighting_ped(ped, st: Dictionary, delta: float, kb_speed: float) ->
 	st["atk_cd"] = maxf(0.0, float(st["atk_cd"]) - delta)
 	st["foe_t"] = float(st["foe_t"]) + delta
 	if float(st["stagger"]) > 0.0:
-		_ped_reel_pose(ped, st, kb_speed)
 		st["foe_state"] = "circle"
 		st["foe_t"] = 0.0
 		st["atk_cd"] = maxf(float(st["atk_cd"]), 0.6)
@@ -1430,7 +1377,6 @@ func _update_fighting_ped(ped, st: Dictionary, delta: float, kb_speed: float) ->
 				var side := Vector3(-fwd.z, 0, fwd.x) * float(st["circle_dir"])
 				var radial := clampf((dist - 1.9) * 1.6, -1.0, 1.0)
 				node.global_position += (side * 0.85 + fwd * radial).normalized() * 1.35 * delta
-				_ped_guard_pose(ped, st, 0.10)
 				if _rng.randf() < delta * 0.35:
 					st["circle_dir"] = -float(st["circle_dir"])
 			if float(st["atk_cd"]) <= 0.0 and dist < 2.3 and on_foot():
@@ -1472,11 +1418,9 @@ func _update_fighting_ped(ped, st: Dictionary, delta: float, kb_speed: float) ->
 		_:
 			st["foe_state"] = "circle"
 
-## Ragdoll-lite KO: gravity-eased fall backwards (agent node pitch,
-## as the old snap did, but animated), arms splay on the skeleton,
-## landing thud at floor contact; crouch get-up at the end.
+## KO: ready Death clip fall + get-up clip; landing thud timed to
+## the clip. No code fall pose (CLEAN-PRO P1).
 func _update_ko_ped(ped, st: Dictionary, delta: float) -> void:
-	_ped_pose_frame(ped, st)
 	var node := ped as Node3D
 	st["timer"] = float(st["timer"]) - delta
 	if bool(st.get("wsb_ko", false)):
@@ -1503,38 +1447,15 @@ func _update_ko_ped(ped, st: Dictionary, delta: float) -> void:
 				_start_flee(ped, st)
 				feedback(_t("The citizen woke up and ran!", ""))
 		return
-	if float(st["fall_t"]) >= 0.0:
-		st["fall_t"] = float(st["fall_t"]) + delta
-		var k := clampf(float(st["fall_t"]) / 0.52, 0.0, 1.0)
-		var ease := k * k # gravity accelerates the fall
-		node.rotation.x = lerpf(-0.30, -1.52, ease)
-		node.rotation.z = 0.20 * ease
-		node.global_position.y = lerpf(0.24, 0.14, ease)
-		_ped_bone_offset(ped, st, "LeftArm", Vector3(-1.6 * ease, 0.0, 1.0 * ease))
-		_ped_bone_offset(ped, st, "RightArm", Vector3(0.5 * ease, 0.0, -1.1 * ease))
-		_ped_bone_offset(ped, st, "LeftUpLeg", Vector3(0.30 * ease, 0.0, 0.0))
-		_ped_bone_offset(ped, st, "RightUpLeg", Vector3(-0.20 * ease, 0.0, 0.0))
-		_ped_bone_offset(ped, st, "Head", Vector3(-0.35 * ease, 0.30 * ease, 0.0))
-		if k >= 1.0:
-			st["fall_t"] = -1.0
-			audio_call(["play_impact"],
-				{0: [], 1: ["soft"], 2: ["soft", node.global_position],
-				3: ["soft", node.global_position, 0.8]})
-			_log("ped KO landed id=%d" % int(ped.get("ped_id")))
-		return
+	# CLEAN-PRO P1: no code fall/get-up pose. A ped without the
+	# ready Death clip is a named gap (batch-3/death clips); it
+	# stays in place until the wake timer, never code-posed.
 	if float(st["timer"]) <= 0.85 and float(st["getup_t"]) < 0.0:
 		st["getup_t"] = 0.0
 	if float(st["getup_t"]) >= 0.0:
 		st["getup_t"] = float(st["getup_t"]) + delta
-		var k := clampf(float(st["getup_t"]) / 0.85, 0.0, 1.0)
-		var ease := k * k * (3.0 - 2.0 * k)
-		node.rotation.x = lerpf(-1.52, 0.28, ease) # crouch up
-		node.rotation.z = lerpf(0.20, 0.0, ease)
-		node.global_position.y = lerpf(0.14, 0.24, ease)
-		if k >= 1.0:
+		if float(st["getup_t"]) >= 0.85:
 			st["getup_t"] = -1.0
-			node.rotation.x = 0.0
-			node.rotation.z = 0.0
 			st["hp"] = 40.0
 			_start_flee(ped, st)
 			feedback(_t("The citizen woke up and ran!", ""))
@@ -1657,8 +1578,10 @@ func damage_player(amount: float, source: String,
 				hero.set("control_enabled", false)
 		elif _death_t < 0.0:
 			crime.call("_handle_player_knockout")
-	elif dmg >= 2.0 and on_foot() and hero != null \
-			and hero.has_method("anim_oneshot_full"):
+	elif dmg >= 2.0 and source != "melee_blocked" and on_foot() \
+			and hero != null and hero.has_method("anim_oneshot_full"):
+		# Ready mix/HitReaction; a blocked blow keeps the block
+		# state instead of flinching over it.
 		_hit_alt = not _hit_alt
 		hero.call("anim_oneshot_full",
 				"wsb/Hit_Head" if _hit_alt else "wsb/Hit_Chest", 1.6)
@@ -3359,18 +3282,35 @@ func _process(delta: float) -> void:
 		rig.set("aiming", (_aiming or _aim_hold_t > 0.0) and current_weapon() not in [W_FIST, W_BAT])
 		rig.set("swing_active", melee != null and bool(melee.call("is_active")))
 		rig.call("set_weapon_visible", on_foot())
-	# WS-B upper-body aim/carry layer over the locomotion blend.
-	# WeaponRig (priority 60) still solves exact arm/barrel alignment
-	# on top; the clip supplies spine/shoulder life while moving.
+	# CLEAN-PRO P1 WS-B: armed upper body is owned by the ready
+	# Mixamo clips at full weight (bone-filtered over the leg
+	# locomotion blend); WeaponRig no longer poses arms/torso
+	# by code, it only attaches the gun model + recoil feedback.
+	# Routing by weapon + ground speed + aiming (hero speeds:
+	# walk ~2.3, jog 4.6, run 7.0 m/s):
+	#   pistol aim/carry -> mix/PistolIdle (stable gun-up hold;
+	#   PistolAim lowers the gun mid-loop, fire one-shot only)
+	#   long aim / standing ready -> mix/RifleAimIdle
+	#   long carry walk -> mix/WalkWithRifle, run -> mix/RifleRun
+	# Names go through CharacterAnimGraph._map_ready, which falls
+	# back to an existing wsb clip on a body without the mix clip.
 	if hero.has_method("anim_set_upper_loop"):
 		var wid_now := current_weapon()
-		if on_foot() and wid_now not in [W_FIST, W_BAT] \
-				and (_aiming or _aim_hold_t > 0.0):
-			hero.call("anim_set_upper_loop",
-					"wsb/Pistol_Aim_Neutral" if wid_now == W_PISTOL
-					else "wsb/Rifle_Aim", 0.85)
-		elif on_foot() and wid_now not in [W_FIST, W_BAT]:
-			hero.call("anim_set_upper_loop", "wsb/Pistol_Idle_Loop", 0.55)
+		if on_foot() and wid_now not in [W_FIST, W_BAT]:
+			var spd_now := player_speed()
+			var upper_clip := ""
+			if _aiming or _aim_hold_t > 0.0:
+				upper_clip = "wsb/Pistol_Aim_Neutral" \
+					if wid_now == W_PISTOL else "wsb/Rifle_Aim"
+			elif wid_now == W_PISTOL:
+				upper_clip = "wsb/Pistol_Idle_Loop"
+			elif spd_now < 0.35:
+				upper_clip = "wsb/Rifle_Aim_Idle"
+			elif spd_now < 3.4:
+				upper_clip = "wsb/Rifle_Carry_Walk"
+			else:
+				upper_clip = "wsb/Rifle_Run"
+			hero.call("anim_set_upper_loop", upper_clip, 1.0)
 		else:
 			hero.call("anim_set_upper_loop", "", 0.0)
 	# WS-B death clip countdown -> knockout warp.

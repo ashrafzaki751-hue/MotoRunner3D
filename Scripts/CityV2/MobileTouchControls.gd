@@ -71,6 +71,7 @@ var _shop_btns: Dictionary = {} # keycode -> {btn, wid, price, label}
 var _shop_tick_t: float = 0.0
 var _weapon_btn: Button = null
 var _crouch_btn: Button = null # ANIMATION OVERHAUL crouch disc
+var _crawl_btn: Button = null # CLEAN-PRO P1 crawl disc
 # P10-2C adjustable touch controls (persisted): size / opacity /
 # left-right swap for left-handed players. Cycled from Settings.
 const TOUCH_CFG := "user://motorunner_touch.cfg"
@@ -185,6 +186,23 @@ func _build_buttons() -> void:
 	crouch.pressed.connect(func() -> void:
 		if _hero:
 			_hero.touch_crouch = not bool(_hero.get("is_crouching")))
+	# CLEAN-PRO P1 WS-B: CRAWL toggle disc next to CROUCH, same
+	# size/style/visibility rules (on-foot cluster only, combat
+	# focus fades it like CROUCH). Hero crawl API is added in a
+	# parallel workstream (touch_crawl / is_crawling /
+	# set_crawl(on)), so every access is property-checked: with
+	# no API present the disc is inert, never a crash.
+	var crawl := _add_disc("TouchCrawl", "CRAWL", 32, 11, false, "")
+	_crawl_btn = crawl
+	crawl.pressed.connect(func() -> void:
+		if _hero == null:
+			return
+		var on := bool(_hero.get("is_crawling")) \
+			if "is_crawling" in _hero else false
+		if _hero.has_method("set_crawl"):
+			_hero.call("set_crawl", not on)
+		elif "touch_crawl" in _hero:
+			_hero.set("touch_crawl", not on))
 	var aim := _add_disc("TouchAim", "AIM", 36, 15, false, "") # PROF16 wsB
 	aim.button_down.connect(func() -> void:
 		touch_aim_held = true
@@ -400,6 +418,7 @@ func _layout() -> void:
 		"TouchAim": Vector2(w - 208, h - 196),
 		"TouchEnter": Vector2(w - 324, h - 88),
 		"TouchCrouch": Vector2(w - 448, h - 88),
+		"TouchCrawl": Vector2(w - 572, h - 88),
 		"TouchInteract": Vector2(w - 320, h - 196),
 		"TouchWeapon": Vector2(w - 196, 118),
 		"TouchReload": Vector2(w - 196, 206),
@@ -539,6 +558,7 @@ func set_combat_focus(on: bool) -> void:
 	_layout()
 	_update_weapon_disc()
 	_update_crouch_disc()
+	_update_crawl_disc()
 	queue_redraw()
 
 func combat_focus() -> bool:
@@ -559,6 +579,23 @@ func _update_crouch_disc() -> void:
 			else Color(1, 1, 1, oa * 0.34)
 	else:
 		_crouch_btn.modulate = Color(1.25, 1.15, 0.75, 1.0) if on \
+			else Color(1, 1, 1, oa)
+
+## Crawl disc state sync: label + brightness follow the hero's
+## real crawl state, same pattern as the crouch disc. Defensive:
+## is_crawling may not exist yet (parallel workstream).
+func _update_crawl_disc() -> void:
+	if _crawl_btn == null or _hero == null:
+		return
+	var on := bool(_hero.get("is_crawling")) \
+		if "is_crawling" in _hero else false
+	_crawl_btn.text = "STAND" if on else "CRAWL"
+	var oa: float = OPACITY_STEPS[touch_opacity_idx]
+	if _combat_focus:
+		_crawl_btn.modulate = Color(1.25, 1.15, 0.75, 0.45) if on \
+			else Color(1, 1, 1, oa * 0.34)
+	else:
+		_crawl_btn.modulate = Color(1.25, 1.15, 0.75, 1.0) if on \
 			else Color(1, 1, 1, oa)
 
 ## FIX WS-B: route a combat disc to the director's melee delegate.
@@ -628,6 +665,7 @@ func _process(delta: float) -> void:
 		_update_weapon_disc()
 		_update_combat_context()
 		_update_crouch_disc()
+		_update_crawl_disc()
 	if _fire_held and _crime_sys:
 		_fire_t -= delta
 		if _fire_t <= 0.0:
@@ -694,7 +732,8 @@ const _DISC_NAMES := ["TouchFire", "TouchRun", "TouchJump", "TouchAim",
 	"TouchEnter", "TouchInteract", "TouchWeapon", "TouchReload",
 	"TouchPhoto", "TouchEnterDoor", "TouchSteerLeft", "TouchSteerRight",
 	"TouchGas", "TouchBrake", "TouchDrift", "TouchExit",
-	"TouchKick", "TouchGrab", "TouchBlock", "TouchDodge", "TouchCrouch"]
+	"TouchKick", "TouchGrab", "TouchBlock", "TouchDodge", "TouchCrouch",
+	"TouchCrawl"]
 
 func _install_gui_touch_bridge() -> void:
 	if not _touch_enabled:

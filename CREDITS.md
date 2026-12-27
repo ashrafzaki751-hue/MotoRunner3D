@@ -604,3 +604,40 @@ royalty-free use embedded in the game; raw FBX files are not
 redistributed. Baked per body into the mixamo_ready_* libraries
 above (45 clips total). Pistol Reload, Shotgun Reload and
 Motorcycle Riding do not exist on Mixamo and were not substituted.
+
+## Clean-pro Phase 1 2026-12-28 — Fight SFX (`Assets/Audio/Fight/`)
+
+All recorded, all **CC0 1.0**, downloaded 2026-12-28 without account
+or payment; trimmed (silence/cap), downmixed mono 44.1 kHz, peak
+normalized to about -3 dBFS, encoded Ogg Vorbis. No background music,
+no synthesized substitutes. Licence verified on each source page
+(BigSoundBank pages state CC0 / no account / commercial use; Kenney
+pack `License.txt` states Creative Commons Zero; OpenGameArt pages
+list CC0).
+
+1. **BigSoundBank** — Joseph Sardin (whoosh/punch/body fall) and
+   Dorian Clair (cry of pain) — CC0 — https://bigsoundbank.com
+   - Whoosh #5 (s1797, wooden stick) -> `swing_whoosh_0.ogg`;
+     Whoosh #10 (s1798, bamboo stick) -> `swing_whoosh_1.ogg`;
+     Whoosh #8 (s1801) -> `swing_whoosh_2.ogg`;
+     Whoosh #4 (s1796, rope) -> `dodge_whoosh_0.ogg`;
+     Whoosh #7 (s1800, metal tube) -> `dodge_whoosh_1.ogg`
+   - Punch #5 (s2460) -> `punch_flesh_heavy.ogg`
+   - Body Fall #1 (s2452) -> `body_fall_0.ogg`;
+     Body fall #4 (s2455) -> `body_fall_1.ogg`
+   - Cry of Pain (s2361, Dorian Clair) -> `grunt_pain_2.ogg`
+2. **Kenney Impact Sounds 1.0** — Kenney — CC0 —
+   https://kenney.nl/assets/impact-sounds
+   - `impactPunch_heavy_000/002.ogg` -> `kick_impact_0/1.ogg`
+   - `impactSoft_medium_001/003.ogg` -> `block_0/1.ogg`
+3. **OpenGameArt** — Iwan 'qubodup' Gabovitch — CC0
+   - "Punch" https://opengameart.org/content/punch
+     (`qubodupPunch01/03/05.flac`) -> `punch_flesh_0/1/2.ogg`
+   - "15 vocal male strain/hurt/pain/jump sounds"
+     https://opengameart.org/content/15-vocal-male-strainhurtpainjump-sounds
+     (`slightscream-02/08.flac`) -> `grunt_pain_0/1.ogg`
+
+Existing recorded CC0 audio kept unchanged: BigSoundBank punches
+`punch_0..3`/`punch_heavy`, Free Firearm Sound Library gunshots
+`gun_pistol/smg/rifle/shotgun` (OpenGameArt, CC0), Kenney impacts
+`impact_soft/metal` in `Assets/Audio/Program3/`.

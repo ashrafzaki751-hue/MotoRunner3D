@@ -265,12 +265,39 @@ func _map_ready(clip: String) -> String:
 		"Jump_Start", "Jump_Loop", \
 		"Jump_Ninja_Start", "Jump_Ninja_Land":
 			return "mix/Jump"
-		"Pistol_Idle_Loop", "Pistol_Aim_Neutral", \
-		"Pistol_Aim_Up", "Pistol_Aim_Down", "Gun_Idle_Low_Loop", \
+		# CLEAN-PRO P1 WS-B: armed upper body is owned by the
+		# downloaded Mixamo clips (no code carry/aim overlay).
+		# Aim names get the real aim clips, carry names the real
+		# carry clips; each falls back to a wsb clip that exists
+		# if this body somehow lacks the mix clip, so the upper
+		# node never points at a missing animation.
+		"Pistol_Aim_Neutral", "Pistol_Aim_Up", "Pistol_Aim_Down":
+			# PistolAim is a 7.1 s sequence that lowers the gun
+			# mid-loop; PistolIdle holds the gun up stably.
+			return "mix/PistolIdle" if has_clip("mix/PistolIdle") \
+				else clip
+		"Pistol_Idle_Loop", "Gun_Idle_Low_Loop":
+			return "mix/PistolIdle" if has_clip("mix/PistolIdle") \
+				else clip
 		"Pistol_Shoot", "Gun_Shoot_OneHand":
-			return "mix/PistolIdle"
-		"Rifle_Aim", "Rifle_Run_Shoot":
-			return "mix/RifleFire"
+			# No downloaded pistol-fire clip exists; the aim
+			# clip keeps the gun up through the shot and the
+			# rig's model recoil + camera kick supply the kick.
+			return "mix/PistolAim" if has_clip("mix/PistolAim") \
+				else clip
+		"Rifle_Aim", "Rifle_Aim_Idle":
+			return "mix/RifleAimIdle" \
+				if has_clip("mix/RifleAimIdle") else "wsb/Rifle_Aim"
+		"Rifle_Carry_Walk":
+			return "mix/WalkWithRifle" \
+				if has_clip("mix/WalkWithRifle") \
+				else "wsb/Pistol_Idle_Loop"
+		"Rifle_Run":
+			return "mix/RifleRun" if has_clip("mix/RifleRun") \
+				else "wsb/Rifle_Run_Shoot"
+		"Rifle_Run_Shoot":
+			return "mix/RifleFire" if has_clip("mix/RifleFire") \
+				else clip
 		"Walk_Loop", "Walk_Formal_Loop", "Walk_Casual_Loop", \
 		"Walk_Female_Loop", "Walk_Happy_Loop", "Walk_Hurry_Loop", \
 		"Walk_Sad_Loop", "Walk_Slow_Loop", "Walk_Limp_Loop", \

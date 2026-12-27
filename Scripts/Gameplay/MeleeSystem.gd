@@ -9,8 +9,13 @@ extends Node3D
 ## teleported 0.3 m and snapped flat on KO, and enemies stood still
 ## dealing instant metronome damage with no visible swing.
 ##
-## This system owns the whole melee feel, layered procedurally on the
-## existing rig (only Idle/Walk/Run clips exist):
+## CLEAN-PRO P1 (Ashraf 2026-12-28, strict): movement is ready clips
+## ONLY. This system binds states to downloaded clips and resolves
+## damage timing; it writes NO bone poses (the old procedural pose
+## overlay is deleted). States with no downloaded clip yet (guard
+## stance, block hold, hook/uppercut/bat/grab distinct moves) are
+## named gaps awaiting the batch-3 downloads, never code-posed.
+## This system owns the whole melee feel:
 ##  - Strike timeline per blow: wind-up (anticipation, weight loads
 ##    back) -> strike (fast extension, hips->shoulders->arm chain) ->
 ##    contact frame (damage/sound/hit-stop/shake resolve HERE, never
@@ -26,8 +31,9 @@ extends Node3D
 ##    combat step with melee i-frames.
 ##  - Hit-stop micro-pause (Engine.time_scale dip, real-time restore,
 ##    never fights the stunt slow-mo) + small camera shake on connect,
-##    scaled by blow. Whiff = no contact sound (whoosh asset requested
-##    from the audio item; silence beats a fake thud).
+##    scaled by blow. Whiff = no contact sound (silence beats a fake
+##    thud); the ready-file whoosh plays at wind-up start instead
+##    (CLEAN-PRO P1 _fight_sfx: swing/kick_swing/dodge/kick/body_fall).
 ##  - Enemy AI: spacing (hold ~1.9 m, don't crowd), circling strafe
 ##    with direction flips, guard bounce, telegraphed wind-up before
 ##    their swing, contact-frame damage only if still in range/arc
@@ -42,10 +48,11 @@ extends Node3D
 ## hook -> uppercut, KICK, GRAB/THROW-lite, BLOCK with timed PARRY,
 ## DODGE/roll, and a FINISHER unlocked at x6 combo. Touch discs are
 ## contextual (fists/bat + foe near) so the HUD stays uncluttered.
-## Clips from the Phase 1/2 CC0 library (Punch_Jab/Cross, Kick_Left/
-## Right, Roll, Push_Loop accent); no throw clip exists in the
-## library, so grapple/throw/uppercut are procedural poses layered
-## over clip accents -- stated plainly, not faked as mocap. VFX:
+## Hero punch/kick play the downloaded Mixamo Punching / Mma Kick
+## clips (mix/Punch, mix/Kick via CharacterAnimGraph._map_ready);
+## hook/uppercut reuse mix/Punch and grab reuses mix/Pushing until
+## the batch-3 Hook/Uppercut/Roundhouse/Elbow/Knee/Block/Dodge
+## clips are baked -- gaps stated plainly, not faked. VFX:
 ## per-move GPUParticles3D bursts (amount fixed at build; amount_ratio
 ## is NEVER touched -- Phase 6 CPUParticles bug), shockwave rings on
 ## finisher/throw/KO, brief slow-mo on KO/parry, combo counter +
@@ -181,8 +188,6 @@ var _hurt_side: float = 1.0
 # pitches forward, side hits roll away -- was a random side coin flip.
 var _hurt_local := Vector2(0.0, 1.0)
 var _stagger_vel := Vector3.ZERO # smooth shove travel (was a teleport step)
-var _chain_from_pose: Dictionary = {} # pose snapshot a chained blow blends FROM
-var _chain_pending: bool = false
 var chain_blends: int = 0 # telemetry: buffered blows chained mid-recovery
 var _bounce_t: float = 0.0
 
@@ -260,6 +265,27 @@ func swing_phase() -> String:
 		return "hold"
 	return "recover"
 
+## CLEAN-PRO P1 fight SFX (ready CC0 files in Assets/Audio/Fight/,
+## GameAudio.play_fight_sfx): swing/kick_swing/dodge/kick/block/
+## body_fall/grunt. Reached the same defensive way as the existing
+## snd_* routing — the director's audio_call introspects GameAudio's
+## signature — with a direct audio_node fallback for harnesses whose
+## director stub has no audio_call. Silent if neither exists.
+func _fight_sfx(sfx_name: String, pos: Vector3,
+		strength: float = 1.0) -> void:
+	if _dir == null or not is_instance_valid(_dir):
+		return
+	if _dir.has_method("audio_call") and bool(_dir.call("audio_call",
+			["play_fight_sfx"],
+			{3: [sfx_name, pos, strength], 2: [sfx_name, pos],
+			1: [sfx_name]})):
+		return
+	if "audio_node" in _dir:
+		var a = _dir.get("audio_node")
+		if a is Node and is_instance_valid(a) \
+				and a.has_method("play_fight_sfx"):
+			a.call("play_fight_sfx", sfx_name, pos, strength)
+
 # ------------------------------------------------------------ player input
 ## Director try_attack() routes fist/bat here. Returns true if a swing
 ## started or was buffered into the combo chain.
@@ -322,9 +348,6 @@ func contextual_visible() -> bool:
 	return _dir.call("nearest_ped", 6.0) != null
 
 func _start_swing(wid: int, forced_kind: int = -1) -> void:
-	if not _chain_pending:
-		_chain_from_pose = {}
-	_chain_pending = false
 	if _combo_window <= 0.0:
 		_combo_step = 0
 	if forced_kind >= 0:
@@ -354,6 +377,17 @@ func _start_swing(wid: int, forced_kind: int = -1) -> void:
 	swings += 1
 	last_press_msec = Time.get_ticks_msec()
 	last_strike_name = str(STRIKES[_swing_kind]["name"])
+	# CLEAN-PRO P1: ready-file whoosh at wind-up start (also on a
+	# whiff — the limb still travelled; contact impact stays in
+	# _resolve_contact). Leg blows get the lower kick_swing take,
+	# the grab reach is soft, heavy arm blows full strength.
+	if _swing_kind in [K_KICK, K_FINISHER]:
+		_fight_sfx("kick_swing", _hero.global_position, 1.0)
+	elif _swing_kind == K_GRAB:
+		_fight_sfx("swing", _hero.global_position, 0.45)
+	else:
+		_fight_sfx("swing", _hero.global_position,
+			1.0 if bool(STRIKES[_swing_kind]["heavy"]) else 0.75)
 	# Soft magnet: face the nearest target in a generous arc and plan
 	# a step-in so the fist arrives at honest range. No target = swing
 	# where the hero faces (camera if aiming, GTA-style).
@@ -372,9 +406,10 @@ func _start_swing(wid: int, forced_kind: int = -1) -> void:
 		_lunge_dir = _dir.call("hero_forward")
 		_dir.call("face_direction",
 			_dir.call("camera_forward") if bool(_dir.get("_aiming")) else _lunge_dir, 0.85)
-	# WS-B: real punch/bat clip on the graph full-body one-shot,
-	# timed to this strike's total duration; the procedural pose
-	# overlay below becomes a 0.35 accent instead of the whole pose.
+	# CLEAN-PRO P1: ready clip on the graph full-body one-shot,
+	# scaled so the clip spans this strike's timeline and its
+	# extension lands on the contact frame (damage resolves in
+	# _resolve_contact at wind+strike). No code pose over it.
 	if _hero.has_method("anim_oneshot_full"):
 		# WS-D: hook is a real Melee_Hook clip (was Punch_Cross
 		# reused), uppercut a real Punch_Right (was Punch_Jab reused).
@@ -417,6 +452,8 @@ func try_dodge() -> bool:
 	_dodge_dir = dir.normalized()
 	_dodge_t = DODGE_TIME
 	_dodge_cd = DODGE_CD
+	# CLEAN-PRO P1: ready-file dodge whoosh at dodge start.
+	_fight_sfx("dodge", _hero.global_position, 1.0)
 	if _hero.has_method("anim_oneshot_full"):
 		# WS-D: a dodge thrown at sprint speed reads as a slide
 		# (Slide_Start), a standing dodge keeps the roll.
@@ -484,7 +521,15 @@ func _resolve_contact() -> void:
 		last_contact_msec = Time.get_ticks_msec()
 		# Impact sound AT the contact frame, heavy flag = the blow,
 		# not "did it hit" (the old bug made whiffs thud).
-		_dir.call("snd_punch_at", _dir.call("player_pos"), bool(s["heavy"]))
+		# CLEAN-PRO P1: a kick/finisher landing on a person plays the
+		# ready kick_impact take at the target INSTEAD of the heavy
+		# punch routing (never both — no double impact). A kick into
+		# police-car bodywork (tgt empty) keeps the punch thud.
+		if _swing_kind in [K_KICK, K_FINISHER] and not tgt.is_empty():
+			_fight_sfx("kick", tgt["pos"] as Vector3, 1.0)
+		else:
+			_dir.call("snd_punch_at", _dir.call("player_pos"),
+				bool(s["heavy"]))
 		_hit_stop(int(s["stop_ms"]))
 		_shake = maxf(_shake, float(s["shake"]))
 		# P10-2A: kick direction follows the blow (jab/hook push right,
@@ -497,7 +542,8 @@ func _resolve_contact() -> void:
 		_spawn_move_fx(cp)
 	else:
 		whiffs += 1
-		# No contact sound on a whiff. (Whoosh requested from audio item.)
+		# No contact sound on a whiff (whoosh already played at
+		# wind-up start in _start_swing).
 	_dir.set("melee_hits", contacts)
 	_dir.call("_log", "melee contact %s hit=%s press->contact=%dms" % [
 		last_strike_name, str(hit), Time.get_ticks_msec() - last_press_msec])
@@ -675,7 +721,6 @@ func _process(delta: float) -> void:
 	_update_swing(delta)
 	_update_dodge(delta)
 	_update_guard(delta)
-	_apply_pose(delta)
 	_apply_shake(delta)
 
 func _update_swing(delta: float) -> void:
@@ -700,17 +745,14 @@ func _update_swing(delta: float) -> void:
 	if _swing_kind == K_GRAB and _grab_node != null and not _grab_thrown \
 			and _swing_t >= contact_t + float(s["hold"]):
 		_throw_release()
-	# WS-C combo continuity: a buffered blow starts at 45% of recovery
-	# (not after a full return to guard + dead frame) and its wind-up
-	# blends from a snapshot of the CURRENT pose, so jab->cross->hook
-	# ->uppercut flows with no pose pop between moves.
+	# Combo continuity: a buffered blow starts at 45% of recovery
+	# (not after a full return to guard + dead frame); the graph
+	# one-shot crossfades clip to clip, no code pose between moves.
 	var hold_end := contact_t + float(s["hold"])
 	if _buffered and _contact_done and _swing_kind != K_GRAB \
 			and _swing_t >= hold_end + float(s["recover"]) * 0.45:
 		var wid_c := int(_dir.call("current_weapon"))
 		if wid_c in [W_FIST, W_BAT] and bool(_dir.call("can_act")):
-			_chain_from_pose = _swing_pose()
-			_chain_pending = true
 			chain_blends += 1
 			_start_swing(wid_c, _buffered_kind)
 			return
@@ -756,360 +798,6 @@ func _foes_near(radius: float) -> bool:
 			return true
 	# Tough peds fighting back count as a live threat too.
 	return bool(_dir.call("ped_fighting_near", radius))
-
-# ------------------------------------------------------------------ poses
-## Pose = dictionary bone -> euler offset from the live clip pose,
-## applied multiplicatively (clip_q * offset_q) like the old overlay,
-## so locomotion legs keep animating underneath. Sign conventions
-## MEASURED on this rig: arm +X = forward/up swing, spine +X = lean
-## forward, knee fold = -X. Torso yaw: right shoulder drives forward
-## with +Y (the old code had it backwards, twisting away).
-func _pose_guard(bounce: float) -> Dictionary:
-	var b := sin(_bounce_t * 7.0) * 0.03 * bounce
-	return {
-		"Hips": Vector3(0.10, 0.22, 0.0),
-		"Spine": Vector3(0.16, 0.18, 0.0),
-		"Spine1": Vector3(0.10, 0.12, 0.0),
-		"Head": Vector3(-0.14, -0.30, 0.0),
-		"LeftArm": Vector3(0.85 + b, 0.10, 0.18),
-		"LeftForeArm": Vector3(1.55, 0.0, 0.0),
-		"RightArm": Vector3(0.55 - b, -0.05, -0.22),
-		"RightForeArm": Vector3(1.85, 0.0, 0.0),
-		"LeftUpLeg": Vector3(0.18, 0.0, 0.04),
-		"RightUpLeg": Vector3(-0.14, 0.0, -0.04),
-		"LeftLeg": Vector3(-0.30, 0.0, 0.0),
-		"RightLeg": Vector3(-0.34, 0.0, 0.0),
-	}
-
-func _pose_block() -> Dictionary:
-	return {
-		"Hips": Vector3(0.16, 0.10, 0.0),
-		"Spine": Vector3(0.24, 0.08, 0.0),
-		"Spine1": Vector3(0.14, 0.05, 0.0),
-		"Head": Vector3(-0.05, -0.10, 0.0),
-		"LeftArm": Vector3(1.05, 0.35, 0.30),
-		"LeftForeArm": Vector3(2.05, 0.0, 0.0),
-		"RightArm": Vector3(1.05, -0.35, -0.30),
-		"RightForeArm": Vector3(2.05, 0.0, 0.0),
-		"LeftUpLeg": Vector3(0.22, 0.0, 0.05),
-		"RightUpLeg": Vector3(-0.10, 0.0, -0.05),
-		"LeftLeg": Vector3(-0.38, 0.0, 0.0),
-		"RightLeg": Vector3(-0.40, 0.0, 0.0),
-	}
-
-## Wind-up (loaded) and contact (extended) key poses per strike; the
-## timeline eases guard -> wind-up -> contact -> guard with different
-## curves per phase (slow load, explosive strike, soft recovery).
-func _pose_strike(kind: int, extended: bool) -> Dictionary:
-	match kind:
-		K_JAB:
-			if extended:
-				return {
-					"Hips": Vector3(0.12, -0.30, 0.0),
-					"Spine": Vector3(0.20, -0.34, 0.0),
-					"Spine1": Vector3(0.10, -0.20, 0.0),
-					"Head": Vector3(-0.12, 0.42, 0.0),
-					"LeftArm": Vector3(1.52, 0.05, 0.05),
-					"LeftForeArm": Vector3(0.06, 0.0, 0.0),
-					"RightArm": Vector3(0.55, -0.05, -0.22),
-					"RightForeArm": Vector3(1.90, 0.0, 0.0),
-					"LeftUpLeg": Vector3(0.30, 0.0, 0.04),
-					"RightUpLeg": Vector3(-0.22, 0.0, -0.04),
-					"LeftLeg": Vector3(-0.42, 0.0, 0.0),
-					"RightLeg": Vector3(-0.18, 0.0, 0.0),
-					"RightFoot": Vector3(0.35, 0.45, 0.0),
-				}
-			return {
-				"Hips": Vector3(0.10, 0.34, 0.0),
-				"Spine": Vector3(0.14, 0.28, 0.0),
-				"Spine1": Vector3(0.08, 0.16, 0.0),
-				"Head": Vector3(-0.12, -0.38, 0.0),
-				"LeftArm": Vector3(0.62, 0.12, 0.22),
-				"LeftForeArm": Vector3(1.95, 0.0, 0.0),
-				"RightArm": Vector3(0.55, -0.05, -0.22),
-				"RightForeArm": Vector3(1.90, 0.0, 0.0),
-			}
-		K_CROSS:
-			if extended:
-				return {
-					"Hips": Vector3(0.14, 0.52, 0.0),
-					"Spine": Vector3(0.24, 0.55, 0.0),
-					"Spine1": Vector3(0.12, 0.34, 0.0),
-					"Head": Vector3(-0.14, -0.72, 0.0),
-					"RightArm": Vector3(1.55, -0.02, -0.04),
-					"RightForeArm": Vector3(0.04, 0.0, 0.0),
-					"LeftArm": Vector3(0.80, 0.15, 0.20),
-					"LeftForeArm": Vector3(1.95, 0.0, 0.0),
-					"LeftUpLeg": Vector3(0.34, 0.0, 0.04),
-					"RightUpLeg": Vector3(-0.30, 0.0, -0.04),
-					"LeftLeg": Vector3(-0.48, 0.0, 0.0),
-					"RightLeg": Vector3(-0.12, 0.0, 0.0),
-					"RightFoot": Vector3(0.55, 0.70, 0.0),
-				}
-			return {
-				"Hips": Vector3(0.08, -0.18, 0.0),
-				"Spine": Vector3(0.12, -0.30, 0.0),
-				"Spine1": Vector3(0.06, -0.18, 0.0),
-				"Head": Vector3(-0.10, 0.30, 0.0),
-				"RightArm": Vector3(0.30, -0.25, -0.38),
-				"RightForeArm": Vector3(2.05, 0.0, 0.0),
-				"LeftArm": Vector3(0.90, 0.10, 0.18),
-				"LeftForeArm": Vector3(1.60, 0.0, 0.0),
-			}
-		K_HOOK:
-			if extended:
-				return {
-					"Hips": Vector3(0.16, -0.55, 0.06),
-					"Spine": Vector3(0.22, -0.62, 0.10),
-					"Spine1": Vector3(0.10, -0.38, 0.06),
-					"Head": Vector3(-0.10, 0.80, -0.08),
-					"LeftArm": Vector3(1.30, -0.85, 0.55),
-					"LeftForeArm": Vector3(1.35, 0.0, 0.0),
-					"RightArm": Vector3(0.55, -0.05, -0.22),
-					"RightForeArm": Vector3(1.90, 0.0, 0.0),
-					"LeftUpLeg": Vector3(0.26, 0.0, 0.06),
-					"RightUpLeg": Vector3(-0.26, 0.0, -0.06),
-					"LeftLeg": Vector3(-0.40, 0.0, 0.0),
-					"RightLeg": Vector3(-0.22, 0.0, 0.0),
-					"LeftFoot": Vector3(0.45, -0.60, 0.0),
-				}
-			return {
-				"Hips": Vector3(0.10, 0.48, -0.05),
-				"Spine": Vector3(0.14, 0.55, -0.08),
-				"Spine1": Vector3(0.08, 0.32, -0.05),
-				"Head": Vector3(-0.12, -0.65, 0.05),
-				"LeftArm": Vector3(0.45, 0.75, 0.85),
-				"LeftForeArm": Vector3(1.80, 0.0, 0.0),
-				"RightArm": Vector3(0.60, -0.05, -0.22),
-				"RightForeArm": Vector3(1.90, 0.0, 0.0),
-			}
-		K_UPPER:
-			if extended:
-				return {
-					"Hips": Vector3(-0.06, 0.30, 0.0),
-					"Spine": Vector3(-0.18, 0.34, 0.0),
-					"Spine1": Vector3(-0.10, 0.20, 0.0),
-					"Head": Vector3(0.10, -0.42, 0.0),
-					"RightArm": Vector3(2.05, -0.05, -0.10),
-					"RightForeArm": Vector3(0.55, 0.0, 0.0),
-					"LeftArm": Vector3(0.80, 0.15, 0.20),
-					"LeftForeArm": Vector3(1.95, 0.0, 0.0),
-					"LeftUpLeg": Vector3(0.10, 0.0, 0.04),
-					"RightUpLeg": Vector3(-0.34, 0.0, -0.04),
-					"LeftLeg": Vector3(-0.20, 0.0, 0.0),
-					"RightLeg": Vector3(-0.10, 0.0, 0.0),
-					"RightFoot": Vector3(0.60, 0.50, 0.0),
-				}
-			return { # deep crouch load — wrestler telegraph
-				"Hips": Vector3(0.42, -0.20, 0.0),
-				"Spine": Vector3(0.48, -0.26, 0.0),
-				"Spine1": Vector3(0.24, -0.14, 0.0),
-				"Head": Vector3(-0.30, 0.30, 0.0),
-				"RightArm": Vector3(0.05, -0.20, -0.35),
-				"RightForeArm": Vector3(2.20, 0.0, 0.0),
-				"LeftArm": Vector3(0.90, 0.10, 0.18),
-				"LeftForeArm": Vector3(1.60, 0.0, 0.0),
-				"LeftUpLeg": Vector3(0.55, 0.0, 0.05),
-				"RightUpLeg": Vector3(0.35, 0.0, -0.05),
-				"LeftLeg": Vector3(-0.85, 0.0, 0.0),
-				"RightLeg": Vector3(-0.80, 0.0, 0.0),
-			}
-		K_KICK, K_FINISHER:
-			if extended:
-				return {
-					"Hips": Vector3(0.10, 0.55, 0.10),
-					"Spine": Vector3(0.16, 0.45, 0.08),
-					"Head": Vector3(-0.12, -0.55, 0.0),
-					"LeftArm": Vector3(0.40, 0.30, 0.75),
-					"LeftForeArm": Vector3(1.40, 0.0, 0.0),
-					"RightArm": Vector3(0.40, -0.30, -0.75),
-					"RightForeArm": Vector3(1.40, 0.0, 0.0),
-					"RightUpLeg": Vector3(1.45, 0.0, -0.08),
-					"RightLeg": Vector3(-0.08, 0.0, 0.0),
-					"LeftUpLeg": Vector3(-0.10, 0.0, 0.05),
-					"LeftLeg": Vector3(-0.25, 0.0, 0.0),
-				}
-			return {
-				"Hips": Vector3(0.06, -0.35, -0.05),
-				"Spine": Vector3(0.10, -0.30, 0.0),
-				"Head": Vector3(-0.10, 0.35, 0.0),
-				"LeftArm": Vector3(0.85, 0.10, 0.18),
-				"LeftForeArm": Vector3(1.55, 0.0, 0.0),
-				"RightArm": Vector3(0.55, -0.05, -0.22),
-				"RightForeArm": Vector3(1.85, 0.0, 0.0),
-				"RightUpLeg": Vector3(0.85, 0.0, -0.05),
-				"RightLeg": Vector3(-1.55, 0.0, 0.0),
-				"LeftLeg": Vector3(-0.35, 0.0, 0.0),
-			}
-		K_GRAB:
-			if extended: # both hands on the collar, hauling him in
-				return {
-					"Hips": Vector3(0.20, 0.0, 0.0),
-					"Spine": Vector3(0.30, 0.0, 0.0),
-					"Spine1": Vector3(0.16, 0.0, 0.0),
-					"Head": Vector3(-0.18, 0.0, 0.0),
-					"LeftArm": Vector3(1.35, 0.28, 0.12),
-					"LeftForeArm": Vector3(0.45, 0.0, 0.0),
-					"RightArm": Vector3(1.35, -0.28, -0.12),
-					"RightForeArm": Vector3(0.45, 0.0, 0.0),
-					"LeftUpLeg": Vector3(0.38, 0.0, 0.06),
-					"RightUpLeg": Vector3(-0.28, 0.0, -0.06),
-					"LeftLeg": Vector3(-0.55, 0.0, 0.0),
-					"RightLeg": Vector3(-0.25, 0.0, 0.0),
-				}
-			return { # reach-out wind-up
-				"Hips": Vector3(0.08, 0.0, 0.0),
-				"Spine": Vector3(0.12, 0.0, 0.0),
-				"Head": Vector3(-0.10, 0.0, 0.0),
-				"LeftArm": Vector3(0.95, 0.35, 0.30),
-				"LeftForeArm": Vector3(0.90, 0.0, 0.0),
-				"RightArm": Vector3(0.95, -0.35, -0.30),
-				"RightForeArm": Vector3(0.90, 0.0, 0.0),
-				"LeftUpLeg": Vector3(0.20, 0.0, 0.05),
-				"RightUpLeg": Vector3(-0.16, 0.0, -0.05),
-				"LeftLeg": Vector3(-0.35, 0.0, 0.0),
-				"RightLeg": Vector3(-0.35, 0.0, 0.0),
-			}
-		_: # K_BAT — two hands, overhead diagonal chop
-			if extended:
-				return {
-					"Hips": Vector3(0.22, 0.42, 0.0),
-					"Spine": Vector3(0.38, 0.45, 0.0),
-					"Spine1": Vector3(0.18, 0.26, 0.0),
-					"Head": Vector3(-0.20, -0.55, 0.0),
-					"RightArm": Vector3(1.15, -0.30, -0.25),
-					"RightForeArm": Vector3(0.35, 0.0, 0.0),
-					"LeftArm": Vector3(1.30, 0.25, 0.15),
-					"LeftForeArm": Vector3(0.55, 0.0, 0.0),
-					"LeftUpLeg": Vector3(0.42, 0.0, 0.05),
-					"RightUpLeg": Vector3(-0.32, 0.0, -0.05),
-					"LeftLeg": Vector3(-0.55, 0.0, 0.0),
-					"RightLeg": Vector3(-0.15, 0.0, 0.0),
-					"RightFoot": Vector3(0.50, 0.60, 0.0),
-				}
-			return {
-				"Hips": Vector3(-0.04, -0.35, 0.0),
-				"Spine": Vector3(-0.16, -0.42, 0.0),
-				"Spine1": Vector3(-0.10, -0.26, 0.0),
-				"Head": Vector3(0.05, 0.40, 0.0),
-				"RightArm": Vector3(2.55, -0.45, -0.55),
-				"RightForeArm": Vector3(0.85, 0.0, 0.0),
-				"LeftArm": Vector3(2.20, 0.35, 0.30),
-				"LeftForeArm": Vector3(1.10, 0.0, 0.0),
-			}
-
-func _lerp_pose(a: Dictionary, b: Dictionary, k: float) -> Dictionary:
-	var out := {}
-	for bone in b:
-		out[bone] = (a.get(bone, Vector3.ZERO) as Vector3).lerp(b[bone], k)
-	for bone in a:
-		if not out.has(bone):
-			out[bone] = (a[bone] as Vector3).lerp(Vector3.ZERO, k)
-	return out
-
-func _swing_pose() -> Dictionary:
-	var s: Dictionary = STRIKES[_swing_kind]
-	var wind := float(s["wind"])
-	var contact_t := wind + float(s["strike"])
-	var hold_end := contact_t + float(s["hold"])
-	var total := hold_end + float(s["recover"])
-	var guard := _pose_guard(0.0)
-	var loaded := _pose_strike(_swing_kind, false)
-	var extended := _pose_strike(_swing_kind, true)
-	if _swing_t < wind:
-		# Anticipation: ease INTO the load (slow start, coiled end).
-		# Chained blows blend from the previous move's live pose.
-		var from_pose: Dictionary = _chain_from_pose if not _chain_from_pose.is_empty() else guard
-		var k := _swing_t / wind
-		return _lerp_pose(from_pose, loaded, k * k * (3.0 - 2.0 * k))
-	if _swing_t < contact_t:
-		# Strike: explosive ease-out — most travel in the first half.
-		var k := (_swing_t - wind) / float(s["strike"])
-		return _lerp_pose(loaded, extended, 1.0 - pow(1.0 - k, 3.0))
-	if _swing_t < hold_end:
-		return extended # fist dwells on the target — weight reads
-	# Recovery: soft return to guard, slight overshoot settle.
-	var k := (_swing_t - hold_end) / maxf(total - hold_end, 0.001)
-	return _lerp_pose(extended, guard, k * k * (3.0 - 2.0 * k))
-
-func _apply_pose(_delta: float) -> void:
-	if _skel == null or not bool(_dir.call("on_foot")):
-		return
-	if bool(_hero.get("is_seated")) or int(_hero.get("jump_phase")) != 0:
-		return
-	var pose: Dictionary = {}
-	var weight := 0.0
-	if _swing_kind >= 0:
-		pose = _swing_pose()
-		weight = 1.0
-	elif _dodge_t > 0.0:
-		var k := sin(PI * (1.0 - _dodge_t / DODGE_TIME))
-		pose = {
-			"Hips": Vector3(0.35 * k, 0.0, 0.0),
-			"Spine": Vector3(0.45 * k, 0.0, 0.0),
-			"Head": Vector3(-0.35 * k, 0.0, 0.0),
-			"LeftArm": Vector3(0.7 * k, 0.0, 0.45 * k),
-			"RightArm": Vector3(0.7 * k, 0.0, -0.45 * k),
-			"LeftForeArm": Vector3(0.8 * k, 0.0, 0.0),
-			"RightForeArm": Vector3(0.8 * k, 0.0, 0.0),
-			"LeftUpLeg": Vector3(0.75 * k, 0.0, 0.05),
-			"RightUpLeg": Vector3(0.55 * k, 0.0, -0.05),
-			"LeftLeg": Vector3(-1.05 * k, 0.0, 0.0),
-			"RightLeg": Vector3(-0.85 * k, 0.0, 0.0),
-		}
-		weight = 1.0
-	elif _block_w > 0.03:
-		pose = _lerp_pose(_pose_guard(1.0), _pose_block(), _block_w)
-		weight = maxf(_guard_w, _block_w)
-	elif _guard_w > 0.03:
-		pose = _pose_guard(1.0)
-		weight = _guard_w
-	if _hurt_t > 0.0:
-		# Flinch layers over whatever else: head snaps, torso recoils.
-		var h := _hurt_t * _hurt_t
-		# Directional: front hit (local.y>0) recoils back, back hit
-		# pitches forward, side hit rolls + turns away from the blow.
-		var fx := _hurt_local.x
-		var fy := _hurt_local.y
-		var flinch := {
-			"Hips": Vector3(-0.10 * h * fy, 0.14 * h * fx, -0.10 * h * fx),
-			"Spine": Vector3(-0.26 * h * fy, 0.32 * h * fx, -0.16 * h * fx),
-			"Spine1": Vector3(-0.18 * h * fy, 0.22 * h * fx, -0.10 * h * fx),
-			"Head": Vector3(-0.46 * h * fy, 0.50 * h * fx, -0.14 * h * fx),
-			"LeftArm": Vector3(0.55 * h, 0.0, 0.55 * h),
-			"RightArm": Vector3(0.55 * h, 0.0, -0.55 * h),
-			"LeftUpLeg": Vector3(0.22 * h * fy, 0.0, 0.06 * h * fx),
-			"RightUpLeg": Vector3(-0.18 * h * fy, 0.0, -0.06 * h * fx),
-		}
-		for bone in flinch:
-			pose[bone] = (pose.get(bone, Vector3.ZERO) as Vector3) + flinch[bone]
-		weight = maxf(weight, h)
-	if weight <= 0.01:
-		return
-	# WS-B: clip owns the swing/dodge pose; overlay accents at 0.35.
-	if (_swing_kind >= 0 or _dodge_t > 0.0) and _hero.has_method("anim_graph_active") \
-			and bool(_hero.call("anim_graph_active")):
-		# Clip-owned moves accent lightly; procedural moves (hook /
-		# uppercut / grab, no dedicated clip) carry more pose weight.
-		weight *= [0.35, 0.35, 0.55, 0.35, 0.60, 0.30, 0.45, 0.65][_swing_kind] \
-			if _swing_kind >= 0 else 0.35
-	# Crouch dip: guard/swing lowers the hips a touch (weight sits in
-	# the legs). Bone-pose offset, rewritten by the clip each frame,
-	# so it can never accumulate between physics frames.
-	var hips_idx: int = _bone_idx.get("Hips", -1)
-	if hips_idx >= 0:
-		var dip := 0.055 * weight
-		if _dodge_t > 0.0:
-			dip = 0.16 * sin(PI * (1.0 - _dodge_t / DODGE_TIME))
-		_skel.set_bone_pose_position(hips_idx,
-			_skel.get_bone_pose_position(hips_idx) + Vector3(0, -dip, 0))
-	for bone in pose:
-		var idx: int = _bone_idx.get(bone, -1)
-		if idx < 0:
-			continue
-		var offset_q := Quaternion.from_euler((pose[bone] as Vector3) * weight)
-		_skel.set_bone_pose_rotation(idx,
-			_skel.get_bone_pose_rotation(idx) * offset_q)
 
 ## FIX WS-B pooled combat VFX. Three GPUParticles3D systems built
 ## once (spark / dust / burst), amount fixed at build and NEVER
@@ -1259,6 +947,12 @@ func _update_vfx(delta: float) -> void:
 			if float(d["t"]) <= 0.0:
 				_burst(_fx_dust, d["pos"])
 				dust_bursts += 1
+				# CLEAN-PRO P1: this pending entry is the grab/throw
+				# landing (only _throw_release queues it, +0.45 s at
+				# the landing spot) — ready body_fall take synced to
+				# the landing dust. The throw release itself already
+				# played its heavy punch thud; this is the landing.
+				_fight_sfx("body_fall", d["pos"] as Vector3, 0.9)
 			else:
 				keep.append(d)
 		_pending_dust = keep
@@ -1454,8 +1148,6 @@ func foe_tick(npc: Node3D, delta: float, dmg: float, speed: float) -> void:
 		var kb_local: Vector3 = f.get("kb_local", Vector3(0, 0, 1))
 		# SHOOTFIX WS-C: stagger lean thrown harder so a hit foe
 		# visibly reels at 10-20 m, not just up close.
-		_foe_pose(npc, -0.50 * clampf(kb_local.z, -1.0, 1.0),
-			0.44 * clampf(kb_local.x, -1.0, 1.0), f)
 		if float(f["stagger"]) <= 0.0:
 			f["state"] = "circle"
 			f["t"] = 0.0
@@ -1493,7 +1185,6 @@ func foe_tick(npc: Node3D, delta: float, dmg: float, speed: float) -> void:
 		if str(f.get("ranged_state", "")) != "retreat":
 			retreats += 1
 		f["ranged_state"] = "retreat"
-		_foe_pose(npc, 0.14, float(f["circle_dir"]) * 0.08, f)
 		return
 	if Time.get_ticks_msec() \
 			< int(npc.get_meta("combat_suppressed_until", 0)) and dist > 3.0:
@@ -1502,7 +1193,6 @@ func foe_tick(npc: Node3D, delta: float, dmg: float, speed: float) -> void:
 			+ _silhouette_avoid(npc, f, ppos) * 1.1).normalized() \
 			* speed * 0.55 * delta
 		npc.set_meta("combat_state", "suppressed")
-		_foe_pose(npc, 0.22, float(f["circle_dir"]) * 0.12, f)
 		return
 	# PROF WS-C: gang rushers no longer sprint straight into melee
 	# while the player is shooting at them (integration: 18 m rifle
@@ -1541,12 +1231,10 @@ func foe_tick(npc: Node3D, delta: float, dmg: float, speed: float) -> void:
 			move_h += _silhouette_avoid(npc, f, ppos) * 1.2
 			npc.global_position += move_h.normalized() * spd_h * delta
 			npc.set_meta("combat_state", "gunfire_hold")
-			_foe_pose(npc, 0.20, float(f["circle_dir"]) * 0.12, f)
 			return
 	npc.set_meta("combat_state", "melee")
 	match str(f["state"]):
 		"approach":
-			_foe_pose(npc, 0.06, 0.0, f)
 			if dist > 2.6:
 				# Phase 5 WS-A: rushers approach on a flank arc
 				# (own circle_dir) instead of single-file at the
@@ -1587,7 +1275,6 @@ func foe_tick(npc: Node3D, delta: float, dmg: float, speed: float) -> void:
 			var move := (side * 0.85 + fwd * radial
 				+ _silhouette_avoid(npc, f, ppos) * 0.9).normalized()
 			npc.global_position += move * speed * 0.42 * delta
-			_foe_pose(npc, 0.10, float(f["circle_dir"]) * 0.10, f)
 			if float(f["cd"]) <= 0.0 and dist < 2.35 and bool(_dir.call("on_foot")) \
 					and _attack_token_free(id):
 				f["state"] = "windup"
@@ -1614,14 +1301,12 @@ func foe_tick(npc: Node3D, delta: float, dmg: float, speed: float) -> void:
 			if dist > 1.55:
 				npc.global_position += fwd * speed * 0.45 * delta
 			var k := clampf(float(f["t"]) / 0.34, 0.0, 1.0)
-			_foe_pose(npc, lerpf(0.10, -0.34, k), 0.22 * k, f)
 			if float(f["t"]) >= 0.34:
 				f["state"] = "strike"
 				f["t"] = 0.0
 				f["struck"] = false
 		"strike":
 			var k := clampf(float(f["t"]) / 0.13, 0.0, 1.0)
-			_foe_pose(npc, lerpf(-0.34, 0.42, 1.0 - pow(1.0 - k, 3.0)), -0.28 * k, f)
 			npc.global_position += fwd * 1.5 * delta # lunge in
 			if not bool(f.get("struck", false)) and float(f["t"]) >= 0.10:
 				f["struck"] = true
@@ -1637,7 +1322,6 @@ func foe_tick(npc: Node3D, delta: float, dmg: float, speed: float) -> void:
 				f["t"] = 0.0
 		"recover":
 			var k := clampf(float(f["t"]) / 0.55, 0.0, 1.0)
-			_foe_pose(npc, lerpf(0.42, 0.10, k * k), 0.0, f)
 			if float(f["t"]) >= 0.55:
 				f["state"] = "circle"
 				f["t"] = 0.0
@@ -1739,7 +1423,6 @@ func _ranged_foe_tick(npc: Node3D, f: Dictionary, delta: float,
 		if str(f.get("ranged_state", "")) != "retreat":
 			retreats += 1
 		f["ranged_state"] = "retreat"
-		_foe_pose(npc, 0.16, flank_sign * 0.08, f)
 		return
 	# Cover: while reloading, suppressed, or hurt, get behind
 	# something solid; peek from there (firing systems check LOS).
@@ -1761,7 +1444,6 @@ func _ranged_foe_tick(npc: Node3D, f: Dictionary, delta: float,
 				if str(f.get("ranged_state", "")) not in ["cover", "reload_cover"]:
 					cover_moves += 1
 				f["ranged_state"] = "cover"
-				_foe_pose(npc, 0.14, flank_sign * 0.10, f)
 				return
 			# At cover: crouch-lean, small peek strafe.
 			npc.global_position += side * speed * 0.16 * delta \
@@ -1769,7 +1451,6 @@ func _ranged_foe_tick(npc: Node3D, f: Dictionary, delta: float,
 			npc.set_meta("combat_state",
 				"reload_cover" if reloading else "cover")
 			f["ranged_state"] = "cover"
-			_foe_pose(npc, 0.30, flank_sign * 0.12, f)
 			return
 		# No cover found: suppressed/reloading/hurt foes fall back
 		# and strafe hard sideways (harder to hit, opening range)
@@ -1782,7 +1463,6 @@ func _ranged_foe_tick(npc: Node3D, f: Dictionary, delta: float,
 			if str(f.get("ranged_state", "")) not in ["cover", "reload_cover"]:
 				cover_moves += 1
 			f["ranged_state"] = "cover"
-			_foe_pose(npc, 0.18, flank_sign * 0.14, f)
 			return
 	# Range band + flanking reposition between shooting stances.
 	var move := Vector3.ZERO
@@ -1811,24 +1491,6 @@ func _ranged_foe_tick(npc: Node3D, f: Dictionary, delta: float,
 	npc.global_position += move * speed * (0.92 if state == "advance" else 0.62) * delta
 	npc.set_meta("combat_state", state)
 	f["ranged_state"] = state
-	_foe_pose(npc, 0.10 if state != "hold" else 0.20, flank_sign * 0.10, f)
-
-func _foe_pose(npc: Node3D, lean_x: float, twist_z: float, f: Dictionary) -> void:
-	## Lean/twist/bounce on whichever visual root exists. Crime system
-	## also writes rotation_degrees.z for flinch; we write x (lean) and
-	## add z only while not flinching, to avoid fighting it.
-	var bounce := sin(Time.get_ticks_msec() * 0.009 + float(f["phase"])) * 0.02
-	# READY-ANIM: skeletal foes are owned by their ready clip;
-	# code lean/twist/bounce only remains on the far capsule
-	# (limbless LOD, no clip exists for it — stated plainly).
-	for key in ["visual_mesh"]:
-		var v = npc.get(key)
-		if v != null and is_instance_valid(v) and (v as Node3D).visible:
-			var node := v as Node3D
-			if float(npc.get("flinch_t")) <= 0.0:
-				node.rotation.x = lerpf(node.rotation.x, lean_x, 0.55)
-			if float(npc.get("flinch_t")) <= 0.0:
-				node.rotation.z = lerpf(node.rotation.z, twist_z, 0.4)
 
 ## Director feeds player-blow knockback/stagger into a foe.
 func foe_kb(npc: Node3D, dir: Vector3, power: float, stagger_s: float) -> void:
@@ -1846,10 +1508,13 @@ func foe_kb(npc: Node3D, dir: Vector3, power: float, stagger_s: float) -> void:
 		f["kb_local"] = npc.global_transform.basis.inverse() * d.normalized()
 	f["stagger"] = maxf(float(f["stagger"]), stagger_s)
 	f["state"] = "stagger"
-	# READY-ANIM: hit reaction is the ready Hit clip.
+	# CLEAN-PRO P1: hit reaction is a ready clip only -- light
+	# blows mix/HitReaction, heavy knockback (kick/finisher/grab)
+	# mix/StumbleBackwards (wsd/Hit_Knockback maps to it).
 	var hg = npc.get("anim_graph")
 	if hg != null and hg.has_method("oneshot_full"):
-		hg.oneshot_full("wsb/Hit_Chest", 1.35)
+		hg.oneshot_full("wsd/Hit_Knockback" if power >= 4.0
+				else "wsb/Hit_Chest", 1.35)
 	f["t"] = 0.0
 
 func foe_forget(npc: Node3D) -> void:

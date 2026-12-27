@@ -51,6 +51,18 @@ const BIKE_IDLE_DB: float = -15.0
 const BIKE_FULL_DB: float = -7.0
 const DECEL_DUCK_DB: float = -4.0
 const PUNCH_DB: float = -10.0
+# Clean-pro Phase 1 fight SFX (2026-12-28): recorded CC0 files in
+# Assets/Audio/Fight/ (BigSoundBank / Kenney Impact Sounds /
+# OpenGameArt qubodup; per-file table in CREDITS.md). No synth, no
+# music. Levels are starting points for Ashraf's ear verdict.
+const WHOOSH_DB: float = -17.0        # swing layer under the impact
+const DODGE_DB: float = -15.0
+const KICK_DB: float = -8.0
+const BLOCK_DB: float = -12.0
+const BODY_FALL_DB: float = -9.0
+const GRUNT_DB: float = -15.0         # pain grunt, probability-gated
+const GRUNT_CHANCE_HEAVY: float = 0.4
+const GRUNT_CHANCE_FALL: float = 0.5
 const GUNSHOT_DB: float = -6.0         # loud but not clipping the mix
 const SIREN_DB: float = -12.0          # spatial, unit_size below
 const HORN_DB: float = -10.0
@@ -99,6 +111,14 @@ const BIKE_PITCH_FULL: float = 2.90
 const SCOOTER_PITCH_FULL: float = 2.20
 
 const AUDIO_DIR: String = "res://Assets/Audio/Program3/"
+const FIGHT_DIR: String = "res://Assets/Audio/Fight/"
+## Fight one-shots, addressed as "fight/<name>" through _stream().
+const FIGHT_FILES: Array = ["swing_whoosh_0", "swing_whoosh_1",
+	"swing_whoosh_2", "dodge_whoosh_0", "dodge_whoosh_1",
+	"punch_flesh_0", "punch_flesh_1", "punch_flesh_2",
+	"punch_flesh_heavy", "kick_impact_0", "kick_impact_1",
+	"block_0", "block_1", "body_fall_0", "body_fall_1",
+	"grunt_pain_0", "grunt_pain_1", "grunt_pain_2"]
 const TRAFFIC_POOL_SIZE: int = 5
 const TRAFFIC_MAX_DIST: float = 75.0
 const TRAFFIC_REASSIGN_SEC: float = 0.3
@@ -276,12 +296,17 @@ func _stream(name: String) -> AudioStream:
 		return _cache[name]
 	if _missing.has(name):
 		return null
-	var path := AUDIO_DIR + name + ".ogg"
+	var base := name
+	var dir := AUDIO_DIR
+	if name.begins_with("fight/"):
+		base = name.trim_prefix("fight/")
+		dir = FIGHT_DIR
+	var path := dir + base + ".ogg"
 	var s: AudioStream = null
 	# Only load() once the editor has generated the imported binary;
 	# before that load() would spam Debugger errors, so go straight to
 	# load_from_file (same audio, no import step needed in dev).
-	var imported := "res://.godot/imported/%s.ogg-%s.oggvorbisstr" % [name, path.md5_text()]
+	var imported := "res://.godot/imported/%s.ogg-%s.oggvorbisstr" % [base, path.md5_text()]
 	if FileAccess.file_exists(imported):
 		s = load(path) as AudioStream
 	if s == null and FileAccess.file_exists(path):
@@ -305,9 +330,15 @@ func audit_streams() -> Dictionary:
 			loaded += 1
 		else:
 			missing.append(name)
-	print("[GameAudio] audit loaded=", loaded, "/", ALL_FILES.size(),
-		" missing=", missing)
-	return {"loaded": loaded, "total": ALL_FILES.size(),
+	for name in FIGHT_FILES:
+		if _stream("fight/" + str(name)) != null:
+			loaded += 1
+		else:
+			missing.append("fight/" + str(name))
+	print("[GameAudio] audit loaded=", loaded, "/",
+		ALL_FILES.size() + FIGHT_FILES.size(), " missing=", missing)
+	return {"loaded": loaded,
+		"total": ALL_FILES.size() + FIGHT_FILES.size(),
 		"missing": missing, "fallback_used": not _fb_cache.is_empty()}
 
 func set_muted(m: bool) -> void:
@@ -669,19 +700,87 @@ func _play_one(name: String, db: float, pos, pitch: float = 1.0) -> bool:
 
 func play_punch(pos = null, heavy: bool = false) -> void:
 	_count("punch")
+	# Swing whoosh fires at wind-up via play_fight_sfx("swing")
+	# from MeleeSystem; contact is impact only (no double whoosh).
 	if heavy:
-		_play_one("punch_heavy", PUNCH_DB + 2.0, pos, _rng.randf_range(0.95, 1.05))
+		_play_one("fight/punch_flesh_heavy", PUNCH_DB + 3.0, pos,
+			_rng.randf_range(0.92, 1.02))
+		_play_one("punch_heavy", PUNCH_DB - 2.0, pos,
+			_rng.randf_range(0.95, 1.05))
+		if _rng.randf() < GRUNT_CHANCE_HEAVY:
+			play_fight_sfx("grunt", pos)
 	else:
-		_play_one("punch_%d" % _rng.randi_range(0, 3), PUNCH_DB, pos, _rng.randf_range(0.94, 1.08))
+		# Rotation widened: 4 original BigSoundBank takes + 3 new
+		# qubodup flesh takes, never a synth substitute.
+		var take := _rng.randi_range(0, 6)
+		if take < 4:
+			_play_one("punch_%d" % take, PUNCH_DB, pos,
+				_rng.randf_range(0.94, 1.08))
+		else:
+			_play_one("fight/punch_flesh_%d" % (take - 4), PUNCH_DB,
+				pos, _rng.randf_range(0.94, 1.08))
 
-## kind: "soft" (body fall), "metal" (car/prop hit), "crash" (vehicle).
+## kind: "soft" (body fall / block / faint thump by strength),
+## "metal" (car/prop hit), "crash" (vehicle).
+## Existing callers already encode the event in `strength`:
+## snd_block = 0.45, KO/npc fall landing = 0.8-0.85, low-HP
+## heartbeat fallback = 0.15 (must stay a faint soft thump).
 func play_impact(kind: String = "soft", pos = null, strength: float = 1.0) -> void:
 	_count("impact_" + kind)
 	if kind == "crash" and radio:
 		radio.duck(1.2, CRASH_RADIO_DUCK_DB)
+	if kind == "soft" and strength >= 0.7:
+		play_fight_sfx("body_fall", pos, strength)
+		return
+	if kind == "soft" and strength >= 0.3:
+		play_fight_sfx("block", pos, strength)
+		return
 	var db := CRASH_DB if kind == "crash" else PUNCH_DB
 	db += clampf(strength, 0.0, 1.0) * 4.0 - 2.0
 	_play_one("impact_" + kind if kind != "crash" else "crash", db, pos, _rng.randf_range(0.94, 1.06))
+
+## Fight SFX API (clean-pro Phase 1). Names: "swing" (punch whoosh),
+## "kick_swing", "dodge", "kick" (kick impact), "block",
+## "body_fall", "grunt" (pain), "punch", "punch_heavy".
+## Coordinator call sites still needed (MeleeSystem/Director are
+## parallel workstreams, untouched here): swing start -> "swing",
+## kick contact -> "kick" (today it routes through snd_punch_at
+## heavy), dodge start -> "dodge", grab/throw landing -> "body_fall".
+func play_fight_sfx(sfx_name: String, pos = null, strength: float = 1.0) -> void:
+	_count("fight_" + sfx_name)
+	var lift := clampf(strength, 0.0, 1.0) * 3.0 - 1.5
+	match sfx_name:
+		"swing":
+			_play_one("fight/swing_whoosh_%d" % _rng.randi_range(0, 2),
+				WHOOSH_DB + 3.0 + lift, pos, _rng.randf_range(0.94, 1.10))
+		"kick_swing":
+			_play_one("fight/dodge_whoosh_%d" % _rng.randi_range(0, 1),
+				WHOOSH_DB + 2.0 + lift, pos, _rng.randf_range(0.85, 0.95))
+		"dodge":
+			_play_one("fight/dodge_whoosh_%d" % _rng.randi_range(0, 1),
+				DODGE_DB + lift, pos, _rng.randf_range(0.95, 1.08))
+		"kick":
+			_play_one("fight/kick_impact_%d" % _rng.randi_range(0, 1),
+				KICK_DB + lift, pos, _rng.randf_range(0.92, 1.05))
+			if _rng.randf() < GRUNT_CHANCE_HEAVY:
+				play_fight_sfx("grunt", pos)
+		"block":
+			_play_one("fight/block_%d" % _rng.randi_range(0, 1),
+				BLOCK_DB + lift, pos, _rng.randf_range(0.92, 1.08))
+		"body_fall":
+			_play_one("fight/body_fall_%d" % _rng.randi_range(0, 1),
+				BODY_FALL_DB + lift, pos, _rng.randf_range(0.94, 1.04))
+			if _rng.randf() < GRUNT_CHANCE_FALL:
+				play_fight_sfx("grunt", pos)
+		"grunt":
+			_play_one("fight/grunt_pain_%d" % _rng.randi_range(0, 2),
+				GRUNT_DB + lift, pos, _rng.randf_range(0.92, 1.06))
+		"punch":
+			play_punch(pos, false)
+		"punch_heavy":
+			play_punch(pos, true)
+		_:
+			push_warning("[GameAudio] unknown fight sfx: " + sfx_name)
 
 ## type: "pistol" / "smg" / "rifle" / "shotgun" (recorded, CC0 library).
 ## Program 7: layered crack+body — main recorded shot plus a quieter

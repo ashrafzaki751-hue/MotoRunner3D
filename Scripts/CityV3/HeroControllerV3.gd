@@ -46,6 +46,7 @@ enum JumpPhase {
 @export var jog_speed: float = 4.6
 @export var run_speed: float = 7.0
 @export var crouch_speed: float = 1.7
+@export var crawl_speed: float = 0.9 # CLEAN-PRO P1 prone crawl (mix/Crawling)
 # FIX WS-A jump feel: snappier arc (apex ~0.83 m, air ~0.61 s vs
 # 0.87 m / 0.68 s floaty), fall clearly faster than rise.
 @export var jump_velocity: float = 4.9
@@ -82,6 +83,35 @@ const COYOTE_TIME := 0.09
 const JUMP_BUFFER_TIME := 0.16
 const JUMP_ANTICIPATION_TIME := 0.09
 const LANDING_TIME := 0.20 # WS-A recovery base; scales with impact, movement never fully blocked
+# CLEAN-PRO jump (Ashraf 2026-12-28): ready Mixamo clips ONLY.
+# Code binds a downloaded clip to a jump state and deletes the old
+# code pose paths; it never poses bones or manufactures movement.
+# Clip segment times measured from mixamo_ready_hero_animations.res:
+# mix/Jump 2.60 s (crouch to ~0.55, apex ~1.0, touchdown crouch
+# ~1.6), mix/RunningJump 0.90 s (liftoff pose at 0, touchdown
+# ~0.69), mix/Landing 2.10 s, mix/FallingToRoll 2.13 s,
+# mix/FallingIdle 0.70 s loop. TimeScales below only sync those
+# ready-clip segments to the EXISTING physics phases (anticipation
+# 0.09 s, air ~0.61 s); physics itself is unchanged.
+const RUN_JUMP_MIN_SPEED := 3.4 # above brisk walk 2.3, below jog 4.6
+const LONG_FALL_AIR_TIME := 0.85 # normal jump air is ~0.61 s
+const LONG_FALL_SPEED := 9.0 # normal jump touchdown fall is ~6.0 m/s
+# GAP (measured 2026-12-28, harness): mix/FallingToRoll is NOT
+# bound. The clip starts with hips 2.16 m up and carries 3.50 m of
+# forward hips travel; fired as a landing one-shot it offsets the
+# model ~1.0 m from the physics body and spikes hips height, then
+# snaps back. Binding it safely needs an in-place library version
+# (hips XZ travel removed at bake) or graph start-offset support —
+# both outside this file. No code counter-translation is used to
+# hide it. Same measured warning for mix/RunningJump: bound as
+# tasked, but its 4.09 m hips travel offsets the model up to
+# 3.68 m ahead of the physics body at touchdown (harness) until
+# the library clip is re-baked in-place; capture must judge this
+# before any upload.
+const JUMP_ANTICIPATION_TS := 3.0 # clip crouch segment over anticipation
+const JUMP_AIR_TS := 2.18 # clip apex/touchdown sync to physics arc
+const RUN_JUMP_TS := 1.13 # clip touchdown 0.69 s over ~0.61 s air
+const LANDING_TS := 4.3 # preserves prior effective Landing rate
 
 ## Late-process camera rig: runs at priority 90, after MeleeSystem's
 ## shake writer (55), so nothing can zero the camera into the hero.
@@ -118,16 +148,13 @@ var is_seated: bool = false
 ## through the car roof while driving and the legs stayed locked
 ## straight through the door while entering (car_enter_natural.mp4).
 var _seated_pose_kind: String = ""
-# WS-B natural2: hand-IK targets (door handle/frame, wheel grips) +
-# live steering feed for seated wheel work. Targets are world-space,
-# set per-frame by HeroStateController during enter/exit; wheel grips
-# are solved here from the steering angle so both hands stay on the
-# rim and rotate with it (matching the cockpit wheel's 0.75 rad lock).
-var _hand_ik_targets: Dictionary = {} # side -> [world_pos, weight]
-var _presentation_pose_owned: bool = false # pose blends own bones; walk clip must not restart
+# CLEAN-PRO P1: car entry/exit/driving are the downloaded Mixamo
+# clips (mix/EnteringCar, mix/ExitingCar, mix/Driving) on the graph
+# action layer. The code POSE_CAR pose + door/frame/wheel hand IK
+# that used to fake this are deleted; _car_steer is kept only as a
+# telemetry feed (clip hands do not track the wheel — stated limit).
+var _presentation_pose_owned: bool = false # clip/pose beat owns bones; walk clip must not restart
 var _car_steer: float = 0.0
-var _car_steer_smooth: float = 0.0
-var _car_seat_sink: float = 0.06
 var jump_phase: int = JumpPhase.NONE
 var _jump_timer: float = 0.0
 var _coyote_timer: float = 0.0
@@ -136,7 +163,10 @@ var _jump_held_prev: bool = false
 var _base_fov: float = 62.0
 var _was_in_air: bool = false
 var _prev_jump_phase: int = JumpPhase.NONE
-var _pose_blend_t: float = 0.0
+var _jump_clip: String = "" # ready clip bound to this jump ("" = none)
+var _jump_initiated: bool = false # false = ledge fall, no jump press
+var _air_time: float = 0.0
+var _falling_clip_on: bool = false
 var _land_strength: float = 0.5
 var _peak_fall_speed: float = 0.0
 var _prev_model_yaw: float = 0.0
@@ -237,6 +267,12 @@ var is_crouching: bool = false
 var _crouch_blend: float = 0.0 # 0 stand, 1 crouch (capsule/camera)
 var _crouch_key_prev: bool = false
 var _touch_crouch_prev: bool = false
+# CLEAN-PRO P1 crawl: touch disc is another workstream; it only needs
+# to set touch_crawl / call set_crawl() (same contract as crouch).
+var touch_crawl: bool = false
+var is_crawling: bool = false
+var _crawl_blend: float = 0.0 # 0 stand, 1 prone (capsule/camera)
+var _touch_crawl_prev: bool = false
 var procedural_body = null # ProceduralBody (foot IK/head/hand APIs)
 var _cam_pivot_h: float = CAM_PIVOT_H
 var camera_sensitivity: float = 1.0
@@ -260,8 +296,15 @@ func set_swim_mode(on: bool) -> void:
 		return
 	if on:
 		set_crouch(false)
+		set_crawl(false)
+		touch_crawl = false
+		_touch_crawl_prev = false
 	swim_mode = on
 	jump_phase = JumpPhase.NONE
+	_jump_clip = ""
+	_jump_initiated = false
+	_air_time = 0.0
+	_falling_clip_on = false
 	_was_in_air = false
 	_peak_fall_speed = 0.0
 	if on:
@@ -292,11 +335,32 @@ func set_swim_mode(on: bool) -> void:
 func set_crouch(on: bool) -> void:
 	if on and (is_seated or swim_mode):
 		on = false
+	if on and is_crawling:
+		set_crawl(false) # crouch and crawl are mutually exclusive
+		touch_crawl = false
+		_touch_crawl_prev = false
 	if on == is_crouching:
 		return
 	is_crouching = on
 	if anim_graph:
 		anim_graph.set_crouch(on)
+
+## CLEAN-PRO P1 crawl (mix/Crawling action loop + prone capsule/
+## camera). Touch disc pending in MobileTouchControls (other
+## workstream); callers may set touch_crawl or call this directly.
+## Sprint/jump/seated/swim cancel it; crouch and crawl exclude.
+func set_crawl(on: bool) -> void:
+	if on and (is_seated or swim_mode):
+		on = false
+	if on and is_crouching:
+		set_crouch(false)
+		touch_crouch = false
+		_touch_crouch_prev = false
+	if on == is_crawling:
+		return
+	is_crawling = on
+	if not on and anim_graph and not is_seated and not swim_mode:
+		anim_graph.set_action_loop("", 0.0)
 
 ## WS-A head tracking API for WS-B/C (NPC faces, pickups, threats).
 func look_at_point(world_pos: Vector3, weight: float = 1.0) -> void:
@@ -738,7 +802,10 @@ func _physics_process(delta: float) -> void:
 				anim_graph.set_locomotion(Vector2.ZERO)
 	_prev_phys_pos = global_position
 	if is_seated:
-		# WS-B carfix root cause: the procedural-body state feed lives
+		# CLEAN-PRO P1: while seated in a car the graph stays ACTIVE
+		# and mix/Driving drives the body; bike/scooter keep their
+		# pose re-assert below. WS-B carfix root cause: the
+		# procedural-body state feed lives
 		# at the END of the on-foot branch below, so once seated it was
 		# never told to deactivate. Foot IK kept ground-locking the
 		# legs (straight through the door sill) and its pelvis offset
@@ -749,12 +816,9 @@ func _physics_process(delta: float) -> void:
 		# clean base instead of accumulating.
 		if procedural_body:
 			procedural_body.set_body_state(0.0, false, false)
-		_car_steer_smooth = lerpf(_car_steer_smooth, _car_steer,
-				clampf(10.0 * delta, 0.0, 1.0))
 		match _seated_pose_kind:
 			"car":
-				_apply_pose_full(POSE_CAR)
-				_apply_wheel_grip_ik()
+				pass # mix/Driving action loop owns the pose (graph active)
 			"scooter":
 				_apply_pose_full(POSE_SCOOTER)
 			"bike":
@@ -817,6 +881,9 @@ func _physics_process(delta: float) -> void:
 			if touch_crouch != _touch_crouch_prev:
 				set_crouch(touch_crouch)
 			_touch_crouch_prev = touch_crouch
+			if touch_crawl != _touch_crawl_prev:
+				set_crawl(touch_crawl)
+			_touch_crawl_prev = touch_crawl
 			touch_jump = false
 			if input_vec.length_squared() < 0.01 and touch_move_input.length_squared() > 0.01:
 				input_vec = touch_move_input
@@ -848,6 +915,10 @@ func _physics_process(delta: float) -> void:
 			set_crouch(false)
 			touch_crouch = false
 			_touch_crouch_prev = false
+		if is_crawling:
+			set_crawl(false)
+			touch_crawl = false
+			_touch_crawl_prev = false
 		_jump_buffer_timer = 0.0
 		_coyote_timer = 0.0
 		jump_phase = JumpPhase.ANTICIPATION
@@ -885,13 +956,23 @@ func _physics_process(delta: float) -> void:
 		set_crouch(false)
 		touch_crouch = false
 		_touch_crouch_prev = false
+	if sprinting and is_crawling:
+		set_crawl(false)
+		touch_crawl = false
+		_touch_crawl_prev = false
 	_crouch_blend = move_toward(_crouch_blend,
 			1.0 if is_crouching else 0.0, 3.6 * delta)
+	_crawl_blend = move_toward(_crawl_blend,
+			1.0 if is_crawling else 0.0, 3.6 * delta)
 	if _col_shape and _col_shape.shape is CapsuleShape3D:
 		var cap := _col_shape.shape as CapsuleShape3D
-		cap.height = lerpf(1.78, 1.22, _crouch_blend)
+		# Prone capsule: 0.92 m tall (radius 0.44 adapter / 0.34 base
+		# keeps height >= diameter), centred at prone body height.
+		cap.height = lerpf(lerpf(1.78, 1.22, _crouch_blend),
+				0.92, _crawl_blend)
 		_col_shape.position.y = cap.height * 0.5
-	_cam_pivot_h = lerpf(CAM_PIVOT_H, 1.02, _crouch_blend)
+	_cam_pivot_h = lerpf(lerpf(CAM_PIVOT_H, 1.02, _crouch_blend),
+			0.62, _crawl_blend)
 	if camera_pivot:
 		camera_pivot.position.y = _cam_pivot_h
 
@@ -905,6 +986,8 @@ func _physics_process(delta: float) -> void:
 		else brisk_walk_speed * pow(smoothstep(0.08, 1.0, input_mag), 0.8)
 	if is_crouching:
 		gait_spd = crouch_speed * clampf(input_mag * 1.6, 0.0, 1.0)
+	if is_crawling:
+		gait_spd = crawl_speed * clampf(input_mag * 1.6, 0.0, 1.0)
 	# WS-A strafe/backpedal caps: when facing is locked by aim and
 	# travel diverges from facing, sideways/backward speed is capped
 	# (was full jog sideways = skating strafe blend).
@@ -1065,12 +1148,13 @@ func _physics_process(delta: float) -> void:
 		# MOVEMENT-FIX: ProceduralBody overlay (arm-swing boost /
 		# foot-IK plant-locks / pelvis settle) is OFF during
 		# unarmed stand/walk/run on the ground — the pure Mixamo
-		# clip alone drives the body. It stays on for weapon
-		# carry/aim, combat action poses, crouch and jump
-		# anticipation/landing exactly as before.
+		# clip alone drives the body. CLEAN-PRO jump: it is also
+		# OFF for EVERY jump phase (anticipation/airborne/landing);
+		# the ready jump clip alone drives the body. It stays on
+		# for weapon carry/aim, combat action poses and crouch.
 		procedural_body.set_body_state(hspd_now, on_floor,
-				not is_seated and not swim_mode
-				and jump_phase != JumpPhase.AIRBORNE
+				not is_seated and not swim_mode and not is_crawling
+				and jump_phase == JumpPhase.NONE
 				and not _unarmed_ground_locomotion())
 		if anim_graph:
 			procedural_body.set_gait(anim_graph.gait_phase())
@@ -1088,67 +1172,19 @@ func _physics_process(delta: float) -> void:
 			if _skeleton:
 				_skeleton.reset_bone_poses()
 
-## Jump poses (Polish2 item1). Sign convention MEASURED for the seated
-## poses: positive X swings thigh/arm FORWARD, knee fold is NEGATIVE X,
-## spine +X leans forward. The old crouch/airborne poses used the exact
-## opposite signs (thighs kicked back, knees hyperextended, arms behind)
-## — that was the "jump completely wrong" Ashraf saw. No jump/fall clip
-## exists in the project, so these blend from the live locomotion pose.
-const POSE_CROUCH := {
-	"Hips": Vector3(0.20, 0.0, 0.0), "Spine": Vector3(0.32, 0.0, 0.0),
-	"Spine1": Vector3(0.20, 0.0, 0.0), "Head": Vector3(-0.30, 0.0, 0.0),
-	"LeftUpLeg": Vector3(0.92, 0.0, 0.05), "RightUpLeg": Vector3(0.92, 0.0, -0.05),
-	"LeftLeg": Vector3(-1.35, 0.0, 0.0), "RightLeg": Vector3(-1.35, 0.0, 0.0),
-	"LeftFoot": Vector3(0.42, 0.0, 0.0), "RightFoot": Vector3(0.42, 0.0, 0.0),
-	"LeftArm": Vector3(-0.55, 0.0, 0.50), "RightArm": Vector3(-0.55, 0.0, -0.50),
-	"LeftForeArm": Vector3(0.15, 0.0, 0.0), "RightForeArm": Vector3(0.15, 0.0, 0.0),
-}
-const POSE_JUMP_RISE := {
-	"Hips": Vector3(0.10, 0.0, 0.0), "Spine": Vector3(0.14, 0.0, 0.0),
-	"Spine1": Vector3(0.10, 0.0, 0.0), "Head": Vector3(-0.16, 0.0, 0.0),
-	"LeftUpLeg": Vector3(1.15, 0.0, 0.05), "RightUpLeg": Vector3(-0.45, 0.0, -0.05),
-	"LeftLeg": Vector3(-1.30, 0.0, 0.0), "RightLeg": Vector3(-0.35, 0.0, 0.0),
-	"LeftFoot": Vector3(0.35, 0.0, 0.0), "RightFoot": Vector3(-0.35, 0.0, 0.0),
-	"LeftArm": Vector3(0.95, 0.0, 0.45), "RightArm": Vector3(0.95, 0.0, -0.45),
-	"LeftForeArm": Vector3(0.30, 0.0, 0.0), "RightForeArm": Vector3(0.30, 0.0, 0.0),
-}
-const POSE_JUMP_FALL := {
-	"Hips": Vector3(0.14, 0.0, 0.0), "Spine": Vector3(0.20, 0.0, 0.0),
-	"Spine1": Vector3(0.14, 0.0, 0.0), "Head": Vector3(-0.22, 0.0, 0.0),
-	"LeftUpLeg": Vector3(0.55, 0.0, 0.05), "RightUpLeg": Vector3(0.30, 0.0, -0.05),
-	"LeftLeg": Vector3(-0.30, 0.0, 0.0), "RightLeg": Vector3(-0.45, 0.0, 0.0),
-	"LeftFoot": Vector3(0.15, 0.0, 0.0), "RightFoot": Vector3(0.15, 0.0, 0.0),
-	"LeftArm": Vector3(0.15, 0.0, 0.85), "RightArm": Vector3(0.15, 0.0, -0.85),
-	"LeftForeArm": Vector3(0.22, 0.0, 0.0), "RightForeArm": Vector3(0.22, 0.0, 0.0),
-}
-const POSE_LAND := {
-	"Hips": Vector3(0.22, 0.0, 0.0), "Spine": Vector3(0.34, 0.0, 0.0),
-	"Spine1": Vector3(0.22, 0.0, 0.0), "Head": Vector3(-0.32, 0.0, 0.0),
-	"LeftUpLeg": Vector3(0.98, 0.0, 0.07), "RightUpLeg": Vector3(0.82, 0.0, -0.07),
-	"LeftLeg": Vector3(-1.42, 0.0, 0.0), "RightLeg": Vector3(-1.25, 0.0, 0.0),
-	"LeftFoot": Vector3(0.42, 0.0, 0.0), "RightFoot": Vector3(0.42, 0.0, 0.0),
-	"LeftArm": Vector3(0.45, 0.0, 0.58), "RightArm": Vector3(0.45, 0.0, -0.58),
-	"LeftForeArm": Vector3(0.30, 0.0, 0.0), "RightForeArm": Vector3(0.30, 0.0, 0.0),
-}
-
-func _lerp_pose(a: Dictionary, b: Dictionary, k: float) -> Dictionary:
-	var out := {}
-	for bone_name in b:
-		out[bone_name] = (a.get(bone_name, Vector3.ZERO) as Vector3).lerp(b[bone_name], k)
-	return out
-
-func _scale_pose(a: Dictionary, k: float) -> Dictionary:
-	var out := {}
-	for bone_name in a:
-		out[bone_name] = (a[bone_name] as Vector3) * k
-	return out
+## CLEAN-PRO jump (2026-12-28): the code jump poses that lived here
+## (POSE_CROUCH anticipation dip, POSE_JUMP_RISE/FALL airborne pose,
+## POSE_LAND landing pose, plus _lerp_pose/_scale_pose) are DELETED.
+## Jump/fall/landing are driven only by the downloaded ready clips
+## bound in _update_locomotion_and_jump_pose; no code pose overlay
+## may touch the body in any jump phase.
 
 ## MOVEMENT-FIX 2026-12-27: true only for unarmed stand/walk/run
 ## on the ground (no weapon out, no aim, no combat action pose,
 ## no crouch/seated/swim/jump). In this state NO code overlay may
 ## touch the body: pure mix/Idle/Walk/Run clip only.
 func _unarmed_ground_locomotion() -> bool:
-	if is_seated or swim_mode or is_crouching:
+	if is_seated or swim_mode or is_crouching or is_crawling:
 		return false
 	if jump_phase != JumpPhase.NONE or action_pose_timer > 0.0:
 		return false
@@ -1167,11 +1203,25 @@ func _unarmed_ground_locomotion() -> bool:
 			return false
 	return true
 
+## Feed the graph locomotion blend from live velocity in facing
+## space (strafe/backpedal included). Clip binding only.
+func _set_locomotion_from_velocity() -> void:
+	var yaw := model_root.rotation.y if model_root else 0.0
+	var fwd := Vector2(-sin(yaw), -cos(yaw))
+	var right := Vector2(cos(yaw), -sin(yaw))
+	var vel := Vector2(velocity.x, velocity.z)
+	anim_graph.set_locomotion(
+			Vector2(vel.dot(right), vel.dot(fwd)), _yaw_vel)
+
 func _update_locomotion_and_jump_pose(delta: float) -> void:
 	var horiz_spd := Vector2(velocity.x, velocity.z).length()
 	# MOVEMENT-FIX: unarmed ground locomotion gets NO code lean/
 	# roll/bob either (pure clip); ease model_root back to neutral.
-	var pure_clip := _unarmed_ground_locomotion()
+	# CLEAN-PRO jump: root lean/roll/bob code is also OFF in every
+	# jump phase — ease the root to neutral and let the ready clip
+	# own the body (no code movement layered over the clip).
+	var pure_clip := _unarmed_ground_locomotion() or is_crawling \
+			or jump_phase != JumpPhase.NONE
 	if pure_clip and model_root:
 		model_root.rotation.x = lerpf(model_root.rotation.x, 0.0,
 				clampf(7.0 * delta, 0.0, 1.0))
@@ -1186,107 +1236,119 @@ func _update_locomotion_and_jump_pose(delta: float) -> void:
 				* smoothstep(0.3, 1.2, horiz_spd)
 		# Item 7: surge lean from real acceleration — pitch into the
 		# start, rock back on a hard stop (clamped, smoothed upstream).
-		if jump_phase == JumpPhase.NONE:
-			lean -= clampf(_lean_accel.x * 0.0032, -0.075, 0.085)
-		if jump_phase == JumpPhase.AIRBORNE:
-			lean -= deg_to_rad(2.0)
+		lean -= clampf(_lean_accel.x * 0.0032, -0.075, 0.085)
 		model_root.rotation.x = lerpf(model_root.rotation.x, lean, clampf(7.0 * delta, 0.0, 1.0))
 		var roll := clampf(_yaw_rate_smooth * horiz_spd * 0.006 - _lean_accel.y * 0.0026, -0.16, 0.16)
-		if jump_phase != JumpPhase.NONE:
-			roll *= 0.4
 		model_root.rotation.z = lerpf(model_root.rotation.z, roll, clampf(7.0 * delta, 0.0, 1.0))
 
 	if jump_phase != JumpPhase.NONE:
-		# FIX WS-A jump animation: the library has real takeoff /
-		# airborne / landing clips (Jump_Start / Jump_Loop /
-		# Jump_Land) but only Jump_Loop was used, at timescale 1
-		# (2.5 s clip crawled through a 0.68 s arc) with a slow
-		# 3.2/s weight ramp, while anticipation/landing gated the
-		# graph OFF and pose-blended -- three pose owners per jump
-		# = the funny/unrealistic jump Ashraf saw. Now the graph
-		# stays active for the whole jump: Jump_Start crouch ->
-		# Jump_Loop at 2.1x -> Jump_Land one-shot at 2.6x over
-		# live locomotion, fast action ramps.
-		if anim_graph:
-			anim_graph.set_active(true)
-			if jump_phase == JumpPhase.ANTICIPATION:
-				anim_graph.set_action_loop("wsb/Jump_Start", 1.0, 0.55, 10.0)
-				anim_graph.set_locomotion(Vector2.ZERO)
-				_current_anim = "Jump_Start"
-				if model_root:
-					model_root.position.y = 0.0
-			elif jump_phase == JumpPhase.AIRBORNE:
-				anim_graph.set_action_loop("wsb/Jump_Loop", 1.0, 2.1, 9.0)
-				anim_graph.set_locomotion(Vector2.ZERO)
-				_current_anim = "Jump_Loop"
-				if model_root:
-					model_root.position.y = 0.0
-			else: # LANDING
-				if jump_phase != _prev_jump_phase:
-					anim_graph.oneshot_full("wsb/Jump_Land", 2.6)
-					anims_played["Jump_Land"] = anims_played.get("Jump_Land", 0) + 1
-				anim_graph.set_action_loop("", 0.0, 1.0, 9.0)
-				var yaw_l := model_root.rotation.y if model_root else 0.0
-				var fwd_l := Vector2(-sin(yaw_l), -cos(yaw_l))
-				var right_l := Vector2(cos(yaw_l), -sin(yaw_l))
-				var vel_l := Vector2(velocity.x, velocity.z)
-				anim_graph.set_locomotion(
-						Vector2(vel_l.dot(right_l), vel_l.dot(fwd_l)), _yaw_vel)
-				# Label coherence: landing one-shot plays over
-				# locomotion; at run speed the gait is the label.
-				var hspd_l := Vector2(velocity.x, velocity.z).length()
-				_current_anim = "Jump_Land" if hspd_l < 3.4 else \
-						("Sprint" if hspd_l > 7.7 else "Jog")
-				if model_root:
-					var dur_l := LANDING_TIME * (0.65 + 0.55 * _land_strength)
-					var k_l := clampf(_pose_blend_t / maxf(dur_l, 0.001), 0.0, 1.0)
-					model_root.position.y = -0.05 * _land_strength * sin(PI * k_l)
-			if jump_phase != _prev_jump_phase:
-				_pose_blend_t = 0.0
-				if jump_phase == JumpPhase.AIRBORNE:
-					_peak_fall_speed = 0.0
-					anims_played["Jump_Loop"] = anims_played.get("Jump_Loop", 0) + 1
+		# CLEAN-PRO jump (Ashraf 2026-12-28): ready clips only.
+		# Standing jump = mix/Jump, running jump (horizontal speed
+		# >= RUN_JUMP_MIN_SPEED) = mix/RunningJump, long fall =
+		# mix/FallingIdle, landing = mix/Landing (roll clip is a
+		# named gap, see constants). No code pose,
+		# lean/roll/bob, landing dip or ProceduralBody overlay in
+		# any jump phase; physics (velocity/gravity/landing
+		# detection) and the touch jump path are unchanged.
+		if anim_graph == null:
+			# GAP, named not manufactured: without the anim graph
+			# there is no ready-clip path, and the old code pose
+			# fallback is deleted, so no jump pose is invented.
 			_prev_jump_phase = jump_phase
-			_pose_blend_t += delta
 			return
-		if jump_phase != _prev_jump_phase:
-			# Blend FROM the live pose (locomotion/crouch/air) — no snaps.
-			capture_pose_blend_start()
-			_pose_blend_t = 0.0
-			if jump_phase == JumpPhase.AIRBORNE:
-				_peak_fall_speed = 0.0
-		_prev_jump_phase = jump_phase
-		_pose_blend_t += delta
-		if _anim_player and _anim_player.is_playing():
-			_anim_player.pause()
+		anim_graph.set_active(true)
+		var phase_changed := jump_phase != _prev_jump_phase
+		if phase_changed and jump_phase == JumpPhase.AIRBORNE:
+			_peak_fall_speed = 0.0
+			_air_time = 0.0
+			_falling_clip_on = false
+			if _jump_clip == "":
+				# Ledge fall: no anticipation ran, bind by speed.
+				_jump_initiated = false
+				_jump_clip = "mix/RunningJump" \
+						if horiz_spd >= RUN_JUMP_MIN_SPEED \
+						else "mix/Jump"
 		if jump_phase == JumpPhase.ANTICIPATION:
-			var k := clampf(_pose_blend_t / maxf(JUMP_ANTICIPATION_TIME, 0.001), 0.0, 1.0)
-			apply_pose_blend(_scale_pose(POSE_CROUCH, 0.55), k * k)
-			if model_root:
-				model_root.position.y = -0.075 * k
-		elif jump_phase == JumpPhase.AIRBORNE:
-			# Distinct rise (tuck + arms up) vs fall (legs reach down,
-			# arms out) crossfaded by vertical velocity through apex.
-			var fall_k := smoothstep(1.4, -1.4, velocity.y)
-			var target := _lerp_pose(POSE_JUMP_RISE, POSE_JUMP_FALL, fall_k)
-			var k := clampf(_pose_blend_t / 0.16, 0.0, 1.0)
-			apply_pose_blend(target, 1.0 - (1.0 - k) * (1.0 - k))
-			if model_root:
-				model_root.position.y = 0.0
-		elif jump_phase == JumpPhase.LANDING:
-			# Dip depth/duration scale with impact speed; movement is
-			# never blocked, pose recovers into the locomotion clip.
-			var dur := LANDING_TIME * (0.65 + 0.55 * _land_strength)
-			var k := clampf(_pose_blend_t / maxf(dur, 0.001), 0.0, 1.0)
-			if k < 0.45:
-				apply_pose_blend(_scale_pose(POSE_LAND, _land_strength), smoothstep(0.0, 0.45, k))
+			if phase_changed or _jump_clip == "":
+				_jump_initiated = true
+				_jump_clip = "mix/RunningJump" \
+						if horiz_spd >= RUN_JUMP_MIN_SPEED \
+						else "mix/Jump"
+				if _jump_clip == "mix/Jump":
+					anims_played["Jump"] = \
+							anims_played.get("Jump", 0) + 1
+			if _jump_clip == "mix/RunningJump":
+				# RunningJump starts at its liftoff pose, so the
+				# anticipation keeps the ready run gait; the jump
+				# clip binds at liftoff (AIRBORNE below).
+				anim_graph.set_action_loop("", 0.0, 1.0, 9.0)
+				_set_locomotion_from_velocity()
+				_current_anim = "RunningJump"
 			else:
-				apply_pose_blend(POSE_STAND, smoothstep(0.45, 1.0, k))
-			if model_root:
-				model_root.position.y = -0.13 * _land_strength * sin(PI * k)
+				anim_graph.set_action_loop("mix/Jump", 1.0,
+						JUMP_ANTICIPATION_TS, 10.0)
+				anim_graph.set_locomotion(Vector2.ZERO)
+				_current_anim = "Jump"
+		elif jump_phase == JumpPhase.AIRBORNE:
+			_air_time += delta
+			var long_fall := velocity.y < -LONG_FALL_SPEED \
+					or (_air_time > LONG_FALL_AIR_TIME \
+						and velocity.y < 0.0)
+			var ledge_fall := not _jump_initiated \
+					and velocity.y < -2.0
+			if long_fall or ledge_fall or _falling_clip_on:
+				if not _falling_clip_on:
+					_falling_clip_on = true
+					anims_played["FallingIdle"] = \
+							anims_played.get("FallingIdle", 0) + 1
+				anim_graph.set_action_loop("mix/FallingIdle",
+						1.0, 1.0, 9.0)
+				_current_anim = "FallingIdle"
+			elif _jump_clip == "mix/RunningJump":
+				if phase_changed:
+					anims_played["RunningJump"] = \
+							anims_played.get("RunningJump", 0) + 1
+				anim_graph.set_action_loop("mix/RunningJump",
+						1.0, RUN_JUMP_TS, 9.0)
+				_current_anim = "RunningJump"
+			else:
+				# Same mix/Jump clip as anticipation: the graph
+				# node keeps its playhead, only the segment rate
+				# changes, so crouch -> rise -> apex -> touchdown
+				# is one continuous ready clip.
+				anim_graph.set_action_loop("mix/Jump", 1.0,
+						JUMP_AIR_TS, 9.0)
+				_current_anim = "Jump"
+			anim_graph.set_locomotion(Vector2.ZERO)
+		else: # LANDING
+			if phase_changed:
+				anim_graph.oneshot_full("mix/Landing", LANDING_TS)
+				anims_played["Landing"] = \
+						anims_played.get("Landing", 0) + 1
+				_current_anim = "Landing"
+			anim_graph.set_action_loop("", 0.0, 1.0, 9.0)
+			# Locomotion resumes under the landing one-shot so
+			# movement is never blocked; no code landing dip.
+			_set_locomotion_from_velocity()
+		_prev_jump_phase = jump_phase
 		return
 
 	_prev_jump_phase = JumpPhase.NONE
+	_jump_clip = ""
+	_jump_initiated = false
+	_air_time = 0.0
+	_falling_clip_on = false
+	if is_crawling and anim_graph and not is_seated and not swim_mode:
+		# CLEAN-PRO P1: downloaded mix/Crawling loop owns the body,
+		# moving or idle-prone. TimeScale follows ground speed
+		# (clip authored in-place; ~0.9 m/s at 1.0x), easing to a
+		# slow prone cycle at standstill instead of standing up.
+		anim_graph.set_active(true)
+		anim_graph.set_locomotion(Vector2.ZERO)
+		anim_graph.set_action_loop("mix/Crawling", 1.0,
+				clampf(horiz_spd / crawl_speed, 0.25, 1.30), 6.0)
+		_current_anim = "Crawling"
+		return
 	if anim_graph and not is_seated and not swim_mode:
 		anim_graph.set_active(true)
 		anim_graph.set_action_loop("", 0.0)
@@ -1503,33 +1565,28 @@ func _update_hero_camera(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	if is_seated:
-		# WS-B natural2 root cause: CoastalHeroAdapter._physics_process
-		# returns early while seated and never calls super, so the
-		# seated pose re-assert + wheel IK in _physics_process NEVER
-		# ran in the main scene (hands stayed at the static base pose,
-		# steering smooth stayed 0). Re-assert at render rate here:
-		# authoritative seated pose, both hands IK'd to the wheel grips
-		# rotating with steering; during enter/exit presentation
-		# (kind == "") the stored hand targets (handle/frame) are
-		# re-applied after the walk clip / pose blend writes bones.
-		_car_steer_smooth = lerpf(_car_steer_smooth, _car_steer,
-				clampf(10.0 * delta, 0.0, 1.0))
+		# CLEAN-PRO P1: car = mix/Driving clip on the active graph
+		# (re-asserted here because the adapter gates _physics_process
+		# while seated; the AnimationTree itself still advances).
+		# Bike/scooter keep their authoritative pose re-assert.
+		# Enter/exit presentation (kind == "") is clip-owned too:
+		# nothing here may touch the bones.
 		match _seated_pose_kind:
 			"car":
-				_apply_pose_full(POSE_CAR)
-				_apply_wheel_grip_ik()
+				if anim_graph:
+					anim_graph.set_active(true)
+					anim_graph.set_action_loop("mix/Driving",
+							1.0, 1.0, 6.0)
 			"scooter":
 				_apply_pose_full(POSE_SCOOTER)
 			"bike":
 				_apply_pose_full(POSE_BIKE)
-			_:
-				_apply_hand_ik()
 		return
 	if jump_phase != JumpPhase.NONE or _skeleton == null:
 		return
-	if swim_mode:
-		# CLEAN-PRO P1: ready Swimming clip owns the stroke;
-		# code arm-windmill overlay deleted.
+	if swim_mode or is_crawling:
+		# CLEAN-PRO P1: ready Swimming/Crawling clip owns the body;
+		# no code overlay on top of it.
 		return
 	if not is_on_floor():
 		return
@@ -1603,19 +1660,24 @@ func reset_on_foot_after_exit(facing_yaw: float) -> void:
 	auto_jump = false
 	jump_phase = JumpPhase.NONE
 	_prev_jump_phase = JumpPhase.NONE
+	_jump_clip = ""
+	_jump_initiated = false
+	_air_time = 0.0
+	_falling_clip_on = false
 	_was_in_air = false
 	_peak_fall_speed = 0.0
 	_jump_timer = 0.0
 	set_crouch(false)
 	touch_crouch = false
 	_touch_crouch_prev = false
+	set_crawl(false)
+	touch_crawl = false
+	_touch_crawl_prev = false
 	clear_look()
 	action_pose = ""
 	action_pose_timer = 0.0
-	_hand_ik_targets.clear()
 	_presentation_pose_owned = false
 	_car_steer = 0.0
-	_car_steer_smooth = 0.0
 	_yaw_vel = 0.0
 	_turn_amount = 0.0
 	_lean_accel = Vector2.ZERO
@@ -1641,6 +1703,13 @@ func reset_on_foot_after_exit(facing_yaw: float) -> void:
 		anim_graph.set_locomotion(Vector2.ZERO)
 	_play_anim("Idle")
 
+## CLEAN-PRO P1: call before set_seated_mode(true, anchor) for a
+## car so that path keeps the graph active and never writes the
+## generic bike pose over the EnteringCar end pose; the caller
+## then starts mix/Driving via apply_car_seated_pose().
+func prepare_car_seated() -> void:
+	_seated_pose_kind = "car"
+
 func set_seated_mode(seated: bool, seat_anchor: Node3D = null) -> void:
 	if seated and swim_mode:
 		set_swim_mode(false)
@@ -1648,26 +1717,33 @@ func set_seated_mode(seated: bool, seat_anchor: Node3D = null) -> void:
 		set_crouch(false)
 		touch_crouch = false
 		_touch_crouch_prev = false
+		set_crawl(false)
+		touch_crawl = false
+		_touch_crawl_prev = false
 	is_seated = seated
 	if not seated:
-		_hand_ik_targets.clear()
 		_presentation_pose_owned = false
 		_car_steer = 0.0
-		_car_steer_smooth = 0.0
-	# WS-B carfix: default seated pose is the bike pose; car/scooter
-	# callers immediately override via apply_car/scooter_seated_pose().
-	_seated_pose_kind = "bike" if seated else ""
+	# Default seated pose is the bike pose; scooter callers override
+	# via apply_scooter_seated_pose(). A prepared car seat keeps
+	# kind "car" (clip-driven, see prepare_car_seated).
+	if not (seated and _seated_pose_kind == "car"):
+		_seated_pose_kind = "bike" if seated else ""
 	if procedural_body:
 		procedural_body.set_body_state(0.0, false, not seated)
 		if seated:
 			procedural_body.clear_look_target()
 			procedural_body.clear_hand_target("left")
 			procedural_body.clear_hand_target("right")
-	if anim_graph:
+	if anim_graph and _seated_pose_kind != "car":
 		anim_graph.set_action_loop("", 0.0)
 		anim_graph.set_upper_loop("", 0.0)
 		anim_graph.set_active(not seated)
 	jump_phase = JumpPhase.NONE
+	_jump_clip = ""
+	_jump_initiated = false
+	_air_time = 0.0
+	_falling_clip_on = false
 	_was_in_air = false
 	if _col_shape:
 		_col_shape.disabled = seated
@@ -1677,9 +1753,10 @@ func set_seated_mode(seated: bool, seat_anchor: Node3D = null) -> void:
 		if model_root:
 			model_root.position = Vector3.ZERO
 			model_root.rotation = Vector3.ZERO
-		if _anim_player and _anim_player.is_playing():
-			_anim_player.pause()
-		_apply_seated_pose(true)
+		if _seated_pose_kind != "car":
+			if _anim_player and _anim_player.is_playing():
+				_anim_player.pause()
+			_apply_seated_pose(true)
 	elif seated:
 		# Polish item 2: seated without an anchor used to fall into the
 		# on-foot branch (Idle clip, standing pose) — the scooter rider
@@ -1725,23 +1802,6 @@ const POSE_SCOOTER := {
 	"LeftArm": Vector3(1.00, 0.50, 0.50), "RightArm": Vector3(1.00, -0.50, -0.50),
 	"LeftForeArm": Vector3(0.08, 0.0, 0.0), "RightForeArm": Vector3(0.08, 0.0, 0.0),
 }
-const POSE_CAR := {
-	# WS-B carfix: deeper recline than the old pose — head sits lower
-	# and further back under the roofline (sports/sedan clearance was
-	# ~3-12 cm before overlay accumulation pushed it through).
-	"Hips": Vector3(0.22, 0.0, 0.0), "Spine": Vector3(0.36, 0.0, 0.0),
-	"Spine1": Vector3(0.24, 0.0, 0.0), "Neck": Vector3(-0.14, 0.0, 0.0),
-	"Head": Vector3(-0.42, 0.0, 0.0),
-	# Knees up / shins folded so feet rest at pedal height instead of
-	# poking below the sill (old pose: feet 0.15 m under the floor).
-	"LeftUpLeg": Vector3(1.62, 0.0, 0.06), "RightUpLeg": Vector3(1.62, 0.0, -0.06),
-	"LeftLeg": Vector3(-1.15, 0.0, 0.0), "RightLeg": Vector3(-1.15, 0.0, 0.0),
-	"LeftFoot": Vector3(0.20, 0.0, 0.0), "RightFoot": Vector3(0.20, 0.0, 0.0),
-	# Hands up on the wheel rim (probe-measured vs cockpit wheel at
-	# seat+(0,0.39,-0.34); old arms left hands in his lap).
-	"LeftArm": Vector3(0.55, 0.30, 0.34), "RightArm": Vector3(0.55, -0.30, -0.34),
-	"LeftForeArm": Vector3(0.95, 0.0, 0.0), "RightForeArm": Vector3(0.95, 0.0, 0.0),
-}
 ## Standing pose target for dismount/exit blends (legs straight, arms down).
 const POSE_STAND := {
 	"Hips": Vector3.ZERO, "Spine": Vector3(0.04, 0.0, 0.0),
@@ -1752,18 +1812,6 @@ const POSE_STAND := {
 	"LeftArm": Vector3(0.12, 0.20, 0.52), "RightArm": Vector3(0.12, -0.20, -0.52),
 	"LeftForeArm": Vector3(0.08, 0.0, 0.0), "RightForeArm": Vector3(0.08, 0.0, 0.0),
 }
-## Standing door-reach (partial pose: unlisted bones keep captured pose).
-const POSE_DOOR_REACH := {
-	# WS-B natural2: base pose only — the right hand itself is IK-pinned
-	# to the real handle (HeroStateController feeds the world target and
-	# it tracks the swinging panel), left arm rises to brace the frame,
-	# torso/head turn toward the handle instead of staring forward.
-	"Hips": Vector3(0.10, -0.10, 0.0),
-	"Spine": Vector3(0.24, -0.16, 0.0), "Spine1": Vector3(0.14, -0.10, 0.0),
-	"Neck": Vector3(0.04, -0.14, 0.0), "Head": Vector3(0.10, -0.18, 0.0),
-	"RightArm": Vector3(0.85, 0.0, -0.20), "RightForeArm": Vector3(0.25, 0.0, 0.0),
-	"LeftArm": Vector3(0.55, 0.0, 0.42), "LeftForeArm": Vector3(0.35, 0.0, 0.0),
-}
 
 var _pose_blend_from: Dictionary = {}
 
@@ -1771,7 +1819,7 @@ func capture_pose_blend_start() -> void:
 	_pose_blend_from.clear()
 	if _skeleton == null:
 		return
-	for bone_name in POSE_CAR.keys():
+	for bone_name in POSE_BIKE.keys():
 		var idx := _skeleton.find_bone(bone_name)
 		if idx >= 0:
 			_pose_blend_from[bone_name] = _skeleton.get_bone_pose_rotation(idx)
@@ -1790,7 +1838,6 @@ func apply_pose_blend(targets: Dictionary, t: float) -> void:
 		var target_q := rest_q * Quaternion.from_euler(targets[bone_name])
 		var from_q: Quaternion = _pose_blend_from.get(bone_name, rest_q)
 		_skeleton.set_bone_pose_rotation(idx, from_q.slerp(target_q, k))
-	_apply_hand_ik()
 
 func _apply_pose_full(targets: Dictionary) -> void:
 	if _skeleton == null:
@@ -1805,183 +1852,39 @@ func apply_bike_seated_pose_blend(t: float) -> void:
 func apply_scooter_seated_pose_blend(t: float) -> void:
 	apply_pose_blend(POSE_SCOOTER, t)
 
-func apply_car_seated_pose_blend(t: float) -> void:
-	apply_pose_blend(POSE_CAR, t)
-
-## WS-B carfix: car entry/exit pose blends with per-group timing.
-## Entry: legs fold FIRST (feet lift and tuck before the body slides
-## across the sill — the old single-k blend dragged straight legs
-## through the door/body), torso/arms settle onto the wheel after.
-## Exit: torso/arms release first, legs unfold LAST (feet stay tucked
-## until the hips are clear of the seat, then plant on the ground).
-const _LEG_BONES := ["LeftUpLeg", "RightUpLeg", "LeftLeg", "RightLeg",
-		"LeftFoot", "RightFoot"]
-func _apply_pose_blend_timed(targets: Dictionary, leg_t: float,
-		upper_t: float) -> void:
-	if _skeleton == null:
-		return
-	for bone_name in targets:
-		var idx := _skeleton.find_bone(bone_name)
-		if idx < 0:
-			continue
-		var k := clampf(leg_t if bone_name in _LEG_BONES else upper_t,
-				0.0, 1.0)
-		var rest_q := _skeleton.get_bone_rest(idx).basis.get_rotation_quaternion()
-		var target_q := rest_q * Quaternion.from_euler(targets[bone_name])
-		var from_q: Quaternion = _pose_blend_from.get(bone_name, rest_q)
-		_skeleton.set_bone_pose_rotation(idx, from_q.slerp(target_q, k))
-	_apply_hand_ik()
-
-## WS-B natural2 head-duck envelope: torso pitches and chin tucks as
-## the head passes under the roof rail, then releases once seated /
-## standing clear. Without it the head travelled at full seated height
-## through the door frame plane.
-func _apply_head_duck(env: float) -> void:
-	if env <= 0.01:
-		return
-	_add_bone_offset("Spine", Vector3(0.20, 0.0, 0.0) * env)
-	_add_bone_offset("Spine1", Vector3(0.15, 0.0, 0.0) * env)
-	_add_bone_offset("Neck", Vector3(0.12, 0.0, 0.0) * env)
-	_add_bone_offset("Head", Vector3(0.10, 0.0, 0.0) * env)
-
-func apply_car_entry_pose_blend(t: float) -> void:
-	var tc := clampf(t, 0.0, 1.0)
-	# Legs fold together first (both feet lift/tuck as one), torso and
-	# arms settle after; duck peaks while swinging under the rail.
-	var leg := smoothstep(0.0, 0.55, tc)
-	var upper := smoothstep(0.30, 1.0, tc)
-	_apply_pose_blend_timed(POSE_CAR, leg, upper)
-	_apply_head_duck(sin(PI * clampf((tc - 0.18) / 0.78, 0.0, 1.0)))
-	_apply_hand_ik()
-
-func apply_car_exit_pose_blend(t: float) -> void:
-	var tc := clampf(t, 0.0, 1.0)
-	# Reverse of entry: torso releases and ducks out first, legs stay
-	# tucked together until the hips clear, then unfold to plant.
-	var upper := smoothstep(0.0, 0.55, tc)
-	var leg := smoothstep(0.40, 1.0, tc)
-	_apply_pose_blend_timed(POSE_STAND, leg, upper)
-	_apply_head_duck(sin(PI * clampf(tc / 0.82, 0.0, 1.0)))
-	_apply_hand_ik()
-
-func apply_door_reach_pose_blend(t: float) -> void:
-	apply_pose_blend(POSE_DOOR_REACH, t)
-
+## CLEAN-PRO P1: the car entry/exit code pose-blends (timed leg/
+## upper blends + head-duck envelope toward POSE_CAR/POSE_STAND)
+## are deleted — mix/EnteringCar / mix/ExitingCar own those beats.
 func apply_stand_pose_blend(t: float) -> void:
 	apply_pose_blend(POSE_STAND, t)
 
-## WS-B natural2 hand IK (analytic two-bone, elbow pole down/out/back).
-## Same deterministic approach as ProceduralBody's hand solver, but owned
-## here because that layer is inactive while seated/scripted — exactly
-## when door/wheel grips must hold. Targets are world-space.
-func set_presentation_hand(side: String, world_pos: Vector3,
-		weight: float) -> void:
-	if weight <= 0.01:
-		_hand_ik_targets.erase(side)
-	else:
-		_hand_ik_targets[side] = [world_pos, clampf(weight, 0.0, 1.0)]
-
-func clear_presentation_hands() -> void:
-	_hand_ik_targets.clear()
-
-## Apply stored hand targets immediately (walk-clip beats where no
-## pose blend runs this frame).
-func apply_hand_ik_now() -> void:
-	_apply_hand_ik()
-
-## Live steering feed from HeroStateController (ON_CAR). sink = seat
-## sink for this category, so grip height matches the glued origin.
-func set_car_steering(steer: float, sink: float) -> void:
+## Live steering feed from HeroStateController (ON_CAR). Kept as
+## telemetry only: CLEAN-PRO P1 driving is the mix/Driving clip and
+## its hands do NOT track the steering wheel (stated limit — no
+## code pose/IK is layered over the ready clip).
+func set_car_steering(steer: float, _sink: float) -> void:
 	_car_steer = clampf(steer, -1.0, 1.0)
-	_car_seat_sink = sink
 
-func _bone_world_pos(bone_name: String) -> Vector3:
-	var idx := _skeleton.find_bone(bone_name)
-	if idx < 0:
-		return global_position
-	return _skeleton.global_transform \
-			* _skeleton.get_bone_global_pose(idx).origin
+## CLEAN-PRO P1 car clips: downloaded Mixamo EnteringCar /
+## ExitingCar on the graph full-body action layer. The state
+## controller stages the hero origin/yaw so the clip's own root
+## travel lands him in / out of the driver seat; nothing here
+## poses bones. Returns false when the clip is unavailable so the
+## caller can abort the sequence instead of T-posing.
+func has_car_clip(clip: String) -> bool:
+	return anim_graph != null and anim_graph.has_clip(clip)
 
-func _aim_arm_bone(bone_name: String, current_dir: Vector3,
-		desired_dir: Vector3, weight: float) -> Quaternion:
-	var idx := _skeleton.find_bone(bone_name)
-	if idx < 0 or current_dir.length_squared() < 0.001 \
-			or desired_dir.length_squared() < 0.001:
-		return Quaternion.IDENTITY
-	var rw := Quaternion(current_dir.normalized(),
-			desired_dir.normalized())
-	var rw_blend := Quaternion.IDENTITY.slerp(rw, weight)
-	var skel_basis := _skeleton.global_transform.basis.orthonormalized()
-	var global_basis := _skeleton.get_bone_global_pose(idx).basis \
-			.orthonormalized()
-	var new_global := (skel_basis.inverse() * Basis(rw_blend)
-			* skel_basis * global_basis).orthonormalized()
-	var parent := _skeleton.get_bone_parent(idx)
-	var parent_basis := _skeleton.get_bone_global_pose(parent).basis \
-			.orthonormalized() if parent >= 0 else Basis.IDENTITY
-	var local_basis := (parent_basis.inverse() * new_global).orthonormalized()
-	_skeleton.set_bone_pose_rotation(idx,
-			local_basis.get_rotation_quaternion())
-	return rw_blend
-
-func _solve_hand_ik(side: String, target: Vector3, weight: float) -> void:
-	var names := ["LeftArm", "LeftForeArm", "LeftHand"] if side == "left" \
-			else ["RightArm", "RightForeArm", "RightHand"]
-	var shoulder := _bone_world_pos(names[0])
-	var elbow := _bone_world_pos(names[1])
-	var hand := _bone_world_pos(names[2])
-	var len1 := shoulder.distance_to(elbow)
-	var len2 := elbow.distance_to(hand)
-	var to_target := target - shoulder
-	if to_target.length_squared() < 0.001 or len1 < 0.01 or len2 < 0.01:
-		return
-	var dist := clampf(to_target.length(), 0.05, len1 + len2 - 0.012)
-	var dir := to_target.normalized()
-	var clamped := shoulder + dir * dist
-	# Elbow pole: down + out + back in hero space (natural arm hang).
-	var b := global_transform.basis
-	var pole := b.z * 0.65 + b.x * (0.55 if side == "right" else -0.55) \
-			+ Vector3.DOWN * 0.45
-	var perp := pole - dir * pole.dot(dir)
-	if perp.length_squared() < 0.001:
-		perp = Vector3.DOWN - dir * dir.y
-	perp = perp.normalized()
-	var cos_a := clampf((len1 * len1 + dist * dist - len2 * len2)
-			/ (2.0 * len1 * dist), -1.0, 1.0)
-	var a1 := acos(cos_a)
-	var upper_dir := dir * cos(a1) + perp * sin(a1)
-	var rw := _aim_arm_bone(names[0], elbow - shoulder, upper_dir, weight)
-	var elbow_new := shoulder + (rw * (elbow - shoulder))
-	var fore_dir := (clamped - elbow_new).normalized()
-	_aim_arm_bone(names[1], rw * (hand - elbow), fore_dir, weight)
-
-func _apply_hand_ik() -> void:
-	if _skeleton == null or _hand_ik_targets.is_empty():
-		return
-	for side in _hand_ik_targets:
-		var entry: Array = _hand_ik_targets[side]
-		_solve_hand_ik(side, entry[0], float(entry[1]))
-
-## Both hands on the wheel rim at 9-and-3, rotating with steering.
-## Wheel centre rel. hero origin: seat+(0,0.39,-0.34) in car space,
-## origin glued at seat-(0,0.99+sink,0) -> (0,1.38+sink,-0.34).
-## Rim radius 0.165 (cockpit torus outer 0.17); grip angle matches the
-## cockpit wheel visual (rotation.z = steer*0.75, TrafficVehicleV4).
-func wheel_grip_local(side: String, steer: float) -> Vector3:
-	var centre := Vector3(0.0, 1.38 + _car_seat_sink, -0.34)
-	var ang := steer * 0.75
-	var r := 0.165
-	var gx := -r if side == "left" else r
-	return centre + Vector3(gx * cos(ang), gx * sin(ang),
-			-0.02 * cos(ang))
-
-func _apply_wheel_grip_ik() -> void:
-	if _skeleton == null:
-		return
-	for side in ["left", "right"]:
-		var grip := global_transform * wheel_grip_local(
-				side, _car_steer_smooth)
-		_solve_hand_ik(side, grip, 1.0)
+func play_car_clip(clip: String, time_scale: float) -> bool:
+	if not has_car_clip(clip):
+		return false
+	_presentation_pose_owned = true
+	anim_graph.set_active(true)
+	anim_graph.set_locomotion(Vector2.ZERO)
+	anim_graph.set_upper_loop("", 0.0)
+	anim_graph.set_action_loop(clip, 1.0, time_scale, 6.0)
+	_current_anim = clip.get_file()
+	anims_played[_current_anim] = anims_played.get(_current_anim, 0) + 1
+	return true
 
 ## Scripted mount/entry presentation: gate locomotion physics (the
 ## state controller drives transform + pose), drop capsule collision so
@@ -1994,10 +1897,14 @@ func begin_scripted_presentation() -> void:
 	# procedural foot-IK/pelvis layer must fade out NOW (it previously
 	# stayed active for the whole enter/drive — see _physics_process).
 	_seated_pose_kind = ""
-	_hand_ik_targets.clear()
 	_presentation_pose_owned = false
 	_car_steer = 0.0
-	_car_steer_smooth = 0.0
+	set_crouch(false)
+	touch_crouch = false
+	_touch_crouch_prev = false
+	set_crawl(false)
+	touch_crawl = false
+	_touch_crawl_prev = false
 	if procedural_body:
 		procedural_body.set_body_state(0.0, false, false)
 		procedural_body.clear_look_target()
@@ -2104,20 +2011,35 @@ func _apply_seated_pose(seated: bool) -> void:
 		return
 	_apply_pose_full(POSE_BIKE)
 
-## Round 6: car-driver seated pose. The generic seated pose above is
-## a sport-bike crouch (knees splayed to straddle a tank) — wrong
-## inside a car. This variant: thighs forward together, shins down
-## toward the pedals, modest torso lean, hands forward to the steering
-## wheel. Applied once on car entry (after set_seated_mode(true,
-## anchor) pauses the AnimationPlayer); the bone poses persist for
-## the whole drive because hero physics is gated off while seated.
-## Torso lean is kept close to the bike pose so the head stays at
-## ~1.69 m above the hero origin — with the seat glue offset in
-## TrafficVehicleV4.get_driver_pose_world_pos() the driver's head
-## clears even the lowest roof (sports, 1.205 m) with margin.
+## CLEAN-PRO P1: driver pose is the downloaded mix/Driving loop
+## on the active graph (was: code POSE_CAR + wheel-grip IK
+## re-asserted every frame). Called right after
+## set_seated_mode(true, anchor), which deactivated the graph and
+## applied the generic bike pose — both are superseded here in
+## the same call stack, before any frame renders. Hero origin is
+## glued by HeroStateController so the clip hips (0.61 m above
+## origin) rest on the cushion; hands sit at the clip's authored
+## wheel position and do not follow steering (stated limit).
 func apply_car_seated_pose() -> void:
 	_seated_pose_kind = "car"
-	_apply_pose_full(POSE_CAR)
+	_presentation_pose_owned = true
+	if model_root:
+		model_root.position = Vector3.ZERO
+		model_root.rotation = Vector3.ZERO
+	if anim_graph:
+		anim_graph.set_active(true)
+		anim_graph.set_locomotion(Vector2.ZERO)
+		anim_graph.set_upper_loop("", 0.0)
+		anim_graph.set_action_loop("mix/Driving", 1.0, 1.0, 6.0)
+		# Evaluate Driving NOW (manual advance): model yaw was
+		# just reset from the entry clip's -90 deg, so rendering
+		# the stale EnteringCar bones for one frame would put
+		# the body at the car's nose.
+		if anim_graph.has_method("set_manual_lod"):
+			anim_graph.set_manual_lod(true)
+			anim_graph.advance_lod(0.001)
+			anim_graph.set_manual_lod(false)
+	_current_anim = "Driving"
 
 func apply_scooter_seated_pose() -> void:
 	_seated_pose_kind = "scooter"
