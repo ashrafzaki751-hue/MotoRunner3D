@@ -260,25 +260,25 @@ func set_rain_wetness(is_rain: bool) -> void:
 
 func _init_materials() -> void:
 	_asphalt_mat = StandardMaterial3D.new()
-	_asphalt_mat.albedo_texture = load("res://Assets/City/Realistic/asphalt_albedo.png")
-	_asphalt_mat.albedo_color = Color(0.78, 0.80, 0.83) # P4-A darker worn asphalt (was pale speckle)
+	_asphalt_mat.albedo_texture = load("res://Assets/City/ColorPass/asphalt_02_diff_1k.jpg") # COLOR Poly Haven CC0
+	_asphalt_mat.albedo_color = Color(0.92, 0.90, 0.88) # COLOR rich warm asphalt
 	_asphalt_mat.normal_enabled = true
-	_asphalt_mat.normal_texture = load("res://Assets/City/Realistic/asphalt_normal.png")
+	_asphalt_mat.normal_texture = load("res://Assets/City/ColorPass/asphalt_02_nor_gl_1k.jpg")
 	_asphalt_mat.normal_scale = 0.70
-	_asphalt_mat.roughness_texture = load("res://Assets/City/Realistic/asphalt_roughness.png")
-	_asphalt_mat.roughness = 0.94
-	_asphalt_mat.metallic_specular = 0.18
+	_asphalt_mat.roughness_texture = load("res://Assets/City/ColorPass/asphalt_02_rough_1k.jpg")
+	_asphalt_mat.roughness = 0.86
+	_asphalt_mat.metallic_specular = 0.30
 	_asphalt_mat.uv1_scale = Vector3(11.0, 11.0, 1.0) # P4-A finer aggregate grain
 
 	_sidewalk_mat = StandardMaterial3D.new()
-	_sidewalk_mat.albedo_texture = load("res://Assets/City/Realistic/sidewalk_albedo.png")
-	_sidewalk_mat.albedo_color = Color(0.70, 0.72, 0.75) # P4-A weathered pavement, not bleached
+	_sidewalk_mat.albedo_texture = load("res://Assets/City/ColorPass/concrete_pavement_diff_1k.jpg") # COLOR Poly Haven CC0
+	_sidewalk_mat.albedo_color = Color(1.10, 1.04, 0.96) # COLOR warm pavers, clear road contrast
 	_sidewalk_mat.normal_enabled = true
-	_sidewalk_mat.normal_texture = load("res://Assets/City/Realistic/sidewalk_normal.png")
+	_sidewalk_mat.normal_texture = load("res://Assets/City/ColorPass/concrete_pavement_nor_gl_1k.jpg")
 	_sidewalk_mat.normal_scale = 0.75
-	_sidewalk_mat.roughness_texture = load("res://Assets/City/Realistic/sidewalk_roughness.png")
-	_sidewalk_mat.roughness = 0.90
-	_sidewalk_mat.metallic_specular = 0.16
+	_sidewalk_mat.roughness_texture = load("res://Assets/City/ColorPass/concrete_pavement_rough_1k.jpg")
+	_sidewalk_mat.roughness = 0.82
+	_sidewalk_mat.metallic_specular = 0.26
 	_sidewalk_mat.uv1_scale = Vector3(10.0, 10.0, 1.0)
 	# P11-WS4 wet-road registry (shared mats, see apply_wetness).
 	register_wet_material(_asphalt_mat, 1.0)
@@ -381,7 +381,7 @@ func _init_materials() -> void:
 	_concrete_mat = StandardMaterial3D.new()
 	_concrete_mat.albedo_texture = load("res://Assets/City/Realistic/sidewalk_albedo.png")
 	_concrete_mat.vertex_color_use_as_albedo = true # P6-2/3 tinted planter soil/contact shade/string courses
-	_concrete_mat.albedo_color = Color(0.82, 0.84, 0.87) # P13 neutral concrete
+	_concrete_mat.albedo_color = Color(1.02, 0.98, 0.92) # COLOR warm concrete
 	_concrete_mat.normal_enabled = true
 	_concrete_mat.normal_texture = load("res://Assets/City/Realistic/sidewalk_normal.png")
 	_concrete_mat.normal_scale = 0.65
@@ -408,12 +408,12 @@ func _init_materials() -> void:
 
 	_glass_tower_mat = StandardMaterial3D.new()
 	_glass_tower_mat.albedo_texture = load("res://Assets/City/Realistic/facade_atlas_albedo.png")
-	_glass_tower_mat.albedo_color = Color(1.14, 1.10, 0.98) # PROF14 wsD dark neutral warm glass
+	_glass_tower_mat.albedo_color = Color(0.72, 0.92, 1.18) # COLOR blue glass identity
 	_glass_tower_mat.normal_enabled = true
 	_glass_tower_mat.normal_texture = load("res://Assets/City/Realistic/facade_atlas_normal.png")
 	_glass_tower_mat.normal_scale = 0.75
-	_glass_tower_mat.metallic = 0.14 # PROF14 wsD was blue-sky mirror
-	_glass_tower_mat.roughness = 0.48
+	_glass_tower_mat.metallic = 0.35
+	_glass_tower_mat.roughness = 0.32
 	_glass_tower_mat.emission_enabled = true
 	_glass_tower_mat.emission_texture = load("res://Assets/City/Realistic/facade_atlas_emission.png")
 	_glass_tower_mat.emission_energy_multiplier = 0.10
@@ -529,12 +529,12 @@ void fragment() {
 	// PROF20 wsC world-pos patch variation: sunlit warm patches vs cool
 	// shade patches across the canopy (uniform tint read flat blob).
 	float patch20 = sin(world_pos.x * 1.7 + world_pos.y * 2.3) * sin(world_pos.z * 1.9 - world_pos.y * 1.4);
-	vec3 patch_tint20 = mix(vec3(0.84, 0.92, 0.86), vec3(1.16, 1.10, 0.86), patch20 * 0.5 + 0.5); // PROF23 wsC desat patches
-	vec3 leaf21 = tex.rgb * COLOR.rgb * vec3(1.08, 1.08, 0.97) * ao_grad * patch_tint20; // PROF25 wsC calmer+cooler leaf
+	vec3 patch_tint20 = mix(vec3(0.70, 1.00, 0.72), vec3(1.25, 1.18, 0.70), patch20 * 0.5 + 0.5); // COLOR saturated patches
+	vec3 leaf21 = tex.rgb * COLOR.rgb * vec3(0.85, 1.25, 0.80) * ao_grad * patch_tint20; // COLOR rich green
 	float lum21 = dot(leaf21, vec3(0.333));
-	ALBEDO = mix(leaf21, vec3(lum21 * 1.02, lum21, lum21 * 0.94), 0.50); // PROF25 wsC desat 50%
-	ROUGHNESS = 0.90;
-	SPECULAR = 0.12;
+	ALBEDO = leaf21; // COLOR desat removed (Ashraf: unsaturated)
+	ROUGHNESS = 0.78;
+	SPECULAR = 0.25;
 }
 """
 	_leaf_cutout_mat = ShaderMaterial.new()
@@ -548,13 +548,13 @@ void fragment() {
 	_palm_frond_mat.set_shader_parameter("sway_amp", 0.18)
 
 	_grass_mat = StandardMaterial3D.new()
-	_grass_mat.albedo_texture = load("res://Assets/CityV2/Textures/city_grass_albedo.png")
-	_grass_mat.albedo_color = Color(0.86, 0.89, 0.78) # P13 leafy_grass graded dry in texture
+	_grass_mat.albedo_texture = load("res://Assets/City/ColorPass/leafy_grass_diff_1k.jpg") # COLOR Poly Haven CC0
+	_grass_mat.albedo_color = Color(0.70, 1.08, 0.58) # COLOR saturated green
 	_grass_mat.normal_enabled = true
-	_grass_mat.normal_texture = load("res://Assets/CityV2/Textures/city_grass_normal.png")
+	_grass_mat.normal_texture = load("res://Assets/City/ColorPass/leafy_grass_nor_gl_1k.jpg")
 	_grass_mat.normal_scale = 0.55
-	_grass_mat.roughness_texture = load("res://Assets/CityV2/Textures/city_grass_roughness.png")
-	_grass_mat.roughness = 0.96
+	_grass_mat.roughness_texture = load("res://Assets/City/ColorPass/leafy_grass_rough_1k.jpg")
+	_grass_mat.roughness = 0.88
 	_grass_mat.metallic_specular = 0.08
 	_grass_mat.uv1_scale = Vector3(9.0, 9.0, 1.0)
 
@@ -620,22 +620,22 @@ void fragment() {
 	# keeps the glass family above; Downtown brick/warm, Suburbs pastel,
 	# Industrial grey/rust, Coastal white/aqua, Highway concrete.
 	var p7_defs := {
-		"brick": [Color(0.904, 0.779, 0.731), 0.82, 0.05],
-		"sandstone": [Color(0.971, 0.923, 0.846), 0.78, 0.05],
-		"sage": [Color(0.87, 0.91, 0.87), 0.80, 0.05],
-		"dusty_blue": [Color(0.92, 0.90, 0.88), 0.72, 0.08], # PROF14 wsD neutral stone-grey, name kept
-		"pastel_rose": [Color(0.94, 0.89, 0.86), 0.80, 0.04],
-		"pastel_mint": [Color(0.88, 0.93, 0.89), 0.80, 0.04],
-		"pastel_sky": [Color(0.92, 0.93, 0.94), 0.78, 0.04], # PROF14 wsD de-blued
-		"pastel_cream": [Color(0.99, 0.962, 0.894), 0.80, 0.04],
-		"pastel_lilac": [Color(0.91, 0.90, 0.93), 0.80, 0.04],
-		"pastel_peach": [Color(0.95, 0.91, 0.86), 0.80, 0.04],
+		"brick": [Color(1.05, 0.62, 0.48), 0.82, 0.05],
+		"sandstone": [Color(1.08, 0.88, 0.62), 0.78, 0.05],
+		"sage": [Color(0.62, 0.92, 0.66), 0.80, 0.05],
+		"dusty_blue": [Color(0.55, 0.72, 1.02), 0.72, 0.08], # PROF14 wsD neutral stone-grey, name kept
+		"pastel_rose": [Color(1.08, 0.66, 0.62), 0.80, 0.04],
+		"pastel_mint": [Color(0.58, 0.98, 0.78), 0.80, 0.04],
+		"pastel_sky": [Color(0.58, 0.80, 1.10), 0.78, 0.04], # PROF14 wsD de-blued
+		"pastel_cream": [Color(1.10, 0.94, 0.68), 0.80, 0.04],
+		"pastel_lilac": [Color(0.78, 0.68, 1.05), 0.80, 0.04],
+		"pastel_peach": [Color(1.10, 0.78, 0.58), 0.80, 0.04],
 		"industrial_grey": [Color(0.827, 0.837, 0.846), 0.86, 0.30],
-		"industrial_rust": [Color(0.875, 0.76, 0.702), 0.88, 0.22],
+		"industrial_rust": [Color(1.02, 0.62, 0.44), 0.88, 0.22],
 		"industrial_slate": [Color(0.77, 0.798, 0.827), 0.84, 0.30],
 		"coastal_white": [Color(0.99, 0.995, 0.99), 0.62, 0.08],
-		"coastal_aqua": [Color(0.90, 0.94, 0.92), 0.62, 0.08], # PROF14 wsD de-blued
-		"coastal_sand": [Color(0.971, 0.952, 0.904), 0.72, 0.05],
+		"coastal_aqua": [Color(0.48, 0.96, 0.92), 0.62, 0.08], # PROF14 wsD de-blued
+		"coastal_sand": [Color(1.08, 0.92, 0.66), 0.72, 0.05],
 		"highway_concrete": [Color(0.904, 0.909, 0.914), 0.88, 0.10],
 	}
 	for mname in p7_defs:

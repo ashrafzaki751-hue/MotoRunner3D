@@ -550,12 +550,12 @@ func _apply_photographic_grade() -> void:
 				0.12 if level >= 2 else 0.09)
 	if _env:
 		_env.tonemap_mode = Environment.TONE_MAPPER_ACES
-		_env.tonemap_exposure = 1.0
+		_env.tonemap_exposure = 1.07 # COLOR rich daylight
 		_env.tonemap_white = 1.0
 		_env.adjustment_enabled = true
-		_env.adjustment_brightness = 1.0
-		_env.adjustment_contrast = 1.04
-		_env.adjustment_saturation = 0.96
+		_env.adjustment_brightness = 1.01
+		_env.adjustment_contrast = 1.13 # COLOR
+		_env.adjustment_saturation = 1.30 # COLOR Ashraf: saturated, was 0.96 washed
 		_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 		_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 		if _env.sky:
@@ -604,7 +604,7 @@ func _apply_photographic_grade() -> void:
 				_sun.directional_shadow_split_2 = 0.20
 				_sun.directional_shadow_split_3 = 0.48
 				_sun.shadow_blur = 1.0
-				_sun.shadow_opacity = 0.68
+				_sun.shadow_opacity = 0.85 # COLOR deep shadows
 				_sun.shadow_bias = 0.04
 				_sun.shadow_normal_bias = 0.6
 			1: # Medium: 2 cascades, softer (smaller atlas hides aliasing)
@@ -612,7 +612,7 @@ func _apply_photographic_grade() -> void:
 					DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 				_sun.directional_shadow_split_1 = 0.18
 				_sun.shadow_blur = 1.2
-				_sun.shadow_opacity = 0.66
+				_sun.shadow_opacity = 0.83
 				_sun.shadow_bias = 0.05
 				_sun.shadow_normal_bias = 0.8
 			_: # Low: single orthogonal cascade, still shadowed (flat
@@ -620,7 +620,7 @@ func _apply_photographic_grade() -> void:
 				_sun.directional_shadow_mode = \
 					DirectionalLight3D.SHADOW_ORTHOGONAL
 				_sun.shadow_blur = 1.4
-				_sun.shadow_opacity = 0.62
+				_sun.shadow_opacity = 0.80
 				_sun.shadow_bias = 0.06
 				_sun.shadow_normal_bias = 1.0
 
@@ -644,7 +644,7 @@ func _apply_atmosphere(_delta: float) -> void:
 		if sun_angle > -0.05:
 			_sun.light_color = Color(1.0, 0.965, 0.905).lerp(
 				Color(1.0, 0.76, 0.52), low_sun * 0.9)
-			_sun.light_energy = lerpf(0.72, 1.36,
+			_sun.light_energy = lerpf(0.85, 1.55, # COLOR stronger sun
 				smoothstep(0.05, 0.95, sun_angle))
 		else:
 			_sun.light_color = Color(0.55, 0.70, 0.96) # Crisp Moonlight (dormant)
@@ -658,9 +658,9 @@ func _apply_atmosphere(_delta: float) -> void:
 
 	if _sky_mat:
 		if is_day:
-			_sky_mat.sky_top_color = Color(0.18, 0.37, 0.66).lerp(
+			_sky_mat.sky_top_color = Color(0.07, 0.30, 0.74).lerp( # COLOR deep blue
 				Color(0.22, 0.38, 0.62), low_sun)
-			_sky_mat.sky_horizon_color = Color(0.75, 0.83, 0.89).lerp(
+			_sky_mat.sky_horizon_color = Color(0.52, 0.72, 0.92).lerp(
 				Color(0.94, 0.79, 0.62), low_sun)
 		else:
 			_sky_mat.sky_top_color = Color(0.07, 0.12, 0.26)
@@ -683,17 +683,17 @@ func _apply_atmosphere(_delta: float) -> void:
 		# Hemisphere fill: sky contribution + energy raised (was
 		# 0.42/0.34 -> 0.70/0.68) so shadow sides keep modelling instead of
 		# crushing to navy-black; sun stays the modelling key.
-		var base_amb := 0.70 if is_day else 0.85
+		var base_amb := 0.52 if is_day else 0.85 # COLOR less wash
 		_env.ambient_light_color = Color(0.78, 0.82, 0.88) if is_day else Color(0.26, 0.36, 0.54)
-		_env.ambient_light_energy = 0.68 if is_day else 2.0
-		var fog_c := Color(0.76, 0.82, 0.88).lerp(
+		_env.ambient_light_energy = 0.42 if is_day else 2.0 # COLOR
+		var fog_c := Color(0.58, 0.70, 0.86).lerp( # COLOR
 			Color(0.88, 0.78, 0.66), low_sun) if is_day else Color(0.14, 0.21, 0.34)
 		fog_c = fog_c.lerp(Color(0.74, 0.82, 0.88), mist_blend)
 		fog_c = fog_c.lerp(Color(0.52, 0.60, 0.68), rain_blend)
 		_env.fog_light_color = fog_c
 		# Aerial perspective: clear density eased (0.00062 -> 0.00048)
 		# so districts keep colour; landmarks still separate by haze.
-		_env.fog_density = lerpf(lerpf(0.00048, 0.0022, mist_blend),
+		_env.fog_density = lerpf(lerpf(0.00030, 0.0022, mist_blend), # COLOR clearer
 			0.0050, rain_blend)
 		_env.ambient_light_sky_contribution = base_amb * \
 			(1.0 - 0.10 * mist_blend - 0.24 * rain_blend)

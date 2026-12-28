@@ -452,7 +452,7 @@ void fragment() {
 
 	vec3 albedo = tex;
 	// Neutralise remaining grey-blue trim slightly (kills blue wash).
-	albedo = mix(albedo, vec3(lum) * vec3(0.96, 0.99, 1.05), 0.35 * (1.0 - peach) * (1.0 - glass_tex));
+	albedo = mix(albedo, vec3(lum) * vec3(0.96, 0.99, 1.05), 0.06 * (1.0 - peach) * (1.0 - glass_tex)); // COLOR grey-mix removed
 	// Wall: palette colour carrying the texel's own light/shade steps.
 	float wall_shade = clamp(lum / 0.80, 0.50, 1.08);
 	albedo = mix(albedo, wall_color.rgb * wall_shade, peach);
@@ -467,7 +467,7 @@ void fragment() {
 	}
 	albedo = mix(albedo, accent_color.rgb * clamp(lum / 0.45, 0.6, 1.3), accent_mix);
 	if (palette_mode > 1.5) {
-		albedo = mix(albedo, vec3(lum) * vec3(0.98, 1.0, 1.04), 0.30 * (1.0 - peach) * (1.0 - glass_tex));
+		albedo = mix(albedo, vec3(lum) * vec3(0.98, 1.0, 1.04), 0.05 * (1.0 - peach) * (1.0 - glass_tex)); // COLOR
 	}
 	// Modelled glass: palette glass with sky-bright top texels kept bright.
 	float glass_shade = clamp(lum / 0.52, 0.50, 1.22); // P4-A no neon-blue glass

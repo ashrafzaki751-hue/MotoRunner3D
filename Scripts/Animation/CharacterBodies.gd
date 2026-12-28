@@ -928,8 +928,8 @@ static func dress(root_node: Node, top: Color, bottom: Color,
 	# the shirt/uniform/skin keys and flatten to solid colour.
 	if root_node.has_meta("authored_body"):
 		return
-	var top_c := _muted(top, 0.45)
-	var bottom_c := _muted(bottom, 0.32)
+	var top_c := _muted(top, 0.10) # COLOR saturated clothes
+	var bottom_c := _muted(bottom, 0.08)
 	var skin_mul := _muted(Color(minf(skin.r, 1.02),
 		minf(skin.g, 1.0), minf(skin.b, 1.0)), 0.45)
 	var hair_c := _muted(Color(minf(hair.r, 1.0),
@@ -1070,7 +1070,7 @@ static func add_cap(skeleton: Skeleton3D, col: Color,
 	skeleton.add_child(attach)
 	var cloth := StandardMaterial3D.new()
 	cloth.albedo_texture = fabric()
-	cloth.albedo_color = _muted(col, 0.45)
+	cloth.albedo_color = _muted(col, 0.10) # COLOR
 	cloth.roughness = 0.94
 	cloth.metallic_specular = 0.14
 	var dome := SphereMesh.new()
