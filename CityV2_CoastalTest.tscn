@@ -16,8 +16,8 @@
 [ext_resource type="Script" path="res://Scripts/CityV2/InteriorManager.gd" id="14_interiors"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_c"]
-sky_top_color = Color(0.07, 0.30, 0.74, 1)
-sky_horizon_color = Color(0.52, 0.72, 0.92, 1)
+sky_top_color = Color(0.02, 0.22, 0.68, 1)
+sky_horizon_color = Color(0.38, 0.64, 0.92, 1)
 sky_curve = 0.09
 ground_bottom_color = Color(0.16, 0.18, 0.20, 1)
 ground_horizon_color = Color(0.62, 0.68, 0.72, 1)
@@ -34,11 +34,11 @@ ambient_light_source = 3
 ambient_light_sky_contribution = 0.42
 ambient_light_energy = 0.34
 tonemap_mode = 3
-tonemap_exposure = 1.07
+tonemap_exposure = 0.90
 adjustment_enabled = true
 adjustment_brightness = 1.0
-adjustment_contrast = 1.13
-adjustment_saturation = 1.30
+adjustment_contrast = 1.20
+adjustment_saturation = 1.48
 glow_enabled = false
 glow_levels/6 = 0.5
 glow_levels/7 = 0.25
@@ -47,7 +47,7 @@ glow_strength = 1.2
 glow_bloom = 0.1
 fog_enabled = true
 fog_mode = 1
-fog_light_color = Color(0.58, 0.70, 0.86, 1)
+fog_light_color = Color(0.42, 0.60, 0.82, 1)
 fog_density = 0.00062
 fog_sky_affect = 0.22
 fog_depth_begin = 240.0

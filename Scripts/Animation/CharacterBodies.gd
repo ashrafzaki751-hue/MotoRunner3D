@@ -931,7 +931,7 @@ static func dress(root_node: Node, top: Color, bottom: Color,
 	var top_c := _muted(top, 0.10) # COLOR saturated clothes
 	var bottom_c := _muted(bottom, 0.08)
 	var skin_mul := _muted(Color(minf(skin.r, 1.02),
-		minf(skin.g, 1.0), minf(skin.b, 1.0)), 0.45)
+		minf(skin.g, 1.0), minf(skin.b, 1.0)), 0.12) # COLORFIX living skin
 	var hair_c := _muted(Color(minf(hair.r, 1.0),
 		minf(hair.g, 1.0), minf(hair.b, 1.0)), 0.18)
 	# Lift near-black hair off the helmet read (sun rim needs a
@@ -977,7 +977,7 @@ static func dress(root_node: Node, top: Color, bottom: Color,
 				dup.roughness = 0.68
 				dup.metallic_specular = 0.30
 			elif "skin" in mname:
-				dup.albedo_color = _muted(dup.albedo_color, 0.48) \
+				dup.albedo_color = _muted(dup.albedo_color, 0.12) \
 					* skin_mul
 				dup.roughness = 0.64
 				dup.metallic_specular = 0.30

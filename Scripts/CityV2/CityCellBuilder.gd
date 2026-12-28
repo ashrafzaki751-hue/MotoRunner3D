@@ -261,7 +261,7 @@ func set_rain_wetness(is_rain: bool) -> void:
 func _init_materials() -> void:
 	_asphalt_mat = StandardMaterial3D.new()
 	_asphalt_mat.albedo_texture = load("res://Assets/City/ColorPass/asphalt_02_diff_1k.jpg") # COLOR Poly Haven CC0
-	_asphalt_mat.albedo_color = Color(0.92, 0.90, 0.88) # COLOR rich warm asphalt
+	_asphalt_mat.albedo_color = Color(0.62, 0.60, 0.58) # COLORFIX deep warm asphalt, was blown blue-grey
 	_asphalt_mat.normal_enabled = true
 	_asphalt_mat.normal_texture = load("res://Assets/City/ColorPass/asphalt_02_nor_gl_1k.jpg")
 	_asphalt_mat.normal_scale = 0.70
@@ -272,7 +272,7 @@ func _init_materials() -> void:
 
 	_sidewalk_mat = StandardMaterial3D.new()
 	_sidewalk_mat.albedo_texture = load("res://Assets/City/ColorPass/concrete_pavement_diff_1k.jpg") # COLOR Poly Haven CC0
-	_sidewalk_mat.albedo_color = Color(1.10, 1.04, 0.96) # COLOR warm pavers, clear road contrast
+	_sidewalk_mat.albedo_color = Color(0.82, 0.76, 0.68) # COLORFIX warm pavers, highlight-safe, clear road contrast
 	_sidewalk_mat.normal_enabled = true
 	_sidewalk_mat.normal_texture = load("res://Assets/City/ColorPass/concrete_pavement_nor_gl_1k.jpg")
 	_sidewalk_mat.normal_scale = 0.75
@@ -381,7 +381,7 @@ func _init_materials() -> void:
 	_concrete_mat = StandardMaterial3D.new()
 	_concrete_mat.albedo_texture = load("res://Assets/City/Realistic/sidewalk_albedo.png")
 	_concrete_mat.vertex_color_use_as_albedo = true # P6-2/3 tinted planter soil/contact shade/string courses
-	_concrete_mat.albedo_color = Color(1.02, 0.98, 0.92) # COLOR warm concrete
+	_concrete_mat.albedo_color = Color(0.78, 0.74, 0.68) # COLORFIX warm concrete
 	_concrete_mat.normal_enabled = true
 	_concrete_mat.normal_texture = load("res://Assets/City/Realistic/sidewalk_normal.png")
 	_concrete_mat.normal_scale = 0.65
@@ -408,7 +408,7 @@ func _init_materials() -> void:
 
 	_glass_tower_mat = StandardMaterial3D.new()
 	_glass_tower_mat.albedo_texture = load("res://Assets/City/Realistic/facade_atlas_albedo.png")
-	_glass_tower_mat.albedo_color = Color(0.72, 0.92, 1.18) # COLOR blue glass identity
+	_glass_tower_mat.albedo_color = Color(0.45, 0.75, 1.05) # COLORFIX blue glass identity
 	_glass_tower_mat.normal_enabled = true
 	_glass_tower_mat.normal_texture = load("res://Assets/City/Realistic/facade_atlas_normal.png")
 	_glass_tower_mat.normal_scale = 0.75
@@ -529,8 +529,8 @@ void fragment() {
 	// PROF20 wsC world-pos patch variation: sunlit warm patches vs cool
 	// shade patches across the canopy (uniform tint read flat blob).
 	float patch20 = sin(world_pos.x * 1.7 + world_pos.y * 2.3) * sin(world_pos.z * 1.9 - world_pos.y * 1.4);
-	vec3 patch_tint20 = mix(vec3(0.70, 1.00, 0.72), vec3(1.25, 1.18, 0.70), patch20 * 0.5 + 0.5); // COLOR saturated patches
-	vec3 leaf21 = tex.rgb * COLOR.rgb * vec3(0.85, 1.25, 0.80) * ao_grad * patch_tint20; // COLOR rich green
+	vec3 patch_tint20 = mix(vec3(0.45, 0.78, 0.48), vec3(1.05, 0.95, 0.48), patch20 * 0.5 + 0.5); // COLOR saturated patches
+	vec3 leaf21 = tex.rgb * COLOR.rgb * vec3(0.62, 1.02, 0.58) * ao_grad * patch_tint20; // COLOR rich green
 	float lum21 = dot(leaf21, vec3(0.333));
 	ALBEDO = leaf21; // COLOR desat removed (Ashraf: unsaturated)
 	ROUGHNESS = 0.78;
@@ -549,7 +549,7 @@ void fragment() {
 
 	_grass_mat = StandardMaterial3D.new()
 	_grass_mat.albedo_texture = load("res://Assets/City/ColorPass/leafy_grass_diff_1k.jpg") # COLOR Poly Haven CC0
-	_grass_mat.albedo_color = Color(0.70, 1.08, 0.58) # COLOR saturated green
+	_grass_mat.albedo_color = Color(0.42, 0.82, 0.38) # COLORFIX deep saturated green
 	_grass_mat.normal_enabled = true
 	_grass_mat.normal_texture = load("res://Assets/City/ColorPass/leafy_grass_nor_gl_1k.jpg")
 	_grass_mat.normal_scale = 0.55
@@ -620,22 +620,22 @@ void fragment() {
 	# keeps the glass family above; Downtown brick/warm, Suburbs pastel,
 	# Industrial grey/rust, Coastal white/aqua, Highway concrete.
 	var p7_defs := {
-		"brick": [Color(1.05, 0.62, 0.48), 0.82, 0.05],
-		"sandstone": [Color(1.08, 0.88, 0.62), 0.78, 0.05],
-		"sage": [Color(0.62, 0.92, 0.66), 0.80, 0.05],
-		"dusty_blue": [Color(0.55, 0.72, 1.02), 0.72, 0.08], # PROF14 wsD neutral stone-grey, name kept
-		"pastel_rose": [Color(1.08, 0.66, 0.62), 0.80, 0.04],
-		"pastel_mint": [Color(0.58, 0.98, 0.78), 0.80, 0.04],
-		"pastel_sky": [Color(0.58, 0.80, 1.10), 0.78, 0.04], # PROF14 wsD de-blued
-		"pastel_cream": [Color(1.10, 0.94, 0.68), 0.80, 0.04],
-		"pastel_lilac": [Color(0.78, 0.68, 1.05), 0.80, 0.04],
-		"pastel_peach": [Color(1.10, 0.78, 0.58), 0.80, 0.04],
+		"brick": [Color(0.92, 0.50, 0.38), 0.82, 0.05],
+		"sandstone": [Color(0.94, 0.74, 0.48), 0.78, 0.05],
+		"sage": [Color(0.48, 0.78, 0.52), 0.80, 0.05],
+		"dusty_blue": [Color(0.42, 0.60, 0.92), 0.72, 0.08], # PROF14 wsD neutral stone-grey, name kept
+		"pastel_rose": [Color(0.94, 0.54, 0.50), 0.80, 0.04],
+		"pastel_mint": [Color(0.44, 0.86, 0.64), 0.80, 0.04],
+		"pastel_sky": [Color(0.44, 0.68, 0.98), 0.78, 0.04], # PROF14 wsD de-blued
+		"pastel_cream": [Color(0.96, 0.80, 0.52), 0.80, 0.04],
+		"pastel_lilac": [Color(0.64, 0.54, 0.92), 0.80, 0.04],
+		"pastel_peach": [Color(0.96, 0.64, 0.44), 0.80, 0.04],
 		"industrial_grey": [Color(0.827, 0.837, 0.846), 0.86, 0.30],
-		"industrial_rust": [Color(1.02, 0.62, 0.44), 0.88, 0.22],
+		"industrial_rust": [Color(0.88, 0.50, 0.34), 0.88, 0.22],
 		"industrial_slate": [Color(0.77, 0.798, 0.827), 0.84, 0.30],
 		"coastal_white": [Color(0.99, 0.995, 0.99), 0.62, 0.08],
-		"coastal_aqua": [Color(0.48, 0.96, 0.92), 0.62, 0.08], # PROF14 wsD de-blued
-		"coastal_sand": [Color(1.08, 0.92, 0.66), 0.72, 0.05],
+		"coastal_aqua": [Color(0.36, 0.84, 0.80), 0.62, 0.08], # PROF14 wsD de-blued
+		"coastal_sand": [Color(0.94, 0.78, 0.50), 0.72, 0.05],
 		"highway_concrete": [Color(0.904, 0.909, 0.914), 0.88, 0.10],
 	}
 	for mname in p7_defs:

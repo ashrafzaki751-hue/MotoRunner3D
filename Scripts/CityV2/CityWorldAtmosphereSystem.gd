@@ -550,12 +550,12 @@ func _apply_photographic_grade() -> void:
 				0.12 if level >= 2 else 0.09)
 	if _env:
 		_env.tonemap_mode = Environment.TONE_MAPPER_ACES
-		_env.tonemap_exposure = 1.07 # COLOR rich daylight
+		_env.tonemap_exposure = 0.90 # COLORFIX protect highlights, was blown 1.07
 		_env.tonemap_white = 1.0
 		_env.adjustment_enabled = true
-		_env.adjustment_brightness = 1.01
-		_env.adjustment_contrast = 1.13 # COLOR
-		_env.adjustment_saturation = 1.30 # COLOR Ashraf: saturated, was 0.96 washed
+		_env.adjustment_brightness = 0.97 # COLORFIX
+		_env.adjustment_contrast = 1.20 # COLORFIX deep contrast
+		_env.adjustment_saturation = 1.48 # COLORFIX Ashraf: video colors very bad
 		_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 		_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 		if _env.sky:
@@ -642,9 +642,9 @@ func _apply_atmosphere(_delta: float) -> void:
 		var pitch := clampf(sun_angle * 54.0, -45.0, 60.0)
 		_sun.rotation_degrees = Vector3(-pitch, -48.0 + time_of_day * 5.0, 0.0)
 		if sun_angle > -0.05:
-			_sun.light_color = Color(1.0, 0.965, 0.905).lerp(
-				Color(1.0, 0.76, 0.52), low_sun * 0.9)
-			_sun.light_energy = lerpf(0.85, 1.55, # COLOR stronger sun
+			_sun.light_color = Color(1.0, 0.86, 0.64).lerp( # COLORFIX golden daylight
+				Color(1.0, 0.62, 0.34), low_sun * 0.9)
+			_sun.light_energy = lerpf(0.78, 1.38, # COLORFIX golden, no burn
 				smoothstep(0.05, 0.95, sun_angle))
 		else:
 			_sun.light_color = Color(0.55, 0.70, 0.96) # Crisp Moonlight (dormant)
@@ -658,9 +658,9 @@ func _apply_atmosphere(_delta: float) -> void:
 
 	if _sky_mat:
 		if is_day:
-			_sky_mat.sky_top_color = Color(0.07, 0.30, 0.74).lerp( # COLOR deep blue
+			_sky_mat.sky_top_color = Color(0.02, 0.22, 0.68).lerp( # COLORFIX deep blue
 				Color(0.22, 0.38, 0.62), low_sun)
-			_sky_mat.sky_horizon_color = Color(0.52, 0.72, 0.92).lerp(
+			_sky_mat.sky_horizon_color = Color(0.38, 0.64, 0.92).lerp( # COLORFIX
 				Color(0.94, 0.79, 0.62), low_sun)
 		else:
 			_sky_mat.sky_top_color = Color(0.07, 0.12, 0.26)
@@ -683,17 +683,17 @@ func _apply_atmosphere(_delta: float) -> void:
 		# Hemisphere fill: sky contribution + energy raised (was
 		# 0.42/0.34 -> 0.70/0.68) so shadow sides keep modelling instead of
 		# crushing to navy-black; sun stays the modelling key.
-		var base_amb := 0.52 if is_day else 0.85 # COLOR less wash
-		_env.ambient_light_color = Color(0.78, 0.82, 0.88) if is_day else Color(0.26, 0.36, 0.54)
-		_env.ambient_light_energy = 0.42 if is_day else 2.0 # COLOR
-		var fog_c := Color(0.58, 0.70, 0.86).lerp( # COLOR
+		var base_amb := 0.42 if is_day else 0.85 # COLORFIX less wash
+		_env.ambient_light_color = Color(0.72, 0.76, 0.84) if is_day else Color(0.26, 0.36, 0.54)
+		_env.ambient_light_energy = 0.30 if is_day else 2.0 # COLORFIX
+		var fog_c := Color(0.42, 0.60, 0.82).lerp( # COLORFIX
 			Color(0.88, 0.78, 0.66), low_sun) if is_day else Color(0.14, 0.21, 0.34)
 		fog_c = fog_c.lerp(Color(0.74, 0.82, 0.88), mist_blend)
 		fog_c = fog_c.lerp(Color(0.52, 0.60, 0.68), rain_blend)
 		_env.fog_light_color = fog_c
 		# Aerial perspective: clear density eased (0.00062 -> 0.00048)
 		# so districts keep colour; landmarks still separate by haze.
-		_env.fog_density = lerpf(lerpf(0.00030, 0.0022, mist_blend), # COLOR clearer
+		_env.fog_density = lerpf(lerpf(0.00022, 0.0022, mist_blend), # COLORFIX clearer
 			0.0050, rain_blend)
 		_env.ambient_light_sky_contribution = base_amb * \
 			(1.0 - 0.10 * mist_blend - 0.24 * rain_blend)
