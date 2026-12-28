@@ -709,3 +709,11 @@ are otherwise as authored.
    - Download: https://vinish-characters.pages.dev/premium-boats/sport-speedboat.glb
    - In game: `Assets/Vehicles/Boats/vinish_sport_speedboat.glb`
      (driveable marina boat, incl. its ready-made propeller clip)
+
+## Color pass 2026-12-28 (Poly Haven CC0 PBR textures)
+Downloaded from Poly Haven (all CC0 1.0, https://polyhaven.com/license),
+2K maps downscaled to 1K for mobile in Assets/City/ColorPass/:
+- Asphalt 02 (Rob Tuytel) https://polyhaven.com/a/asphalt_02
+- Concrete Pavement (Charlotte Baglioni) https://polyhaven.com/a/concrete_pavement
+- Beige Wall 001 (Dimitrios Savva / Rico Cilliers) https://polyhaven.com/a/beige_wall_001
+- Leafy Grass (Charlotte Baglioni) https://polyhaven.com/a/leafy_grass
