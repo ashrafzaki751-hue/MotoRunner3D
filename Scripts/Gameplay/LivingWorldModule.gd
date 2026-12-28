@@ -1081,8 +1081,10 @@ func _person(shirt: Color, pants: Color, skin := Color(0.72, 0.52, 0.38),
 		# PROF19 WS-D: licensed Mixamo people join the event
 		# rotation (boss/louise authored clothes; dress() is a
 		# no-op on them by design, shirt colour ignored).
-		kind = ["mix_boss", "emma", "gang", "laura", "mix_louise"][
-			_person_seq % 5]
+		# Phase 2 people join the event rotation, interleaved.
+		kind = ["mix_joe", "emma", "mix_sophie", "gang",
+			"mix_pete", "laura", "mix_james", "mix_louise",
+			"mix_boss"][_person_seq % 9]
 	var n := Node3D.new()
 	var built: Dictionary = _Bodies.build(kind, n)
 	if built.is_empty():

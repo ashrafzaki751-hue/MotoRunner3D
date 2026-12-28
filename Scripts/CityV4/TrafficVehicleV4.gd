@@ -516,7 +516,14 @@ func _update_real_driver_lod() -> void:
 		(n as MeshInstance3D).visibility_range_end = 55.0
 	if _real_driver_graph:
 		_real_driver_graph.set_locomotion(Vector2.ZERO)
-		_real_driver_graph.set_action_loop("wsb/Driving_Loop", 1.0)
+		# Phase 2: Mixamo drivers sit with the ready Mixamo
+		# Driving clip (hips baked per body); other rigs keep
+		# the wsb seat pose.
+		if driver_body_kind().begins_with("mix_"):
+			_real_driver_graph.set_action_loop("mix/Driving", 1.0)
+		else:
+			_real_driver_graph.set_action_loop(
+				"wsb/Driving_Loop", 1.0)
 	_refresh_driver_visibility()
 
 ## FIX WS-E natural driver: head/shoulders turn toward the upcoming

@@ -138,6 +138,29 @@ const BODIES := {
 	"mix_swat": {"path": MIX_DIR + "npc_swat.glb",
 		"lib": WSB_LIB, "height": 1.84, "native": 1.84,
 		"gender": "male", "own_idle": false, "authored": true},
+	# Clean-pro Phase 2 people 2026-12-28: five more ready Mixamo
+	# bodies (Adobe Mixamo terms, raw FBX not redistributed; see
+	# CREDITS.md). All 65 bones, heights baked, feet y=0, textures
+	# capped 1024/512, GLB 2.1-2.3 MB each. Ch15 "Swat Guy" is a
+	# DIFFERENT character from mix_swat above (46.3k tris, single
+	# Ch15 mesh vs 19.5k Soldier_head/body), so both are cast,
+	# alternating in the SWAT slots. Own 68-clip ready libraries
+	# mixamo_ready_mix_<kind>_animations.res via enable_ready_mixamo.
+	"mix_joe": {"path": MIX_DIR + "npc_joe.glb",
+		"lib": WSB_LIB, "height": 1.80, "native": 1.80,
+		"gender": "male", "own_idle": false, "authored": true},
+	"mix_sophie": {"path": MIX_DIR + "npc_sophie.glb",
+		"lib": WSB_LIB, "height": 1.70, "native": 1.70,
+		"gender": "female", "own_idle": false, "authored": true},
+	"mix_pete": {"path": MIX_DIR + "npc_pete.glb",
+		"lib": WSB_LIB, "height": 1.82, "native": 1.82,
+		"gender": "male", "own_idle": false, "authored": true},
+	"mix_james": {"path": MIX_DIR + "npc_james.glb",
+		"lib": WSB_LIB, "height": 1.78, "native": 1.78,
+		"gender": "male", "own_idle": false, "authored": true},
+	"mix_swatguy": {"path": MIX_DIR + "npc_swatguy.glb",
+		"lib": WSB_LIB, "height": 1.84, "native": 1.84,
+		"gender": "male", "own_idle": false, "authored": true},
 }
 
 static var _scene_cache: Dictionary = {}
@@ -414,7 +437,13 @@ static func build(kind: String, parent_for_graph: Node,
 		# Clean-pro 2026-12-28: SWAT slots (PoliceUnitFactory
 		# officers) get the ready Mixamo SWAT soldier; regular
 		# police faction below keeps police_usa unchanged.
-		kind = "mix_swat"
+		# Phase 2: Ch15 Swat Guy is a second, different SWAT body;
+		# alternate by seed so neighbouring officers differ.
+		var swat_seed := variety_seed
+		if swat_seed < 0 and parent_for_graph != null:
+			swat_seed = int(parent_for_graph.get_instance_id())
+		kind = "mix_swatguy" if absi(swat_seed) % 2 == 1 \
+			else "mix_swat"
 	elif kind in ["chr_c04", "chr_m02"] \
 			and _is_police_faction_parent(parent_for_graph):
 		kind = "police_usa"
@@ -460,9 +489,13 @@ static func build(kind: String, parent_for_graph: Node,
 		# the wsD21 harness (tex 64.06->68.40, buf 64.36->106.82)
 		# against the 550 MB cap (coastal route already ~547),
 		# and both read pale/lavender-cream in the row shot.
-		kind = ["ara_gangster", "mix_louise", "mix_boss",
-			"ara_gangster", "mix_boss", "mix_louise",
-			"mix_boss"][absi(gseed) % 7]
+		# Phase 2 people: Joe (suit) + James join the enemy
+		# rotation; 10-long, no adjacent twins, census spread
+		# over 5 bodies instead of 3.
+		kind = ["mix_joe", "mix_louise", "mix_boss",
+			"ara_gangster", "mix_james", "mix_louise",
+			"mix_boss", "mix_joe", "ara_gangster",
+			"mix_james"][absi(gseed) % 10]
 		gang_seed = gseed
 	var sp := spec(kind)
 	var packed := _scene(str(sp["path"]))
@@ -1161,7 +1194,7 @@ static func dress_officer(built: Dictionary, variant: int) -> void:
 		return
 	# Clean-pro 2026-12-28: Mixamo SWAT kit is fully authored
 	# (helmet/vest/uniform); no in-house cap/vest/POLICE labels.
-	if str(built.get("kind", "")) == "mix_swat":
+	if str(built.get("kind", "")) in ["mix_swat", "mix_swatguy"]:
 		return
 	var skins := [Color(1.0, 1.0, 1.0), Color(0.92, 0.80, 0.68),
 		Color(0.78, 0.60, 0.46), Color(1.0, 0.98, 0.94)]

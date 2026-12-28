@@ -86,28 +86,38 @@ func setup_body(kind: String, palette: Array, height_scale: float) -> void:
 	# body_kind, which stays the original kind). Palette dress()
 	# is a no-op on authored Rocketbox bodies by design.
 	var build_kind := kind
-	# PROF19 MIXAMO: slots 8/9 are ready-made Mixamo people
-	# (Louise suit woman, The Boss) on the Ara rig + wsb clips.
-	match ped_id % 10:
+	# PROF19 MIXAMO: ready-made Mixamo people on the Ara rig.
+	# Clean-pro Phase 2: Joe/Sophie/Pete/James join the street
+	# rotation (14 slots, interleaved so neighbours never twin;
+	# Sophie is the female Mixamo slot beside Louise).
+	match ped_id % 14:
 		0:
 			build_kind = "rb_male"
 		1:
-			build_kind = "rb_female"
+			build_kind = "mix_sophie"
 		2:
 			build_kind = "rb_male3"
 		3:
-			build_kind = "rb_female3"
+			build_kind = "mix_joe"
 		4:
 			build_kind = "rb_male2"
 		5:
 			build_kind = "rb_female2"
 		6:
-			build_kind = "rb_male4"
+			build_kind = "mix_pete"
 		7:
 			build_kind = "rb_female4"
 		8:
 			build_kind = "mix_louise"
 		9:
+			build_kind = "mix_james"
+		10:
+			build_kind = "rb_female"
+		11:
+			build_kind = "rb_male4"
+		12:
+			build_kind = "rb_female3"
+		13:
 			build_kind = "mix_boss"
 	var built: Dictionary = _Bodies.build(build_kind, self, 0.80)
 	if built.is_empty():

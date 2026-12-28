@@ -624,6 +624,30 @@ in-place. SWAT converted in-house to
 feet at y=0, textures capped 1024/512) and cast for SWAT slots
 in `CharacterBodies.gd` as `mix_swat`.
 
+## Clean-pro Phase 2 2026-12-28 — Mixamo people (5 new bodies)
+
+Downloaded 2026-12-28 from Mixamo (mixamo.com) with the project
+owner's Adobe account, FBX Binary with skin: "Joe" (Ch33, 54.9k
+tris), "Sophie" (Ch02, 53.5k), "Pete" (Ch17, 53.7k), "James"
+(Ch06, 53.9k) and "Swat Guy" (Ch15, 46.3k) — all 65 bones.
+Ch15 Swat Guy is a different character from the SWAT soldier
+above (single Ch15 mesh vs Soldier_head/body), so both are cast,
+alternating in the SWAT slots. Licence: Adobe Mixamo terms —
+royalty-free use embedded in the game; raw FBX files are not
+redistributed. Converted in-house to
+`Assets/Characters/Mixamo/npc_joe.glb` (1.80 m),
+`npc_sophie.glb` (1.70 m), `npc_pete.glb` (1.82 m),
+`npc_james.glb` (1.78 m), `npc_swatguy.glb` (1.84 m); feet at
+y=0, textures capped 1024/512, each GLB 2.1-2.3 MB. Each body
+has its own 68-clip ready library
+`Assets/Animation/mixamo_ready_mix_<kind>_animations.res`
+(same downloaded Mixamo clips as above, hips height shifted
+per body). Cast in `CharacterBodies.gd` as mix_joe / mix_sophie
+/ mix_pete / mix_james / mix_swatguy across street pedestrians,
+gang rotation, shop/interior staff, living-world events and
+traffic drivers; mix_swatguy alternates with mix_swat for SWAT
+officers.
+
 ## Clean-pro Phase 1 2026-12-28 — Fight SFX (`Assets/Audio/Fight/`)
 
 All recorded, all **CC0 1.0**, downloaded 2026-12-28 without account

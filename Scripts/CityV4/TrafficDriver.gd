@@ -107,9 +107,13 @@ static func body_kind_for_variant(variant: int, police: bool = false) -> String:
 		# PROF8 WS-E: authored Ara CC0 police body (hero rig, so
 		# the Driving_Loop seat pose applies unchanged).
 		return "police_usa"
+	# Phase 2 people drive too (same body ejected as driven);
+	# police drivers keep police_usa above.
 	if is_female_variant(variant):
-		return "emma" if variant % 4 == 1 else "laura"
-	return "mission" if variant % 4 == 0 else "chr_m02"
+		return ["mix_sophie", "emma", "laura",
+			"mix_louise"][(variant / 2) % 4]
+	return ["mix_joe", "mission", "mix_james", "chr_m02",
+		"mix_pete"][(variant / 2) % 5]
 
 static func outfit_for_variant(variant: int, police: bool = false) -> Dictionary:
 	var p := _palette(variant)

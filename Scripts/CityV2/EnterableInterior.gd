@@ -1235,11 +1235,14 @@ func _build_npc() -> void:
 	if str(def["kind"]) == "police":
 		body_kind = "rb_police" if h % 2 == 0 else "rb_swat"
 	elif body_kind == "":
-		body_kind = ["rb_male", "rb_male2", "rb_male3",
-			"rb_male4"][h % 4]
+		# Phase 2: Joe (suit shopkeeper) / Pete / James staff
+		# interleaved with the Rocketbox cast, no twin shops.
+		body_kind = ["rb_male", "mix_joe", "rb_male3",
+			"mix_pete", "rb_male2", "mix_james",
+			"rb_male4"][h % 7]
 	elif body_kind in ["emma", "laura"]:
-		body_kind = ["rb_female", "rb_female2", "rb_female3",
-			"rb_female4"][h % 4]
+		body_kind = ["rb_female", "mix_sophie", "rb_female3",
+			"mix_louise", "rb_female2", "rb_female4"][h % 6]
 	var built: Dictionary = _Bodies.build(body_kind, _npc, 0.80, 0.0)
 	if not built.is_empty():
 		var inst: Node3D = built["node"]
@@ -1261,7 +1264,8 @@ func _build_npc() -> void:
 			graph.set_action_loop(["wsb/Idle_Talking_Loop",
 					"wsd/Gesture_Yes"][h % 2], 0.92)
 		if kind in ["police", "garage"] \
-				and not body_kind.begins_with("rb_"):
+				and not body_kind.begins_with("rb_") \
+				and not body_kind.begins_with("mix_"):
 			# Rocketbox officer/SWAT already wear authored
 			# cap/helmet; never stack the in-house cap on them.
 			_Bodies.add_cap(built["skeleton"],
