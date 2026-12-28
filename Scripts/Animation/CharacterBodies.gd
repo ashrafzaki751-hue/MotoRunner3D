@@ -129,6 +129,15 @@ const BODIES := {
 	"mix_racer": {"path": MIX_DIR + "npc_racer.glb",
 		"lib": WSB_LIB, "height": 1.84, "native": 1.84,
 		"gender": "male", "own_idle": false, "authored": true},
+	# Clean-pro wrestler batch 2026-12-28: Mixamo SWAT soldier
+	# (19.5k tris, 69 bones, textures capped 1024/512, height
+	# baked 1.84 m, feet y=0; Adobe Mixamo terms, raw FBX not
+	# redistributed; see CREDITS.md). Cast for SWAT slots below;
+	# regular police keep police_usa. Own 68-clip ready library
+	# mixamo_ready_mix_swat_animations.res via enable_ready_mixamo.
+	"mix_swat": {"path": MIX_DIR + "npc_swat.glb",
+		"lib": WSB_LIB, "height": 1.84, "native": 1.84,
+		"gender": "male", "own_idle": false, "authored": true},
 }
 
 static var _scene_cache: Dictionary = {}
@@ -401,8 +410,13 @@ static func build(kind: String, parent_for_graph: Node,
 	# get the authored Ara police body (same rig/clips/weapon grip
 	# as the CHR uniform body they replace). Street peds, interior
 	# staff and civilian drivers asking for chr_c04 are untouched.
-	if kind in ["chr_c04", "chr_m02"] and (style_override == "swat"
-			or _is_police_faction_parent(parent_for_graph)):
+	if kind in ["chr_c04", "chr_m02"] and style_override == "swat":
+		# Clean-pro 2026-12-28: SWAT slots (PoliceUnitFactory
+		# officers) get the ready Mixamo SWAT soldier; regular
+		# police faction below keeps police_usa unchanged.
+		kind = "mix_swat"
+	elif kind in ["chr_c04", "chr_m02"] \
+			and _is_police_faction_parent(parent_for_graph):
 		kind = "police_usa"
 	# PROF9 WS-D gang swap, resolved in the registry like the
 	# officer swap: every "gang" request (faction territories,
@@ -558,8 +572,9 @@ static func build(kind: String, parent_for_graph: Node,
 		# (PoliceUnitFactory officers), limp/carry/drunk/zombie.
 		if (kind.begins_with("mix_") or kind.begins_with("ara_")
 				or kind in ["police_usa", "chr_m02", "chr_c04"]) \
-				and style_override not in ["swat", "limp",
-				"carry", "drunk", "zombie"]:
+				and (style_override not in ["swat", "limp",
+				"carry", "drunk", "zombie"]
+				or kind == "mix_swat"):
 			graph.enable_ready_mixamo(
 				"res://Assets/Animation/mixamo_ready_%s_animations.res"
 				% (kind if kind.begins_with("mix_") else "mix_boss"))
@@ -1143,6 +1158,10 @@ static func dress_officer(built: Dictionary, variant: int) -> void:
 				mi.set_surface_override_material(surf, dup)
 		return
 	if str(built.get("kind", "")).begins_with("rb_"):
+		return
+	# Clean-pro 2026-12-28: Mixamo SWAT kit is fully authored
+	# (helmet/vest/uniform); no in-house cap/vest/POLICE labels.
+	if str(built.get("kind", "")) == "mix_swat":
 		return
 	var skins := [Color(1.0, 1.0, 1.0), Color(0.92, 0.80, 0.68),
 		Color(0.78, 0.60, 0.46), Color(1.0, 0.98, 0.94)]

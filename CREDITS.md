@@ -605,6 +605,25 @@ redistributed. Baked per body into the mixamo_ready_* libraries
 above (45 clips total). Pistol Reload, Shotgun Reload and
 Motorcycle Riding do not exist on Mixamo and were not substituted.
 
+## Clean-pro 2026-12-28 — Mixamo wrestler/MMA clips + SWAT soldier
+
+Downloaded 2026-12-28 from Mixamo (mixamo.com) with the project
+owner's Adobe account, FBX Binary: Right Hook, Uppercut,
+Roundhouse Kick, Illegal Knee, Boxing, Elbow Punch, Headbutt,
+Blocking, Dodging, Cross Punch, Lead Jab, Kicking (x2),
+Side Kick, Mma Kick (x2), Double Leg Takedown - Attacker,
+Grab And Slam, Drop Kick, Flying Kick, Leg Sweep, Uppercut Jab,
+Jump Attack (23 animation clips, Without Skin), and the SWAT
+soldier character (with skin, 19.5k tris, 69 bones). Licence:
+Adobe Mixamo terms — royalty-free use embedded in the game; raw
+FBX files are not redistributed. Clips baked per body into the
+`mixamo_ready_*` libraries (68 clips each: hero, mix_boss,
+mix_louise, mix_racer, mix_swat); travelling clips hips-baked
+in-place. SWAT converted in-house to
+`Assets/Characters/Mixamo/npc_swat.glb` (height baked 1.84 m,
+feet at y=0, textures capped 1024/512) and cast for SWAT slots
+in `CharacterBodies.gd` as `mix_swat`.
+
 ## Clean-pro Phase 1 2026-12-28 — Fight SFX (`Assets/Audio/Fight/`)
 
 All recorded, all **CC0 1.0**, downloaded 2026-12-28 without account

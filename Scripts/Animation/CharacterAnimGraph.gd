@@ -172,6 +172,22 @@ static func ensure_library(player: AnimationPlayer,
 func has_clip(clip: String) -> bool:
 	return _pending_player != null and _pending_player.has_animation(clip)
 
+## Length of the clip a caller asked for, for time_scale sync.
+## Exact clip first: _fire() rescales a mapped wsb/wsd name by
+## mapped/original, so returning the mapped length here would
+## double-scale. Only when the exact name is absent (caller already
+## targeting the mix clip, e.g. wsb/Rifle_Reload) is the mapped
+## length returned. 0.0 when neither exists.
+func clip_length(clip: String) -> float:
+	if _pending_player == null or clip == "":
+		return 0.0
+	if _pending_player.has_animation(clip):
+		return _pending_player.get_animation(clip).length
+	var mapped := _map_ready(clip)
+	if mapped != clip and _pending_player.has_animation(mapped):
+		return _pending_player.get_animation(mapped).length
+	return 0.0
+
 ## Swap locomotion blend points to variety clips (WS-D): walk point
 ## (index 1), jog/run point (index 2) and idle point (index 0) in
 ## both the default and hero custom layouts. Blend point Y moves to

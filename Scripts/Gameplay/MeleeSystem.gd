@@ -48,11 +48,17 @@ extends Node3D
 ## hook -> uppercut, KICK, GRAB/THROW-lite, BLOCK with timed PARRY,
 ## DODGE/roll, and a FINISHER unlocked at x6 combo. Touch discs are
 ## contextual (fists/bat + foe near) so the HUD stays uncluttered.
-## Hero punch/kick play the downloaded Mixamo Punching / Mma Kick
-## clips (mix/Punch, mix/Kick via CharacterAnimGraph._map_ready);
-## hook/uppercut reuse mix/Punch and grab reuses mix/Pushing until
-## the batch-3 Hook/Uppercut/Roundhouse/Elbow/Knee/Block/Dodge
-## clips are baked -- gaps stated plainly, not faked. VFX:
+## WRESTLER VARIETY (2026-12-28): every chain step binds a DISTINCT
+## downloaded batch-3 Mixamo clip (PUNCH_CHAIN / KICK_CYCLE /
+## GRAB_CYCLE / FINISHER_CYCLE below, mix/<Name> in the mixamo
+## libraries); block hold = mix/Blocking, dodge = mix/Dodging,
+## punch while airborne = mix/JumpAttack. Code only selects/binds
+## the ready clip -- damage/timing stay on the STRIKES kind tuning.
+## Until a clip is baked into the library, _ready_clip falls back
+## to the previous ready clip for that kind (mix/Punch, mix/Kick,
+## mix/Pushing via _map_ready), so nothing T-poses and each
+## distinct clip takes over automatically once baked. Bat has no
+## batch-3 clip and stays on its previous ready clip. VFX:
 ## per-move GPUParticles3D bursts (amount fixed at build; amount_ratio
 ## is NEVER touched -- Phase 6 CPUParticles bug), shockwave rings on
 ## finisher/throw/KO, brief slow-mo on KO/parry, combo counter +
@@ -116,6 +122,42 @@ const STRIKES := [
 		"heavy": true, "stop_ms": 70, "shake": 0.038},
 ]
 
+## WRESTLER VARIETY chains: [STRIKES kind, mix clip name, HUD label].
+## Punch presses cycle the full wrestler chain; kick/grab/finisher
+## presses cycle their own clip lists. Kinds repeat on purpose --
+## LeadHook/RightHook/ElbowPunch/Headbutt share the hook tuning,
+## UppercutJab the uppercut tuning -- so existing damage/timing/
+## sfx/FX per kind are unchanged, only the ready clip differs.
+const PUNCH_CHAIN := [
+	[K_JAB, "LeadJab", "JAB"],
+	[K_CROSS, "CrossPunch", "CROSS"],
+	[K_HOOK, "LeadHook", "LEAD HOOK"],
+	[K_HOOK, "RightHook", "RIGHT HOOK"],
+	[K_UPPER, "Uppercut", "UPPERCUT"],
+	[K_UPPER, "UppercutJab", "UPPERCUT JAB"],
+	[K_HOOK, "ElbowPunch", "ELBOW"],
+	[K_HOOK, "Headbutt", "HEADBUTT"],
+]
+const KICK_CYCLE := [
+	["FrontKick", "FRONT KICK"], ["SideKick", "SIDE KICK"],
+	["RoundhouseKick", "ROUNDHOUSE"], ["MmaKick", "MMA KICK"],
+	["IllegalKnee", "KNEE"], ["LegSweep", "LEG SWEEP"],
+	["Kicking2", "KICK 2"], ["MmaKick2", "MMA KICK"],
+]
+const GRAB_CYCLE := [["GrabSlam", "GRAB SLAM"], ["Takedown", "TAKEDOWN"]]
+const FINISHER_CYCLE := [["DropKick", "DROP KICK"],
+	["FlyingKick", "FLYING KICK"]]
+## Previous ready clip per kind (jab/cross/hook/bat/upper/kick/
+## finisher/grab), used only until the batch-3 clip is baked;
+## wsb/wsd names route to mix/Punch, mix/Kick, mix/Pushing on the
+## hero body via CharacterAnimGraph._map_ready. Lengths are the
+## wsb/wsd originals _fire() rescales from.
+const FALLBACK_CLIPS := ["wsb/Punch_Jab", "wsb/Punch_Cross",
+	"wsd/Melee_Hook", "wsb/Sword_Attack", "wsd/Punch_Right",
+	"wsb/Kick_Right", "wsb/Kick_Left", "wsb/Push_Loop"]
+const FALLBACK_LENS := [0.867, 1.0, 0.467, 1.533, 0.833,
+	0.917, 0.917, 1.15]
+
 const COMBO_WINDOW := 1.15 # s after a swing to keep the chain alive
 const BUFFER_AT := 0.15 # fraction of recovery where input buffers (P9: mashing chains)
 const GUARD_HOLD := 1.6 # s of guard stance after last swing/threat
@@ -155,6 +197,7 @@ var flank_moves: int = 0
 var gunfire_holds: int = 0 # PROF WS-C foes held at range under fire
 var silhouette_stepouts: int = 0 # PROF WS-C foes stepping out from behind hero
 var last_strike_name: String = ""
+var last_clip: String = "" # ready clip bound to the last swing/dodge/block
 var last_contact_msec: int = -100000
 var last_press_msec: int = -100000
 
@@ -171,7 +214,11 @@ var _grab_thrown: bool = false
 var touch_block_held: bool = false
 var _block_pressed_msec: int = -100000
 var _parry_cd_until: int = 0
-var _combo_step: int = 0 # next fist strike index in jab/cross/hook
+var _combo_step: int = 0 # next PUNCH_CHAIN index
+var _kick_step: int = 0 # next KICK_CYCLE index (keeps cycling)
+var _grab_step: int = 0 # next GRAB_CYCLE index
+var _finisher_step: int = 0 # next FINISHER_CYCLE index
+var _block_refire_t: float = 0.0 # re-fire Blocking clip while held
 var _combo_window: float = 0.0
 var _lunge_left: float = 0.0 # metres of step-in still to travel
 var _lunge_dir: Vector3 = Vector3.ZERO
@@ -317,13 +364,54 @@ func try_kick() -> bool:
 func try_grapple() -> bool:
 	return try_swing(W_FIST, K_GRAB)
 
+## Hero's CharacterAnimGraph, or null on a harness stub without one.
+func _hero_graph():
+	if _hero != null and is_instance_valid(_hero) \
+			and "anim_graph" in _hero:
+		return _hero.get("anim_graph")
+	return null
+
+## Distinct batch-3 ready clip if the library has it baked yet,
+## else the previous ready clip for the kind. mix/ names pass
+## through CharacterAnimGraph._map_ready unchanged.
+func _ready_clip(mix_name: String, fallback: String) -> String:
+	var g = _hero_graph()
+	if g != null and g.has_method("has_clip") \
+			and bool(g.call("has_clip", "mix/" + mix_name)):
+		return "mix/" + mix_name
+	return fallback
+
+## Real baked length of a clip for time_scale sync (batch-3 clip
+## lengths are whatever the bake produced); fallback_len only when
+## the graph cannot measure it.
+func _clip_len(clip: String, fallback_len: float) -> float:
+	var g = _hero_graph()
+	if g != null and g.has_method("clip_length"):
+		var len_ := float(g.call("clip_length", clip))
+		if len_ > 0.05:
+			return len_
+	return fallback_len
+
+## Block hold visual: mix/Blocking on the upper-body one-shot,
+## re-fired from _update_guard while block stays held so the guard
+## stance holds instead of expiring after one play. Falls back to
+## the previous wsd/Block ready clip until Blocking is baked.
+func _fire_block_clip() -> void:
+	if _hero == null or not _hero.has_method("anim_oneshot_upper"):
+		return
+	var clip := _ready_clip("Blocking", "wsd/Block")
+	var ts := 1.6 # previous wsd/Block rate
+	if clip.begins_with("mix/"):
+		ts = _clip_len(clip, 0.9) / 0.9 # one play spans the hold beat
+	_hero.call("anim_oneshot_upper", clip, ts)
+	last_clip = clip
+	_block_refire_t = 0.85
+
 ## FIX WS-B touch BLOCK disc (hold). Rising edge arms the parry window.
 func set_touch_block(held: bool) -> void:
 	if held and not touch_block_held:
 		_block_pressed_msec = Time.get_ticks_msec()
-		# WS-D Block clip (upper body) on the guard raise.
-		if _hero != null and _hero.has_method("anim_oneshot_upper"):
-			_hero.call("anim_oneshot_upper", "wsd/Block", 1.6)
+		_fire_block_clip()
 	touch_block_held = held
 
 ## Contextual-disc rule (Ashraf: screen must not be cluttered): the
@@ -350,10 +438,21 @@ func contextual_visible() -> bool:
 func _start_swing(wid: int, forced_kind: int = -1) -> void:
 	if _combo_window <= 0.0:
 		_combo_step = 0
+	# WRESTLER VARIETY: pick the distinct ready clip for this press.
+	# mix_name "" = no batch-3 clip for the move (bat), fallback clip.
+	var mix_name := ""
+	var move_label := ""
 	if forced_kind >= 0:
 		_swing_kind = forced_kind
 	elif wid == W_BAT:
 		_swing_kind = K_BAT
+	elif _hero is CharacterBody3D \
+			and not (_hero as CharacterBody3D).is_on_floor():
+		# Jump + punch: mix/JumpAttack on the hook tuning (heavy
+		# blow, existing damage/timing). Finisher bank is kept.
+		_swing_kind = K_HOOK
+		mix_name = "JumpAttack"
+		move_label = "JUMP ATTACK"
 	elif combo_hits >= FINISHER_COMBO:
 		# x6 combo banked: the next punch IS the finisher.
 		_swing_kind = K_FINISHER
@@ -361,13 +460,33 @@ func _start_swing(wid: int, forced_kind: int = -1) -> void:
 		combo_hits = 0 # bank spent; rebuild from the finisher hit
 		_combo_step = 0
 	else:
-		_swing_kind = [K_JAB, K_CROSS, K_HOOK, K_UPPER][_combo_step]
-		_combo_step = (_combo_step + 1) % 4
+		var step: Array = PUNCH_CHAIN[_combo_step]
+		_swing_kind = int(step[0])
+		mix_name = str(step[1])
+		move_label = str(step[2])
+		_combo_step = (_combo_step + 1) % PUNCH_CHAIN.size()
+	# Kick/grab/finisher presses cycle their own distinct clips
+	# (also when buffered into the chain via _buffered_kind).
 	if _swing_kind == K_KICK:
 		kicks += 1
+		var kstep: Array = KICK_CYCLE[_kick_step]
+		mix_name = str(kstep[0])
+		move_label = str(kstep[1])
+		_kick_step = (_kick_step + 1) % KICK_CYCLE.size()
+	elif _swing_kind == K_GRAB:
+		var gstep: Array = GRAB_CYCLE[_grab_step]
+		mix_name = str(gstep[0])
+		move_label = str(gstep[1])
+		_grab_step = (_grab_step + 1) % GRAB_CYCLE.size()
+	elif _swing_kind == K_FINISHER:
+		var fstep: Array = FINISHER_CYCLE[_finisher_step]
+		mix_name = str(fstep[0])
+		move_label = str(fstep[1])
+		_finisher_step = (_finisher_step + 1) % FINISHER_CYCLE.size()
 	_grab_node = null
 	_grab_thrown = false
-	_show_move_label(str(STRIKES[_swing_kind]["name"]).to_upper() + "!")
+	_show_move_label((move_label if move_label != "" else
+		str(STRIKES[_swing_kind]["name"]).to_upper()) + "!")
 	_swing_t = 0.0
 	_contact_done = false
 	_buffered = false
@@ -411,20 +530,21 @@ func _start_swing(wid: int, forced_kind: int = -1) -> void:
 	# extension lands on the contact frame (damage resolves in
 	# _resolve_contact at wind+strike). No code pose over it.
 	if _hero.has_method("anim_oneshot_full"):
-		# WS-D: hook is a real Melee_Hook clip (was Punch_Cross
-		# reused), uppercut a real Punch_Right (was Punch_Jab reused).
-		# Kind order: jab/cross/hook/bat/upper/kick/finisher/grab.
-		var clip: String = ["wsb/Punch_Jab", "wsb/Punch_Cross",
-				"wsd/Melee_Hook", "wsb/Sword_Attack", "wsd/Punch_Right",
-				"wsb/Kick_Right", "wsb/Kick_Left", "wsb/Push_Loop"][_swing_kind]
-		var clip_len: float = [0.867, 1.0, 0.467, 1.533, 0.833,
-				0.917, 0.917, 1.15][_swing_kind]
+		# Distinct batch-3 clip for this press; previous ready clip
+		# for the kind only until that clip is baked (FALLBACK_*).
+		var clip: String = FALLBACK_CLIPS[_swing_kind]
+		if mix_name != "":
+			clip = _ready_clip(mix_name, clip)
+		# Measured baked length, so the clip spans this strike's
+		# existing timeline whatever length the bake produced.
+		var clip_len := _clip_len(clip, FALLBACK_LENS[_swing_kind])
 		var st: Dictionary = STRIKES[_swing_kind]
 		var total := float(st["wind"]) + float(st["strike"]) \
 				+ float(st["hold"]) + float(st["recover"])
 		_hero.call("anim_oneshot_full", clip, clip_len / total)
-	_dir.call("_log", "melee swing %s combo_step=%d lunge=%.2f" % [
-		last_strike_name, _combo_step, _lunge_left])
+		last_clip = clip
+	_dir.call("_log", "melee swing %s clip=%s combo_step=%d lunge=%.2f" % [
+		last_strike_name, last_clip, _combo_step, _lunge_left])
 
 func try_dodge() -> bool:
 	if _dir == null or not bool(_dir.call("can_act")):
@@ -455,17 +575,29 @@ func try_dodge() -> bool:
 	# CLEAN-PRO P1: ready-file dodge whoosh at dodge start.
 	_fight_sfx("dodge", _hero.global_position, 1.0)
 	if _hero.has_method("anim_oneshot_full"):
-		# WS-D: a dodge thrown at sprint speed reads as a slide
-		# (Slide_Start), a standing dodge keeps the roll.
-		var hero_spd := 0.0
-		if _hero is CharacterBody3D:
-			var hv: Vector3 = (_hero as CharacterBody3D).velocity
-			hero_spd = Vector2(hv.x, hv.z).length()
-		if hero_spd > 4.2:
-			_hero.call("anim_oneshot_full", "wsd/Slide_Start",
-					0.833 / DODGE_TIME)
+		# WRESTLER VARIETY: mix/Dodging ready clip once baked,
+		# scaled by its measured length over the existing dodge
+		# time. Until then the previous ready clips: a dodge thrown
+		# at sprint speed reads as a slide (Slide_Start), a standing
+		# dodge keeps the roll.
+		var dodge_clip := _ready_clip("Dodging", "")
+		if dodge_clip != "":
+			_hero.call("anim_oneshot_full", dodge_clip,
+					_clip_len(dodge_clip, DODGE_TIME) / DODGE_TIME)
+			last_clip = dodge_clip
 		else:
-			_hero.call("anim_oneshot_full", "wsb/Roll", 1.467 / DODGE_TIME)
+			var hero_spd := 0.0
+			if _hero is CharacterBody3D:
+				var hv: Vector3 = (_hero as CharacterBody3D).velocity
+				hero_spd = Vector2(hv.x, hv.z).length()
+			if hero_spd > 4.2:
+				_hero.call("anim_oneshot_full", "wsd/Slide_Start",
+						0.833 / DODGE_TIME)
+				last_clip = "wsd/Slide_Start"
+			else:
+				_hero.call("anim_oneshot_full", "wsb/Roll",
+						1.467 / DODGE_TIME)
+				last_clip = "wsb/Roll"
 	_guard_hold = GUARD_HOLD
 	dodges += 1
 	_dir.call("_log", "melee dodge dir=%s" % str(_dodge_dir))
@@ -788,6 +920,16 @@ func _update_guard(delta: float) -> void:
 	_block_w = move_toward(_block_w, want_block, delta * 9.0)
 	if _block_w > 0.03:
 		_guard_hold = GUARD_HOLD
+	# Block HOLD: keep the Blocking ready clip up while held (touch
+	# disc or K). Touch rising edge already fired it in
+	# set_touch_block; this re-fires on expiry and covers K, whose
+	# press has no rising-edge call. Release re-arms the timer.
+	if want_block > 0.0:
+		_block_refire_t -= delta
+		if _block_refire_t <= 0.0:
+			_fire_block_clip()
+	else:
+		_block_refire_t = 0.0
 
 func _foes_near(radius: float) -> bool:
 	for id in _foes:
@@ -1280,16 +1422,30 @@ func foe_tick(npc: Node3D, delta: float, dmg: float, speed: float) -> void:
 				f["state"] = "windup"
 				f["t"] = 0.0
 				enemy_swings += 1
-				# READY-ANIM: enemy strike is a ready clip
-				# (Mixamo bodies route Punch/Kick to the
-				# downloaded Punching/Mma Kick), fired at
-				# windup so it spans telegraph+strike+recover.
+				# READY-ANIM: enemy strike is a ready clip,
+				# fired at windup so it spans telegraph+strike+
+				# recover. Distinct batch-3 clips once baked
+				# into that body's library; previous wsb/wsd
+				# names (routing to mix/Punch, mix/Kick) until
+				# then. Rate from the measured clip length over
+				# the ~1.05 s telegraph+strike+recover span.
 				var eg = npc.get("anim_graph")
 				if eg != null and eg.has_method("oneshot_full"):
+					var ai := enemy_swings % 4
 					var atk: String = ["wsb/Punch_Jab", "wsb/Punch_Cross",
-						"wsd/Melee_Hook", "wsb/Kick_Right"][
-						enemy_swings % 4]
-					eg.oneshot_full(atk, 1.25)
+						"wsd/Melee_Hook", "wsb/Kick_Right"][ai]
+					var mix_atk: String = "mix/" + ["LeadJab",
+						"CrossPunch", "LeadHook", "FrontKick"][ai]
+					if eg.has_method("has_clip") \
+							and bool(eg.call("has_clip", mix_atk)):
+						atk = mix_atk
+					var atk_ts := 1.25
+					if eg.has_method("clip_length"):
+						var atk_len := float(eg.call(
+							"clip_length", atk))
+						if atk_len > 0.05:
+							atk_ts = clampf(atk_len / 1.05, 0.8, 2.0)
+					eg.oneshot_full(atk, atk_ts)
 			elif dist > 3.4:
 				f["state"] = "approach"
 		"windup":
@@ -1529,6 +1685,11 @@ func reset() -> void:
 	_grab_node = null
 	touch_block_held = false
 	_combo_step = 0
+	_kick_step = 0
+	_grab_step = 0
+	_finisher_step = 0
+	_block_refire_t = 0.0
+	last_clip = ""
 	_guard_w = 0.0
 	_block_w = 0.0
 	_dodge_t = 0.0
