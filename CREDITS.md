@@ -685,10 +685,27 @@ Existing recorded CC0 audio kept unchanged: BigSoundBank punches
 `gun_pistol/smg/rifle/shotgun` (OpenGameArt, CC0), Kenney impacts
 `impact_soft/metal` in `Assets/Audio/Program3/`.
 
-## Color pass 2026-12-28 (Poly Haven CC0 PBR textures)
-Downloaded from Poly Haven (all CC0 1.0, https://polyhaven.com/license),
-2K maps downscaled to 1K for mobile in Assets/City/ColorPass/:
-- Asphalt 02 (Rob Tuytel) https://polyhaven.com/a/asphalt_02
-- Concrete Pavement (Charlotte Baglioni) https://polyhaven.com/a/concrete_pavement
-- Beige Wall 001 (Dimitrios Savva / Rico Cilliers) https://polyhaven.com/a/beige_wall_001
-- Leafy Grass (Charlotte Baglioni) https://polyhaven.com/a/leafy_grass
+## Clean-pro Phase 3 2026-12-28 — vinish.dev police / fire / boat (CC BY 4.0)
+
+Downloaded ready-made models by **vinish.dev**, licensed
+**CC BY 4.0** (https://creativecommons.org/licenses/by/4.0/).
+Attribution is also embedded in each GLB (`asset.copyright`).
+LOD1/LOD2/Collision scenes were stripped and textures/geometry
+shrunk for mobile; geometry, materials and rich saturated colours
+are otherwise as authored.
+
+1. **"Police Pursuit Saloon" by vinish.dev
+   (https://vinish.dev/free-3d-models/), CC BY 4.0**
+   - Download: https://vinish-characters.pages.dev/premium-work-vehicles/police-pursuit-saloon.glb
+   - In game: `Assets/Vehicles/Cars/vinish_police_pursuit.glb`
+     (pursuit units + traffic police category)
+2. **"Fire Engine" by vinish.dev
+   (https://vinish.dev/free-3d-models/), CC BY 4.0**
+   - Download: https://vinish-characters.pages.dev/premium-work-vehicles/fire-engine.glb
+   - In game: `Assets/Vehicles/Cars/vinish_fire_engine.glb`
+     (crash-response fire truck)
+3. **"Sport Speedboat" by vinish.dev
+   (https://vinish.dev/free-3d-models/), CC BY 4.0**
+   - Download: https://vinish-characters.pages.dev/premium-boats/sport-speedboat.glb
+   - In game: `Assets/Vehicles/Boats/vinish_sport_speedboat.glb`
+     (driveable marina boat, incl. its ready-made propeller clip)

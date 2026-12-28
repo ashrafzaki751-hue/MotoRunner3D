@@ -78,10 +78,14 @@ const CAR_SPECS: Dictionary = {
 		"yaw": 180.0, "tintable": false, "livery_color": Color(0.66, 0.52, 0.16)
 	},
 	"police": {
-		"name": "Police Cruiser", "glb": "res://Assets/Vehicles/Cars/police_cruiser.glb",
-		"role": 2, "len": 4.90, "max_spd": 35.0, "accel": 17.5, "brake": 32.0, "turn": 2.20, "cam": 5.6,
-		"col": Vector3(2.00, 1.62, 4.90), "seat": Vector3(-0.34, 0.54, 0.05), "door": Vector3(-1.36, 0.0, 0.15),
-		"yaw": 180.0, "tintable": false, "livery_color": Color(0.035, 0.065, 0.170) # PROF18 wsC police blue calmed, identity kept
+		# Phase 3: vinish.dev "Police Pursuit Saloon" (CC BY 4.0)
+		# replaces the 12k-tri Sketchfab cruiser. Nose +Z like the
+		# rest of the vinish fleet, so yaw 180 puts it on -Z. Rich
+		# white/night-blue livery kept saturated (RICH_COLOR_MODELS).
+		"name": "Police Pursuit Saloon", "glb": "res://Assets/Vehicles/Cars/vinish_police_pursuit.glb",
+		"role": 2, "len": 4.60, "max_spd": 35.0, "accel": 17.5, "brake": 32.0, "turn": 2.20, "cam": 5.4,
+		"col": Vector3(1.98, 1.72, 4.60), "seat": Vector3(-0.34, 0.50, 0.05), "door": Vector3(-1.35, 0.0, 0.10),
+		"yaw": 180.0, "tintable": false, "livery_color": Color(0.84, 0.855, 0.855)
 	},
 	"ambulance": {
 		"name": "Ambulance", "glb": "res://Assets/Vehicles/Cars/vinish_ambulance.glb",
@@ -223,7 +227,7 @@ static var _neutral_paint_order: Array[String] = []
 # car model takes the muted palette, whichever category wears it.
 const MODEL_LIVERY: Dictionary = {
 	"res://Assets/Vehicles/Cars/taxi_crown_vic.glb": Color(0.58, 0.46, 0.17), # PROF17 wsC taxi identity, calmer
-	"res://Assets/Vehicles/Cars/police_cruiser.glb": Color(0.220, 0.235, 0.280), # PROF23 wsC lighter slate-blue, b/r 1.27
+	"res://Assets/Vehicles/Cars/vinish_police_pursuit.glb": Color(0.84, 0.855, 0.855), # phase3 fleet-white roof/labels
 	"res://Assets/Vehicles/Cars/vinish_ambulance.glb": Color(0.80, 0.82, 0.84),
 	"res://Assets/Vehicles/Cars/ambulance_unit.glb": Color(0.80, 0.82, 0.84),
 	"res://Assets/Vehicles/Cars/bus_coach.glb": Color(0.80, 0.82, 0.84),
@@ -233,6 +237,13 @@ const MODEL_LIVERY: Dictionary = {
 	# (Mesheswhite41 etc.), palette tint cannot recolour it whole;
 	# keep its white/M-stripe livery, desaturated.
 	"res://Assets/Vehicles/Cars/sports_bmw_m4.glb": Color(0.80, 0.82, 0.84),
+}
+# Phase 3 (Ashraf 2026-12-28: "الالوان والتفاصيل غير احترافيه وغير
+# مشبعه"): the new vinish pursuit saloon keeps its authored rich
+# saturated livery — _upgrade_material must not desaturate its
+# paint/trim/lamp atlases or wash them with a pale palette tint.
+const RICH_COLOR_MODELS: Dictionary = {
+	"res://Assets/Vehicles/Cars/vinish_police_pursuit.glb": true,
 }
 static var _desat_paint_cache: Dictionary = {}
 static var _desat_paint_order: Array[String] = []
@@ -465,10 +476,12 @@ static func build_normalized_vehicle(cat: String, is_bike: bool, rng: RandomNumb
 	# lightbar builder existed but was never called, so traffic
 	# police/ambulance read as plain cars in daylight.
 	if cat == "police":
+		# Phase 3: segments sit over the model's own light bar
+		# (top ~1.46, z ~+0.22 normalized); label on the white door.
 		_attach_emergency_lightbar(holder, target_len,
-			Color(1.0, 0.12, 0.12), Color(0.15, 0.35, 1.0), 1.66, -0.10)
-		_attach_side_label(holder, "POLICE", 1.02, 0.78,
-			Color(0.10, 0.25, 0.85))
+			Color(1.0, 0.08, 0.08), Color(0.08, 0.30, 1.0), 1.50, 0.22)
+		_attach_side_label(holder, "POLICE", 1.005, 0.72,
+			Color(0.02, 0.20, 0.95))
 	elif cat == "ambulance":
 		_attach_emergency_lightbar(holder, target_len,
 			Color(1.0, 0.12, 0.12), Color(1.0, 0.55, 0.08), 2.92, -1.55)
@@ -567,7 +580,7 @@ static func _optimize_meshes_for_mobile(root: Node, cat: String, spec: Dictionar
 				var mat: Material = n.get_active_material(s_idx)
 				if mat is StandardMaterial3D:
 					var tint := paint_col if (can_tint and _is_paint_name(n.name.to_lower(), (mat as StandardMaterial3D).resource_name.to_lower())) else Color(0, 0, 0, 0)
-					n.set_surface_override_material(s_idx, _upgrade_material(mat as StandardMaterial3D, n.name, tint, livery_mode))
+					n.set_surface_override_material(s_idx, _upgrade_material(mat as StandardMaterial3D, n.name, tint, livery_mode, RICH_COLOR_MODELS.has(model_path)))
 		for ch in n.get_children():
 			stack.append(ch)
 	# Actual body colour (palette or livery) — roof skin and door
@@ -713,10 +726,10 @@ static func _desaturated_paint_texture(src_tex: Texture2D) -> Texture2D:
 ## entry, speed and traffic AI are unaffected. No new textures are
 ## loaded (one shared 256px noise), so residency is flat and draw
 ## calls are unchanged (same surfaces, cached shared materials).
-static func _upgrade_material(src: StandardMaterial3D, node_name: String, tint: Color, livery_mode: bool = false) -> StandardMaterial3D:
+static func _upgrade_material(src: StandardMaterial3D, node_name: String, tint: Color, livery_mode: bool = false, rich_color: bool = false) -> StandardMaterial3D:
 	# WS-D: node name joins the cache key — one material can serve a
 	# lamp node and a trim node and must not share a classification.
-	var key := "%d|%s|%s|%d|%d" % [src.get_rid().get_id(), node_name, tint.to_html(false), quality_level, 1 if livery_mode else 0]
+	var key := "%d|%s|%s|%d|%d|%d" % [src.get_rid().get_id(), node_name, tint.to_html(false), quality_level, 1 if livery_mode else 0, 1 if rich_color else 0]
 	var cached: StandardMaterial3D = _upgraded_mat_cache.get(key, null)
 	if cached != null:
 		return cached
@@ -755,7 +768,7 @@ static func _upgrade_material(src: StandardMaterial3D, node_name: String, tint: 
 		m.roughness = 0.14
 		m.metallic_specular = 0.9
 		m.emission_enabled = true
-		if has_tex:
+		if has_tex and not rich_color:
 			var dl19 = _desaturated_paint_texture(m.albedo_texture) # PROF20 wsC iter4 baked blue fascia in lamp atlas
 			if dl19 != null:
 				m.albedo_texture = dl19
@@ -807,7 +820,9 @@ static func _upgrade_material(src: StandardMaterial3D, node_name: String, tint: 
 			or "glass" in ns or "window" in ns or "windshield" in ns:
 		# WS-D: tinted automotive glass with sky reflection, not a
 		# near-black mirror (metallic .85 crushed it to black).
-		if has_tex:
+		if rich_color:
+			pass # phase3: authored rich glass tint kept
+		elif has_tex:
 			m.albedo_color = Color(0.34, 0.36, 0.37, m.albedo_color.a) # PROF19 wsC neutral glass (was blue)
 		else:
 			m.albedo_color = Color(0.24, 0.24, 0.235, # PROF20 wsC iter3 warm grey glass
@@ -824,7 +839,7 @@ static func _upgrade_material(src: StandardMaterial3D, node_name: String, tint: 
 		# WS-D: keep tread/sidewall detail visible — the old 0.55
 		# multiply turned textured tyres into a flat black ring.
 		if has_tex:
-			m.albedo_color = Color(0.82, 0.82, 0.84, m.albedo_color.a)
+			m.albedo_color = Color(1.0, 1.0, 1.0, m.albedo_color.a) if rich_color else Color(0.82, 0.82, 0.84, m.albedo_color.a)
 		else:
 			m.albedo_color = Color(0.045, 0.045, 0.048, m.albedo_color.a)
 		m.metallic = 0.0
@@ -881,7 +896,7 @@ static func _upgrade_material(src: StandardMaterial3D, node_name: String, tint: 
 		m.metallic = 0.0
 		m.roughness = 0.56
 		m.metallic_specular = 0.48
-		if not has_tex:
+		if not has_tex and not rich_color:
 			m.albedo_color = _desaturate(m.albedo_color, 0.25)
 	elif _is_paint_name(ns, ms) or tint.a > 0.0:
 		# Automotive paint: coloured base + clearcoat. WS-D: a tint
@@ -907,6 +922,11 @@ static func _upgrade_material(src: StandardMaterial3D, node_name: String, tint: 
 				m.albedo_color = _desaturate(tint, 0.35).lerp(Color(0.85, 0.85, 0.85), 0.45)
 		elif tint.a > 0.0:
 			m.albedo_color = _desaturate(tint, 0.50) # PROF20 wsC was 0.30
+		elif rich_color:
+			# Phase 3: authored rich saturated paint kept exactly
+			# (albedo factor + flake texture, no desaturation, no
+			# pale multiply) under a full clearcoat below.
+			pass
 		elif livery_mode and has_tex:
 			# Taxi/special fix: desaturate the baked livery atlas
 			# instead of multiplying it by 0.94 and leaving the
@@ -927,12 +947,20 @@ static func _upgrade_material(src: StandardMaterial3D, node_name: String, tint: 
 		# no gloss layer, so paint read flat/saturated and the roof
 		# a uniform slab. Low keeps a touch more clearcoat roughness.
 		m.metallic = 0.0
-		m.roughness = 0.37 # PROF25 wsC paint gloss (0.44 read flat slate)
-		m.metallic_specular = 0.50 # PROF25 wsC
-		m.clearcoat_enabled = true
-		m.clearcoat = 0.48 # PROF25 wsC sharper clearcoat
-		m.clearcoat_roughness = 0.19 if high else 0.23 # PROF25 wsC
-		if m.roughness_texture == null:
+		if rich_color:
+			# Authored clearcoat paint: deep gloss, saturated colour.
+			m.roughness = minf(m.roughness, 0.32)
+			m.metallic_specular = 0.65
+			m.clearcoat_enabled = true
+			m.clearcoat = 1.0
+			m.clearcoat_roughness = 0.05
+		else:
+			m.roughness = 0.37 # PROF25 wsC paint gloss (0.44 read flat slate)
+			m.metallic_specular = 0.50 # PROF25 wsC
+			m.clearcoat_enabled = true
+			m.clearcoat = 0.48 # PROF25 wsC sharper clearcoat
+			m.clearcoat_roughness = 0.19 if high else 0.23 # PROF25 wsC
+		if m.roughness_texture == null and not rich_color:
 			m.roughness_texture = _get_rough_noise()
 			m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
 	elif "metal" in ms or "steel" in ms:
@@ -957,7 +985,8 @@ static func _upgrade_material(src: StandardMaterial3D, node_name: String, tint: 
 			m.clearcoat = 0.40 if livery_mode else 0.32 # PROF20 wsC was 0.55/0.45
 			m.clearcoat_roughness = 0.24 if high else 0.28 # PROF20 wsC
 	else:
-		m.albedo_color = _desaturate(m.albedo_color, 0.18)
+		if not rich_color:
+			m.albedo_color = _desaturate(m.albedo_color, 0.18)
 		m.metallic = clampf(m.metallic, 0.0, 0.40)
 		m.roughness = clampf(m.roughness, 0.38, 0.68)
 	_upgraded_mat_cache[key] = m

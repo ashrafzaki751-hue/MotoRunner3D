@@ -1,8 +1,10 @@
 extends RefCounted
-## Program 7 Item 7 — DOWNLOADED professional police models (CC0):
-## patrol car + SWAT officer by Quaternius via Poly Pizza (see
-## CREDITS.md), dressed with our strobes / POLICE +  markings /
-## ground-glow pools. Procedural car kept as load-failure fallback.
+## Phase 3 (clean program) — DOWNLOADED professional police car:
+## "Police Pursuit Saloon" by vinish.dev, CC BY 4.0 (see CREDITS.md),
+## dressed with our strobes / POLICE markings / ground-glow pools.
+## Original rich saturated livery is kept untouched (Ashraf
+## 2026-12-28: no pale/desaturated colours). Procedural car kept as
+## load-failure fallback.
 ## Program 4 / Phase C — procedural marked police units.
 ## Zero textures, zero real lights (glow stays OFF): livery is shared-
 ## material geometry (white body, black doors/hood, blue band, flat
@@ -21,7 +23,7 @@ var _mats: Dictionary = {}
 var _car_scene: PackedScene = null
 var _officer_scene: PackedScene = null
 
-const CAR_PATH := "res://Assets/Police/police_car_quaternius.glb"
+const CAR_PATH := "res://Assets/Vehicles/Cars/vinish_police_pursuit.glb"
 # Phase 2 WS-C: Quaternius SWAT retired from foot officers (stylized
 # next to the hero). No realistic CC0 police uniform body exists
 # (WS-A); officers are CHR uniform bodies + in-house cap/vest/POLICE
@@ -229,12 +231,13 @@ func _label(parent: Node3D, text: String, pos: Vector3, rot_y: float,
 
 ## Marked pursuit car, forward = -Z. Returns node + strobe materials +
 ## wheel spin/steer pivots for the driving animation.
-## Program 7 Item 7: downloaded Quaternius patrol car (CC0, 3,232 tris,
-## no textures). Model front is +Z and it measures 1.78x1.24x3.73 m,
-## so the holder flips it to -Z and stretches to 1.87x1.43x4.48 m.
-## Its front wheels are separate meshes and the rear pair is one mesh;
-## all three are re-pivoted onto their axles so PoliceSystem's
-## spin/steer animation rolls them correctly.
+## Phase 3: vinish.dev "Police Pursuit Saloon" (CC BY 4.0, LOD0 only,
+## 164,585 rendered tris, rich white/night-blue livery kept as
+## authored — no desaturation, no recolour). Model nose is +Z
+## (Wheel_FL z=+1.49, Boot z=-1.91), AABB 2.17w x 1.89h (antenna) x
+## 5.05l m, ground y=0. Holder flips it to -Z and scales uniformly
+## to 4.60 m long (1.98w, lightbar top ~1.46). Wheels are separate
+## named nodes on their axles, re-pivoted for PoliceSystem spin/steer.
 func build_car() -> Dictionary:
 	if _car_scene == null and ResourceLoader.exists(CAR_PATH):
 		_car_scene = load(CAR_PATH)
@@ -243,128 +246,55 @@ func build_car() -> Dictionary:
 	var node := Node3D.new()
 	node.name = "PolicePursuitCar"
 	var holder := Node3D.new()
-	holder.name = "DownloadedPatrolCar"
+	holder.name = "VinishPolicePursuit"
 	holder.rotation.y = PI
-	holder.scale = Vector3(1.05, 1.15, 1.20)
+	holder.scale = Vector3.ONE * 0.9116 # 5.046 m -> 4.60 m
+	holder.position.z = -0.10 # centre the AABB (z -2.63..2.41) on origin
 	node.add_child(holder)
 	var model := _car_scene.instantiate() as Node3D
 	holder.add_child(model)
-	var spins: Array = []
-	var steers: Array = []
-	# Axle centres measured from the GLB wheel AABBs (model space).
-	var wheel_specs := [
-		["FrontLeft", Vector3(0.712, 0.259, 1.141), true],
-		["FrontRight", Vector3(-0.712, 0.259, 1.141), true],
-		["BackWheels", Vector3(0.0, 0.259, -1.154), false],
-	]
-	for spec in wheel_specs:
-		var wheel := _find_mesh(model, str(spec[0]))
-		if wheel == null:
-			continue
-		var axle: Vector3 = spec[1]
-		var steer := Node3D.new()
-		steer.position = axle
-		holder.add_child(steer)
-		var spin := Node3D.new()
-		steer.add_child(spin)
-		wheel.get_parent().remove_child(wheel)
-		wheel.position = -axle # mesh vertices are in model space
-		spin.add_child(wheel)
-		spins.append(spin)
-		if bool(spec[2]):
-			steers.append(steer)
+	var rig := _repivot_wheels(model, holder, [
+		["Wheel_FL", Vector3(0.8, 0.345, 1.49), true],
+		["Wheel_FR", Vector3(-0.8, 0.345, 1.49), true],
+		["Wheel_RL", Vector3(0.8, 0.345, -1.49), false],
+		["Wheel_RR", Vector3(-0.8, 0.345, -1.49), false],
+	])
 	for mi in _all_meshes(model):
 		(mi as MeshInstance3D).cast_shadow = \
 			GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		# Program 13 WS1: the Quaternius car ships flat roughness
-		# .90 materials (the cartoon offender Ashraf sees in every
-		# pursuit). Refinish by material name: clearcoat paint,
-		# mirror glass, emissive lamps, matte tyres/trim.
-		var mesh := (mi as MeshInstance3D).mesh
-		if mesh != null:
-			for si in mesh.get_surface_count():
-				var src := mesh.surface_get_material(si)
-				if src is StandardMaterial3D:
-					var dup := (src as StandardMaterial3D).duplicate() as StandardMaterial3D
-					var mn := src.resource_name.to_lower()
-					dup.emission_enabled = false
-					if "window" in mn or "glass" in mn:
-						dup.albedo_color = Color(0.05, 0.08, 0.11)
-						dup.metallic = 0.85
-						dup.roughness = 0.06
-						dup.metallic_specular = 0.9
-					elif "headlight" in mn or "whitelight" in mn:
-						dup.albedo_color = Color(0.92, 0.94, 0.95)
-						dup.roughness = 0.14
-						dup.emission_enabled = true
-						dup.emission = Color(1.0, 0.95, 0.82)
-						dup.emission_energy_multiplier = 1.5
-					elif "taillight" in mn:
-						dup.albedo_color = Color(0.45, 0.04, 0.04)
-						dup.roughness = 0.18
-						dup.emission_enabled = true
-						dup.emission = Color(0.9, 0.05, 0.05)
-						dup.emission_energy_multiplier = 1.7
-					elif "bluelight" in mn:
-						dup.roughness = 0.18
-						dup.emission_enabled = true
-						dup.emission = Color(0.1, 0.3, 1.0)
-						dup.emission_energy_multiplier = 1.4
-					elif "white" in mn:
-						dup.albedo_color = Color(0.88, 0.89, 0.90)
-						dup.metallic = 0.28
-						dup.roughness = 0.32
-						dup.metallic_specular = 0.65
-						dup.clearcoat_enabled = true
-						dup.clearcoat = 1.0
-						dup.clearcoat_roughness = 0.07
-					elif "black" in mn:
-						dup.albedo_color = Color(0.06, 0.06, 0.07)
-						dup.metallic = 0.05
-						dup.roughness = 0.72
-					else: # Grey trim / wheels
-						dup.metallic = 0.45
-						dup.roughness = 0.45
-					(mi as MeshInstance3D).set_surface_override_material(si, dup)
-	# Markings over the downloaded livery. Phase 3 WS-B: blue side
-	# stripe, unit number, mirrors and a visible uniformed driver
-	# (the pursuit car used to drive itself with empty seats).
+	_rich_gloss(model)
+	# Markings over the downloaded livery (the model carries no
+	# lettering). Rich saturated blue on the white doors.
 	_unit_counter += 1
 	for sx in [-1.0, 1.0]:
-		_box(node, Vector3(0.03, 0.13, 3.30), Vector3(sx * 0.945, 0.52, 0.05), "blue")
-		_label(node, "POLICE", Vector3(sx * 0.965, 0.78, 0.05),
-			sx * PI * 0.5, Color(0.10, 0.25, 0.85))
-		_cyl(node, 0.07, 0.03, Vector3(sx * 0.95, 0.78, -0.80), "amber",
-			Vector3(0, 0, PI * 0.5))
-		_box(node, Vector3(0.05, 0.13, 0.24), Vector3(sx * 0.99, 1.04, -0.62), "black")
-	_label(node, "UNIT %d" % (100 + _unit_counter), Vector3(0, 0.82, 2.26), 0.0,
-		Color(0.15, 0.35, 0.95), 0.0042)
-	_label(node, "POLICE", Vector3(0, 0.78, -2.30), PI,
-		Color(0.10, 0.25, 0.85), 0.0028)
+		_label(node, "POLICE", Vector3(sx * 1.005, 0.72, 0.05),
+			sx * PI * 0.5, Color(0.02, 0.20, 0.95))
+	_label(node, "UNIT %d" % (100 + _unit_counter), Vector3(0, 0.78, 2.32), 0.0,
+		Color(0.05, 0.30, 1.0), 0.0042)
+	_label(node, "POLICE", Vector3(0, 0.72, -2.32), PI,
+		Color(0.02, 0.20, 0.95), 0.0028)
+	# Visible uniformed driver at the model's own wheel (steering
+	# x=+0.37 model space -> -0.34 after the flip).
 	var driver := _DriverBuilder.make_instance(
 		_DriverBuilder.car_driver_mesh(_unit_counter % 24), "PoliceDriver")
-	driver.position = Vector3(-0.34, 0.52, 0.32)
+	driver.position = Vector3(-0.34, 0.50, 0.05)
 	driver.scale = Vector3(1.0, 0.82, 1.0)
 	node.add_child(driver)
-	# Push bumper + antenna (pursuit dressing).
-	_box(node, Vector3(1.20, 0.26, 0.09), Vector3(0, 0.42, -2.29), "black")
-	_box(node, Vector3(1.20, 0.08, 0.12), Vector3(0, 0.60, -2.29), "black")
-	_cyl(node, 0.012, 0.45, Vector3(0.62, 1.28, 1.92), "black")
-	# Strobing light bar over the model's own bar (roof y~1.40, z~0.48).
-	_box(node, Vector3(0.96, 0.06, 0.34), Vector3(0, 1.41, 0.48), "black")
-	var red_mat := _mat(Color(1.0, 0.10, 0.10), 0.25, 3.4)
-	var blue_mat := _mat(Color(0.15, 0.35, 1.0), 0.25, 0.35)
+	# Strobing segments seated exactly over the model's own light
+	# bar (Em_Cover y 1.54..1.60, z -0.48..-0.22 model space ->
+	# y ~1.43, z ~+0.22 after flip/scale/centre).
+	var red_mat := _mat(Color(1.0, 0.08, 0.08), 0.25, 3.4)
+	var blue_mat := _mat(Color(0.08, 0.30, 1.0), 0.25, 0.35)
 	for i in range(2):
 		for spec2 in [[red_mat, -0.33 + 0.21 * float(i)],
 				[blue_mat, 0.12 + 0.21 * float(i)]]:
 			var seg := MeshInstance3D.new()
 			seg.mesh = _box_mesh
 			seg.material_override = spec2[0]
-			seg.scale = Vector3(0.19, 0.16, 0.32)
-			seg.position = Vector3(float(spec2[1]), 1.52, 0.48)
+			seg.scale = Vector3(0.19, 0.13, 0.24)
+			seg.position = Vector3(float(spec2[1]), 1.47, 0.22)
 			seg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			node.add_child(seg)
-	_box(node, Vector3(0.16, 0.16, 0.32), Vector3(0, 1.52, 0.48), "head")
 	var red_glow := _glow_mat(Color(1.0, 0.12, 0.12), 0.34)
 	var blue_glow := _glow_mat(Color(0.18, 0.38, 1.0), 0.05)
 	for spec3 in [[-1.35, red_glow], [1.35, blue_glow]]:
@@ -377,7 +307,92 @@ func build_car() -> Dictionary:
 		node.add_child(q)
 	return {"node": node, "red": red_mat, "blue": blue_mat,
 		"red_glow": red_glow, "blue_glow": blue_glow,
-		"spins": spins, "steers": steers, "downloaded": true}
+		"spins": rig[0], "steers": rig[1], "downloaded": true}
+
+## Re-pivot named wheel nodes onto steer->spin pivots under holder.
+## specs: [node_name, axle_in_model_space, is_front]. The wheel node
+## keeps its own rotation (right-side wheels are yawed PI in the GLB);
+## only its position is made relative to the axle. Parent chain above
+## the wheel (Body / model root) is identity in these GLBs, so model
+## space == holder space. Returns [spins, steers].
+func _repivot_wheels(model: Node3D, holder: Node3D, specs: Array) -> Array:
+	var spins: Array = []
+	var steers: Array = []
+	for spec in specs:
+		var wheel := _find_node(model, str(spec[0]))
+		if wheel == null:
+			continue
+		var axle: Vector3 = spec[1]
+		var steer := Node3D.new()
+		steer.name = str(spec[0]) + "_Steer"
+		steer.position = axle
+		holder.add_child(steer)
+		var spin := Node3D.new()
+		spin.name = str(spec[0]) + "_Spin"
+		steer.add_child(spin)
+		wheel.get_parent().remove_child(wheel)
+		wheel.position -= axle
+		spin.add_child(wheel)
+		spins.append(spin)
+		if bool(spec[2]):
+			steers.append(steer)
+	return [spins, steers]
+
+func _find_node(n: Node, exact_name: String) -> Node3D:
+	if n is Node3D and n.name == exact_name:
+		return n as Node3D
+	for c in n.get_children():
+		var r := _find_node(c, exact_name)
+		if r != null:
+			return r
+	return null
+
+## Phase 3 rich-colour gloss: Godot's glTF import drops the authored
+## KHR_materials_clearcoat, leaving the saturated paint flat. Restore
+## deep clearcoat gloss on paint/gelcoat/glass surfaces while keeping
+## every albedo colour and texture exactly as authored (no
+## desaturation, no pale multiply — Ashraf 2026-12-28).
+var _rich_mat_cache: Dictionary = {}
+func _rich_gloss(model: Node3D) -> void:
+	for mi in _all_meshes(model):
+		var mesh := (mi as MeshInstance3D).mesh
+		if mesh == null:
+			continue
+		for si in mesh.get_surface_count():
+			var src := mesh.surface_get_material(si)
+			if not (src is StandardMaterial3D):
+				continue
+			var mn := src.resource_name.to_lower()
+			var is_paint := "paint" in mn or "gelcoat" in mn \
+				or "band_" in mn or "line_" in mn
+			var is_glass := "glass" in mn and "red" not in mn
+			var is_em := mn.begins_with("em_")
+			if not (is_paint or is_glass or is_em):
+				continue
+			var key := str(src.get_rid().get_id())
+			if not _rich_mat_cache.has(key):
+				var dup := (src as StandardMaterial3D).duplicate() \
+					as StandardMaterial3D
+				if is_paint:
+					dup.metallic = 0.0
+					dup.roughness = minf(dup.roughness, 0.32)
+					dup.metallic_specular = 0.65
+					dup.clearcoat_enabled = true
+					dup.clearcoat = 1.0
+					dup.clearcoat_roughness = 0.05
+				elif is_glass:
+					dup.metallic = 0.12
+					dup.roughness = minf(dup.roughness, 0.14)
+					dup.metallic_specular = 0.65
+					dup.clearcoat_enabled = true
+					dup.clearcoat = 0.5
+					dup.clearcoat_roughness = 0.08
+				elif is_em and dup.emission_enabled:
+					dup.emission_energy_multiplier = maxf(
+						dup.emission_energy_multiplier, 1.6)
+				_rich_mat_cache[key] = dup
+			(mi as MeshInstance3D).set_surface_override_material(
+				si, _rich_mat_cache[key])
 
 func _find_mesh(n: Node, name_part: String) -> MeshInstance3D:
 	if n is MeshInstance3D and n.name.contains(name_part):
@@ -651,16 +666,20 @@ func build_helicopter() -> Dictionary:
 	return {"node": node, "rotor": rotor, "tail_rotor": tail_rotor,
 		"cone": cone, "pool": pool}
 
-## Program 10 WS2 — fire truck. Model: Kenney Car Kit "firetruck"
-## (CC0 1.0, https://kenney.nl/assets/car-kit), already in the
-## project at Assets/Cars/firetruck.glb (unused by the main scene
-## until now; see CREDITS.md). Model front is +Z (grill/wheel-front
-## at +Z), body 1.5w x 1.7h x 3.25l m, so the holder flips it to
-## game forward -Z and stretches to ~2.3w x 2.9h x 6.3l m. Wheels
-## are separate named meshes, re-pivoted onto their axles for spin.
-## Dressed with red/amber strobes, ground-glow pools, FIRE labels
-## and a roof water cannon (CrashSystem aims the spray from it).
-const FIRE_TRUCK_PATH := "res://Assets/Cars/firetruck.glb"
+## Phase 3 (clean program) — fire truck. Model: vinish.dev
+## "Fire Engine" (CC BY 4.0, see CREDITS.md), LOD0 only, 185,981
+## rendered tris, rich fire-red livery kept as authored (no
+## desaturation/recolour). Model nose is +Z (cab/Door_L z=+4.8,
+## rear wheels z=-3.7), AABB 3.12w (mirrors) x 4.73h (basket
+## monitor) x 12.07l m — a full aerial-ladder appliance. Holder
+## flips it to game forward -Z and scales to ~7.5 m long; width is
+## stretched on X only (0.78 vs 0.62) so the body reads 2.0 m wide
+## while wheels stay round in the YZ plane. Six named wheels
+## (Wheel_1/2/3_Left/Right) are re-pivoted onto their axles for
+## spin. Dressed with red/amber strobes over the model's own cab
+## light bar, ground-glow pools and FIRE labels; the water cannon
+## is the model's own basket monitor (CrashSystem sprays from it).
+const FIRE_TRUCK_PATH := "res://Assets/Vehicles/Cars/vinish_fire_engine.glb"
 var _fire_truck_scene: PackedScene = null
 
 func build_fire_truck() -> Dictionary:
@@ -671,54 +690,26 @@ func build_fire_truck() -> Dictionary:
 		_fire_truck_scene = load(FIRE_TRUCK_PATH)
 	if _fire_truck_scene != null:
 		var holder := Node3D.new()
-		holder.name = "KenneyFireTruck"
+		holder.name = "VinishFireEngine"
 		holder.rotation.y = PI
-		holder.scale = Vector3(1.55, 1.70, 1.95)
+		holder.scale = Vector3(0.78, 0.62, 0.62) # 12.07 m -> 7.48 m
+		holder.position.z = 0.42 # centre AABB (z -5.36..6.71) on origin
 		node.add_child(holder)
 		var model := _fire_truck_scene.instantiate() as Node3D
 		holder.add_child(model)
-		# Axle centres from the GLB node translations (model space).
-		var wheel_specs := [
-			["wheel-front-left", Vector3(0.4, 0.3, 0.96)],
-			["wheel-front-right", Vector3(-0.4, 0.3, 0.96)],
-			["wheel-back-left", Vector3(0.4, 0.3, -0.66)],
-			["wheel-back-right", Vector3(-0.4, 0.3, -0.66)],
-		]
-		for spec in wheel_specs:
-			var wheel := _find_mesh(model, str(spec[0]))
-			if wheel == null:
-				continue
-			var axle: Vector3 = spec[1]
-			var spin := Node3D.new()
-			spin.position = axle
-			holder.add_child(spin)
-			wheel.get_parent().remove_child(wheel)
-			wheel.position = Vector3.ZERO
-			spin.add_child(wheel)
-			spins.append(spin)
+		var rig := _repivot_wheels(model, holder, [
+			["Wheel_1_Left", Vector3(1.095, 0.52, 3.7), true],
+			["Wheel_1_Right", Vector3(-1.095, 0.52, 3.7), true],
+			["Wheel_2_Left", Vector3(1.095, 0.52, -2.35), false],
+			["Wheel_2_Right", Vector3(-1.095, 0.52, -2.35), false],
+			["Wheel_3_Left", Vector3(1.095, 0.52, -3.7), false],
+			["Wheel_3_Right", Vector3(-1.095, 0.52, -3.7), false],
+		])
+		spins = rig[0]
 		for mi in _all_meshes(model):
 			(mi as MeshInstance3D).cast_shadow = \
 				GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			# Deepen the pale-orange Kenney livery toward fire-engine
-			# red (albedo multiply keeps the colormap detail).
-			var mesh := (mi as MeshInstance3D).mesh
-			if mesh != null:
-				for si in mesh.get_surface_count():
-					var m := mesh.surface_get_material(si)
-					if m is StandardMaterial3D:
-						var dup := (m as StandardMaterial3D).duplicate() \
-							as StandardMaterial3D
-						dup.albedo_color = Color(1.0, 0.52, 0.42)
-						# Program 13 WS1: painted-metal sheen +
-						# clearcoat over the Kenney colormap.
-						dup.metallic = 0.25
-						dup.roughness = 0.34
-						dup.metallic_specular = 0.65
-						dup.clearcoat_enabled = true
-						dup.clearcoat = 0.85
-						dup.clearcoat_roughness = 0.09
-						dup.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-						(mi as MeshInstance3D).set_surface_override_material(si, dup)
+		_rich_gloss(model)
 	else:
 		# Procedural fallback: red box truck with ladder + cannon.
 		if not _mats.has("fire_red"):
@@ -734,36 +725,36 @@ func build_fire_truck() -> Dictionary:
 				_cyl(spin, 0.52, 0.34, Vector3.ZERO, "tyre",
 					Vector3(0, 0, PI * 0.5))
 				spins.append(spin)
-	# Livery + strobes over either body.
+	# Livery + strobes over either body. Rich saturated colours.
 	for sx in [-1.0, 1.0]:
-		_label(node, "FIRE", Vector3(sx * 1.20, 1.55, 0.35),
-			sx * PI * 0.5, Color(0.96, 0.97, 1.0), 0.0075)
-	_label(node, "FIRE", Vector3(0, 1.45, 3.22), 0.0,
-		Color(0.96, 0.97, 1.0), 0.006)
-	_box(node, Vector3(1.5, 0.09, 0.42), Vector3(0, 2.98, -1.85), "black")
-	var red_mat := _mat(Color(1.0, 0.10, 0.10), 0.25, 3.6)
-	var amber_mat := _mat(Color(1.0, 0.62, 0.10), 0.25, 3.2)
+		_label(node, "FIRE", Vector3(sx * 1.03, 1.38, 0.30),
+			sx * PI * 0.5, Color(1.0, 0.85, 0.10), 0.0075)
+	_label(node, "FIRE", Vector3(0, 1.25, 3.36), 0.0,
+		Color(1.0, 0.85, 0.10), 0.006)
+	# Strobes over the model's own cab light bar (Em_Cover
+	# y 2.84..2.91, z 4.34..4.66 model space -> y ~1.80, z ~-2.37
+	# after flip/scale/centre; fallback truck keeps them on its cab).
+	var bar_y := 1.86 if _fire_truck_scene != null else 3.12
+	var bar_z := -2.37 if _fire_truck_scene != null else -1.85
+	var red_mat := _mat(Color(1.0, 0.08, 0.08), 0.25, 3.6)
+	var amber_mat := _mat(Color(1.0, 0.55, 0.05), 0.25, 3.2)
 	for i in range(2):
 		for spec2 in [[red_mat, -0.52 + 0.30 * float(i)],
 				[amber_mat, 0.22 + 0.30 * float(i)]]:
 			var seg := MeshInstance3D.new()
 			seg.mesh = _box_mesh
 			seg.material_override = spec2[0]
-			seg.scale = Vector3(0.27, 0.20, 0.38)
-			seg.position = Vector3(float(spec2[1]), 3.12, -1.85)
+			seg.scale = Vector3(0.27, 0.16, 0.30)
+			seg.position = Vector3(float(spec2[1]), bar_y, bar_z)
 			seg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			node.add_child(seg)
-	# Roof water cannon (spray origin used by CrashSystem).
-	_cyl(node, 0.16, 0.35, Vector3(0, 2.78, -1.4), "black")
-	_cyl(node, 0.07, 0.85, Vector3(0, 3.02, -1.62), "chrome",
-		Vector3(deg_to_rad(58.0), 0, 0))
 	var red_glow := _glow_mat(Color(1.0, 0.12, 0.12), 0.30)
 	var amber_glow := _glow_mat(Color(1.0, 0.62, 0.10), 0.22)
 	for spec3 in [[-1.7, red_glow], [1.7, amber_glow]]:
 		var q := MeshInstance3D.new()
 		q.mesh = _quad_mesh
 		q.material_override = spec3[1]
-		q.scale = Vector3(3.8, 1.0, 7.2)
+		q.scale = Vector3(3.6, 1.0, 7.6)
 		q.position = Vector3(float(spec3[0]), 0.06, 0)
 		q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(q)

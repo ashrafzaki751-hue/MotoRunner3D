@@ -15,7 +15,7 @@ All 21 vehicle models in `Assets/Vehicles/` are independent 3D `.glb` assets sou
 | `vinish_pickup_crew.glb` | Pickup Truck | Crew Cab Pickup | `"Crew Cab Pickup" by vinish.dev (https://vinish.dev/), CC BY 4.0` | CC BY 4.0 | https://vinish.dev/free-3d-models/pickups-and-suvs |
 | `vinish_offroad_4x4.glb` | Off-road | Boxy Off-Roader | `"Boxy Off-Roader" by vinish.dev (https://vinish.dev/), CC BY 4.0` | CC BY 4.0 | https://vinish.dev/free-3d-models/realistic-cars |
 | `taxi_crown_vic.glb` | Taxi | 2001 Crown Victoria Taxi Game Prop | 8sianDude (`@haoliu95`) | CC-BY 4.0 | https://sketchfab.com/3d-models/2001-crown-victoria-taxi-game-prop-2429a825ff1646568e8e6e1453f9c501 |
-| `police_cruiser.glb` | Police | Highway Patrol Cruiser | SpatialNeglect (`@jeandiz`) | CC-BY 4.0 | https://sketchfab.com/3d-models/highway-patrol-cruiser-3d85e608d2c847c58577074faa134cbc |
+| `vinish_police_pursuit.glb` | Police | Police Pursuit Saloon | `"Police Pursuit Saloon" by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0` | CC BY 4.0 | https://vinish-characters.pages.dev/premium-work-vehicles/police-pursuit-saloon.glb |
 | `vinish_ambulance.glb` | Ambulance | Ambulance | `"Ambulance" by vinish.dev (https://vinish.dev/), CC BY 4.0` | CC BY 4.0 | https://vinish.dev/free-3d-models/emergency-vehicles |
 | `delivery_van.glb` | Delivery Van | European Delivery Van | Evan Hiltz (`@evan.hiltz`) | CC-BY 4.0 | https://sketchfab.com/3d-models/european-delivery-van-0b2f1ad95a79419f9a092420024d329c |
 | `bus_coach.glb` | Bus | Coach Bus 3D Model | RigModels Archive | Royalty Free | https://rigmodels.com/model.php?view=Coach_Bus-3d-model__KXYPCD9E1PFDMDAH0XK8MM6WN |
@@ -32,3 +32,15 @@ All 21 vehicle models in `Assets/Vehicles/` are independent 3D `.glb` assets sou
 | `scooter_ola_red.glb` | Scooter | OLA Electric Scooter (Red Color) | neshallads | CC-BY 4.0 | https://sketchfab.com/3d-models/ola-electric-scooter-red-color-9d9562bbef324044aec841b463d9570f |
 | `dirt_beta_450rx.glb` | Dirt Bike | Beta 450 RX | Sketchfab Creator | CC-BY 4.0 | https://sketchfab.com/3d-models/beta-450-rx-a9fab5ad8d3e4552a65560f54923c90e |
 | `vinish_police_bike.glb` | Police Bike | Police Motorcycle | `"Police Motorcycle" by vinish.dev (https://vinish.dev/), CC BY 4.0` | CC BY 4.0 | https://vinish.dev/free-3d-models/motorcycles |
+
+## Emergency / Watercraft — Phase 3 (2026-12-28)
+
+| File | Category | Model Name | Creator / Attribution | License | Source URL |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `Cars/vinish_fire_engine.glb` | Fire Truck | Fire Engine | `"Fire Engine" by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0` | CC BY 4.0 | https://vinish-characters.pages.dev/premium-work-vehicles/fire-engine.glb |
+| `Boats/vinish_sport_speedboat.glb` | Boat | Sport Speedboat | `"Sport Speedboat" by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0` | CC BY 4.0 | https://vinish-characters.pages.dev/premium-boats/sport-speedboat.glb |
+
+Phase 3 note: `police_cruiser.glb` (Sketchfab CC-BY, above in git
+history) and the Kenney `firetruck.glb` / `boat-speed-d.glb` are no
+longer used by the police/fire/boat systems; the vinish models keep
+their authored rich saturated colours (no desaturation path).

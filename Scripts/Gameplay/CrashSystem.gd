@@ -758,7 +758,7 @@ func _update_truck(delta: float) -> void:
 				node.rotation.y = lerp_angle(node.rotation.y, target_yaw,
 					clampf(delta * 2.2, 0.0, 1.0))
 			if _spray:
-				var cannon: Vector3 = node.global_transform * Vector3(0, 2.85, -1.4)
+				var cannon: Vector3 = node.global_transform * Vector3(-0.59, 2.85, -3.42) # phase3 basket monitor
 				_spray.global_position = cannon
 				var land := aim + Vector3(0, 0.7, 0)
 				var dir := (land - cannon)
@@ -806,7 +806,7 @@ func _drive_truck(delta: float, target: Vector3) -> void:
 	node.global_position.y = lerpf(node.global_position.y,
 		_truck_target.y, clampf(delta * 2.0, 0.0, 1.0))
 	for spin in _truck["spins"]:
-		(spin as Node3D).rotation.x += _truck_speed / 0.52 * delta
+		(spin as Node3D).rotation.x += _truck_speed / 0.322 * delta # phase3 wheel radius 0.52*0.62
 
 # ================================================================ unstuck
 ## Wedged = player is asking to move (touch GAS / joystick / keys /

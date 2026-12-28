@@ -1,17 +1,19 @@
 class_name DriveableBoatV2
 extends Node3D
 
-## Driveable Marina Motorboat (Program 8 B3 upgrade).
-## Hull: Kenney Watercraft Kit "boat-speed-d" (CC0, see CREDITS.md),
-## scaled to a 7.2 m speedboat. Wake + bow spray particles, bobbing,
+## Driveable Marina Motorboat (phase 3 clean program).
+## Hull: vinish.dev "Sport Speedboat" (CC BY 4.0, see CREDITS.md),
+## LOD0 only, 43,812 rendered tris, rich orange/blue gelcoat kept
+## as authored (no desaturation). Scaled to a 7.2 m speedboat.
+## Wake + bow spray particles, bobbing,
 ## engine audio (existing recorded loop at boat pitch), analytic
 ## land containment for the mainland coast, Harbor Island and Port
 ## Umbra so the boat can free-roam the whole sea but never drive
 ## onto land. Route buoys / objective HUD live in SeaLifeModule.
 
 const SeaDataScript := preload("res://Scripts/CityV2/SeaData.gd")
-const HULL_PATH := "res://Assets/WatercraftKit/boat-speed-d.glb"
-const HULL_SCALE := 1.85
+const HULL_PATH := "res://Assets/Vehicles/Boats/vinish_sport_speedboat.glb"
+const HULL_SCALE := 0.918 # 7.843 m -> 7.20 m
 
 @export var max_forward_speed: float = 25.0
 @export var max_reverse_speed: float = 7.0
@@ -30,6 +32,7 @@ var _spray: GPUParticles3D
 var _engine: AudioStreamPlayer
 var home_berth := Vector3(920.5, -0.42, -250.0)
 var _boat_label: Label3D = null
+var _prop_anim: AnimationPlayer = null
 
 var touch_throttle: float = 0.0
 var touch_steer: float = 0.0
@@ -44,7 +47,7 @@ func _ready() -> void:
 	_build_visual_hull()
 	seat_anchor = Marker3D.new()
 	seat_anchor.name = "BoatSeatAnchor"
-	seat_anchor.position = Vector3(0.0, 1.04, 0.55)
+	seat_anchor.position = Vector3(0.39, 1.02, 0.18) # at the model helm (wheel x=-0.42 model -> +0.39 flipped)
 	_hull_pivot.add_child(seat_anchor)
 	chase_cam = Camera3D.new()
 	chase_cam.name = "BoatChaseCamera"
@@ -69,15 +72,39 @@ func _build_visual_hull() -> void:
 	var hull_ps: PackedScene = load(HULL_PATH)
 	if hull_ps != null:
 		var hull := hull_ps.instantiate() as Node3D
-		hull.name = "KenneySpeedboat"
+		hull.name = "VinishSportSpeedboat"
 		hull.scale = Vector3.ONE * HULL_SCALE
-		# Kenney bow faces +Z; Godot forward is -Z.
+		# Model bow faces +Z (Bow_Hatch z=+2.45, outboard z=-3.42);
+		# Godot forward is -Z.
 		hull.rotation_degrees.y = 180.0
-		hull.position.y = -0.30
+		hull.position = Vector3(0.0, -0.35, -0.27) # draft + centre AABB
 		_hull_pivot.add_child(hull)
 		for n in hull.find_children("*", "MeshInstance3D", true, false):
-			(n as MeshInstance3D).cast_shadow = \
-				GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var mi := n as MeshInstance3D
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			# Phase 3 rich gloss: glTF import drops authored clearcoat;
+			# restore it on paint/gelcoat/glass, albedo untouched.
+			if mi.mesh != null:
+				for si in mi.mesh.get_surface_count():
+					var src := mi.mesh.surface_get_material(si)
+					if src is StandardMaterial3D:
+						var mn := src.resource_name.to_lower()
+						if "paint" in mn or "gelcoat" in mn or "glass" in mn:
+							var dup := (src as StandardMaterial3D).duplicate() \
+								as StandardMaterial3D
+							dup.metallic = 0.0
+							dup.roughness = minf(dup.roughness, 0.30)
+							dup.metallic_specular = 0.65
+							dup.clearcoat_enabled = true
+							dup.clearcoat = 1.0
+							dup.clearcoat_roughness = 0.05
+							mi.set_surface_override_material(si, dup)
+		# Ready-made propeller clip shipped in the GLB ("Spin").
+		for n in hull.find_children("*", "AnimationPlayer", true, false):
+			_prop_anim = n as AnimationPlayer
+			if _prop_anim.has_animation("Spin"):
+				_prop_anim.get_animation("Spin").loop_mode = \
+					Animation.LOOP_LINEAR
 	else:
 		# Fallback procedural hull (asset missing): never a void.
 		var mi := MeshInstance3D.new()
@@ -93,7 +120,7 @@ func _build_visual_hull() -> void:
 	light_mat.emission = Color(1.0, 0.20, 0.15)
 	light_mat.emission_energy_multiplier = 2.2
 	light_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	for sx in [-1.55, 1.55]:
+	for sx in [-0.95, 0.95]:
 		var lamp := MeshInstance3D.new()
 		var sm := SphereMesh.new()
 		sm.radius = 0.09
@@ -106,10 +133,11 @@ func _build_visual_hull() -> void:
 			m.albedo_color = Color(0.25, 1.0, 0.45)
 			m.emission = Color(0.20, 1.0, 0.40)
 		lamp.material_override = m
-		lamp.position = Vector3(sx, 1.06, -2.35)
+		lamp.position = Vector3(sx, 1.22, -1.90)
 		lamp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_hull_pivot.add_child(lamp)
-	_build_detail_kit()
+	# Phase 3: in-house detail kit deleted — the vinish hull carries
+	# its own windshield/console/seats/rails/outboard.
 	var label := Label3D.new()
 	label.name = "BoatLabel"
 	_boat_label = label
@@ -125,114 +153,6 @@ func _build_visual_hull() -> void:
 	label.visibility_range_end = 190.0
 	add_child(label)
 
-
-## Phase 3 WS-B: in-house speedboat detail over the Kenney hull
-## (CC0 hull kept; no licensed realistic speedboat found that beats
-## it without merged-geometry regressions). Windshield, console +
-## wheel, seat cushions, hull stripe, bow rail, outboard motor.
-## Shared materials, ~14 draws, 120 m detail range.
-func _build_detail_kit() -> void:
-	var mats := {}
-	for key in ["navy", "white", "cushion", "chrome", "glass", "black"]:
-		var m := StandardMaterial3D.new()
-		match key:
-			"navy": m.albedo_color = Color(0.05, 0.14, 0.34)
-			"white": m.albedo_color = Color(0.93, 0.94, 0.95)
-			"cushion": m.albedo_color = Color(0.62, 0.16, 0.18)
-			"chrome":
-				m.albedo_color = Color(0.72, 0.75, 0.78)
-				m.metallic = 0.95
-				m.roughness = 0.18
-			"glass":
-				m.albedo_color = Color(0.10, 0.22, 0.32, 0.55)
-				m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-				m.metallic = 0.7
-				m.roughness = 0.08
-			"black": m.albedo_color = Color(0.06, 0.06, 0.08)
-		if key in ["navy", "white", "cushion"]:
-			m.roughness = 0.38
-			m.clearcoat_enabled = true
-			m.clearcoat = 0.7
-			m.clearcoat_roughness = 0.12
-		mats[key] = m
-	var box := BoxMesh.new()
-	box.size = Vector3.ONE
-	var add_box := func(size: Vector3, pos: Vector3, mat: String,
-			rot := Vector3.ZERO) -> MeshInstance3D:
-		var mi := MeshInstance3D.new()
-		mi.mesh = box
-		mi.material_override = mats[mat]
-		mi.scale = size
-		mi.position = pos
-		mi.rotation_degrees = rot
-		mi.visibility_range_end = 120.0
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_hull_pivot.add_child(mi)
-		return mi
-	# Hull side stripes + rub rail
-	for sx in [-1.0, 1.0]:
-		add_box.call(Vector3(0.04, 0.16, 5.6), Vector3(sx * 1.44, 0.52, 0.15), "navy")
-		add_box.call(Vector3(0.06, 0.07, 5.9), Vector3(sx * 1.46, 0.90, 0.10), "black")
-	# Windshield (raked, tinted) + frame top
-	add_box.call(Vector3(2.05, 0.62, 0.05), Vector3(0, 1.48, -0.85), "glass",
-		Vector3(-24, 0, 0))
-	add_box.call(Vector3(2.10, 0.06, 0.08), Vector3(0, 1.76, -0.72), "chrome")
-	# Console + wheel + throttle
-	add_box.call(Vector3(0.85, 0.55, 0.45), Vector3(-0.42, 0.95, -0.45), "white")
-	add_box.call(Vector3(0.80, 0.10, 0.40), Vector3(-0.42, 1.24, -0.45), "black")
-	var wheel := MeshInstance3D.new()
-	var torus := TorusMesh.new()
-	torus.inner_radius = 0.16
-	torus.outer_radius = 0.20
-	wheel.mesh = torus
-	wheel.material_override = mats["black"]
-	wheel.position = Vector3(-0.42, 1.18, -0.18)
-	wheel.rotation_degrees = Vector3(65, 0, 0)
-	wheel.visibility_range_end = 60.0
-	_hull_pivot.add_child(wheel)
-	# Seat cushions: helm pair + stern bench
-	for sx in [-0.45, 0.45]:
-		add_box.call(Vector3(0.62, 0.14, 0.58), Vector3(sx, 1.02, 0.55), "cushion")
-		add_box.call(Vector3(0.62, 0.55, 0.13), Vector3(sx, 1.28, 0.86), "cushion",
-			Vector3(-10, 0, 0))
-	add_box.call(Vector3(1.95, 0.14, 0.55), Vector3(0, 1.00, 2.15), "cushion")
-	add_box.call(Vector3(1.95, 0.50, 0.13), Vector3(0, 1.24, 2.44), "cushion",
-		Vector3(-10, 0, 0))
-	# Bow rail posts + top rail segments
-	for sx in [-1.0, 1.0]:
-		for rz in [-2.75, -2.05, -1.35]:
-			add_box.call(Vector3(0.045, 0.42, 0.045),
-				Vector3(sx * (0.55 + (rz + 2.75) * 0.28), 1.05, rz), "chrome")
-		add_box.call(Vector3(0.04, 0.04, 1.55), Vector3(sx * 0.82, 1.27, -2.05),
-			"chrome", Vector3(0, sx * -16, 0))
-	# Outboard motor: cowling, shaft, fin, prop disc
-	add_box.call(Vector3(0.52, 0.72, 0.78), Vector3(0, 0.92, 3.42), "navy")
-	add_box.call(Vector3(0.54, 0.12, 0.80), Vector3(0, 1.30, 3.42), "white")
-	add_box.call(Vector3(0.16, 0.85, 0.30), Vector3(0, 0.18, 3.55), "black")
-	add_box.call(Vector3(0.05, 0.30, 0.55), Vector3(0, -0.28, 3.62), "black")
-	var prop := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.26
-	cyl.bottom_radius = 0.26
-	cyl.height = 0.05
-	cyl.radial_segments = 12
-	prop.mesh = cyl
-	prop.material_override = mats["chrome"]
-	prop.position = Vector3(0, -0.18, 3.78)
-	prop.rotation_degrees = Vector3(90, 0, 0)
-	prop.visibility_range_end = 80.0
-	_hull_pivot.add_child(prop)
-	# Stern name board
-	var name_l := Label3D.new()
-	name_l.text = "SEA RUNNER"
-	name_l.font_size = 72
-	name_l.pixel_size = 0.004
-	name_l.modulate = Color(0.95, 0.96, 0.97)
-	name_l.outline_size = 8
-	name_l.outline_modulate = Color(0.05, 0.14, 0.34, 0.9)
-	name_l.position = Vector3(0, 0.72, 3.28)
-	name_l.visibility_range_end = 90.0
-	_hull_pivot.add_child(name_l)
 
 func _build_wake() -> void:
 	_wake = GPUParticles3D.new()
@@ -433,6 +353,13 @@ func _physics_process(delta: float) -> void:
 		_hull_pivot.rotation_degrees.x = lerpf(_hull_pivot.rotation_degrees.x,
 			clampf(current_speed * 0.14, -2.0, 4.2) + cos(_t * 1.3) * 0.7,
 			4.5 * delta)
+	if _prop_anim and _prop_anim.has_animation("Spin"):
+		if spd_abs > 0.5:
+			if not _prop_anim.is_playing():
+				_prop_anim.play("Spin")
+			_prop_anim.speed_scale = clampf(spd_abs / 6.0, 0.4, 3.5)
+		elif _prop_anim.is_playing():
+			_prop_anim.stop()
 	if _wake:
 		_wake.emitting = spd_abs > 2.6
 		_wake.amount_ratio = clampf(spd_abs / 16.0, 0.15, 1.0)

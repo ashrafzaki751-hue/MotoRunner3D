@@ -232,6 +232,11 @@ static func _panel_box(parent: Node3D, nm: String, sz: Vector3,
 ## (<=1.2 cm proud), ~10 shared-material draws, 80 m range.
 static func _add_roof_detail(root: Node3D, cat: String, spec: Dictionary,
 		scan: Dictionary, half_w: float, body_h: float) -> void:
+	# Phase 3: the vinish pursuit saloon carries its own light bar +
+	# shark fin and its body AABB top is the antenna (1.72 m), so a
+	# roof skin would float above the bar and hide the rich livery.
+	if str(spec.get("model_path", "")).ends_with("vinish_police_pursuit.glb"):
+		return
 	# Taxi/special fix: every car category gets a roof treatment.
 	# Delivery/ambulance/bus/truck previously got none (ambulance
 	# kit was literally empty), so their roofs stayed flat baked

@@ -713,7 +713,7 @@ func _drive_unit(c: Dictionary, delta: float, yaw_rate: float) -> void:
 	var roll_t := clampf(-yaw_rate * float(c["speed"]) * 0.006, -0.055, 0.055)
 	node.rotation.z = lerpf(node.rotation.z, roll_t, clampf(delta * 6.0, 0, 1))
 	for spin in c["spins"]:
-		(spin as Node3D).rotation.x += float(c["speed"]) / 0.35 * delta
+		(spin as Node3D).rotation.x += float(c["speed"]) / 0.315 * delta # phase3 wheel radius 0.345*0.9116
 	var steer := clampf(yaw_rate * 0.22, -0.5, 0.5)
 	for s in c["steers"]:
 		(s as Node3D).rotation.y = lerpf((s as Node3D).rotation.y, steer,
