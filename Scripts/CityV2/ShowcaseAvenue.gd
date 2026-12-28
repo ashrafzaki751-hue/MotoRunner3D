@@ -135,6 +135,8 @@ func _build() -> void:
 		_build_prof9()
 	if not OS.get_cmdline_user_args().has("--wse10-off"):
 		_build_prof10()
+	if not OS.get_cmdline_user_args().has("--p4-off"):
+		_build_phase4()
 	print("[WSF] showcase built ", stats)
 
 # ---------------------------------------------------------------- hero
@@ -597,7 +599,7 @@ func _build_street() -> void:
 func _sign(parent: Node3D, text: String, pos: Vector3, north: bool) -> void:
 	# PROF11: backing box into shared batch (was 1 draw per sign)
 	_sign_boxes.append(_xf(pos + Vector3(0, 0, -0.10 if north else 0.10), Vector3(5.6, 0.85, 0.14)))
-	_sign_cols.append([Color(0.10, 0.11, 0.12), Color(0.34, 0.16, 0.15), Color(0.42, 0.32, 0.20), Color(0.24, 0.22, 0.18), Color(0.20, 0.18, 0.20)][_sign_boxes.size() % 5]) # PROF16 wsC
+	_sign_cols.append([Color(0.62, 0.08, 0.10), Color(0.02, 0.42, 0.38), Color(0.05, 0.16, 0.55), Color(0.78, 0.42, 0.04), Color(0.36, 0.10, 0.48)][_sign_boxes.size() % 5]) # PROF16 wsC
 	var l := Label3D.new()
 	l.text = text
 	l.font_size = 128
@@ -1787,3 +1789,84 @@ func _build_prof10() -> void:
 		stats["prof10_instances"] = int(stats.get("prof10_instances", 0)) + B[k].size()
 	stats["prof10_towers"] = towers
 	print("[WSE10] towers built ", stats)
+
+# ---------------------------------------------------------------- phase4
+## PHASE4 city: ready-made Poly Haven CC0 props (Assets/City/Phase4,
+## CREDITS.md) dressing the blank podium wall + sidewalks with rich
+## saturated colour (Ashraf: colours bad/unsaturated). Additive only,
+## inherits showcase streaming, nothing east of x=586 (Atlanta clear),
+## carriageways and Gun Shop door (566.8,-170) kept clear.
+func _p4_prop(parent: Node3D, path: String, pos: Vector3, yaw_deg: float, scl: float) -> void:
+	var ps = load(path)
+	if ps == null:
+		print("[P4] MISSING ", path)
+		return
+	var inst: Node3D = ps.instantiate()
+	inst.position = pos
+	inst.rotation_degrees.y = yaw_deg
+	inst.scale = Vector3.ONE * scl
+	parent.add_child(inst)
+	for n in inst.find_children("*", "", true, false):
+		if "rust" in n.name.to_lower():
+			(n as Node3D).visible = false
+		if n is MeshInstance3D:
+			(n as MeshInstance3D).visibility_range_end = 190.0
+			(n as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	stats["p4_props"] = int(stats.get("p4_props", 0)) + 1
+
+func _build_phase4() -> void:
+	var root := Node3D.new()
+	root.name = "CityPhase4Props"
+	add_child(root)
+	var B := "res://Assets/City/Phase4/"
+	# hero coffee cart + saturated shop dressing on the blank wall sidewalk
+	_p4_prop(root, B + "CoffeeCart_01/CoffeeCart_01_1k.gltf", Vector3(543, 0.12, -159.6), 180.0, 1.35)
+	for x in [552.0, 568.0]:
+		_p4_prop(root, B + "painted_wooden_bench/painted_wooden_bench_1k.gltf", Vector3(x, 0.12, -160.2), 180.0, 1.5)
+	for x in [538.0, 558.0, 574.0]:
+		_p4_prop(root, B + "standing_chalkboard_01/standing_chalkboard_01_1k.gltf", Vector3(x, 0.12, -160.4), 180.0, 1.15)
+	for x in [532.0, 548.0, 564.0, 580.0]:
+		_p4_prop(root, B + "planter_box_01/planter_box_01_1k.gltf", Vector3(x, 0.12, -160.9), 0.0, 1.7)
+		_p4_prop(root, B + "fern_02/fern_02_1k.gltf", Vector3(x, 0.62, -160.9), x, 1.5)
+		_p4_prop(root, B + "potted_plant_04/potted_plant_04_1k.gltf", Vector3(x + 1.6, 0.12, -160.6), 0.0, 3.0)
+	for x in [536.0, 560.0, 576.0]:
+		_p4_prop(root, B + "wooden_crate_01/wooden_crate_01_1k.gltf", Vector3(x, 0.12, -161.2), 12.0, 1.4)
+		_p4_prop(root, B + "wooden_crate_01/wooden_crate_01_1k.gltf", Vector3(x, 0.62, -161.2), -8.0, 1.4)
+	for x in [540.0, 572.0]:
+		_p4_prop(root, B + "plastic_crate_01/plastic_crate_01_1k.gltf", Vector3(x, 0.12, -161.0), 0.0, 2.0)
+		_p4_prop(root, B + "plastic_crate_03/plastic_crate_03_1k.gltf", Vector3(x, 0.66, -161.0), 20.0, 2.0)
+	for x in [534.0, 578.0]:
+		_p4_prop(root, B + "Barrel_01/Barrel_01_1k.gltf", Vector3(x, 0.12, -160.8), 0.0, 1.15)
+	for x in [546.0, 570.0]:
+		_p4_prop(root, B + "metal_trash_can/metal_trash_can_1k.gltf", Vector3(x, 0.12, -159.4), 0.0, 1.1)
+	_p4_prop(root, B + "WetFloorSign_01/WetFloorSign_01_1k.gltf", Vector3(550, 0.12, -158.2), 180.0, 1.3)
+	_p4_prop(root, B + "utility_box_01/utility_box_01_1k.gltf", Vector3(583, 0.12, -161.0), 180.0, 1.2)
+	for x in [529.0, 585.0]:
+		_p4_prop(root, B + "street_lamp_01/street_lamp_01_1k.gltf", Vector3(x, 0.12, -159.2), 180.0, 1.45)
+	# E-W street sidewalks (Gun Shop door x566.8 z-170 kept clear)
+	for x in [520.0, 535.0, 592.0, 606.0]:
+		_p4_prop(root, B + "planter_box_01/planter_box_01_1k.gltf", Vector3(x, 0.12, -167.6), 0.0, 1.7)
+		_p4_prop(root, B + "fern_02/fern_02_1k.gltf", Vector3(x, 0.62, -167.6), x, 1.5)
+	for x in [527.0, 599.0]:
+		_p4_prop(root, B + "painted_wooden_bench/painted_wooden_bench_1k.gltf", Vector3(x, 0.12, -167.8), 0.0, 1.5)
+	_p4_prop(root, B + "standing_chalkboard_01/standing_chalkboard_01_1k.gltf", Vector3(600, 0.12, -167.4), 0.0, 1.15)
+	for x in [575.0, 595.0]:
+		_p4_prop(root, B + "planter_box_01/planter_box_01_1k.gltf", Vector3(x, 0.12, -184.6), 0.0, 1.7)
+		_p4_prop(root, B + "fern_02/fern_02_1k.gltf", Vector3(x, 0.62, -184.6), x, 1.5)
+	# saturated sign bands + awnings on the blank podium wall
+	var signs := [["COFFEE HOUSE", 538.0, Color(0.62, 0.08, 0.10)], ["FRESH MARKET", 555.0, Color(0.02, 0.42, 0.38)], ["FLORIST", 572.0, Color(0.05, 0.16, 0.55)]]
+	for s in signs:
+		var col: Color = s[2]
+		_box(root, Vector3(13.0, 1.15, 0.18), Vector3(s[1], 4.65, -162.75), _flat("p4sign" + str(s[0]), col, 0.42, 0.15, col, 0.35))
+		_box(root, Vector3(12.4, 0.09, 1.7), Vector3(s[1], 3.85, -161.9), _flat("p4awn" + str(s[0]), col.lightened(0.18), 0.85), Vector3(-18, 0, 0))
+		var l := Label3D.new()
+		l.text = s[0]
+		l.font_size = 160
+		l.pixel_size = 0.0048
+		l.modulate = Color(1.0, 0.94, 0.78)
+		l.outline_size = 12
+		l.outline_modulate = Color(0.04, 0.04, 0.06)
+		l.position = Vector3(s[1], 4.65, -162.55)
+		l.visibility_range_end = 160.0
+		root.add_child(l)
+	print("[P4] city props built ", stats.get("p4_props", 0))

@@ -717,3 +717,16 @@ Downloaded from Poly Haven (all CC0 1.0, https://polyhaven.com/license),
 - Concrete Pavement (Charlotte Baglioni) https://polyhaven.com/a/concrete_pavement
 - Beige Wall 001 (Dimitrios Savva / Rico Cilliers) https://polyhaven.com/a/beige_wall_001
 - Leafy Grass (Charlotte Baglioni) https://polyhaven.com/a/leafy_grass
+
+## Clean-pro Phase 4 2026-12-29 — City props (Poly Haven CC0)
+
+Downloaded ready-made models from Poly Haven, all **CC0 1.0**
+(https://polyhaven.com/license), 1K glTF, textures downscaled to
+512² for mobile, in `Assets/City/Phase4/`:
+Coffee Cart 01 (Joe Seabuhr), Painted Wooden Bench (Kirill Sannikov),
+Standing Chalkboard 01 (ParzivalCG), Wet Floor Sign 01 (Fran Calvente),
+Barrel_01 (Jorge Camacho), Wooden Crate 01 / Planter Box 01 /
+Potted Plant 04 / Utility Box 01 (James Ray Cock), Fern 02
+(Rob Tuytel / Rico Cilliers), Metal Trash Can (GurJas Studios),
+Plastic Crate 01 (PierreB3D), Plastic Crate 03 (Pacific Penguin),
+Street Lamp 01 (Josh Dean). Source pages: https://polyhaven.com/a/<asset-id>.
