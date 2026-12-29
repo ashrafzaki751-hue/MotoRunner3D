@@ -4,7 +4,8 @@ extends Node3D
 ## Task 17.17 Living World System:
 ## - Real 24h Day/Night cycle (sun arc, sky gradient, ambient light, night tint)
 ## - Mobile-friendly Weather system (Clear, Coastal Mist, Light Rain GPU particles)
-## - Procedural Coastal & Urban Ambient Audio (AudioStreamGenerator, zero external files)
+## - Recorded city ambience loop (Phase 7: synth generator removed,
+##   Ashraf recorded-ready-licensed only, no music/synth)
 
 enum WeatherState { CLEAR, COASTAL_MIST, LIGHT_RAIN }
 
@@ -66,12 +67,7 @@ var _vignette_mat: ShaderMaterial = null
 var _cloud_centre := Vector2(1.0e9, 1.0e9)
 var _vegetation: Node3D = null
 var _audio_player: AudioStreamPlayer = null
-var _audio_gen: AudioStreamGenerator = null
-var _audio_pb: AudioStreamGeneratorPlayback = null
-var _audio_phase: float = 0.0
 var _coastal_mix: float = 0.7
-var _lp1: float = 0.0
-var _lp2: float = 0.0
 
 func setup(p_sun: DirectionalLight3D, p_world_env: WorldEnvironment) -> void:
 	add_to_group("atmosphere") # P10-2A: grip/weather consumers find us
@@ -93,7 +89,7 @@ func setup(p_sun: DirectionalLight3D, p_world_env: WorldEnvironment) -> void:
 	_setup_vegetation()
 	_setup_rain_particles()
 	_setup_puddles()
-	_setup_procedural_audio()
+	_setup_recorded_audio()
 	_apply_atmosphere(0.0)
 
 
@@ -232,7 +228,7 @@ func _process(delta: float) -> void:
 	if _ped_tick >= 0.5:
 		_ped_tick = 0.0
 		_update_ped_weather_routine()
-	_fill_audio_buffer()
+	_update_recorded_audio()
 
 ## P10-2A public weather switch (debug key / harness / future phone
 ## forecast). Blend handles the transition; daytime never changes.
@@ -870,30 +866,28 @@ func _make_umbrella(pid: int) -> MeshInstance3D:
 	mi.add_child(stick)
 	return mi
 
-func _setup_procedural_audio() -> void:
-	_audio_gen = AudioStreamGenerator.new()
-	_audio_gen.mix_rate = 22050.0
-	_audio_gen.buffer_length = 0.15
+func _setup_recorded_audio() -> void:
+	# Phase 7: recorded BigSoundBank CC0 crossroads ambience (already
+	# shipped in Program3), looped. No generated audio anywhere.
 	_audio_player = AudioStreamPlayer.new()
 	_audio_player.name = "AmbientWorldAudio"
-	_audio_player.stream = _audio_gen
+	var path := "res://Assets/Audio/Program3/city_ambience.ogg"
+	var stream: AudioStream = null
+	var imported := "res://.godot/imported/city_ambience.ogg-%s.oggvorbisstr" % path.md5_text()
+	if FileAccess.file_exists(imported):
+		stream = load(path) as AudioStream
+	if stream == null and FileAccess.file_exists(path):
+		stream = AudioStreamOggVorbis.load_from_file(path)
+	if stream is AudioStreamOggVorbis:
+		(stream as AudioStreamOggVorbis).loop = true
+	_audio_player.stream = stream
 	_audio_player.bus = "Ambient" if AudioServer.get_bus_index("Ambient") >= 0 else "Master"
-	_audio_player.volume_db = -26.0
+	_audio_player.volume_db = -30.0
 	add_child(_audio_player)
-	_audio_player.play()
-	_audio_pb = _audio_player.get_stream_playback() as AudioStreamGeneratorPlayback
+	if stream != null:
+		_audio_player.play()
 
-func _fill_audio_buffer() -> void:
-	if _audio_pb == null:
+func _update_recorded_audio() -> void:
+	if _audio_player == null:
 		return
-	var frames := _audio_pb.get_frames_available()
-	if frames <= 0:
-		return
-	var cap := mini(frames, 512)
-	for i in range(cap):
-		_audio_phase += 0.00045
-		var surf_env := 0.5 + 0.5 * sin(_audio_phase * 1.4)
-		var raw := (randf() * 2.0 - 1.0) * (0.18 * _coastal_mix + 0.05 * (1.0 - _coastal_mix)) * surf_env
-		_lp1 = lerpf(_lp1, raw, 0.025)
-		_lp2 = lerpf(_lp2, _lp1, 0.045)
-		_audio_pb.push_frame(Vector2(_lp2, _lp2))
+	_audio_player.volume_db = lerpf(-34.0, -27.0, _coastal_mix)

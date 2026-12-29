@@ -18,8 +18,7 @@ static var _mat_headlight_low: StandardMaterial3D = null
 static var _mat_headlight_high: StandardMaterial3D = null
 static var _mat_blinker_off: StandardMaterial3D = null
 static var _mat_blinker_on: StandardMaterial3D = null
-static var _horn_wav: AudioStreamWAV = null
-static var _radio_wavs: Array[AudioStreamWAV] = []
+static var _horn_stream: AudioStream = null
 
 static func _ensure_mats() -> void:
 	if _mat_leather != null:
@@ -396,48 +395,17 @@ static func build_car_cockpit(car: Node3D, spec: Dictionary) -> Dictionary:
 		"pedal_brake": pedal_brake
 	}
 
-static func get_horn_stream() -> AudioStreamWAV:
-	if _horn_wav != null:
-		return _horn_wav
-	var rate := 22050
-	var samples := int(rate * 0.35)
-	var data := PackedByteArray()
-	data.resize(samples * 2)
-	for i in range(samples):
-		var t := float(i) / float(rate)
-		var env := minf(t * 25.0, 1.0) * minf((0.35 - t) * 20.0, 1.0)
-		var s := (sin(TAU * 410.0 * t) * 0.55 + sin(TAU * 515.0 * t) * 0.45) * 0.35 * env
-		var v := clampi(int(s * 32767.0), -32767, 32767)
-		data.encode_s16(i * 2, v)
-	_horn_wav = AudioStreamWAV.new()
-	_horn_wav.format = AudioStreamWAV.FORMAT_16_BITS
-	_horn_wav.mix_rate = rate
-	_horn_wav.data = data
-	return _horn_wav
-
-static func get_radio_stream(station_idx: int) -> AudioStreamWAV:
-	if _radio_wavs.is_empty():
-		var rate := 22050
-		var dur := 2.0
-		var samples := int(rate * dur)
-		for st in range(2):
-			var data := PackedByteArray()
-			data.resize(samples * 2)
-			var base_freqs := [220.0, 261.63, 293.66, 329.63] if st == 0 else [196.0, 246.94, 293.66, 392.0]
-			for i in range(samples):
-				var t := float(i) / float(rate)
-				var f: float = base_freqs[int(t * 2.0) % base_freqs.size()]
-				var beat := 0.5 + 0.5 * sin(TAU * 2.0 * t)
-				var s := (sin(TAU * f * t) * 0.5 + sin(TAU * f * 1.5 * t) * 0.25) * 0.16 * beat
-				data.encode_s16(i * 2, clampi(int(s * 32767.0), -32767, 32767))
-			var wav := AudioStreamWAV.new()
-			wav.format = AudioStreamWAV.FORMAT_16_BITS
-			wav.mix_rate = rate
-			wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
-			wav.loop_end = samples
-			wav.data = data
-			_radio_wavs.append(wav)
-	return _radio_wavs[clampi(station_idx, 0, _radio_wavs.size() - 1)]
+static func get_horn_stream() -> AudioStream:
+	# Phase 7: recorded BigSoundBank CC0 horn file, no synth.
+	if _horn_stream != null:
+		return _horn_stream
+	var path := "res://Assets/Audio/Program3/horn.ogg"
+	var imported := "res://.godot/imported/horn.ogg-%s.oggvorbisstr" % path.md5_text()
+	if FileAccess.file_exists(imported):
+		_horn_stream = load(path) as AudioStream
+	if _horn_stream == null and FileAccess.file_exists(path):
+		_horn_stream = AudioStreamOggVorbis.load_from_file(path)
+	return _horn_stream
 
 # ============================================================ Phase 6 WS-B VFX
 ## Tyre smoke / exhaust / wet-road spray for the player car: pooled

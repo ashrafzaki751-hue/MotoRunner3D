@@ -316,7 +316,7 @@ func set_swim_mode(on: bool) -> void:
 		velocity.y = minf(velocity.y, 0.0)
 		_swim_t = 0.0
 	else:
-		floor_snap_length = 0.32
+		floor_snap_length = 0.15
 		velocity.y = 0.0
 		if model_root:
 			model_root.rotation.x = 0.0
@@ -391,7 +391,7 @@ func _ready() -> void:
 	collision_layer = 4
 	collision_mask = 1 | 2
 	floor_max_angle = deg_to_rad(45.0)
-	floor_snap_length = 0.32
+	floor_snap_length = 0.15
 	floor_constant_speed = true
 
 	_col_shape = CollisionShape3D.new()
@@ -843,8 +843,8 @@ func _physics_process(delta: float) -> void:
 		# Grounded stick velocity. Previously the landing fall speed was
 		# retained while grounded, so walking off a ledge could start
 		# with a huge downward velocity (sudden illogical drop).
-		if jump_phase != JumpPhase.ANTICIPATION and velocity.y < -2.0:
-			velocity.y = -2.0
+		if jump_phase != JumpPhase.ANTICIPATION and velocity.y < -0.5:
+			velocity.y = -0.5
 		if _was_in_air:
 			_was_in_air = false
 			jump_phase = JumpPhase.LANDING

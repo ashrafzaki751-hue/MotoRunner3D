@@ -22,9 +22,9 @@ extends Node
 ## Residency: only ambience + concrete footsteps load at boot. Engine,
 ## traffic, siren and all Phase-B one-shots load lazily on first use and
 ## are cached; Ogg Vorbis streams decode on the fly, nothing is decoded
-## to a big PCM buffer at startup. Synth remains ONLY as a fallback if a
-## recorded file is missing (footsteps/ambience/traffic bed); engines and
-## Phase-B sounds have no synth fallback — the files ship with the game.
+## to a big PCM buffer at startup. Phase 7: ALL synth generation removed
+## (Ashraf: recorded ready licensed sounds only, no music, no synth);
+## a missing recorded file is silence + warning, never a substitute.
 ## NOTE: sound quality cannot be auditioned on the dev VM (dummy audio
 ## driver); levels/pitches below are named constants for one-line tweaks
 ## after Ashraf's playtest verdict.
@@ -112,6 +112,8 @@ const SCOOTER_PITCH_FULL: float = 2.20
 
 const AUDIO_DIR: String = "res://Assets/Audio/Program3/"
 const FIGHT_DIR: String = "res://Assets/Audio/Fight/"
+const PHASE7_DIR: String = "res://Assets/Audio/Phase7/"
+const PHASE7_FILES: Array = ["objective_confirm", "checkpoint_bong", "cash_coins", "cash_coins2"]
 ## Fight one-shots, addressed as "fight/<name>" through _stream().
 const FIGHT_FILES: Array = ["swing_whoosh_0", "swing_whoosh_1",
 	"swing_whoosh_2", "dodge_whoosh_0", "dodge_whoosh_1",
@@ -301,6 +303,9 @@ func _stream(name: String) -> AudioStream:
 	if name.begins_with("fight/"):
 		base = name.trim_prefix("fight/")
 		dir = FIGHT_DIR
+	elif name.begins_with("phase7/"):
+		base = name.trim_prefix("phase7/")
+		dir = PHASE7_DIR
 	var path := dir + base + ".ogg"
 	var s: AudioStream = null
 	# Only load() once the editor has generated the imported binary;
@@ -335,11 +340,16 @@ func audit_streams() -> Dictionary:
 			loaded += 1
 		else:
 			missing.append("fight/" + str(name))
+	for name in PHASE7_FILES:
+		if _stream("phase7/" + str(name)) != null:
+			loaded += 1
+		else:
+			missing.append("phase7/" + str(name))
 	print("[GameAudio] audit loaded=", loaded, "/",
-		ALL_FILES.size() + FIGHT_FILES.size(), " missing=", missing)
+		ALL_FILES.size() + FIGHT_FILES.size() + PHASE7_FILES.size(), " missing=", missing)
 	return {"loaded": loaded,
-		"total": ALL_FILES.size() + FIGHT_FILES.size(),
-		"missing": missing, "fallback_used": not _fb_cache.is_empty()}
+		"total": ALL_FILES.size() + FIGHT_FILES.size() + PHASE7_FILES.size(),
+		"missing": missing, "fallback_used": false}
 
 func set_muted(m: bool) -> void:
 	_muted = m
@@ -414,7 +424,9 @@ func play_footstep(surface: String = "concrete", speed_frac: float = 0.0) -> voi
 	_step_idx += 1
 	var p: AudioStreamPlayer = _step_players[_step_idx % 2]
 	var s := _stream("step_%s_%d" % [surface, idx])
-	p.stream = s if s else _synth_step_fallback(idx)
+	p.stream = s
+	if s == null:
+		return
 	p.pitch_scale = _rng.randf_range(0.94, 1.07)
 	p.volume_db = lerpf(FOOTSTEP_WALK_DB, FOOTSTEP_SPRINT_DB, clampf(speed_frac, 0.0, 1.0)) \
 			+ _rng.randf_range(-1.5, 1.5) + MASTER_VOLUME_DB
@@ -427,7 +439,9 @@ func play_landing(strength: float = 0.5) -> void:
 	var p: AudioStreamPlayer = _step_players[_step_idx % 2]
 	_step_idx += 1
 	var s := _stream("landing")
-	p.stream = s if s else _synth_step_fallback(0)
+	p.stream = s
+	if s == null:
+		return
 	p.pitch_scale = _rng.randf_range(0.92, 1.0)
 	p.volume_db = LANDING_DB + clampf(strength, 0.0, 1.0) * 4.0 + MASTER_VOLUME_DB
 	p.play()
@@ -635,7 +649,7 @@ func _update_traffic(delta: float) -> void:
 			# Recorded driving loop, loaded on first traffic assignment.
 			var s := _stream("car_drive_loop")
 			for em in _traffic_emitters:
-				em.stream = s if s else _synth_traffic_fallback()
+				em.stream = s
 			_traffic_stream_ready = true
 		e.global_position = (car as Node3D).global_position + Vector3(0.0, 0.6, 0.0)
 		var speed := absf(float(car.get("current_speed")))
@@ -867,6 +881,20 @@ func play_passby(pos = null) -> void:
 	_count("passby")
 	_play_one("car_passby", PASSBY_DB, pos, _rng.randf_range(0.95, 1.05))
 
+## Phase 7 mission sounds: recorded Kenney CC0 ready files
+## (Assets/Audio/Phase7/, credits in CREDITS.md). No music/synth.
+func play_objective() -> void:
+	_count("objective")
+	_play_one("phase7/objective_confirm", -8.0, null, 1.0)
+
+func play_checkpoint() -> void:
+	_count("checkpoint")
+	_play_one("phase7/checkpoint_bong", -10.0, null, 1.0)
+
+func play_cash() -> void:
+	_count("cash")
+	_play_one("phase7/cash_coins", -7.0, null, _rng.randf_range(0.98, 1.04))
+
 ## Cycle City Sounds (off -> city ambience SFX -> off). No music.
 func cycle_radio() -> void:
 	if radio:
@@ -918,85 +946,3 @@ func get_debug_state() -> Dictionary:
 		"eng_program_duck_db": _eng_program_duck_db,
 		"api_calls": api_calls.duplicate(),
 	}
-
-# ------------------------------------------------- synth fallback (missing
-# recorded file only; never used when Assets/Audio/Program3 ships intact)
-const _FB_RATE: int = 22050
-var _fb_cache: Dictionary = {}
-
-func _fb_wav(samples: PackedFloat32Array, loop: bool) -> AudioStreamWAV:
-	var peak := 0.0001
-	for v in samples:
-		peak = maxf(peak, absf(v))
-	var data := PackedByteArray()
-	data.resize(samples.size() * 2)
-	for i in range(samples.size()):
-		data.encode_s16(i * 2, int(clampf(samples[i] / peak * 0.5, -1.0, 1.0) * 32767.0))
-	var wav := AudioStreamWAV.new()
-	wav.format = AudioStreamWAV.FORMAT_16_BITS
-	wav.mix_rate = _FB_RATE
-	wav.stereo = false
-	wav.data = data
-	if loop:
-		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		wav.loop_begin = 0
-		wav.loop_end = samples.size()
-	return wav
-
-func _synth_step_fallback(variant: int) -> AudioStreamWAV:
-	var key := "step%d" % variant
-	if _fb_cache.has(key):
-		return _fb_cache[key]
-	var n := int(0.09 * _FB_RATE)
-	var out := PackedFloat32Array()
-	out.resize(n)
-	var lp_hi := 0.0
-	var lp_lo := 0.0
-	for i in range(n):
-		var t := float(i) / _FB_RATE
-		var white := _rng.randf_range(-1.0, 1.0)
-		lp_hi += 0.28 * (white - lp_hi)
-		lp_lo += 0.062 * (white - lp_lo)
-		out[i] = (lp_hi - lp_lo) * clampf(t / 0.002, 0.0, 1.0) * exp(-t / 0.02)
-	var wav := _fb_wav(out, false)
-	_fb_cache[key] = wav
-	return wav
-
-func _synth_ambience_fallback() -> AudioStreamWAV:
-	if _fb_cache.has("amb"):
-		return _fb_cache["amb"]
-	var n := int(6.0 * _FB_RATE)
-	var out := PackedFloat32Array()
-	out.resize(n)
-	var brown := 0.0
-	var lp := 0.0
-	for i in range(n):
-		brown = (brown + 0.02 * _rng.randf_range(-1.0, 1.0)) / 1.02
-		lp += 0.04 * (brown * 14.0 - lp)
-		out[i] = lp
-	var fade := int(0.6 * _FB_RATE)
-	for i in range(fade):
-		var w := float(i) / float(fade)
-		out[n - fade + i] = lerpf(out[n - fade + i], out[i], w)
-	var wav := _fb_wav(out, true)
-	_fb_cache["amb"] = wav
-	return wav
-
-func _synth_traffic_fallback() -> AudioStreamWAV:
-	if _fb_cache.has("traf"):
-		return _fb_cache["traf"]
-	var n := int(2.0 * _FB_RATE)
-	var out := PackedFloat32Array()
-	out.resize(n)
-	var lp := 0.0
-	for i in range(n):
-		var t := float(i) / _FB_RATE
-		lp += 0.05 * (_rng.randf_range(-1.0, 1.0) - lp)
-		out[i] = 0.4 * sin(TAU * 55.0 * t) + lp
-	var fade := int(0.4 * _FB_RATE)
-	for i in range(fade):
-		var w := float(i) / float(fade)
-		out[n - fade + i] = lerpf(out[n - fade + i], out[i], w)
-	var wav := _fb_wav(out, true)
-	_fb_cache["traf"] = wav
-	return wav

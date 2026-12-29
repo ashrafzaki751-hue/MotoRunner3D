@@ -72,9 +72,9 @@ const MISSION_EN := {
 	"delivery": {"name": "Victor Hale's Shipment", "giver": "Victor Hale, Logistics Manager",
 		"difficulty": "Easy \u2605",
 		"who": "Victor Hale runs a delivery company. He is giving you your first delivery job.",
-		"route": "Harbor Island \u2192 Desert Rose Motel \u2192 Port Umbra \u2192 back to the city",
-		"brief": "Victor Hale: \"My courier Marcus Reed is waiting on Harbor Island with a crate of spare parts. Take it to Elena Brooks at the Desert Rose Motel, then bring the receipt to my agent Sophia Reed in Port Umbra.\"\nYou: \"And after that?\"\nVictor Hale: \"After that you come back to the city and I pay you. One hard hit and the parts are scrap, so be careful.\"",
-		"objective": "1) Collect the crate from Marcus Reed on Harbor Island.  2) Deliver it to Elena Brooks at the Desert Rose Motel.  3) Give the receipt to Sophia Reed in Port Umbra.",
+		"route": "Harbor Island \u2192 Sahara Fuel \u2192 Port Umbra \u2192 back to the city",
+		"brief": "Victor Hale: \"My courier Marcus Reed is waiting on Harbor Island with a crate of spare parts. Take it to Elena Brooks at Sahara Fuel on the Desert Highway, then bring the receipt to my agent Sophia Reed in Port Umbra.\"\nYou: \"And after that?\"\nVictor Hale: \"After that you come back to the city and I pay you. One hard hit and the parts are scrap, so be careful.\"",
+		"objective": "1) Collect the crate from Marcus Reed on Harbor Island.  2) Deliver it to Elena Brooks at Sahara Fuel on the Desert Highway.  3) Give the receipt to Sophia Reed in Port Umbra.",
 		"fail": "Fails if: time runs out, the crate is wrecked by impacts, or you get arrested."},
 	"race": {"name": "Danny Cole's Desert Race", "giver": "Danny Cole, the Mechanic",
 		"difficulty": "Medium \u2605\u2605",
@@ -114,15 +114,15 @@ const MISSION_EN := {
 # touch card + TeleportService fade; mechanics are unchanged.
 const CITY_HOME := Vector3(561, 0.5, -176) # original city spawn
 const DELIVERY_PICKUP := Vector3(-30, 1.6, -2080)  # Marcus, Harbor Island
-const DELIVERY_DROP := Vector3(-695, 0, 2180)      # Elena, Desert Rose Motel
-const DELIVERY_RECEIPT := Vector3(1512, 1.4, -238) # Sophia, Port Umbra board
+const DELIVERY_DROP := Vector3(-860, 0, 1558)      # Elena, Sahara Fuel forecourt
+const DELIVERY_RECEIPT := Vector3(1505, 1.4, -238) # Sophia, Port Umbra board
 const RACE_START := Vector3(-845, 0, 1520)         # desert gas station
 const RACE_GATES := [Vector3(-743, 0, 1750), Vector3(-743, 0, 2180),
 	Vector3(-750, 0, 2680), Vector3(-757, 0, 2180), Vector3(-845, 0, 1520)]
 const THIEF_SPAWN := Vector3(1780, 1.65, -300)     # Port Umbra hotel street
 const THIEF_ROUTE := [Vector3(1780, 1.65, -210), Vector3(1880, 1.65, -160),
 	Vector3(1935, 1.65, -95)] # last = warehouse hideout
-const CHASE_RETURN := Vector3(1512, 1.4, -238)     # Frank at Umbra Dock board
+const CHASE_RETURN := Vector3(1505, 1.4, -238)     # Frank at Umbra Dock board
 const ESCORT_START := Vector3(-170, 1.6, -2080)    # Henry, Harbor Island SW
 const ESCORT_SAFEHOUSE := Vector3(-170, 1.6, -2280) # lawyer, Harbor Island NW
 const GANG_CENTRE := Vector3(1912, 1.4, -95)       # Port Umbra warehouse front
@@ -132,7 +132,7 @@ const TRAVEL := {
 	"delivery": {
 		0: ["Harbor Island", Vector3(-30, 1.9, -2060), 0.0,
 			"Collect the crate from Marcus Reed"],
-		1: ["Desert Rose Motel", Vector3(-725, 0.5, 2180), -1.57,
+		1: ["Sahara Fuel", Vector3(-845, 0.5, 1520), 2.6,
 			"Deliver the crate to Elena Brooks"],
 		2: ["Port Umbra", Vector3(1500, 1.7, -238), -1.57,
 			"Give the receipt to Sophia Reed"]},
@@ -206,6 +206,17 @@ var _done_counts: Dictionary = {} # id -> completions (persisted, WS-C)
 var _remix: int = 0 # active replay level 0..3 (WS-C)
 var _gang_ko_target: int = 3
 var _return_retry_btn: Button = null
+# Phase 7 fun loop: consecutive-completion streak (+10% of pay per
+# link, cap +50%, lost on fail), objective banner, NEXT JOB jump.
+var _streak: int = 0
+var _timer_total: float = 0.0
+var _pending_next_id: String = ""
+var _next_btn: Button = null
+var _banner: PanelContainer = null
+var _banner_lbl: Label = null
+var _banner_bar: ProgressBar = null
+var _banner_bar_fill: StyleBoxFlat = null
+var _banner_sb: StyleBoxFlat = null
 var _abandon_btn: Button = null
 var _abandon_arm_t: float = 0.0
 var _marker_nodes: Dictionary = {} # id -> {node, mat, label}
@@ -346,6 +357,7 @@ func _load_progress() -> Array:
 		for id in counts:
 			_done_counts[str(id)] = int(counts[id])
 	completed = _completed_ids.size()
+	_streak = maxi(0, int(data.get("missions_streak", 0)))
 	return data.get("collectibles_found", [])
 
 func save_progress() -> void:
@@ -354,6 +366,7 @@ func save_progress() -> void:
 		"collectibles_found": map_system.call("found_ids") if map_system else [],
 		"missions_completed": _completed_ids.keys(),
 		"missions_done_counts": _done_counts,
+		"missions_streak": _streak,
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
@@ -382,6 +395,31 @@ func _unlocked_count() -> int:
 		if is_unlocked(str(m["id"])):
 			n += 1
 	return n
+
+## Phase 7: streak % the NEXT completion pays (this job included).
+func streak_pct_next() -> int:
+	return mini(_streak + 1, 5) * 10
+
+func streak_count() -> int:
+	return _streak
+
+func _streak_bonus_for(base: int) -> int:
+	return int(round(float(base) * float(streak_pct_next()) / 100.0))
+
+## First unlocked, unfinished job in the chain ("" = chain done).
+func _next_job_id() -> String:
+	for m in MISSIONS:
+		var id := str(m["id"])
+		if is_unlocked(id) and not _completed_ids.has(id):
+			return id
+	return ""
+
+## Guarded GameAudio hook (audio slice adds play_objective/play_cash);
+## false = caller falls back to the existing stinger/pickup.
+func _audio_hook(candidates: Array) -> bool:
+	if _d != null and _d.has_method("audio_call"):
+		return bool(_d.call("audio_call", candidates, {0: []}))
+	return false
 
 func mission_states() -> Array:
 	var out: Array = []
@@ -422,9 +460,11 @@ func next_goal() -> Dictionary:
 		if is_unlocked(id) and not _completed_ids.has(id):
 			return {"kind": "next_job", "id": id,
 				"title": _mfield(m, "name"), "target": m["pos"],
-				"desc": "Meet %s — reward %d CR (+ bonus %d)" % [
+				"desc": "Meet %s — reward %d CR (+ bonus %d)%s" % [
 					_mfield(m, "giver"), int(m["reward"]),
-					int(m["bonus_max"])],
+					int(m["bonus_max"]),
+					" 🔥 streak +%d%%" % streak_pct_next()
+					if _streak > 0 else ""],
 				"reward": int(m["reward"])}
 	return {"kind": "free_roam", "id": "", "title": "Free Roam",
 		"target": Vector3.ZERO,
@@ -455,7 +495,12 @@ func mission_debug() -> Dictionary:
 		"timer": _timer, "condition": _condition,
 		"actors": _actors.keys(), "attackers": _attackers.size(),
 		"objective": _objective_text() if is_active() else "",
-		"remix": _remix, "next_goal": next_goal().get("kind", ""),
+		"remix": _remix, "streak": _streak,
+		"streak_pct_next": streak_pct_next(),
+		"pending_next": _pending_next_id,
+		"banner_visible": _banner.visible if _banner else false,
+		"banner_text": _banner_lbl.text if _banner_lbl else "",
+		"next_goal": next_goal().get("kind", ""),
 		"story": story.call("story_debug") if story != null else {}}
 
 func _refresh_markers() -> void:
@@ -511,14 +556,37 @@ func _update_marker_distances() -> void:
 			suffix = " ✓"
 		elif not is_unlocked(str(m["id"])):
 			suffix = " 🔒"
-		label.text = "★ %s — JOB%s · %d m" % [_giver_short(m), suffix,
-			int(dist)]
+		var is_next := str(m["id"]) == _next_job_id() and not is_active()
+		if is_next:
+			# Phase 7 first-minute clarity: the next giver (Victor
+			# Hale at spawn, ~18 m) reads saturated gold with the
+			# pay on the label, big enough to read from spawn.
+			label.text = "★ %s — JOB · %d CR · %d m" % [
+				_giver_short(m), int(m["reward"]), int(dist)]
+			label.modulate = Color(1.0, 0.78, 0.10)
+			label.pixel_size = 0.0044
+		else:
+			label.text = "★ %s — JOB%s · %d m" % [_giver_short(m), suffix,
+				int(dist)]
+			label.pixel_size = 0.0026
+			label.modulate = Color(0.35, 0.95, 0.45) \
+				if _completed_ids.has(str(m["id"])) else \
+				(Color(0.45, 0.45, 0.48)
+				if not is_unlocked(str(m["id"])) else m["color"])
 		label.visible = dist > 7.0 and dist < 40.0
 		var beam: MeshInstance3D = e.get("beam")
 		if beam:
 			beam.visible = dist > 7.0 \
 				and not _completed_ids.has(str(m["id"])) \
 				and is_unlocked(str(m["id"])) and not is_active()
+			var bmat := beam.material_override as StandardMaterial3D
+			if bmat:
+				# Saturated gold column for the next job only.
+				var gold := Color(1.0, 0.72, 0.05)
+				bmat.albedo_color = Color(gold.r, gold.g, gold.b,
+					0.24 if is_next else 0.10)
+				bmat.emission = gold
+				bmat.emission_energy_multiplier = 2.0 if is_next else 1.1
 		var ring: MeshInstance3D = e.get("ring")
 		if ring:
 			# CARFIX WS-C: ground ring only under the available
@@ -669,11 +737,14 @@ func _show_briefing(m: Dictionary) -> void:
 	var remix_line := "" if remix == 0 else \
 		"\n🔥 REMIX %d: less time, tougher job, bonus up to %d CR!" % [
 			remix, int(int(m["bonus_max"]) * (1.0 + 0.5 * remix))]
-	_brief_lbl.text = "★ %s\n%s\n\n%s\n\n%s\n\nWHAT TO DO:\n%s\n\n✈ YOU WILL TRAVEL:\n%s\n\n💰 REWARD: %d CR (+ bonus up to %d CR)   •   %s\n%s%s" % [
+	var streak_line := "\n🔥 STREAK x%d — finish this job for +%d%% streak bonus (+%d CR). Fail and the streak is lost!" % [
+		_streak, streak_pct_next(), _streak_bonus_for(int(m["reward"]))]
+	_brief_lbl.text = "★ %s\n%s\n\n%s\n\n%s\n\nWHAT TO DO:\n%s\n\n✈ YOU WILL TRAVEL:\n%s\n\n💰 REWARD: %d CR (+ bonus up to %d CR)   •   %s\n%s%s%s" % [
 		_mfield(m, "name"), _mfield(m, "giver"), _mfield(m, "who"),
 		_mfield(m, "brief"), _mfield(m, "objective"),
 		_mfield(m, "route"), int(m["reward"]), int(m["bonus_max"]),
-		_mfield(m, "difficulty"), _mfield(m, "fail"), remix_line]
+		_mfield(m, "difficulty"), _mfield(m, "fail"), remix_line,
+		streak_line]
 	_brief_panel.visible = true
 	if _start_btn:
 		_start_btn.visible = false
@@ -700,20 +771,20 @@ func _build_mission_ui() -> void:
 	_start_btn.anchor_right = 0.5
 	_start_btn.anchor_top = 1.0
 	_start_btn.anchor_bottom = 1.0
-	_start_btn.offset_left = -230
-	_start_btn.offset_right = 230
-	_start_btn.offset_top = -182
+	_start_btn.offset_left = -260
+	_start_btn.offset_right = 260
+	_start_btn.offset_top = -196
 	_start_btn.offset_bottom = -110
-	_start_btn.add_theme_font_size_override("font_size", 23)
+	_start_btn.add_theme_font_size_override("font_size", 26)
 	_start_btn.add_theme_color_override("font_color", Color.WHITE)
 	_start_btn.add_theme_color_override("font_hover_color", Color.WHITE)
 	_start_btn.add_theme_color_override("font_pressed_color", Color.WHITE)
 	for state_name in ["normal", "hover", "pressed"]:
 		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.80, 0.55, 0.06, 0.96) if state_name == "normal" \
-			else Color(0.95, 0.68, 0.10, 0.98)
-		sb.border_color = Color(1.0, 0.90, 0.45)
-		sb.set_border_width_all(2)
+		sb.bg_color = Color(0.98, 0.62, 0.04, 0.97) if state_name == "normal" \
+			else Color(1.0, 0.72, 0.10, 0.98)
+		sb.border_color = Color(1.0, 0.92, 0.40)
+		sb.set_border_width_all(3)
 		sb.set_corner_radius_all(16)
 		_start_btn.add_theme_stylebox_override(state_name, sb)
 	_start_btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
@@ -773,6 +844,141 @@ func _build_mission_ui() -> void:
 	_return_retry_btn.visible = false
 	_return_retry_btn.pressed.connect(_do_retry_now)
 	_return_card.get_child(0).add_child(_return_retry_btn)
+	# Phase 7: NEXT JOB on the celebration card — one tap lands the
+	# player in front of the next giver (START JOB appears there),
+	# so the fun loop never dead-ends in a long walk back.
+	_next_btn = _brief_button("★ NEXT JOB", Color(0.08, 0.68, 0.28))
+	_next_btn.name = "MissionNextJobButton"
+	_next_btn.custom_minimum_size = Vector2(0, 72)
+	_next_btn.add_theme_font_size_override("font_size", 24)
+	_next_btn.visible = false
+	_next_btn.pressed.connect(_do_next_job)
+	_return_card.get_child(0).add_child(_next_btn)
+	_return_card.offset_top = -345
+	_return_card.offset_bottom = 345
+	_return_lbl.add_theme_font_size_override("font_size", 17)
+	_build_objective_banner(layer)
+
+## Phase 7: THE active-objective banner (mission_banner() had no
+## renderer; the director objective label is hidden). One saturated
+## banner top-centre: job + stage pips n/N + pay/streak, then
+## arrow + objective + distance + clock, then a timer bar that
+## shifts green -> amber -> red. Intro pill hides while it shows.
+func _build_objective_banner(layer: CanvasLayer) -> void:
+	_banner = PanelContainer.new()
+	_banner.name = "MissionObjectiveBanner"
+	_banner.anchor_left = 0.5
+	_banner.anchor_right = 0.5
+	_banner.offset_left = -350
+	_banner.offset_right = 350
+	_banner.offset_top = 80
+	_banner.offset_bottom = 168
+	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_banner_sb = StyleBoxFlat.new()
+	_banner_sb.bg_color = Color(0.05, 0.06, 0.14, 0.90)
+	_banner_sb.border_color = Color(1.0, 0.72, 0.05)
+	_banner_sb.set_border_width_all(3)
+	_banner_sb.set_corner_radius_all(14)
+	_banner_sb.content_margin_left = 16
+	_banner_sb.content_margin_right = 16
+	_banner_sb.content_margin_top = 7
+	_banner_sb.content_margin_bottom = 9
+	_banner.add_theme_stylebox_override("panel", _banner_sb)
+	_banner.visible = false
+	layer.add_child(_banner)
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 5)
+	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_banner.add_child(vbox)
+	_banner_lbl = Label.new()
+	_banner_lbl.name = "MissionObjectiveBannerLabel"
+	_banner_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_banner_lbl.add_theme_font_size_override("font_size", 20)
+	_banner_lbl.add_theme_color_override("font_color",
+		Color(1.0, 0.95, 0.80))
+	_banner_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(_banner_lbl)
+	_banner_bar = ProgressBar.new()
+	_banner_bar.name = "MissionObjectiveTimerBar"
+	_banner_bar.min_value = 0.0
+	_banner_bar.max_value = 1.0
+	_banner_bar.value = 1.0
+	_banner_bar.show_percentage = false
+	_banner_bar.custom_minimum_size = Vector2(0, 10)
+	_banner_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bar_bg := StyleBoxFlat.new()
+	bar_bg.bg_color = Color(1, 1, 1, 0.16)
+	bar_bg.set_corner_radius_all(5)
+	_banner_bar.add_theme_stylebox_override("background", bar_bg)
+	_banner_bar_fill = StyleBoxFlat.new()
+	_banner_bar_fill.bg_color = Color(0.15, 0.90, 0.35)
+	_banner_bar_fill.set_corner_radius_all(5)
+	_banner_bar.add_theme_stylebox_override("fill", _banner_bar_fill)
+	vbox.add_child(_banner_bar)
+
+func _timed_stage() -> bool:
+	return is_active() and not ((active_id() == "chase" and _stage > 0) \
+		or (active_id() == "gang" and _stage < 3) \
+		or active_id() == "escort")
+
+func _objective_short() -> String:
+	match active_id():
+		"delivery":
+			match _stage:
+				0: return "Harbor Island: collect the crate from Marcus"
+				1: return "Sahara Fuel: deliver the crate to Elena"
+				_: return "Port Umbra: give the receipt to Sophia"
+		"race":
+			return "Desert Highway: get a car at the gas station" \
+				if _stage == 0 else "Checkpoint %d/5 — keep driving!" % (_step + 1)
+		"chase":
+			match _stage:
+				0: return "Port Umbra: stop the thief!"
+				1: return "Pick up the money bag"
+				_: return "Umbra Dock: give the bag to Frank Doyle"
+		"escort":
+			var vip = _actors.get("vip")
+			var hp := int(vip.get("hp")) if is_instance_valid(vip) else 0
+			return "Walk Henry to his lawyer — his health %d" % hp
+		"gang":
+			match _stage:
+				0: return "Port Umbra warehouse: get inside"
+				1: return "Drop the gang guards (%d/%d)" % [_step, _gang_ko_target]
+				2: return "Take the money bag"
+				_: return "Harbor Island: give the bag to Tony — police!"
+	return ""
+
+func _update_banner() -> void:
+	if _banner == null:
+		return
+	if not is_active() or travel_card_open():
+		_banner.visible = false
+		return
+	var target := _objective_target()
+	var pp: Vector3 = _d.call("player_pos")
+	var dist := int(Vector2(pp.x - target.x, pp.z - target.z).length())
+	var total := int(STAGE_COUNT.get(active_id(), 1))
+	var timed := _timed_stage()
+	var clock := ""
+	if timed:
+		var secs := maxi(0, int(ceil(_timer)))
+		clock = "   ⏱ %d:%02d" % [secs / 60, secs % 60]
+	_banner_lbl.text = "★ %s   %s %d/%d   💰 %d CR 🔥+%d%%%s\n%s %s · %d m" % [
+		_mfield(_active, "name").to_upper(), _pips().strip_edges(),
+		mini(_stage + 1, total), total, int(_active.get("reward", 0)),
+		streak_pct_next(), clock, _direction_arrow(target),
+		_objective_short(), dist]
+	_banner_bar.visible = timed
+	if timed and _timer_total > 0.0:
+		var frac := clampf(_timer / _timer_total, 0.0, 1.0)
+		_banner_bar.value = frac
+		var col := Color(0.15, 0.90, 0.35) if frac > 0.5 else \
+			(Color(1.0, 0.65, 0.08) if frac > 0.25 \
+			else Color(1.0, 0.18, 0.12))
+		_banner_bar_fill.bg_color = col
+		_banner_sb.border_color = col if frac <= 0.25 \
+			else Color(1.0, 0.72, 0.05)
+	_banner.visible = true
 
 func _make_card(layer: CanvasLayer, card_name: String) -> PanelContainer:
 	var card := PanelContainer.new()
@@ -857,7 +1063,9 @@ func _update_start_button() -> void:
 		_start_btn.text = "🔥 REMIX %d — %s · %d CR + bigger bonus" % [
 			remix, _giver_short(m), int(m["reward"])]
 	else:
-		_start_btn.text = "▶ START JOB — %s · %d CR" % [_giver_short(m), int(m["reward"])]
+		_start_btn.text = "▶ START JOB — %s · %d CR%s" % [_giver_short(m),
+			int(m["reward"]),
+			" 🔥+%d%%" % streak_pct_next() if _streak > 0 else ""]
 
 func _travel_entry(stage: int) -> Array:
 	var plan: Dictionary = TRAVEL.get(active_id(), {})
@@ -874,6 +1082,8 @@ func _maybe_show_travel_card() -> void:
 		_traveled_stages[_stage] = true
 		return
 	_travel_for_stage = _stage
+	if _banner:
+		_banner.visible = false # card owns the screen
 	_travel_lbl.text = "✈ TRAVEL TO:\n%s\n\n★ %s\n\n%s" % [
 		str(entry[0]), str(entry[3]), _mfield(_active, "name")]
 	_travel_btn.text = "✈ TRAVEL TO %s" % str(entry[0]).to_upper()
@@ -891,6 +1101,7 @@ func _do_travel() -> void:
 	if entry.is_empty():
 		return
 	_teleport(entry[1], float(entry[2]))
+	_audio_hook(["play_objective"])
 	_d.call("feedback", "📍 %s — %s" % [str(entry[0]), str(entry[3])])
 	_refresh_objective()
 
@@ -921,14 +1132,51 @@ func _show_return_card(title: String, body: String,
 	_return_lbl.text = "%s\n\n%s" % [title, body]
 	if _return_retry_btn:
 		_return_retry_btn.visible = show_retry
+	if _next_btn:
+		var nm := _mission(_pending_next_id)
+		_next_btn.visible = not show_retry and not nm.is_empty()
+		if _next_btn.visible:
+			_next_btn.text = "★ NEXT JOB — %s · %d CR 🔥+%d%%" % [
+				_giver_short(nm), int(nm["reward"]), streak_pct_next()]
+	if _banner:
+		_banner.visible = false
 	_return_card.visible = true
+
+## Phase 7: celebration NEXT JOB — back to the city, straight to
+## the next giver's corner, facing him; START JOB button appears.
+func _do_next_job() -> void:
+	if not _return_open or _pending_next_id == "":
+		return
+	var nm := _mission(_pending_next_id)
+	if nm.is_empty():
+		return
+	if not bool(_d.call("on_foot")):
+		if not _return_lbl.text.contains("Get out of the vehicle"):
+			_return_lbl.text += "\n\nGet out of the vehicle first."
+		return
+	_return_open = false
+	_return_card.visible = false
+	_pending_next_id = ""
+	var giver: Vector3 = nm["pos"]
+	var toward_home := CITY_HOME - giver
+	toward_home.y = 0.0
+	var arrive := giver + toward_home.normalized() * 2.6
+	arrive.y = 0.5
+	var face := giver - arrive
+	_teleport(arrive, atan2(-face.x, -face.z))
+	_audio_hook(["play_objective"])
+	_d.call("feedback", "★ NEXT JOB: %s — tap START JOB · %d CR 🔥+%d%%" % [
+		_mfield(nm, "name"), int(nm["reward"]), streak_pct_next()])
+	_update_start_button()
 
 func _do_return() -> void:
 	if not _return_open:
 		return
 	if not bool(_d.call("on_foot")):
-		_return_lbl.text += "\n\nGet out of the vehicle first."
+		if not _return_lbl.text.contains("Get out of the vehicle"):
+			_return_lbl.text += "\n\nGet out of the vehicle first."
 		return
+	_pending_next_id = ""
 	_return_open = false
 	_return_card.visible = false
 	_teleport(CITY_HOME, 0.0)
@@ -1296,12 +1544,15 @@ func start_mission(id: String, force: bool = false) -> bool:
 	_stage = 0
 	_step = 0
 	_timer = float(m["time"]) * (1.0 - 0.12 * _remix)
+	_timer_total = _timer
+	_pending_next_id = ""
 	_condition = 100.0
 	_arrived = false
 	_warned.clear()
 	_impact_cd = 0.0
 	_prev_speed = 0.0
-	_d.call("snd_stinger", "mission_start")
+	if not _audio_hook(["play_objective"]):
+		_d.call("snd_stinger", "mission_start")
 	_d.call("_log", "mission start %s giver=%s remix=%d" % [
 		id, str(m["giver_ar"]), _remix])
 	if _remix > 0:
@@ -1399,6 +1650,12 @@ func _bonus() -> int:
 func _complete(closing_speaker: String, closing_line: String) -> void:
 	var base := int(_active.get("reward", 0))
 	var bonus := _bonus()
+	# Phase 7 streak: +10% of pay per consecutive completion, cap
+	# +50% (first finish already pays +10%, like side-job streaks).
+	var streak_bonus := _streak_bonus_for(base)
+	var streak_pct := streak_pct_next()
+	_streak += 1
+	var total_pay := base + bonus + streak_bonus
 	var name_ar := str(_active.get("name_ar", ""))
 	var done_id := active_id()
 	var done_name := _mfield(_active, "name")
@@ -1413,11 +1670,11 @@ func _complete(closing_speaker: String, closing_line: String) -> void:
 	if closing_line != "":
 		_say(closing_speaker, closing_line)
 	_last_reward = {"id": done_id, "name": done_name, "base": base,
-		"bonus": bonus, "total": base + bonus, "show": true}
-	_toast(_t("MISSION PASSED — %s!  +%d CR (pay %d + bonus %d)",
-		"%s! %d CR + %d CR") % [done_name, base + bonus, base, bonus]
-		if _t("en", "ar") == "en" else
-		"%s! %d CR + %d CR" % [name_ar, base, bonus])
+		"bonus": bonus, "streak": _streak, "streak_pct": streak_pct,
+		"streak_bonus": streak_bonus, "total": total_pay, "show": true}
+	_toast("🏆 MISSION PASSED — %s!  +%d CR (pay %d + bonus %d + 🔥 streak x%d +%d%% = %d)" % [
+		done_name, total_pay, base, bonus, _streak, streak_pct,
+		streak_bonus])
 	_show_reward_banner()
 	var idx := _mission_index(done_id)
 	if idx >= 0 and idx + 1 < MISSIONS.size():
@@ -1428,29 +1685,39 @@ func _complete(closing_speaker: String, closing_line: String) -> void:
 	elif idx == MISSIONS.size() - 1:
 		_toast(_t("🏆 All jobs done! The city's golden collectibles remain",
 			""))
-	_d.call("add_cash", base + bonus) # no toast: the queue owns the slot
-	_d.call("snd_stinger", "mission_complete")
+	_d.call("add_cash", total_pay) # no toast: the queue owns the slot
+	if not _audio_hook(["play_cash"]):
+		_d.call("snd_stinger", "mission_complete")
 	var beat := str(STORY_BEATS.get(done_id, "")) if first_time else ""
 	var goal := next_goal()
 	var next_line := ""
+	_pending_next_id = str(goal.get("id", "")) \
+		if str(goal.get("kind", "")) == "next_job" else ""
 	if str(goal.get("kind", "")) == "next_job":
-		next_line = "\n\n★ NEXT JOB: %s — %s" % [str(goal["title"]),
-			str(goal["desc"])]
+		next_line = "\n\n★ NEXT JOB: %s — %s\nTap ★ NEXT JOB to go straight there!" % [
+			str(goal["title"]), str(goal["desc"])]
 	elif str(goal.get("kind", "")) == "story":
 		next_line = "\n\n★ NEXT: %s" % str(goal["title"])
 	elif str(goal.get("kind", "")) == "free_roam":
 		next_line = "\n\n★ Side jobs pay streak bonuses (JOBS) — REMIX replays pay bigger bonuses."
 	_show_return_card("🏆 MISSION COMPLETE",
-		"%s\n\n💰 You earned %d CR (pay %d + bonus %d).%s%s\n\nNow return to the original city." % [
-			done_name, base + bonus, base, bonus,
+		"%s\n\n💰 +%d CR EARNED!\nPay %d CR + performance bonus %d CR\n🔥 Streak x%d (+%d%%) = +%d CR — finish the next job for +%d%%!%s%s\n\nNow return to the original city." % [
+			done_name, total_pay, base, bonus, _streak, streak_pct,
+			streak_bonus, streak_pct_next(),
 			("\n\n" + beat) if beat != "" else "", next_line])
-	_d.call("_log", "mission complete %s base=%d bonus=%d" % [done_id, base, bonus])
+	_d.call("_log", "mission complete %s base=%d bonus=%d streak=%d streak_bonus=%d" % [
+		done_id, base, bonus, _streak, streak_bonus])
 
 func _fail(msg_ar: String) -> void:
 	var name_ar := str(_active.get("name_ar", ""))
 	var fail_id := active_id()
 	var fail_name := _mfield(_active, "name")
 	failed += 1
+	if _streak > 0:
+		_toast("💔 Streak x%d lost — finish jobs back-to-back to rebuild it (+10%% each, up to +50%%)" % _streak)
+	_streak = 0
+	_pending_next_id = ""
+	save_progress()
 	last_result = "fail:" + fail_id
 	_last_failed_id = fail_id
 	_last_fail_reason = msg_ar
@@ -1513,10 +1780,19 @@ func mission_banner() -> Dictionary:
 	var dist := int(Vector2(pp.x - target.x, pp.z - target.z).length())
 	return {"show": true, "id": active_id(),
 		"title": _mfield(_active, "name").to_upper(),
-		"desc": _objective_text(), "target": target,
+		"desc": _objective_text(), "short": _objective_short(),
+		"target": target,
 		"distance": dist, "direction": _direction_arrow(target),
-		"timer": _timer, "stage": _stage, "step": _step,
+		"timer": _timer, "timer_total": _timer_total,
+		"timer_frac": clampf(_timer / _timer_total, 0.0, 1.0)
+			if _timer_total > 0.0 else 1.0,
+		"timed": _timed_stage(),
+		"stage": _stage, "step": _step,
+		"stage_total": int(STAGE_COUNT.get(active_id(), 1)),
+		"pips": _pips().strip_edges(),
 		"reward": int(_active.get("reward", 0)),
+		"streak": _streak, "streak_pct_next": streak_pct_next(),
+		"banner_text": _banner_lbl.text if _banner_lbl else "",
 		"giver": _mfield(_active, "giver")}
 
 func _cleanup() -> void:
@@ -1538,6 +1814,7 @@ func _cleanup() -> void:
 	_stage = 0
 	_step = 0
 	_beacon.visible = false
+	if _banner: _banner.visible = false
 	if _beacon_ring: _beacon_ring.visible = false
 	if _beacon_label: _beacon_label.visible = false
 	for d in _route_dashes:
@@ -1657,7 +1934,8 @@ func _pips() -> String:
 
 func _stage_toast(msg: String) -> void:
 	_toast("%s%s" % [_pips(), msg])
-	_d.call("snd_pickup")
+	if not _audio_hook(["play_objective"]):
+		_d.call("snd_pickup")
 
 func _objective_text() -> String:
 	var target := _objective_target()
@@ -1669,7 +1947,7 @@ func _objective_text() -> String:
 		"delivery":
 			match _stage:
 				0: return "%s Harbor Island: collect crate from Marcus (%d m) — %d s" % [arrow, dist, secs]
-				1: return "%s Desert Motel: deliver crate to Elena (%d m) — %d s" % [arrow, dist, secs]
+				1: return "%s Sahara Fuel: deliver crate to Elena (%d m) — %d s" % [arrow, dist, secs]
 				_: return "%s Port Umbra: give receipt to Sophia (%d m) — %d s" % [arrow, dist, secs]
 		"race":
 			if _stage == 0:
@@ -1696,6 +1974,7 @@ func _refresh_objective() -> void:
 	if not is_active():
 		return
 	_d.call("set_objective", _objective_text())
+	_update_banner()
 	var target := _objective_target()
 	_beacon.global_position = target + Vector3(0, 15.0, 0)
 	_beacon.visible = true
@@ -1824,9 +2103,7 @@ func _process(delta: float) -> void:
 		return
 	# Timers only where the premise has one: chase stages after the
 	# tackle and the gang approach are not clock races.
-	var timed := not ((active_id() == "chase" and _stage > 0) \
-		or (active_id() == "gang" and _stage < 3) \
-		or active_id() == "escort")
+	var timed := _timed_stage()
 	if timed:
 		_timer -= delta
 		if _timer <= 0.0:
@@ -1866,8 +2143,8 @@ func _update_delivery(delta: float) -> void:
 					if prop:
 						prop.visible = false
 				_carried = _make_prop(_d.call("player_pos"), "package")
-				_stage_toast("Crate collected — next: Desert Rose Motel")
-				_say("Marcus Reed", "Take the crate, and mind the bumps. Elena Brooks is at the Desert Rose Motel.")
+				_stage_toast("Crate collected — next: Sahara Fuel")
+				_say("Marcus Reed", "Take the crate, and mind the bumps. Elena Brooks is at Sahara Fuel on the Desert Highway.")
 				_d.call("snd_pickup")
 				_refresh_objective()
 		1:
@@ -2092,6 +2369,7 @@ func _update_gang(delta: float) -> void:
 					_carried = _props[0]
 				_stage = 3
 				_timer = 120.0 # police response window for the escape
+				_timer_total = 120.0
 				_d.call("report_crime", 2, "Robbed the gang warehouse", "gang_bag", 1.0)
 				_say("Tony Russo", "Police are moving! Travel to Harbor Island and give me the bag there.")
 				_refresh_objective()

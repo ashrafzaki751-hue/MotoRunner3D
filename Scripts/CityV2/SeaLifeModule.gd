@@ -177,21 +177,14 @@ func _build_fx() -> void:
 	_drips.process_material = dpm
 	_drips.draw_pass_1 = quad
 	add_child(_drips)
-	# Splash sound: short filtered-noise burst, generated once.
-	var wav := AudioStreamWAV.new()
-	wav.format = AudioStreamWAV.FORMAT_8_BITS
-	wav.mix_rate = 22050
-	var data := PackedByteArray()
-	var frames := 9900
-	data.resize(frames)
-	var lp := 0.0
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 4242
-	for i in range(frames):
-		var env := sin(PI * float(i) / float(frames))
-		lp = lerpf(lp, rng.randf_range(-1.0, 1.0), 0.16)
-		data[i] = int(128.0 + lp * env * 105.0)
-	wav.data = data
+	# Splash sound: recorded ready file (Phase 7, no synth).
+	var wav: AudioStream = null
+	var splash_path := "res://Assets/Audio/Program3/impact_soft.ogg"
+	var splash_imported := "res://.godot/imported/impact_soft.ogg-%s.oggvorbisstr" % splash_path.md5_text()
+	if FileAccess.file_exists(splash_imported):
+		wav = load(splash_path) as AudioStream
+	if wav == null and FileAccess.file_exists(splash_path):
+		wav = AudioStreamOggVorbis.load_from_file(splash_path)
 	for i in range(3):
 		var player := AudioStreamPlayer.new()
 		player.stream = wav

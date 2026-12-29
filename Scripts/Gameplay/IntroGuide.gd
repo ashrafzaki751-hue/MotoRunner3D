@@ -139,6 +139,8 @@ func force_step(n: int) -> void:
 func intro_debug() -> Dictionary:
 	return {"step": step, "text": _lbl.text if _lbl else "",
 		"pill_visible": _panel.visible if _panel else false,
+		"first_job_reward": 450,
+		"first_job_distance": _dist_m(GIVER_POS),
 		"target": _target(), "cash": _cash(),
 		"bought_weapon": _has_bought_weapon(),
 		"delivery_done": _delivery_done()}
@@ -193,19 +195,20 @@ func _step_text() -> String:
 		nav = "  %s %d m" % [_bearing_arrow(target), _dist_m(target)]
 	match step:
 		0:
-			return "1/5  🔫 Pistol ready — drag the left stick, follow the gold ★" + nav
+			# Phase 7: reward + distance named from the first second.
+			return "1/5  ★ FIRST JOB: Victor Hale pays 450 CR — follow the gold ★" + nav
 		1:
 			# P12-WS1: who Victor Hale is + touch START, always.
 			if _dist_m(GIVER_POS) <= 4:
-				return "2/5  ★ Victor Hale gives delivery jobs — tap START JOB below"
-			return "2/5  ★ YOUR FIRST JOB: Go to Victor Hale, the delivery boss" + nav
+				return "2/5  ★ Victor Hale pays 450 CR — tap START JOB below"
+			return "2/5  ★ YOUR FIRST JOB: Victor Hale, delivery boss · 450 CR" + nav
 		2:
 			if _mission_active():
 				var banner: Dictionary = _missions.call("mission_banner")
 				var desc := str(banner.get("desc", ""))
 				if desc != "":
 					return ("3/5  ★ " + desc).left(86)
-				return "3/5  ★ Follow the gold marker — earn 450 CR"
+				return "3/5  ★ Follow the gold marker — earn 450 CR + streak bonus"
 			return "3/5  ★ Go back to Victor Hale — tap RETRY JOB" + nav
 		3:
 			if _current_weapon() == 0:
@@ -342,7 +345,8 @@ func _layout_pill() -> void:
 func _refresh_pill() -> void:
 	if _panel == null:
 		return
-	_panel.visible = step < 99 and _started and not _card_open()
+	_panel.visible = step < 99 and _started and not _card_open() \
+		and not _mission_active()
 	if step < 99:
 		_lbl.text = _step_text()
 		_panel_sb.border_color = RED if step == 3 else GOLD
@@ -434,8 +438,8 @@ func _build_world_guidance() -> void:
 	# No backing boards: billboard labels intersected them and the
 	# text hid behind the board. Outlined floating labels on a post
 	# read cleanly from spawn (same language as mission markers).
-	_label3d(sign, "FIRST JOB", Vector3(0, 3.05, 0),
-		Color(1.0, 0.85, 0.30), 48, 0.0042, 70.0) # P5
+	_label3d(sign, "★ FIRST JOB · 450 CR", Vector3(0, 3.05, 0),
+		Color(1.0, 0.78, 0.10), 56, 0.0050, 70.0) # Phase 7: pay on the sign
 	_label3d(sign, "GUN SHOP", Vector3(0, 2.30, 0),
 		Color(1.0, 0.45, 0.25), 48, 0.0042, 70.0) # P5
 	# --- Chevron trails (intro only): gold to the giver, red to shop.

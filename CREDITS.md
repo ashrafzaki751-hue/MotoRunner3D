@@ -747,3 +747,20 @@ SMG and Shotgun remain the Quaternius Ultimate Guns Pack models
 (CC0, credited above): no detailed CC0/CC-BY SMG or shotgun was
 found in Poly Haven / OpenGameArt / Quaternius / Kenney (Kenney
 blasters are cartoon style and were not used as a downgrade).
+
+## Clean-pro Phase 7 — Mission sounds (2026-12-29)
+
+Recorded ready files only, no music, no synth (all synth generation
+paths removed from Scripts in this phase). Kenney — CC0 1.0
+(https://kenney.nl/assets/interface-sounds and
+https://kenney.nl/assets/rpg-audio; licence verified in pack
+LICENSE.txt: Creative Commons Zero):
+
+1. **Interface Sounds — confirmation_001** (`objective_confirm.ogg`)
+2. **Interface Sounds — bong_001** (`checkpoint_bong.ogg`)
+3. **RPG Audio — handleCoins** (`cash_coins.ogg`)
+4. **RPG Audio — handleCoins2** (`cash_coins2.ogg`)
+
+In `Assets/Audio/Phase7/`, converted to Ogg Vorbis q5, peaks
+-0.8..-1.8 dBFS. City ambience/horn/splash now use the already
+credited recorded Program3 files (BigSoundBank CC0 / Kenney CC0).
