@@ -796,17 +796,17 @@ func _build_mission_ui() -> void:
 	# stuck in a job had no way out but failing on purpose).
 	_abandon_btn = Button.new()
 	_abandon_btn.name = "MissionAbandonButton"
-	_abandon_btn.anchor_left = 0.5
-	_abandon_btn.anchor_right = 0.5
-	_abandon_btn.anchor_top = 1.0
-	_abandon_btn.anchor_bottom = 1.0
-	_abandon_btn.offset_left = -120
-	_abandon_btn.offset_right = 120
-	# Integration fix: sit ABOVE the Economy JOBS context button
-	# (centre-bottom -252..-196); at -252..-202 the two overlapped
-	# exactly and ABANDON hid the featured-job button mid-mission.
-	_abandon_btn.offset_top = -312
-	_abandon_btn.offset_bottom = -262
+	# SLICE A: small context pill under money/stars at the right
+	# edge; was centre-screen (Phase-7 error 3). Two-tap confirm
+	# unchanged, centre of the frame stays clear.
+	_abandon_btn.anchor_left = 1.0
+	_abandon_btn.anchor_right = 1.0
+	_abandon_btn.anchor_top = 0.0
+	_abandon_btn.anchor_bottom = 0.0
+	_abandon_btn.offset_left = -196
+	_abandon_btn.offset_right = -16
+	_abandon_btn.offset_top = 168
+	_abandon_btn.offset_bottom = 212
 	_abandon_btn.text = "✕ ABANDON JOB"
 	_abandon_btn.add_theme_font_size_override("font_size", 17)
 	_abandon_btn.add_theme_color_override("font_color",
@@ -869,10 +869,12 @@ func _build_objective_banner(layer: CanvasLayer) -> void:
 	_banner.name = "MissionObjectiveBanner"
 	_banner.anchor_left = 0.5
 	_banner.anchor_right = 0.5
-	_banner.offset_left = -350
-	_banner.offset_right = 350
-	_banner.offset_top = 80
-	_banner.offset_bottom = 168
+	# SLICE A: the one top message, at the top; slimmer than the
+	# Phase-7 700x88 block that stacked under the DEFEND chip.
+	_banner.offset_left = -320
+	_banner.offset_right = 320
+	_banner.offset_top = 10
+	_banner.offset_bottom = 78
 	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_banner_sb = StyleBoxFlat.new()
 	_banner_sb.bg_color = Color(0.05, 0.06, 0.14, 0.90)
@@ -893,7 +895,7 @@ func _build_objective_banner(layer: CanvasLayer) -> void:
 	_banner_lbl = Label.new()
 	_banner_lbl.name = "MissionObjectiveBannerLabel"
 	_banner_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_banner_lbl.add_theme_font_size_override("font_size", 20)
+	_banner_lbl.add_theme_font_size_override("font_size", 18)
 	_banner_lbl.add_theme_color_override("font_color",
 		Color(1.0, 0.95, 0.80))
 	_banner_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE

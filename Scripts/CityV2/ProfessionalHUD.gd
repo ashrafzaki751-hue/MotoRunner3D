@@ -370,7 +370,11 @@ func _mission_visible() -> bool:
 			and float(_s.get("banner_dist", 9999.0)) >= 0.0)
 	var turf := _find_arb("TurfAttackPill") as Control
 	var turf_up := turf != null and turf.is_visible_in_tree()
-	return fresh and not turf_up \
+	# SLICE A: the mission objective banner is the one top
+	# message; this pill must not stack under it.
+	var objective := _find_arb("MissionObjectiveBanner") as Control
+	var objective_up := objective != null and objective.is_visible_in_tree()
+	return fresh and not turf_up and not objective_up \
 		and bool(_s.get("banner_show", false)) and not _intro_active() \
 		and not _start_job_visible() and not _modal_open() \
 		and not _combat()
@@ -1114,6 +1118,16 @@ func _arbiter_tick() -> void:
 		queue_redraw()
 	var modal := _modal_open()
 	var combat := _combat() # SHOOTFIX WS-A
+	# SLICE A one top message: while the mission objective banner
+	# or a promo banner is up, every other top row yields (turf
+	# DEFEND chip, intro pill, feedback, toasts, call). Wanted
+	# stars under the weapon disc still carry the wanted state.
+	var objective_peek := _find_arb("MissionObjectiveBanner") as Control
+	var objective_up := objective_peek != null \
+		and objective_peek.is_visible_in_tree()
+	var promo_peek := _find_arb("BannerPanel") as Control
+	var promo_up := promo_peek != null and promo_peek.is_visible_in_tree()
+	var top_owned := objective_up or promo_up
 	_push_combat_focus() # PROFESSIONAL WS-A discs + minimap
 	_gps_chip_row(combat) # WS-C
 	var y := 8.0
@@ -1157,7 +1171,7 @@ func _arbiter_tick() -> void:
 		# PROF9 WS-C: WANTED pill is a 3 s alert; the stars under
 		# the weapon disc carry the state after. Non-WANTED feedback
 		# yields to the mission row too (one row, never a stack).
-		var fb_dup := (wanted and _fb_age > 3.0) \
+		var fb_dup := top_owned or (wanted and _fb_age > 3.0) \
 			or (combat and not wanted) \
 			or (not wanted and _mission_visible()) \
 			or (not wanted and turf_up) or (not wanted \
@@ -1173,7 +1187,7 @@ func _arbiter_tick() -> void:
 			fb_shown = true
 	# Rows 3-5 yield to modal mission cards (alpha only: owners
 	# rewrite visible every frame, never modulate/mouse_filter).
-	var suppress := 0.0 if (modal or combat) else 1.0
+	var suppress := 0.0 if (modal or combat or top_owned) else 1.0 # SLICE A
 	# Row 3: turf-attack pill (WS-C one-line strip: condensed
 	# label + DEFEND chip side by side, 452x36; was a 540-wide
 	# three-line card). See _turf_one_line().
@@ -1282,7 +1296,8 @@ func _arbiter_tick() -> void:
 	# stack (mission + turf + 2 toasts + banner) over the road.
 	# Suppressed toasts keep their owner timers and expire quietly.
 	var promo := _find_arb("BannerPanel") as Control
-	var toast_shown := (promo != null and promo.is_visible_in_tree()) \
+	var toast_shown := top_owned \
+			or (promo != null and promo.is_visible_in_tree()) \
 			or _mission_visible() or fb_shown \
 			or (turf != null and turf.is_visible_in_tree()) # PROF9 WS-C
 	for spec in [["FlowToast", 14], ["LivingToast", 14],

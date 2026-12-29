@@ -705,10 +705,25 @@ func _hotel(b: Dictionary) -> void:
 		C_WOOD.darkened(0.2))
 	_box(b, "vc", Vector3(c.x, gy + 1.38, c.z - 6.0), Vector3(9.4, 0.16, 1.9),
 		C_WOOD.lightened(0.15))
-	for i in range(7):
-		_box(b, "vc", Vector3(c.x + 14.5, gy + 0.35 + float(i) * 0.55,
-			c.z + 7.0 - float(i) * 1.15), Vector3(4.2, 0.7, 1.2),
+	# SLICE A: 10 gentle risers (0.38 m) the hero can actually
+	# climb; the old 7 x 0.55 m steps defeated the step assist.
+	# Solid staircase: each step top is one 0.38 m riser above
+	# the last (first step 0.38 over the lobby floor), with a
+	# matching collider — steps were visual-only before, and a
+	# floating tread's first riser defeated the step assist.
+	for i in range(10):
+		var top_y := gy + float(i + 1) * 0.38
+		var step_h := float(i + 1) * 0.38
+		_box(b, "vc", Vector3(c.x + 14.5, gy + step_h * 0.5,
+			c.z + 7.6 - float(i) * 0.95), Vector3(4.2, step_h, 1.05),
 			C_CONCRETE.darkened(0.3))
+		_collider(b, Vector3(c.x + 14.5, gy + step_h * 0.5,
+			c.z + 7.6 - float(i) * 0.95), Vector3(4.2, step_h, 1.05))
+	# Top landing so the climb ends standing, not falling through.
+	_box(b, "vc", Vector3(c.x + 14.5, gy + 1.90, c.z - 2.4),
+		Vector3(4.2, 3.80, 2.2), C_CONCRETE.darkened(0.3))
+	_collider(b, Vector3(c.x + 14.5, gy + 1.90, c.z - 2.4),
+		Vector3(4.2, 3.80, 2.2))
 	_cyl(b, "flicker", Vector3(c.x, gy + 7.6, c.z + 2.0), 1.5, 0.5, 1.1,
 		Color.WHITE, 10)
 	_beam(b, "vc", Vector3(c.x, gy + 14.8, c.z + 2.0),

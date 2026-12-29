@@ -189,7 +189,7 @@ var _head_yaw_smooth: float = 0.0
 var _overlay_phys_frame: int = -1
 var _base_spring_length: float = -1.0
 var _cam_yaw: float = 0.0
-var _cam_pitch: float = -0.20
+var _cam_pitch: float = -0.16 # SLICE A: more road ahead, less top-down
 # Program 7 item 1 (WHERE IS THE PLAYER): third-person framing rig.
 # ROOT CAUSE found: MeleeSystem._apply_shake() (process_priority 55)
 # writes cam.position = Vector3.ZERO every frame when not shaking.
@@ -207,10 +207,10 @@ var _cam_pitch: float = -0.20
 # down, positive = camera low looking up.
 const CAM_PITCH_MIN := -0.85 # high camera looking down
 const CAM_PITCH_MAX := 0.12 # low camera, still ~1.0 m above feet
-const CAM_DIST := 4.15 # PROF2 WS-B: hero bigger/clearer on foot (Ashraf)
-const CAM_DIST_SPRINT := 4.90
+const CAM_DIST := 3.85 # SLICE A: hero large/clear, stable framing
+const CAM_DIST_SPRINT := 4.55 # SLICE A: smaller zoom swing walk->sprint
 const CAM_DIST_AIM := 1.95 # PROF2 WS-B: closer over-shoulder, hero+gun readable
-const CAM_MIN_DIST := 0.95 # close-up floor: never inside the hero body (~0.35 m deep), never inside the wall behind him
+const CAM_MIN_DIST := 1.30 # SLICE A: hero never fills the frame (Phase-7 stage-1 close-up)
 const CAM_SHOULDER := 0.22
 const CAM_SHOULDER_AIM := 0.50 # PROF2 WS-B: less lateral offset, hands nearer crosshair line
 const CAM_PIVOT_H := 1.55
@@ -240,7 +240,7 @@ var cam_recoil_offset: float = 0.0 # telemetry: recoil micro-kick rad
 # around, and landings dip the pivot. Movement/aim keep using the
 # target _cam_yaw, so control directions never lag.
 var _cam_yaw_smooth: float = 0.0
-var _cam_pitch_smooth: float = -0.20
+var _cam_pitch_smooth: float = -0.16 # SLICE A
 var _cam_pivot_smooth: Vector3 = Vector3.ZERO
 var _cam_pivot_init: bool = false
 var _cam_manual_t: float = 0.0 # seconds since last drag look
@@ -1065,21 +1065,27 @@ func _physics_process(delta: float) -> void:
 	# is a character body (NPC/vehicle), slide around it instead of
 	# sticking face-first (WS3 giver-NPC wedge).
 	_step_cd = maxf(_step_cd - delta, 0.0)
+	# SLICE A root cause: gating on hv/intended (post-collision
+	# velocity) meant the assist could never fire once the wall
+	# zeroed velocity — stairs were unclimbable at walk speed.
+	# Gate on the INPUT target speed instead: pushing into a lip
+	# while barely moving is exactly the step-up case.
+	var want_move := target_hv.length() * delta
 	if on_floor and jump_phase == JumpPhase.NONE and _step_cd <= 0.0 \
-			and intended > 0.02 and moved < intended * 0.45 \
-			and hv.length() > 1.2 and move_dir.length_squared() > 0.01:
+			and want_move > 0.01 and moved < want_move * 0.45 \
+			and target_hv.length() > 1.2 and move_dir.length_squared() > 0.01:
 		var stepped := false
-		var lift := Vector3(0.0, 0.34, 0.0)
+		var lift := Vector3(0.0, 0.46, 0.0) # SLICE A: real stair risers, not only kerbs
 		var fwd_step := move_dir * 0.42
 		if not test_move(global_transform, lift) \
 				and not test_move(global_transform.translated(lift), fwd_step) \
 				and test_move(global_transform.translated(lift + fwd_step),
-					Vector3(0.0, -0.42, 0.0)):
+					Vector3(0.0, -0.56, 0.0)):
 			global_position += lift + fwd_step
 			velocity.y = -1.2 # settle onto the step, snap does the rest
 			step_assists += 1
 			stepped = true
-			_step_cd = 0.25
+			_step_cd = 0.16 # SLICE A: consecutive steps flow
 		if not stepped:
 			for i in get_slide_collision_count():
 				var col := get_slide_collision(i)
@@ -1512,6 +1518,7 @@ func _update_hero_camera(delta: float) -> void:
 	if not _cam_pivot_init or _cam_pivot_smooth.distance_to(pivot_target) > 5.0:
 		_cam_pivot_smooth = pivot_target
 		_cam_pivot_init = true
+		_cam_dist_smooth = want_dist # SLICE A: no collapsed camera after travel/teleport
 	else:
 		var prate := clampf((13.0 + hspd * 1.1) * delta, 0.0, 1.0)
 		_cam_pivot_smooth.x = lerpf(_cam_pivot_smooth.x, pivot_target.x, prate)
@@ -1546,7 +1553,7 @@ func _update_hero_camera(delta: float) -> void:
 			var hit_pos: Vector3 = hit["position"]
 			allowed = clampf(pivot_world.distance_to(hit_pos) - 0.30, CAM_MIN_DIST, want_dist)
 	# Asymmetric smoothing: snap in for walls, ease back out.
-	var rate := 20.0 if allowed < _cam_dist_smooth else 5.0
+	var rate := 13.0 if allowed < _cam_dist_smooth else 6.5 # SLICE A: gentler pull-in past poles, quicker recovery
 	_cam_dist_smooth = lerpf(_cam_dist_smooth, allowed, clampf(rate * delta, 0.0, 1.0))
 	_cam_dist_smooth = clampf(_cam_dist_smooth, CAM_MIN_DIST, CAM_DIST_SPRINT)
 	var cam_pos := pivot_world + basis_cam * Vector3(_cam_shoulder_smooth, 0.0, _cam_dist_smooth)

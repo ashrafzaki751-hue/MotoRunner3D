@@ -986,9 +986,13 @@ func _build_banner_ui(hud: Node) -> void:
 func _banner_layout() -> void:
 	var vp := get_viewport().get_visible_rect().size
 	var w := minf(440.0, vp.x * 0.94)
-	var h := 58.0 if _banner_sub.text != "" else 44.0
+	# SLICE A: content is title 30 + sub 20 + separation + row
+	# insets = ~68 px; at h=58 the sub line clipped (Phase-7
+	# MISSION PASSED banner). Taller panel, higher slot (the
+	# arbiter now yields every other top row to this banner).
+	var h := 78.0 if _banner_sub.text != "" else 54.0
 	h = minf(h, maxf(vp.y * 0.20, 54.0))
-	_banner_y = 138.0 # P12: below the intro pill, never overlapping it
+	_banner_y = 84.0
 	# Pin minimum sizes first: an autowrap label measured at zero
 	# width otherwise inflates the panel to full-screen height.
 	_banner_sub.custom_minimum_size = Vector2(maxf(w - 140.0, 120.0), 20.0)

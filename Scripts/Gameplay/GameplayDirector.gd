@@ -570,7 +570,9 @@ func select_weapon(wid: int) -> void:
 	crime.set("current_weapon", wid)
 	crime.set("_reloading", false)
 	rig.call("set_weapon", wid)
-	_aim_hold_t = 0.35
+	# SLICE A: brief draw so the equip reads, then the gun holsters
+	# (natural ready-clip arms) until AIM/FIRE draws it again.
+	_aim_hold_t = 1.1
 	feedback(_t("Equipped: %s", ": %s") % weapon_name(wid))
 	_log("equip %s" % WEAPON_EN[wid])
 
@@ -593,6 +595,7 @@ func try_reload() -> void:
 	# Crime system completes the reload in its own _process; we only arm it.
 	crime.set("_reloading", true)
 	crime.set("_reload_timer", float(w.get("reload_s", 1.05)))
+	_aim_hold_t = maxf(_aim_hold_t, 1.4) # SLICE A: reload draws the gun
 	audio_call(["play_reload", "reload"],
 		{0: [], 1: ["pistol" if current_weapon() == W_PISTOL else "clip"],
 		2: ["pistol" if current_weapon() == W_PISTOL else "clip", player_pos()]})
@@ -730,7 +733,7 @@ func _shoot(wid: int) -> bool:
 	shots_fired += 1
 	last_gunshot_msec = Time.get_ticks_msec()
 	last_gunshot_pos = player_pos()
-	_aim_hold_t = 0.45
+	_aim_hold_t = 1.6 # SLICE A: gun stays up through the burst, then holsters
 	# P13 WS3: facing applied AFTER assist (below). Facing the camera
 	# first swung the muzzle and the assist occlusion ray then vetoed
 	# locked off-axis hip shots (measured 0/6, world hit at ~7 m).
@@ -3278,13 +3281,21 @@ func _process(delta: float) -> void:
 		hero.set("_cam_pitch", float(hero.get("_cam_pitch")) - rec)
 		_recoil_owed -= rec
 	# Weapon pose state for the rig (carry/aim/fire poses, A2).
+	# SLICE A holster: a selected gun is NOT held up at spawn or
+	# while walking/running (permanent pistol-aim pose, Phase-7
+	# error 1). It is drawn only while AIM is held or briefly
+	# after firing/equipping/reloading; otherwise the model is
+	# hidden and the pure ready-clip locomotion owns the arms.
+	var gun_drawn := on_foot() and current_weapon() not in [W_FIST, W_BAT] \
+		and (_aiming or _aim_hold_t > 0.0)
 	if rig:
 		var seated := bool(hero.get("is_seated"))
 		var jumping := int(hero.get("jump_phase")) != 0
 		rig.set("pose_enabled", on_foot() and not seated and not jumping)
-		rig.set("aiming", (_aiming or _aim_hold_t > 0.0) and current_weapon() not in [W_FIST, W_BAT])
+		rig.set("aiming", gun_drawn)
 		rig.set("swing_active", melee != null and bool(melee.call("is_active")))
-		rig.call("set_weapon_visible", on_foot())
+		rig.call("set_weapon_visible", on_foot()
+			and (gun_drawn or current_weapon() in [W_FIST, W_BAT]))
 	# CLEAN-PRO P1 WS-B: armed upper body is owned by the ready
 	# Mixamo clips at full weight (bone-filtered over the leg
 	# locomotion blend); WeaponRig no longer poses arms/torso
@@ -3299,20 +3310,12 @@ func _process(delta: float) -> void:
 	# back to an existing wsb clip on a body without the mix clip.
 	if hero.has_method("anim_set_upper_loop"):
 		var wid_now := current_weapon()
-		if on_foot() and wid_now not in [W_FIST, W_BAT]:
-			var spd_now := player_speed()
-			var upper_clip := ""
-			if _aiming or _aim_hold_t > 0.0:
-				upper_clip = "wsb/Pistol_Aim_Neutral" \
-					if wid_now == W_PISTOL else "wsb/Rifle_Aim"
-			elif wid_now == W_PISTOL:
-				upper_clip = "wsb/Pistol_Idle_Loop"
-			elif spd_now < 0.35:
-				upper_clip = "wsb/Rifle_Aim_Idle"
-			elif spd_now < 3.4:
-				upper_clip = "wsb/Rifle_Carry_Walk"
-			else:
-				upper_clip = "wsb/Rifle_Run"
+		if gun_drawn:
+			# Drawn: ready aim clip owns the upper body (unchanged
+			# Phase-1 clips). Holstered: no upper loop at all, so
+			# idle/walk/run arms are the pure locomotion clip.
+			var upper_clip := "wsb/Pistol_Aim_Neutral" \
+				if wid_now == W_PISTOL else "wsb/Rifle_Aim"
 			hero.call("anim_set_upper_loop", upper_clip, 1.0)
 		else:
 			hero.call("anim_set_upper_loop", "", 0.0)
