@@ -60,7 +60,7 @@ var _base_side: float = 0.0 # authored side, captured once
 # collectibles only within ~90 m, enterable houses only the
 # nearest (rim) + those within 60 m, so the disc reads calm
 # while mission givers / gun shop / police stay findable.
-const PROF10_SIDE := 140.0
+const PROF10_SIDE := 124.0 # CLEAN-PRO P5 smaller minimap
 var _k: float = 1.0 # marker glyph scale, set in _draw()
 # PROF10 WS-D perf: update_player() arrives every frame and used
 # to queue a full strip+marker redraw every frame, re-querying

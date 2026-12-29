@@ -90,7 +90,7 @@ const SPAWNS := [
 const LABELS := {"health": "HEART +60", "armor": "ARMOR", "bribe": "BRIBE ★",
 	"ammo": "AMMO", "cash": "CASH", "heart": "HEART +60"}
 const WEAPON_AR := ["Fists", "Pistol", "SMG", "Shotgun", "", ""]
-const WEAPON_EN := ["Fists", "Pistol", "Compact SMG", "Shotgun", "Bat", "Assault Rifle"]
+const WEAPON_EN := ["Fists", "Pistol", "Compact SMG", "Shotgun", "Bat", "Bolt Rifle"]
 # Vice City colour coding: ring/glow colour per kind, per weapon.
 const COLORS := {
 	"health": Color(1.0, 0.20, 0.28),
@@ -262,7 +262,7 @@ func _glow_mat(c: Color, alpha: float, additive: bool = false) -> StandardMateri
 		m.emission_enabled = true
 		m.emission = c
 		# CARFIX WS-C: 1.6 blew ring colours out to white in daylight.
-		m.emission_energy_multiplier = 0.85
+		m.emission_energy_multiplier = 1.35 # P5 saturated glow
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		if alpha < 0.999:
 			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -409,11 +409,12 @@ func _add_ring_glow(parent: Node3D, color: Color) -> MeshInstance3D:
 	# more measured step: desaturate 72%, alpha 0.24 -> 0.20,
 	# discs 0.012/0.024 -> 0.010/0.019. Silhouette/label/spin/
 	# colour family unchanged; ring stays findable, stops glowing.
-	var lum := color.r * 0.299 + color.g * 0.587 + color.b * 0.114
-	var calm := color.lerp(Color(lum, lum, lum), 0.72) # PROF23 wsB
-	var ring := _part(parent, _ring_mesh(), _glow_mat(calm, 0.22), Vector3(0, 0.22, 0)) # PROF24 wsB alpha lift, desat kept (R22 was 0.24)
-	_part(ring, _disc_mesh(1.05), _glow_mat(calm, 0.010, true), Vector3(0, -0.05, 0)) # PROF22 wsB
-	_part(ring, _disc_mesh(0.74), _glow_mat(calm, 0.019, true), Vector3(0, -0.03, 0)) # PROF22 wsB
+	# CLEAN-PRO P5 (Ashraf: distinct glowing rings, saturated
+	# colours): full saturated weapon colour, near-solid ring,
+	# visible glow discs. Reverses the PROF17-24 desaturation.
+	var ring := _part(parent, _ring_mesh(), _glow_mat(color, 0.95), Vector3(0, 0.22, 0))
+	_part(ring, _disc_mesh(1.05), _glow_mat(color, 0.10, true), Vector3(0, -0.05, 0))
+	_part(ring, _disc_mesh(0.74), _glow_mat(color, 0.17, true), Vector3(0, -0.03, 0))
 	return ring
 
 ## PROF3 WS-C: bribe near-camera yield curve by CAMERA distance.
@@ -561,10 +562,13 @@ func _star_mesh() -> ArrayMesh:
 ## uses in hand), scaled to a readable pickup length. Returns null
 ## if the GLB is missing so the procedural silhouette is the fallback.
 const _PICKUP_GUNS := {
-	1: ["res://Assets/Weapons/pistol_quaternius.glb", 0.11, Vector3(0.0, -0.013, 0.020), 2.6],
-	2: ["res://Assets/Weapons/smg_quaternius.glb", 0.18, Vector3(0.0, -0.075, -0.016), 1.35],
-	3: ["res://Assets/Weapons/shotgun_quaternius.glb", 0.17, Vector3(0.0, 0.052, 0.020), 1.18],
-	5: ["res://Assets/Weapons/rifle_quaternius.glb", 0.185, Vector3(0.0, -0.068, 0.039), 1.18],
+	# CLEAN-PRO P5: detailed Poly Haven CC0 pistol/bolt rifle
+	# (real scale, centred); SMG/shotgun Quaternius CC0 retained
+	# (no detailed CC0 SMG/shotgun in the named sources), bigger.
+	1: ["res://Assets/Weapons/pistol_polyhaven.glb", 1.42, Vector3(0.0, -0.019, 0.063), 1.0],
+	2: ["res://Assets/Weapons/smg_quaternius.glb", 0.18, Vector3(0.0, -0.075, -0.016), 1.55],
+	3: ["res://Assets/Weapons/shotgun_quaternius.glb", 0.17, Vector3(0.0, 0.052, 0.020), 1.35],
+	5: ["res://Assets/Weapons/rifle_polyhaven.glb", 0.63, Vector3(0.0, -0.006, -0.013), 1.0],
 }
 var _gun_scenes: Dictionary = {}
 func _build_gun_glb(wid: int) -> Node3D:
@@ -586,25 +590,27 @@ func _build_gun_glb(wid: int) -> Node3D:
 	root.add_child(holder)
 	var model := scene.instantiate() as Node3D
 	holder.add_child(model)
-	_polish_gun(model)
+	_polish_gun(model, wid in [1, 5])
 	return root
 
-func _polish_gun(n: Node) -> void:
+func _polish_gun(n: Node, keep_pbr: bool = false) -> void:
+	# CLEAN-PRO P5: Poly Haven PBR untouched; Quaternius colours
+	# kept saturated (grey lerp 0.38 -> 0.12).
 	if n is MeshInstance3D:
 		var mi := n as MeshInstance3D
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.visibility_range_end = 150.0
-		if mi.mesh != null:
+		if mi.mesh != null and not keep_pbr:
 			for si in range(mi.mesh.get_surface_count()):
 				var m := mi.get_active_material(si)
 				if m is StandardMaterial3D:
 					var dup := (m as StandardMaterial3D).duplicate() as StandardMaterial3D
-					dup.albedo_color = dup.albedo_color.lerp(Color(0.55, 0.57, 0.60), 0.38)
+					dup.albedo_color = dup.albedo_color.lerp(Color(0.55, 0.57, 0.60), 0.12)
 					dup.roughness = clampf(dup.roughness, 0.35, 0.8)
 					dup.metallic = maxf(dup.metallic, 0.35)
 					mi.set_surface_override_material(si, dup)
 	for c in n.get_children():
-		_polish_gun(c)
+		_polish_gun(c, keep_pbr)
 
 ## Recognizable floating silhouette per kind/weapon, oversized like
 ## the reference so it reads at third-person distance. All parts use
@@ -689,21 +695,24 @@ func _add_weapon_beam(parent: Node3D, color: Color) -> void:
 	var beam := MeshInstance3D.new()
 	beam.name = "WeaponBeam"
 	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.30
-	cyl.bottom_radius = 0.55
-	cyl.height = 7.0
+	# CLEAN-PRO P5: was a 7 m magenta column hiding the gun and
+	# the street behind it; now a short thin light shaft and the
+	# saturated ground ring does the findability work.
+	cyl.top_radius = 0.14
+	cyl.bottom_radius = 0.26
+	cyl.height = 2.6
 	cyl.radial_segments = 10
 	beam.mesh = cyl
 	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(color.r, color.g, color.b, 0.20)
+	m.albedo_color = Color(color.r, color.g, color.b, 0.13)
 	m.emission_enabled = true
 	m.emission = color
-	m.emission_energy_multiplier = 1.6
+	m.emission_energy_multiplier = 1.2
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	beam.material_override = m
-	beam.position.y = 3.5
+	beam.position.y = 1.3
 	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	beam.visibility_range_end = 130.0
 	parent.add_child(beam)
@@ -732,20 +741,21 @@ func _add_item(kind: String, pos: Vector3, respawn_s: float, wid: int) -> void:
 	spinner.position.y = 0.95
 	spinner.rotation.x = -0.10
 	node.add_child(spinner)
-	var label_text: String = ("WEAPON: " + weapon_name(wid)) if kind == "weapon" else _t({"health": "HEART +60", "heart": "HEART +60", "armor": "Armor", "bribe": "Bribe ★", "ammo": "Ammo", "cash": "Cash"}.get(kind, kind), str(LABELS.get(kind, kind)))
+	# P5 label: weapon name only, no WEAPON: prefix
+	var label_text: String = weapon_name(wid) if kind == "weapon" else _t({"health": "HEART +60", "heart": "HEART +60", "armor": "Armor", "bribe": "Bribe ★", "ammo": "Ammo", "cash": "Cash"}.get(kind, kind), str(LABELS.get(kind, kind)))
 	var lbl := Label3D.new()
 	lbl.text = label_text
-	lbl.position = Vector3(0, 1.18 if kind == "bribe" else 1.72, 0) # PROF9 WS-C
-	lbl.font_size = 64 if kind in ["weapon", "heart", "health", "armor"] else (44 if kind == "bribe" else 52)
+	lbl.position = Vector3(0, 1.18 if kind == "bribe" else 1.52, 0) # P5 lower
+	lbl.font_size = 52 if kind in ["weapon", "heart", "health", "armor"] else (44 if kind == "bribe" else 52)
 	lbl.pixel_size = 0.0021 if kind == "bribe" else \
-		(0.0042 if kind in ["weapon", "heart", "health", "armor"] else 0.0034)
+		(0.0034 if kind in ["weapon", "heart", "health", "armor"] else 0.0034)
 	lbl.modulate = color
 	lbl.outline_size = 12
 	lbl.outline_modulate = Color(0, 0, 0, 0.85)
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	# SHOOTFIX WS-A: bribe label only within 12 m.
 	lbl.visibility_range_end = 12.0 if kind == "bribe" else \
-		(80.0 if kind in ["weapon", "heart", "health", "armor"] else 40.0)
+		(38.0 if kind in ["weapon", "heart", "health", "armor"] else 40.0) # P5
 	node.add_child(lbl)
 	var fade_mats: Array = []
 	if kind == "bribe":
@@ -1488,7 +1498,7 @@ func _update_emergency_heart(delta: float, hp: float) -> void:
 	_emergency_t = 30.0
 	_feedback(_t("LOW HEALTH! A heart appeared nearby - grab it!", ""))
 	show_banner(_t("HEART NEARBY", ""),
-		_t("Follow the red beam to restore your health", ""), "info", 3.0)
+		_t("Follow the red ring to restore your health", ""), "info", 3.0)
 	print("[Pickups] emergency heart at ", pos, " hp=", hp)
 
 func emergency_heart_state() -> Dictionary:

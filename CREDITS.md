@@ -730,3 +730,20 @@ Potted Plant 04 / Utility Box 01 (James Ray Cock), Fern 02
 (Rob Tuytel / Rico Cilliers), Metal Trash Can (GurJas Studios),
 Plastic Crate 01 (PierreB3D), Plastic Crate 03 (Pacific Penguin),
 Street Lamp 01 (Josh Dean). Source pages: https://polyhaven.com/a/<asset-id>.
+
+## Clean-pro Phase 5 2026-12-29 — Detailed weapons (Poly Haven CC0)
+
+Downloaded ready-made weapon models from Poly Haven, all **CC0 1.0**
+(https://polyhaven.com/license), 1K glTF via the Poly Haven API
+(MD5-verified), duplicate display variants stripped, textures
+downscaled to 512² for mobile, packed as GLB in `Assets/Weapons/`:
+- **Service Pistol** (Mateusz Sadek) https://polyhaven.com/a/service_pistol
+  -> `pistol_polyhaven.glb` (7,556 tris, detailed PBR wood/metal)
+- **Bolt Action Rifle 7.62** (Mateusz Sadek)
+  https://polyhaven.com/a/bolt_action_rifle_7_62
+  -> `rifle_polyhaven.glb` (18,276 tris, scoped, wood stock);
+  the in-game weapon 5 is now the Bolt Rifle.
+SMG and Shotgun remain the Quaternius Ultimate Guns Pack models
+(CC0, credited above): no detailed CC0/CC-BY SMG or shotgun was
+found in Poly Haven / OpenGameArt / Quaternius / Kenney (Kenney
+blasters are cartoon style and were not used as a downgrade).

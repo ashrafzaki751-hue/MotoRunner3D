@@ -353,7 +353,7 @@ func _apply_perks(heal_bonus: bool) -> void:
 				minf(float(crime.get("player_hp")) + (new_max - old_max),
 					new_max))
 		# Weapon access perks (by name, table order-proof).
-		var grants := {5: "Compact SMG", 8: "Shotgun", 12: "Assault Rifle"}
+		var grants := {5: "Compact SMG", 8: "Shotgun", 12: "Bolt Rifle"}
 		var weapons: Array = crime.get("weapons")
 		for need_lv in grants:
 			if lv < int(need_lv):

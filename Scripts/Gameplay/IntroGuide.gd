@@ -209,8 +209,8 @@ func _step_text() -> String:
 			return "3/5  ★ Go back to Victor Hale — tap RETRY JOB" + nav
 		3:
 			if _current_weapon() == 0:
-				return "4/5  🔫 Tap WEAPON for your Pistol — red GUN SHOP sells more" + nav
-			return "4/5  🔫 GUN SHOP: Bat 100 · SMG 450 · Shotgun 600 CR" + nav
+				return "4/5  Tap the weapon disc (top right) for your Pistol" + nav # P5
+			return "4/5  GUN SHOP: Bat 100 - SMG 450 - Shotgun 600 CR" + nav # P5
 		4:
 			return "5/5  ⚠ Coloured zones = gang turf · crime brings police ★"
 	return ""
@@ -229,7 +229,11 @@ func _advance() -> void:
 func _process(delta: float) -> void:
 	_pulse_trails()
 	if _shop_label:
-		_shop_label.text = "🔫 GUN SHOP  %d m" % _dist_m(SHOP_POS)
+		# P5: distance label only while far; near the shop the
+		# shop itself + buy bar say it (no floating duplicate).
+		var sd := _dist_m(SHOP_POS)
+		_shop_label.visible = sd > 28
+		_shop_label.text = "GUN SHOP  %d m" % sd
 	if _shop_ring:
 		var p := 1.0 + sin(Time.get_ticks_msec() * 0.004) * 0.12
 		_shop_ring.scale = Vector3(p, 1.0, p)
@@ -394,18 +398,19 @@ func _build_world_guidance() -> void:
 	var beam := MeshInstance3D.new()
 	beam.name = "GunShopBeam"
 	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.22
-	cyl.bottom_radius = 0.45
-	cyl.height = 44.0
+	# CLEAN-PRO P5: was a 44 m red column over the avenue.
+	cyl.top_radius = 0.16
+	cyl.bottom_radius = 0.32
+	cyl.height = 9.0
 	cyl.radial_segments = 12
 	beam.mesh = cyl
-	beam.material_override = _mat(RED, 0.16, 1.3)
-	beam.position = Vector3(SHOP_POS.x - 0.8, 22.0, SHOP_POS.z)
+	beam.material_override = _mat(RED, 0.10, 1.1) # P5
+	beam.position = Vector3(SHOP_POS.x - 0.8, 4.5, SHOP_POS.z) # P5
 	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	beam.visibility_range_end = 600.0
 	root.add_child(beam)
-	_shop_label = _label3d(root, "🔫 GUN SHOP", Vector3(SHOP_POS.x - 0.8, 6.2, SHOP_POS.z),
-		Color(1.0, 0.55, 0.40), 96, 0.0075, 220.0)
+	_shop_label = _label3d(root, "GUN SHOP", Vector3(SHOP_POS.x - 0.8, 4.8, SHOP_POS.z),
+		Color(1.0, 0.45, 0.25), 64, 0.0050, 160.0) # P5 smaller, no emoji
 	_shop_ring = MeshInstance3D.new()
 	_shop_ring.name = "GunShopRing"
 	var tor := TorusMesh.new()
@@ -429,10 +434,10 @@ func _build_world_guidance() -> void:
 	# No backing boards: billboard labels intersected them and the
 	# text hid behind the board. Outlined floating labels on a post
 	# read cleanly from spawn (same language as mission markers).
-	_label3d(sign, "★ FIRST JOB  ↑", Vector3(0, 3.05, 0),
-		Color(1.0, 0.85, 0.30), 56, 0.0052, 90.0)
-	_label3d(sign, "🔫 GUN SHOP  ↓", Vector3(0, 2.22, 0),
-		Color(1.0, 0.55, 0.40), 56, 0.0052, 90.0)
+	_label3d(sign, "FIRST JOB", Vector3(0, 3.05, 0),
+		Color(1.0, 0.85, 0.30), 48, 0.0042, 70.0) # P5
+	_label3d(sign, "GUN SHOP", Vector3(0, 2.30, 0),
+		Color(1.0, 0.45, 0.25), 48, 0.0042, 70.0) # P5
 	# --- Chevron trails (intro only): gold to the giver, red to shop.
 	_gold_trail = _build_trail(root, Vector3(562.5, 0, -179.0),
 		Vector3(566.8, 0, -189.5), GOLD, "GoldTrail")

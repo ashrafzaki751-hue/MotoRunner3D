@@ -51,7 +51,7 @@ static func weapon_name(wid: int) -> String:
 		2: return "SMG"
 		3: return "Shotgun"
 		4: return "Bat"
-		5: return "Rifle"
+		5: return "Bolt Rifle"
 		_: return "Weapon"
 
 ## Canonical district names by key.

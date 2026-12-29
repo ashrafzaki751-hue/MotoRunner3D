@@ -1122,12 +1122,12 @@ func _build_combat_hud() -> void:
 	layer.name = "MeleeCombatHUD"
 	layer.layer = 40
 	add_child(layer)
-	_combo_label = _hud_label(layer, 36, Color(1.0, 0.78, 0.30))
+	_combo_label = _hud_label(layer, 24, Color(1.0, 0.72, 0.10)) # P5 smaller combo
 	_combo_label.anchor_left = 1.0
 	_combo_label.anchor_right = 1.0
 	_combo_label.offset_left = -330
 	_combo_label.offset_right = -36
-	_combo_label.offset_top = 150
+	_combo_label.offset_top = 168 # P5
 	_combo_label.offset_bottom = 200
 	_combo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_move_label = _hud_label(layer, 30, Color(1, 1, 1))

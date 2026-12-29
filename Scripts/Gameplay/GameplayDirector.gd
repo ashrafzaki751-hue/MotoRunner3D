@@ -44,7 +44,7 @@ const W_SHOTGUN := 3
 const W_BAT := 4
 const W_RIFLE := 5 # Program 7 assault rifle
 const WEAPON_AR := ["Fists", "Pistol", "SMG", "Shotgun", "", ""]
-const WEAPON_EN := ["Fists", "Pistol", "Compact SMG", "Shotgun", "Bat", "Assault Rifle"]
+const WEAPON_EN := ["Fists", "Pistol", "Compact SMG", "Shotgun", "Bat", "Bolt Rifle"]
 const WEAPON_ICONS := ["fist", "pistol", "smg", "shotgun", "bat", "rifle"]
 # Shop prices by weapon id (buy = unlock + 2 mags reserve; re-buy = ammo).
 const WEAPON_PRICE := {W_BAT: 100, W_SMG: 450, W_SHOTGUN: 600, W_RIFLE: 900}
@@ -279,9 +279,11 @@ func _extend_weapon_table() -> void:
 		weapons.append({"name": "Bat", "unlocked": false, "mag": 0, "mag_size": 0,
 			"reserve": 0, "dmg": 34.0, "rate": 0.55, "range": 2.9, "reload_s": 0.0})
 	if weapons.size() == 5:
-		weapons.append({"name": "Assault Rifle", "unlocked": false, "mag": 30,
-			"mag_size": 30, "reserve": 90, "dmg": 26.0, "rate": 0.13,
-			"range": 65.0, "reload_s": 1.45})
+		# CLEAN-PRO P5: detailed Poly Haven bolt-action model, so
+		# the weapon is a bolt rifle: slow, heavy, 5-round mag.
+		weapons.append({"name": "Bolt Rifle", "unlocked": false, "mag": 5,
+			"mag_size": 5, "reserve": 25, "dmg": 85.0, "rate": 0.90,
+			"range": 90.0, "reload_s": 2.2})
 	for i in range(mini(weapons.size(), WEAPON_AR.size())):
 		weapons[i]["name_ar"] = WEAPON_AR[i]
 		weapons[i]["icon"] = weapon_icon_path(i)
@@ -314,11 +316,12 @@ func _extend_weapon_table() -> void:
 		# 0.00234 -> 0.00066 rad, so a 9-round burst no longer
 		# climbs off the target; visible recoil lives in the rig
 		# spring/arm/model, not in walking the aim ray.
-		W_RIFLE: {"kick": 0.0055, "recover": 0.88, "spread": 0.0016,
-			"hip_mult": 2.6, "bloom_add": 0.0008, "bloom_cap_aim": 0.0060,
-			"bloom_cap_hip": 0.0120, "bloom_decay": 0.0075,
-			"move_spread": 0.0032, "auto": true, "pellets": 1,
-			"proj_speed": 140.0, "fall_start": 30.0, "fall_end": 85.0},
+		# P5 bolt rifle: one heavy accurate shot, no auto.
+		W_RIFLE: {"kick": 0.0160, "recover": 0.85, "spread": 0.0006,
+			"hip_mult": 3.0, "bloom_add": 0.0020, "bloom_cap_aim": 0.0040,
+			"bloom_cap_hip": 0.0140, "bloom_decay": 0.0060,
+			"move_spread": 0.0032, "auto": false, "pellets": 1,
+			"proj_speed": 170.0, "fall_start": 40.0, "fall_end": 95.0},
 	}
 	for wid in feel.keys():
 		if wid < weapons.size():
@@ -1732,7 +1735,7 @@ func reset_run_state() -> void:
 			{"name": "Compact SMG", "unlocked": false, "mag": 30, "mag_size": 30, "reserve": 90, "dmg": 18.0, "rate": 0.11, "range": 38.0},
 			{"name": "Shotgun", "unlocked": false, "mag": 6, "mag_size": 6, "reserve": 24, "dmg": 65.0, "rate": 0.75, "range": 22.0},
 			{"name": "Bat", "unlocked": false, "mag": 0, "mag_size": 0, "reserve": 0, "dmg": 34.0, "rate": 0.55, "range": 2.9, "reload_s": 0.0},
-			{"name": "Assault Rifle", "unlocked": false, "mag": 30, "mag_size": 30, "reserve": 90, "dmg": 26.0, "rate": 0.13, "range": 65.0, "reload_s": 1.45},
+			{"name": "Bolt Rifle", "unlocked": false, "mag": 5, "mag_size": 5, "reserve": 25, "dmg": 85.0, "rate": 0.90, "range": 90.0, "reload_s": 2.2},
 		]
 		weapons.clear()
 		for i in range(defaults.size()):
@@ -1859,7 +1862,7 @@ func _build_shop() -> void:
 	# Display weapons on the counter (simple silhouettes).
 	_prop_box(_shop_node, Vector3(0.06, 0.08, 0.55), Vector3(0.45, 1.12, -0.8), _prop_mat(Color(0.08, 0.08, 0.1)))
 	_prop_box(_shop_node, Vector3(0.06, 0.08, 0.85), Vector3(0.45, 1.12, 0.5), _prop_mat(Color(0.30, 0.20, 0.10)))
-	_label3d(_shop_node, _t("GUN SHOP", ""), Vector3(0.2, 3.25, 0), Color(1.0, 0.80, 0.30), 110)
+	_label3d(_shop_node, _t("GUN SHOP", ""), Vector3(0.2, 3.05, 0), Color(1.0, 0.72, 0.15), 72) # P5 smaller sign
 	_ring(_shop_node, Vector3(-0.8, 0, 0), 1.7, Color(1.0, 0.72, 0.20))
 
 func _build_pickups() -> void:
@@ -1869,7 +1872,7 @@ func _build_pickups() -> void:
 	_add_pickup("weapon", W_SMG, Vector3(369.0, 0, -18.0), _t("Compact SMG", "SMG"), Color(0.95, 0.35, 0.35))
 	_add_pickup("weapon", W_SHOTGUN, Vector3(847.0, 0, -313.0), _t("Shotgun", "Shotgun"), Color(0.35, 0.85, 0.80))
 	_add_pickup("armor_cash", 0, Vector3(461.0, 0, -60.0), _t("Cash", ""), Color(0.75, 0.45, 1.0))
-	_add_pickup("weapon", W_RIFLE, Vector3(847.0, 0, -349.0), _t("Assault Rifle", ""), Color(0.95, 0.55, 0.20)) # harbor gang stash
+	_add_pickup("weapon", W_RIFLE, Vector3(847.0, 0, -349.0), _t("Bolt Rifle", ""), Color(0.45, 1.0, 0.55)) # harbor gang stash
 
 func _add_pickup(kind: String, wid: int, pos: Vector3, label_ar: String, color: Color) -> void:
 	var node := Node3D.new()
@@ -1953,7 +1956,7 @@ func _shop_buy(key_num: int) -> void:
 		10:
 			if bool(crime.call("buy_weapon_or_ammo", W_RIFLE, 900)):
 				select_weapon(W_RIFLE)
-				feedback(_t("Bought the Assault Rifle (-900 CR)", "(-900 CR)"))
+				feedback(_t("Bought the Bolt Rifle (-900 CR)", "(-900 CR)"))
 		9:
 			if cash() >= 150:
 				add_cash(-150)
@@ -2627,7 +2630,7 @@ func _ensure_blood_pools() -> void:
 		mat.albedo_texture = splat
 		# Dark dried red (PROF2: 0.14 read as nothing on asphalt
 		# at 10 m); unshaded so it stays dark in sun, not bright.
-		mat.albedo_color = Color(0.20, 0.008, 0.008, 0.0)
+		mat.albedo_color = Color(0.52, 0.015, 0.015, 0.0) # P5 visible saturated blood
 		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 		mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 		mat.render_priority = 1
@@ -2647,7 +2650,7 @@ func _ensure_blood_pools() -> void:
 		wmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		wmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		wmat.albedo_texture = splat
-		wmat.albedo_color = Color(0.26, 0.008, 0.008, 0.0)
+		wmat.albedo_color = Color(0.62, 0.02, 0.02, 0.0) # P5
 		wmat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 		wmat.cull_mode = BaseMaterial3D.CULL_DISABLED
 		wmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
@@ -2727,7 +2730,7 @@ func spawn_hit_burst(pos: Vector3, dir: Vector3, heavy: bool) -> void:
 			puff_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			puff_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 			puff_mat.albedo_texture = splat_tex
-			puff_mat.albedo_color = Color(0.24, 0.006, 0.006, 0.0)
+			puff_mat.albedo_color = Color(0.58, 0.02, 0.02, 0.0) # P5
 			puff_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 			puff_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 			puff_mat.render_priority = 3
@@ -2746,7 +2749,7 @@ func spawn_hit_burst(pos: Vector3, dir: Vector3, heavy: bool) -> void:
 				dm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 				dm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 				dm.albedo_texture = tex
-				dm.albedo_color = Color(0.32, 0.010, 0.010, 0.0)
+				dm.albedo_color = Color(0.72, 0.03, 0.03, 0.0) # P5
 				dm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 				dm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 				dm.render_priority = 3
@@ -2855,23 +2858,23 @@ func _build_health_overlay() -> void:
 	_health_bg.color = Color(0.02, 0.03, 0.05, 0.78)
 	_health_bg.anchor_top = 1.0
 	_health_bg.anchor_bottom = 1.0
-	_health_bg.offset_left = 14 # PROF9 WS-C slim health (was 244x24 + big label)
-	_health_bg.offset_right = 186
-	_health_bg.offset_top = -58
-	_health_bg.offset_bottom = -44
+	_health_bg.offset_left = 14 # P5 taller clear bar
+	_health_bg.offset_right = 200
+	_health_bg.offset_top = -62
+	_health_bg.offset_bottom = -42
 	_health_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(_health_bg)
 	_health_fg = ColorRect.new()
-	_health_fg.color = Color(0.30, 0.90, 0.42)
+	_health_fg.color = Color(0.12, 0.95, 0.30) # P5 saturated
 	_health_fg.anchor_top = 1.0
 	_health_fg.anchor_bottom = 1.0
-	_health_fg.offset_left = 16
-	_health_fg.offset_right = 184
-	_health_fg.offset_top = -56
-	_health_fg.offset_bottom = -46
+	_health_fg.offset_left = 17
+	_health_fg.offset_right = 197
+	_health_fg.offset_top = -59
+	_health_fg.offset_bottom = -45
 	_health_fg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(_health_fg)
-	_health_lbl = _hud_label(_hud_root, "HEALTH 100", 13,
+	_health_lbl = _hud_label(_hud_root, "\u2665 100", 17, # P5 heart+number, less text
 		Color(0.92, 0.94, 0.96, 0.92))
 	_health_lbl.anchor_top = 1.0
 	_health_lbl.anchor_bottom = 1.0
@@ -2885,8 +2888,8 @@ func _build_health_overlay() -> void:
 	_low_hp_lbl.anchor_right = 0.5
 	_low_hp_lbl.offset_left = -300
 	_low_hp_lbl.offset_right = 300
-	_low_hp_lbl.offset_top = 178
-	_low_hp_lbl.offset_bottom = 214
+	_low_hp_lbl.offset_top = 318 # P5 clear of banner
+	_low_hp_lbl.offset_bottom = 354
 	_low_hp_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_low_hp_lbl.visible = false
 
@@ -2896,16 +2899,16 @@ func _update_health_overlay(delta: float) -> void:
 	var hp := float(crime.get("player_hp"))
 	var frac := clampf(hp / maxf(float(crime.get("player_max_hp")), 1.0),
 		0.0, 1.0)
-	_health_fg.offset_right = 16.0 + 168.0 * frac
+	_health_fg.offset_right = 17.0 + 180.0 * frac
 	# PROF9 WS-C contextual fade: full HP + calm = quiet bar;
 	# any damage/flash brings it fully back. Touch discs untouched.
 	var health_a := 1.0 if (frac < 0.999 or _hp_flash_t > 0.0) else 0.60 # PROF9 WS-C calm but readable
 	_health_bg.modulate.a = health_a
 	_health_fg.modulate.a = health_a
 	_health_lbl.modulate.a = health_a
-	_health_fg.color = Color(0.92, 0.20, 0.16) if frac < 0.30 else \
-		(Color(0.98, 0.72, 0.20) if frac < 0.55 else Color(0.30, 0.90, 0.42))
-	_health_lbl.text = "HEALTH %d" % int(ceil(minf(hp, 100.0))) # WS-A cap
+	_health_fg.color = Color(1.0, 0.10, 0.12) if frac < 0.30 else \
+		(Color(1.0, 0.62, 0.05) if frac < 0.55 else Color(0.12, 0.95, 0.30)) # P5 saturated
+	_health_lbl.text = "\u2665 %d" % int(ceil(minf(hp, 100.0))) # P5
 	_hp_flash_t = maxf(0.0, _hp_flash_t - delta)
 	_health_bg.color = Color(0.55, 0.10, 0.08, 0.9) if _hp_flash_t > 0.0 \
 		else Color(0.02, 0.03, 0.05, 0.78)
@@ -2975,8 +2978,8 @@ func show_enemy_hp_bar(target: Node3D, hp: float, max_hp: float) -> void:
 	(slot["ghost_mi"] as MeshInstance3D).scale.x = \
 		maxf(float(slot["ghost"]), 0.001)
 	(slot["mat"] as StandardMaterial3D).albedo_color = \
-		Color(0.78, 0.30, 0.24) if frac < 0.30 else \
-		(Color(0.82, 0.64, 0.30) if frac < 0.55 else Color(0.42, 0.72, 0.44))
+		Color(1.0, 0.10, 0.10) if frac < 0.30 else \
+		(Color(1.0, 0.62, 0.05) if frac < 0.55 else Color(0.12, 0.95, 0.30)) # P5 saturated
 
 func _hp_bar_slot() -> Dictionary:
 	for slot in _hp_bar_pool:
@@ -2990,7 +2993,7 @@ func _hp_bar_slot() -> Dictionary:
 	node.visible = false
 	add_child(node)
 	var bgmat := StandardMaterial3D.new()
-	bgmat.albedo_color = Color(0.05, 0.05, 0.06, 0.55) # PROF19 calmer floating bar
+	bgmat.albedo_color = Color(0.03, 0.03, 0.04, 0.78) # P5 clear bar backing
 	bgmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	bgmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	bgmat.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -2998,7 +3001,7 @@ func _hp_bar_slot() -> Dictionary:
 	bgmat.render_priority = 0
 	var bg := MeshInstance3D.new()
 	var bq := QuadMesh.new()
-	bq.size = Vector2(0.92, 0.14)
+	bq.size = Vector2(0.98, 0.19) # P5 taller
 	bg.mesh = bq
 	bg.material_override = bgmat
 	bg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -3013,11 +3016,11 @@ func _hp_bar_slot() -> Dictionary:
 	ghostmat.render_priority = 1
 	var ghost := MeshInstance3D.new()
 	var gq := QuadMesh.new()
-	gq.size = Vector2(0.85, 0.095)
-	gq.center_offset = Vector3(-0.425, 0, 0)
+	gq.size = Vector2(0.90, 0.135) # P5
+	gq.center_offset = Vector3(-0.45, 0, 0)
 	ghost.mesh = gq
 	ghost.material_override = ghostmat
-	ghost.position = Vector3(0.425, 0, -0.005)
+	ghost.position = Vector3(0.45, 0, -0.005)
 	ghost.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.add_child(ghost)
 	var fgmat := StandardMaterial3D.new()
@@ -3028,16 +3031,16 @@ func _hp_bar_slot() -> Dictionary:
 	fgmat.render_priority = 2
 	var fg := MeshInstance3D.new()
 	var fq := QuadMesh.new()
-	fq.size = Vector2(0.85, 0.095)
-	fq.center_offset = Vector3(-0.425, 0, 0) # anchored at viewer-left
+	fq.size = Vector2(0.90, 0.135) # P5
+	fq.center_offset = Vector3(-0.45, 0, 0) # anchored at viewer-left
 	fg.mesh = fq
 	fg.material_override = fgmat
-	fg.position = Vector3(0.425, 0, -0.01)
+	fg.position = Vector3(0.45, 0, -0.01)
 	fg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.add_child(fg)
 	# Red diamond marker above the bar (damaged-enemy indicator).
 	var markmat := StandardMaterial3D.new()
-	markmat.albedo_color = Color(0.78, 0.30, 0.24)
+	markmat.albedo_color = Color(1.0, 0.10, 0.10) # P5 saturated
 	markmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	markmat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	markmat.no_depth_test = true

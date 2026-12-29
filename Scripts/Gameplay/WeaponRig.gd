@@ -100,8 +100,10 @@ const DOWNLOADED := {
 	# crops. Non-uniform holder scale (length/height/width in
 	# model axes): 0.273 m long-slide, 0.148 m tall, 0.036 m
 	# wide. Same downloaded CC0 model, re-proportioned in-house.
-	1: ["res://Assets/Weapons/pistol_quaternius.glb",
-		Vector3(0.150, 0.128, 0.112), Vector3(0.010, -0.010, 0.018)],
+	# CLEAN-PRO P5: Poly Haven Service Pistol CC0 (Mateusz Sadek),
+	# detailed PBR, 7.5k tris, real scale 0.222 m; x1.25 = 0.28 m.
+	1: ["res://Assets/Weapons/pistol_polyhaven.glb",
+		1.25, Vector3(0.0, -0.033, 0.006)],
 	2: ["res://Assets/Weapons/smg_quaternius.glb", 0.18,
 		Vector3(0.0, -0.075, -0.016)],
 	3: ["res://Assets/Weapons/shotgun_quaternius.glb", 0.17,
@@ -109,8 +111,11 @@ const DOWNLOADED := {
 	# PROF2 WS-B: 0.185 -> 0.202 (0.96 -> 1.04 m) and outboard
 	# +28 mm so receiver/barrel clear the head silhouette in aim;
 	# carry roll/lift in _apply_model_offset shows the diagonal.
-	5: ["res://Assets/Weapons/rifle_quaternius.glb", 0.202,
-		Vector3(0.022, -0.064, 0.035)], # PROF24 wsA: model 10mm fwd/6mm up/6mm inboard, cheek+butt toward cheek/shoulder pocket, pose/support untouched
+	# CLEAN-PRO P5: Poly Haven Bolt Action Rifle 7.62 CC0 (Mateusz
+	# Sadek), detailed PBR wood+scope, 18.3k tris, real 1.23 m;
+	# x0.85 = 1.05 m game length, grip at origin, muzzle z -0.75.
+	5: ["res://Assets/Weapons/rifle_polyhaven.glb", 0.85,
+		Vector3(0.0, 0.040, -0.246)],
 }
 
 var _hero: Node3D = null
@@ -670,7 +675,9 @@ func _build_weapon_model(wid: int) -> Node3D:
 				var model := scene.instantiate() as Node3D
 				holder.add_child(model)
 				_polish_downloaded(model, wid)
-				if prof13_grip:
+				# CLEAN-PRO P5: detailed Poly Haven guns need no code
+				# grip bands/ribs (real furniture already modelled).
+				if prof13_grip and wid not in [W_PISTOL, W_RIFLE]:
 					_add_grip_detail(root, wid)
 				return root
 	var model := _build_weapon_model_procedural(wid)
@@ -713,6 +720,16 @@ func _add_grip_detail(root: Node3D, wid: int) -> void:
 ## toward the procedural palette so the guns read in daylight, and
 ## keep shadows off like the procedural builds.
 func _polish_downloaded(n: Node, wid: int = -1) -> void:
+	# CLEAN-PRO P5: Poly Haven PBR materials stay untouched (the
+	# albedo overrides below were for flat Quaternius colours and
+	# would tint-multiply the real textures). Shadows off only.
+	if wid in [W_PISTOL, W_RIFLE]:
+		if n is MeshInstance3D:
+			(n as MeshInstance3D).cast_shadow = \
+				GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for c in n.get_children():
+			_polish_downloaded(c, wid)
+		return
 	if n is MeshInstance3D:
 		var mi := n as MeshInstance3D
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1473,7 +1490,7 @@ func _set_muzzle(wid: int) -> void:
 			W_PISTOL: _muzzle.position = Vector3(0, 0.048, -0.212) # PROF7: follows slimmed slide
 			W_SMG: _muzzle.position = Vector3(0, 0.042, -0.45)
 			W_SHOTGUN: _muzzle.position = Vector3(0, 0.052, -0.74)
-			W_RIFLE: _muzzle.position = Vector3(0, 0.052, -0.67)
+			W_RIFLE: _muzzle.position = Vector3(0, 0.052, -0.75) # P5 bolt rifle muzzle
 			_: _muzzle.position = Vector3(0, 0, -0.2)
 		_muzzle_base = _muzzle.position
 

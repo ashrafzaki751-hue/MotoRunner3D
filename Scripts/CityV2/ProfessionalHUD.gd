@@ -450,14 +450,12 @@ func _layout_labels() -> void:
 		_timer_lbl.position = br.position + Vector2(4, 26 if full else 3)
 		_timer_lbl.size = Vector2(44, 20)
 		_timer_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_clock_lbl.text = str(_s.get("clock", ""))
-	_clock_lbl.position = Vector2(size.x - 150, 6)
-	_clock_lbl.modulate.a = 0.25 if _combat() else 0.38 # PROF16 wsB
-	_money_lbl.modulate.a = 0.35 if _combat() else 0.70 # PROF16 wsB
+	_clock_lbl.visible = false # CLEAN-PRO P5: clock deleted from HUD
+	_money_lbl.modulate.a = 0.45 if _combat() else 0.85 # P5
 	_clock_lbl.size = Vector2(132, 22)
 	_clock_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_money_lbl.text = "$ " + _fmt_money(int(_s.get("cash", 0)))
-	_money_lbl.position = Vector2(size.x - 220, 122) # PROF16 wsB
+	_money_lbl.position = Vector2(size.x - 220, 126) # P5 under disc, reload moved left
 	_money_lbl.size = Vector2(202, 24) # PROF15 wsB
 	_money_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_weapon_name_lbl.visible = false # FIX WS-C: name lives on WEAPON disc + in disc
@@ -579,20 +577,25 @@ func _draw_banner() -> void:
 
 func _draw_weapon_disc() -> void:
 	var c := _weapon_centre()
-	var r := 37.0 # PROF16 wsB smaller disc, ammo stays readable
-	draw_circle(c, r, Color(0.04, 0.06, 0.10, 0.72))
-	draw_arc(c, r, 0, TAU, 48, Color(1, 1, 1, 0.28), 2.0, true)
+	var r := 40.0 # CLEAN-PRO P5 clear disc, tap = swap weapon
 	var wid := int(_s.get("weapon_id", 0))
+	# Saturated ring colour per weapon, matching its pickup ring.
+	var ring_cols := [Color(1, 1, 1, 0.35), Color(1.0, 0.72, 0.20),
+		Color(1.0, 0.40, 0.95), Color(0.30, 0.90, 1.0),
+		Color(1.0, 0.55, 0.25), Color(0.45, 1.0, 0.55)]
+	draw_circle(c, r, Color(0.04, 0.06, 0.10, 0.78))
+	draw_arc(c, r, 0, TAU, 48, ring_cols[clampi(wid, 0, 5)], 3.5, true)
 	var mag := int(_s.get("mag", 0))
 	var reserve := int(_s.get("reserve", 0))
 	# FIX WS-C merged readout: weapon name on top, icon centre,
 	# one ammo line "12 / 48" below — readable at phone size.
-	var wnames := ["FISTS", "PISTOL", "SMG", "SHOTGUN", "BAT", "RIFLE"]
+	var wnames := ["FISTS", "PISTOL", "SMG", "SHOTGUN", "BAT", "BOLT"]
 	_num_text(wnames[clampi(wid, 0, 5)], c + Vector2(0, -25), 12,
 		Color(1.0, 0.80, 0.22))
 	if wid in [1, 2, 3, 5]:
-		_num_text("%d / %d" % [mag, reserve], c + Vector2(0, 29), 18,
-			Color(1.0, 0.40, 0.35) if mag == 0 else Color.WHITE)
+		_num_text("%d / %d" % [mag, reserve], c + Vector2(0, 31), 21,
+			Color(1.0, 0.15, 0.12) if mag == 0 else \
+			(Color(1.0, 0.62, 0.05) if mag <= 3 else Color.WHITE)) # P5 clear ammo
 	else:
 		_num_text("∞", c + Vector2(0, 31), 17, Color(0.85, 0.90, 0.96, 0.9))
 	if _weapon_icons.has(wid):
@@ -673,7 +676,7 @@ func _draw_stars() -> void:
 		# plus a soft dark underlay so the calmer star still reads
 		# against bright sky/buildings. Centres/count unchanged.
 		var col := Color(1, 1, 1, 0.26) if flash \
-			else Color(0.79, 0.65, 0.36, 0.76) # PROF24 wsB star lift (R22 was a0.78)
+			else Color(1.0, 0.78, 0.10, 0.98) # P5 saturated gold stars
 		if not filled:
 			col = Color(1, 1, 1, 0.14) # PROF24 wsB empty star reads
 		if filled:
@@ -915,7 +918,7 @@ func _gps_chip_row(combat: bool = false) -> void:
 				b.add_theme_stylebox_override(state_name, sb)
 			b.focus_mode = Control.FOCUS_NONE
 		b.custom_minimum_size = Vector2(46, 28)
-		_place(b, Rect2(x, 218, 46, 28)) # PROF16 wsB expanded row
+		_place(b, Rect2(x, 202, 46, 28)) # P5 expanded row
 		# PROF15 wsB: contextual only — no permanent chip row.
 		b.visible = expanded
 		b.modulate.a = 0.85 if expanded else 0.0
@@ -1039,7 +1042,7 @@ func _compact_context_text(t: String) -> String:
 	# PROF15 wsB: JOBS is a half-row pill now; the featured-job
 	# detail lives in the panel it opens, not on the permanent HUD.
 	if t.begins_with("💼 JOBS"):
-		return "💼 JOBS"
+		return "JOBS" # P5 no emoji clutter
 	if t.begins_with("🔫 WEAPON ROOM"):
 		return "🔫 WEAPON ROOM"
 	if t.begins_with("👕 OUTFITS"):
@@ -1355,7 +1358,7 @@ func _arbiter_tick() -> void:
 			and not modal and not event_on and not combat
 		if jobs.visible:
 			jobs.custom_minimum_size = Vector2(92, 28)
-			_place(jobs, Rect2(68, 186, 92, 28)) # PROF16 wsB half-row
+			_place(jobs, Rect2(68, 170, 92, 28)) # P5 under 124px minimap
 			jobs.modulate.a = 0.78
 			jobs.add_theme_font_size_override("font_size", 12)
 			jobs.text_overrun_behavior = \
@@ -1381,7 +1384,7 @@ func _arbiter_tick() -> void:
 			else Control.MOUSE_FILTER_STOP
 		if not busy and replay.is_visible_in_tree():
 			replay.custom_minimum_size = Vector2(132, 28)
-			_place(replay, Rect2(12, 218, 132, 28)) # PROF16 wsB
+			_place(replay, Rect2(12, 202, 132, 28)) # P5
 			replay.add_theme_font_size_override("font_size", 13)
 			replay.text_overrun_behavior = \
 				TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -1412,10 +1415,10 @@ func _arbiter_tick() -> void:
 	for spec in [["TouchMapBtn", 12.0], ["TouchPauseBtn", 82.0]]:
 		var pill := _find_arb(spec[0]) as Control
 		if pill != null:
-			_place(pill, Rect2(float(spec[1]), 154, 66, 28))
+			_place(pill, Rect2(float(spec[1]), 138, 66, 28)) # P5
 			pill.modulate.a = 0.45 if combat else 0.92
 	if _gps_toggle != null and is_instance_valid(_gps_toggle):
-		_place(_gps_toggle, Rect2(12, 186, 52, 28))
+		_place(_gps_toggle, Rect2(12, 170, 52, 28)) # P5
 		_gps_toggle.text = "GPS \u25be" if _gps_expanded() else "GPS \u25b8"
 		_gps_toggle.modulate.a = 0.0 if combat else 0.85 # PROF17 wsB
 		_gps_toggle.mouse_filter = Control.MOUSE_FILTER_IGNORE \

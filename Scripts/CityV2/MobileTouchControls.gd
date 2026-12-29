@@ -72,6 +72,12 @@ var _shop_tick_t: float = 0.0
 var _weapon_btn: Button = null
 var _crouch_btn: Button = null # ANIMATION OVERHAUL crouch disc
 var _crawl_btn: Button = null # CLEAN-PRO P1 crawl disc
+# CLEAN-PRO P5 contextual discs: AIM/RELOAD only with a gun out,
+# RIDE only near a vehicle, INTERACT only near a person/shop,
+# CRAWL only while crouched/crawling, ENTER disc retired (the
+# contextual InteriorInteractButton prompt is the door tap).
+var _ctx := {"TouchAim": true, "TouchReload": true,
+	"TouchEnter": true, "TouchInteract": true, "TouchCrawl": true}
 # P10-2C adjustable touch controls (persisted): size / opacity /
 # left-right swap for left-handed players. Cycled from Settings.
 const TOUCH_CFG := "user://motorunner_touch.cfg"
@@ -218,11 +224,17 @@ func _build_buttons() -> void:
 	# P10-WS3: WEAPON disc big + obvious, label shows the held weapon
 	# (updated in _process); pulses while fists are selected so the
 	# starting pistol is findable.
-	var weapon := _add_disc("TouchWeapon", "WEAPON\nFists", 40, 13, false, "") # PROF16 wsB
+	# CLEAN-PRO P5: no second WEAPON disc. This is a transparent
+	# tap target exactly over the ProfessionalHUD weapon disc
+	# (name+icon+ammo drawn there); tapping it swaps weapon.
+	var weapon := _add_disc("TouchWeapon", "", 42, 13, false, "")
 	_weapon_btn = weapon
+	for st in ["normal", "hover", "focus"]:
+		weapon.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+	weapon.add_theme_stylebox_override("pressed", _disc_style(0.30))
 	weapon.pressed.connect(func() -> void:
 		if _crime_sys: _crime_sys.cycle_weapon())
-	var reload_b := _add_disc("TouchReload", "RELOAD", 30, 11, false, "")
+	var reload_b := _add_disc("TouchReload", "RELOAD", 27, 10, false, "") # P5
 	# P10-WS3: ENTER disc ([E] doors / counter talk) - touch players
 	# could not enter the gun shop at all before.
 	var door := _add_disc("TouchEnterDoor", "ENTER", 34, 14, false, "") # PROF16 wsB
@@ -231,7 +243,7 @@ func _build_buttons() -> void:
 		if _crime_sys: _crime_sys.try_reload())
 	# P10-2C photo moment: clean screenshot to user://photos + toast
 	# (GameFlowUI owns capture; [P] on desktop only hid the HUD).
-	var photo := _add_disc("TouchPhoto", "📷\nPHOTO", 30, 10, false, "")
+	var photo := _add_disc("TouchPhoto", "PHOTO", 23, 8, false, "") # P5 small, no emoji
 	photo.pressed.connect(func() -> void:
 		var flow := get_tree().get_first_node_in_group("game_flow_ui")
 		if flow and flow.has_method("take_photo"):
@@ -372,7 +384,7 @@ func _update_weapon_disc() -> void:
 	var wname := "Fists"
 	if weapons is Array and wid >= 0 and wid < weapons.size():
 		wname = str((weapons[wid] as Dictionary).get("name", wname))
-	_weapon_btn.text = "WEAPON\n" + wname
+	_weapon_btn.text = "" # P5 name/ammo live on the HUD disc
 	var fire_b := get_node_or_null("TouchFire") as Button
 	if fire_b:
 		fire_b.text = "◎\nPUNCH" if wid == 0 else ("◎\nSWING" if wid == 4 else "◎\nFIRE")
@@ -420,9 +432,9 @@ func _layout() -> void:
 		"TouchCrouch": Vector2(w - 448, h - 88),
 		"TouchCrawl": Vector2(w - 572, h - 88),
 		"TouchInteract": Vector2(w - 320, h - 196),
-		"TouchWeapon": Vector2(w - 196, 118),
-		"TouchReload": Vector2(w - 196, 206),
-		"TouchPhoto": Vector2(w - 196, 282),
+		"TouchWeapon": Vector2(w - 54, 82), # P5 over HUD disc
+		"TouchReload": Vector2(w - 132, 82), # P5 left of disc, clear of stars/money
+		"TouchPhoto": Vector2(w - 132, 140), # P5
 		"TouchEnterDoor": Vector2(w - 452, h - 196),
 		"TouchKick": Vector2(w - 320, h - 308),
 		"TouchGrab": Vector2(w - 452, h - 308),
@@ -494,7 +506,8 @@ func _apply_touch_scale() -> void:
 					* (0.85 if dim else 1.0))))
 		# WEAPON disc pulses via modulate in _update_weapon_disc.
 		if b != _weapon_btn:
-			b.modulate = Color(1, 1, 1, alpha * (0.34 if dim else 1.0))
+			var extra := 0.45 if b.name == "TouchPhoto" else 1.0 # P5
+			b.modulate = Color(1, 1, 1, alpha * extra * (0.34 if dim else 1.0))
 	_joy_radius = 68.0 * k
 
 func _load_touch_prefs() -> void:
@@ -542,7 +555,10 @@ func touch_swap_label() -> String:
 
 func _apply_visibility() -> void:
 	for b in _foot_btns:
-		b.visible = _touch_enabled and not _in_vehicle
+		# P5 contextual: ENTER disc retired; ctx discs by context.
+		b.visible = _touch_enabled and not _in_vehicle \
+			and b.name != "TouchEnterDoor" \
+			and bool(_ctx.get(b.name, true))
 	for b in _veh_btns:
 		b.visible = _touch_enabled and _in_vehicle
 	for b in _combat_btns:
@@ -626,6 +642,31 @@ func _update_combat_context() -> void:
 		_combat_context = ctx
 		_apply_visibility()
 
+## CLEAN-PRO P5 contextual disc visibility (0.25 s tick).
+func _update_context() -> void:
+	var wid := int(_crime_sys.get("current_weapon")) if _crime_sys else 0
+	var gun := wid in [1, 2, 3, 5]
+	var ride := false
+	if _hero_state and _hero_state.has_method("get_nearest_interact_prompt"):
+		ride = str(_hero_state.call("get_nearest_interact_prompt")) != ""
+	var talk := false
+	if _hero != null and _hero.global_position.distance_to(SHOP_POS) < 6.0:
+		talk = true
+	if not talk:
+		if _director == null or not is_instance_valid(_director):
+			_director = get_tree().get_first_node_in_group("gameplay_director")
+		if _director and _director.has_method("nearest_ped"):
+			talk = _director.call("nearest_ped", 4.2) != null
+	var crawl := false
+	if _hero != null:
+		crawl = bool(_hero.get("is_crouching")) \
+			or ("is_crawling" in _hero and bool(_hero.get("is_crawling")))
+	var next := {"TouchAim": gun, "TouchReload": gun,
+		"TouchEnter": ride, "TouchInteract": talk, "TouchCrawl": crawl}
+	if next != _ctx:
+		_ctx = next
+		_apply_visibility()
+
 func _send_rmb(pressed: bool) -> void:
 	var ev := InputEventMouseButton.new()
 	ev.button_index = MOUSE_BUTTON_RIGHT
@@ -663,6 +704,7 @@ func _process(delta: float) -> void:
 		_shop_tick_t = 0.25
 		_update_shop_bar()
 		_update_weapon_disc()
+		_update_context()
 		_update_combat_context()
 		_update_crouch_disc()
 		_update_crawl_disc()
