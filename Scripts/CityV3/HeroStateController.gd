@@ -483,7 +483,14 @@ func _update_car_camera(delta: float) -> void:
 		if absf(_car_cam_orbit) > 0.001:
 			back_dir = Basis(Vector3.UP, _car_cam_orbit) * back_dir
 		var pivot_world := active_car.global_position + Vector3(0.0, 1.35, 0.0)
-		var desired := active_car.global_position + back_dir * active_car.cam_distance + Vector3(0.0, 2.35 + _car_cam_lift, 0.0)
+		# Slice B: the chase framing itself widens with speed
+		# (distance + height), not only the FOV -- road ahead
+		# stays readable fast, car stays big slow. Smoothed by
+		# the asymmetric follow below, no snap/shake.
+		var spd_cam := absf(active_car.current_speed)
+		var cam_dist := active_car.cam_distance + clampf(spd_cam * 0.035, 0.0, 1.2)
+		var cam_h := 2.35 + clampf(spd_cam * 0.012, 0.0, 0.35)
+		var desired := active_car.global_position + back_dir * cam_dist + Vector3(0.0, cam_h + _car_cam_lift, 0.0)
 		var space := active_car.get_world_3d().direct_space_state if active_car.get_world_3d() else null
 		if space != null:
 			var q := PhysicsRayQueryParameters3D.create(pivot_world, desired, 1)
@@ -514,7 +521,10 @@ func _update_car_camera(delta: float) -> void:
 		# Asymmetric follow: pull in fast for walls, ease back out.
 		var cur_d := car_cam.global_position.distance_to(pivot_world)
 		var want_d := desired.distance_to(pivot_world)
-		var rate := 16.0 if want_d < cur_d else 7.0
+		# Slice B: follow rate rises with speed so the camera does
+		# not lag metres behind a fast car (car went tiny at
+		# 125 km/h); still exponential-smooth, no shake.
+		var rate := 16.0 if want_d < cur_d else clampf(6.0 + absf(active_car.current_speed) * 0.40, 6.0, 18.0)
 		car_cam.global_position = car_cam.global_position.lerp(desired, clampf(rate * delta, 0.0, 1.0))
 		# FIX WS-E smooth chase: look slightly ahead of travel and
 		# widen FOV with speed (sense of speed, no snap).

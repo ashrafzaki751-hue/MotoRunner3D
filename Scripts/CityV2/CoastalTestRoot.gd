@@ -810,8 +810,13 @@ func _feed_professional_hud(spd_now: int, focus_pos: Vector3, facing_yaw: float)
 			var fwd := Vector2(-sin(facing_yaw), -cos(facing_yaw))
 			var t := to_t.normalized()
 			banner_bearing = atan2(fwd.x * t.y - fwd.y * t.x, fwd.dot(t))
-	var in_vehicle := hero_state != null \
-		and hero_state.state != HeroStateControllerScript.HeroState.ON_FOOT
+	# Slice B: speedo/radio only while actually driving, not
+	# during the enter/exit clips.
+	var in_vehicle := hero_state != null and hero_state.state in [
+		HeroStateControllerScript.HeroState.ON_BIKE,
+		HeroStateControllerScript.HeroState.ON_CAR,
+		HeroStateControllerScript.HeroState.ON_SCOOTER,
+		HeroStateControllerScript.HeroState.ON_BOAT]
 	_pro_hud.set_state({
 		"show_hud": _game_ui != null and _game_ui.game_started,
 		"hp_frac": hp_frac,

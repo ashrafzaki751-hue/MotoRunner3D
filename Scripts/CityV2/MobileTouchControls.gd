@@ -43,6 +43,7 @@ const _ESSENTIAL_DISCS := ["TouchAim", "TouchFire", "TouchWeapon",
 var _director: Node = null
 var _veh_btns: Array[Button] = []
 var _in_vehicle: bool = false
+var _veh_state: int = 0 # Slice B: driving discs only in driving states
 var _fire_held: bool = false
 var _fire_t: float = 0.0
 # P13 WS3: explicit touch aim state. The old AIM disc synthesised a
@@ -273,7 +274,7 @@ func _build_buttons() -> void:
 	var gas := _add_disc("TouchGas", "GAS", 46, 17, true, "")
 	gas.button_down.connect(func() -> void: _gas_held = true)
 	gas.button_up.connect(func() -> void: _gas_held = false)
-	var brake := _add_disc("TouchBrake", "BRAKE", 44, 15, true, "")
+	var brake := _add_disc("TouchBrake", "BRAKE\nREV", 44, 14, true, "") # Slice B: disc brakes, then reverses
 	brake.button_down.connect(func() -> void: _brake_held = true)
 	brake.button_up.connect(func() -> void: _brake_held = false)
 	var drift := _add_disc("TouchDrift", "DRIFT", 40, 14, true, "")
@@ -560,7 +561,9 @@ func _apply_visibility() -> void:
 			and b.name != "TouchEnterDoor" \
 			and bool(_ctx.get(b.name, true))
 	for b in _veh_btns:
-		b.visible = _touch_enabled and _in_vehicle
+		# Slice B: no GAS/BRAKE/EXIT discs during the enter/exit
+		# clips -- they appeared before the hero was even seated.
+		b.visible = _touch_enabled and _veh_state in [1, 2, 5, 6]
 	for b in _combat_btns:
 		b.visible = _touch_enabled and not _in_vehicle and _combat_context
 
@@ -647,8 +650,22 @@ func _update_context() -> void:
 	var wid := int(_crime_sys.get("current_weapon")) if _crime_sys else 0
 	var gun := wid in [1, 2, 3, 5]
 	var ride := false
+	var ride_prompt := ""
 	if _hero_state and _hero_state.has_method("get_nearest_interact_prompt"):
-		ride = str(_hero_state.call("get_nearest_interact_prompt")) != ""
+		ride_prompt = str(_hero_state.call("get_nearest_interact_prompt"))
+		ride = ride_prompt != ""
+	# Slice B: the disc says what will happen -- STEAL for an
+	# occupied car (prompt said CARJACK, disc said RIDE), ENTER
+	# for an empty car, RIDE for bike/boat.
+	var enter_btn := get_node_or_null("TouchEnter") as Button
+	if enter_btn:
+		if ride_prompt.begins_with("CARJACK") or ride_prompt.begins_with("STEAL") \
+				or ride_prompt.begins_with("Block"):
+			enter_btn.text = "STEAL"
+		elif ride_prompt.begins_with("Enter"):
+			enter_btn.text = "ENTER"
+		else:
+			enter_btn.text = "RIDE"
 	var talk := false
 	if _hero != null and _hero.global_position.distance_to(SHOP_POS) < 6.0:
 		talk = true
@@ -686,6 +703,10 @@ func _send_key(keycode: Key) -> void:
 func _process(delta: float) -> void:
 	var in_veh := _hero_state != null \
 		and int(_hero_state.get("state")) != 0 # HeroState.ON_FOOT
+	var veh_st := int(_hero_state.get("state")) if _hero_state != null else 0
+	if veh_st != _veh_state:
+		_veh_state = veh_st
+		_apply_visibility()
 	if in_veh != _in_vehicle:
 		_in_vehicle = in_veh
 		_fire_held = false

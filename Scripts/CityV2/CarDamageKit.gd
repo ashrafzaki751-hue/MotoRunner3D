@@ -134,11 +134,13 @@ static func apply_damage_visual(car: Node3D, level: int, impact_dir: Vector3, sp
 		crack.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		crack.visibility_range_end = 60.0
 		root.add_child(crack)
-	if level >= 3:
-		# Hood smoke (CrashSystem owns actual fire). Grey, slow, capped.
+	if level >= 2:
+		# Hood smoke (CrashSystem owns actual fire). Slice B: light
+		# smoke already at level 2, heavy at 3 -- one solid crash
+		# must show smoke, not only three cumulative wrecks.
 		var smoke := CPUParticles3D.new()
 		smoke.name = "DamageSmoke"
-		smoke.amount = 14
+		smoke.amount = 14 if level >= 3 else 8
 		smoke.lifetime = 2.2
 		smoke.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
 		smoke.emission_sphere_radius = 0.28
@@ -205,3 +207,80 @@ static func spawn_tyre_smoke(car: Node3D, strength: float) -> void:
 	p.position = Vector3(0, 0.22, 1.45)
 	p.visibility_range_end = 70.0
 	car.add_child(p)
+
+## Slice B: one-shot impact sparks + smoke puff at the contact
+## point (car-local). In-house particles, same family as the tyre
+## smoke / damage smoke above; frees itself after the burst.
+static func spawn_impact_fx(car: Node3D, local_pos: Vector3, strength: float) -> void:
+	var old := car.get_node_or_null("ImpactFX")
+	if old:
+		old.free() # immediate: queue_free left name taken, new root became ImpactFX2
+	var root := Node3D.new()
+	root.name = "ImpactFX"
+	root.position = Vector3(local_pos.x, clampf(local_pos.y, 0.25, 1.1), local_pos.z)
+	car.add_child(root)
+	# Sparks: bright orange points thrown out and down.
+	var sparks := CPUParticles3D.new()
+	sparks.name = "ImpactSparks"
+	sparks.amount = int(34.0 * strength) + 14
+	sparks.lifetime = 0.55
+	sparks.one_shot = true
+	sparks.explosiveness = 0.92
+	sparks.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	sparks.emission_sphere_radius = 0.16
+	sparks.direction = Vector3(0, 0.75, 0.45) # bounce back/up, visible from chase cam
+	sparks.spread = 62.0
+	sparks.initial_velocity_min = 2.2 * strength
+	sparks.initial_velocity_max = 6.4 * strength
+	sparks.gravity = Vector3(0, -7.5, 0)
+	sparks.scale_amount_min = 0.035
+	sparks.scale_amount_max = 0.11
+	sparks.color = Color(1.0, 0.62, 0.16, 1.0)
+	var sm := SphereMesh.new()
+	sm.radius = 0.05
+	sm.height = 0.10
+	sm.radial_segments = 6
+	sm.rings = 3
+	var smat := StandardMaterial3D.new()
+	smat.albedo_color = Color(1.0, 0.66, 0.18)
+	smat.emission_enabled = true
+	smat.emission = Color(1.0, 0.55, 0.10)
+	smat.emission_energy_multiplier = 2.4
+	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sm.material = smat
+	sparks.mesh = sm
+	root.add_child(sparks)
+	sparks.emitting = true
+	# Smoke puff: grey, rises and expands, ~1.6 s.
+	var puff := CPUParticles3D.new()
+	puff.name = "ImpactSmoke"
+	puff.amount = int(16.0 * strength) + 8
+	puff.lifetime = 1.6
+	puff.one_shot = true
+	puff.explosiveness = 0.85
+	puff.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	puff.emission_sphere_radius = 0.30
+	puff.direction = Vector3(0, 1, 0)
+	puff.spread = 30.0
+	puff.initial_velocity_min = 0.7
+	puff.initial_velocity_max = 1.6 * strength
+	puff.gravity = Vector3(0, 0.7, 0)
+	puff.scale_amount_min = 0.22
+	puff.scale_amount_max = 0.75
+	puff.color = Color(0.20, 0.20, 0.22, 0.55)
+	var pm := SphereMesh.new()
+	pm.radius = 0.34
+	pm.height = 0.68
+	pm.radial_segments = 8
+	pm.rings = 4
+	var pmat := StandardMaterial3D.new()
+	pmat.albedo_color = Color(0.18, 0.18, 0.20, 0.30)
+	pmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	pmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	pm.material = pmat
+	puff.mesh = pm
+	root.add_child(puff)
+	puff.emitting = true
+	var tw := car.create_tween()
+	tw.tween_interval(2.2)
+	tw.tween_callback(root.queue_free)

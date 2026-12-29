@@ -320,7 +320,7 @@ func on_vehicle_hijacked(car: Node3D, door_pos: Vector3, reaction: String) -> vo
 	npc.is_ejected_driver = true
 	# natural2 WS-E: step-back stumble window. RESIST recovers fast
 	# to fight; flee/shout gets the full two-step stagger.
-	npc.stumble_total = 0.65 if reaction == "RESIST" else 1.05
+	npc.stumble_total = 0.65 if reaction == "RESIST" else 1.35 # Slice B room for ready stumble clip
 	npc.stumble_t = npc.stumble_total
 	npc.stumble_from = door_pos
 	npc.stumble_target_dist = 0.50 if reaction == "RESIST" else 0.78
@@ -1733,6 +1733,12 @@ func _update_npcs(delta: float) -> void:
 			if npc.anim_graph:
 				npc.anim_graph.set_action_loop("", 0.0)
 				npc.anim_graph.set_locomotion(Vector2(0.0, -step_speed))
+				# Slice B: ready Mixamo stumble clip owns the body
+				# (fall back, catch himself), fired once. The old
+				# code arm offsets in InteractionAnim are deleted.
+				if not npc.has_meta("sb_stumble_clip"):
+					npc.set_meta("sb_stumble_clip", true)
+					npc.anim_graph.oneshot_full("mix/StumbleBackwards", 1.15)
 			# Weight: sink + slight lean/roll that recovers to zero
 			# (envelope, no oscillation).
 			var env := smoothstep(0.0, 0.22, k) * (1.0 - smoothstep(0.68, 1.0, k))

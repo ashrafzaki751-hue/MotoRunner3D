@@ -155,7 +155,7 @@ func _process(delta: float) -> void:
 	if _driver_scan_t <= 0.0:
 		_driver_scan_t = 0.12
 		_animate_drivers(hero_state)
-	_animate_ejected_drivers()
+	# Slice B: ejected driver body is the ready stumble clip.
 	_prev_hero_pos = _hero.global_position
 
 func _on_state_changed(from_st: int, to_st: int, hero_state: Node) -> void:
@@ -353,49 +353,3 @@ func _offset_skel(sk: Skeleton3D, bone: String, euler: Vector3) -> void:
 		return
 	sk.set_bone_pose_rotation(idx,
 		sk.get_bone_pose_rotation(idx) * Quaternion.from_euler(euler))
-
-## Pulled-out driver (natural2 WS-E): low balance arms during the
-## step-back stumble owned by CrimePoliceWeaponSystem. Arms stay
-## low and slightly out, palms-down ready, one side a touch higher
-## (asymmetry by outfit variant), elbows soft, spine leaning back
-## a few degrees, head up watching the hero. Single smooth
-## envelope over the stumble window -- the old sin(_t*13)*0.55
-## both-arms-up flail is deleted; nothing oscillates.
-func _animate_ejected_drivers() -> void:
-	var crime: Node = _dir.get("crime")
-	if crime == null or not ("_npcs" in crime):
-		return
-	for npc in crime.get("_npcs"):
-		if npc == null or not is_instance_valid(npc):
-			continue
-		if not bool(npc.get("is_ejected_driver")):
-			continue
-		var t_left := float(npc.get("stumble_t"))
-		if t_left <= 0.0:
-			continue
-		var sk: Skeleton3D = npc.get("skeleton")
-		if sk == null or not is_instance_valid(sk):
-			continue
-		var total := maxf(float(npc.get("stumble_total")), 0.01) \
-			if "stumble_total" in npc else 1.05
-		var k := clampf(1.0 - t_left / total, 0.0, 1.0)
-		# Rise as he is released, hold through the catch step,
-		# settle back to a natural guard as he recovers.
-		var env := smoothstep(0.0, 0.20, k) * (1.0 - smoothstep(0.66, 1.0, k))
-		if env <= 0.001:
-			continue
-		var asym := 1.0 if int(npc.get("body_variant")) % 2 == 0 else -1.0
-		# Mostly lateral (abduction), barely forward: hands stay
-		# below shoulder height, out to the sides like a tightrope
-		# correction, not raised in front.
-		# Slight negative pitch counters the backpedal clip's arm
-		# swing so hands stay clearly below shoulder height
-		# (strip-measured: pure abduction rode up to horizontal).
-		_offset_skel(sk, "LeftArm", Vector3(
-			(-0.30 + 0.05 * asym) * env, 0.0, 0.30 * env))
-		_offset_skel(sk, "RightArm", Vector3(
-			(-0.34 - 0.05 * asym) * env, 0.0, -0.27 * env))
-		_offset_skel(sk, "LeftForeArm", Vector3(0.10 * env, 0.0, 0.0))
-		_offset_skel(sk, "RightForeArm", Vector3(0.08 * env, 0.0, 0.0))
-		_offset_skel(sk, "Spine1", Vector3(-0.10 * env, 0.0, 0.05 * asym * env))
-		_offset_skel(sk, "Head", Vector3(0.08 * env, 0.06 * asym * env, 0.0))

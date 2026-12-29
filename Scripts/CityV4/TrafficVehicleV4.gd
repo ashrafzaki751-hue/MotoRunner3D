@@ -65,9 +65,10 @@ var player_turn_rate: float = 2.0
 # the player core below is BikeControllerV2's code with the car's
 # values in the bike's slots (see _physics_process_player).
 var player_coast_decel: float = 6.5    # bike: coast_decel
-var player_reverse_speed: float = 8.5  # bike: max_reverse_speed (the car's long-standing reverse cap value)
+var player_reverse_speed: float = 6.0  # Slice B: 31 km/h reverse was unusable; 6 m/s = 22 km/h
 var player_gravity: float = 24.0       # bike: gravity (was a hard-coded 20.0 in the player branch)
 var last_wall_impact_speed: float = 0.0
+var impact_count: int = 0 # Slice B telemetry: genuine into-wall impacts
 var _impact_damp_cd: float = 0.0
 var _grip: float = 1.0 # P10 integration: Atmosphere grip_factor (player car)
 var _grip_tick: int = 0
@@ -188,7 +189,10 @@ func set_category_from_path(glb_path: String) -> void:
 		vehicle_category = "sedan"; vehicle_display_name = "Sedan"
 		player_max_speed = 29.0; player_accel = 14.5; player_brake = 28.0; player_turn_rate = 2.0; cam_distance = 5.4
 	player_max_speed = _p10_top_speed(vehicle_category, player_max_speed)
-	player_accel *= 1.15
+	# Slice B feel: launch was 16.7 m/s2 on a taxi (0-125 km/h in
+	# 3 s, speedo flattened, steering unusable). 0.72 keeps a
+	# strong arcade launch (~8 m/s2) with the taper doing the rest.
+	player_accel *= 0.55
 
 ## P10 WS2 (Ashraf: "car speed doesn't increase"): the fleet spec
 ## top speeds capped ordinary cars at 90-104 km/h (sedan 29 m/s =
@@ -262,9 +266,10 @@ func apply_fleet_category(cat: String, rng: RandomNumberGenerator, adopt_visual:
 		driver_door_offset = CAB_ANCHOR_OVERRIDE[cat]["door"]
 		_seat_local_offset = CAB_ANCHOR_OVERRIDE[cat]["seat"]
 	player_max_speed = _p10_top_speed(cat, player_max_speed) # P10 WS2
-	player_accel *= 1.15
+	player_accel *= 0.55 # Slice B launch feel (see above)
 	cruise_speed = clampf(player_max_speed * 0.45, 9.5, 16.0)
-	accel_rate = clampf(player_accel * 0.65, 6.5, 12.5)
+	# AI pull-away keeps the spec rate; only the player launch softened.
+	accel_rate = clampf(float(spec["accel"]) * 0.65, 6.5, 12.5)
 
 	var col_sz: Vector3 = spec["col"]
 	for ch in get_children():
@@ -1378,7 +1383,13 @@ func _physics_process_player(delta: float) -> void:
 	var top_speed := player_max_speed * (0.85 if (damage_level >= 3 and not is_motorcycle) else 1.0)
 	var accel_curve := player_accel * dmg_power * (1.0 - 0.52 * spd_ratio * spd_ratio)
 	var brake_curve := player_brake * (1.14 - 0.28 * spd_ratio)
-	if braking:
+	# Slice B: the touch BRAKE disc is brake+reverse (it sets
+	# touch_brake AND touch_throttle=-1). The old order let the
+	# braking branch win forever, so touch players could NEVER
+	# reverse. Brake while rolling forward (or with no reverse
+	# input, e.g. keyboard Space); once stopped with reverse
+	# held, fall through to the throttle<0 reverse branch.
+	if braking and (current_speed > 0.5 or throttle > -0.1):
 		current_speed = move_toward(current_speed, 0.0, brake_curve * lerpf(0.62, 1.0, _grip) * delta)
 	elif throttle > 0.0:
 		if current_speed < 0.0:
@@ -1414,7 +1425,7 @@ func _physics_process_player(delta: float) -> void:
 	if speed_abs > 0.2:
 		# P10 WS2: steering authority eases with speed so holding GAS
 		# through a street does not twitch the car into the kerb.
-		var speed_turn := clampf(1.12 - speed_abs / maxf(player_max_speed, 1.0) * 0.55, 0.45, 1.0)
+		var speed_turn := clampf(1.12 - speed_abs / maxf(player_max_speed, 1.0) * 0.75, 0.32, 1.0) # Slice B calmer at speed
 		var eff_steer := _steer_smooth * (1.0 + 0.55 * drift_amount)
 		if _punctured and not is_motorcycle:
 			eff_steer += 0.07 # flat front tyre pulls right
@@ -1497,9 +1508,29 @@ func _physics_process_player(delta: float) -> void:
 				into = maxf(into, -move_dir.dot(n.normalized()))
 		if into > 0.45:
 			last_wall_impact_speed = absf(current_speed)
+			impact_count += 1
 			# Phase 3 WS-A: progressive visual damage from real impacts.
 			if not is_motorcycle:
 				_apply_impact_damage(last_wall_impact_speed * into, move_dir)
+				# Slice B: a crash must READ at the contact point --
+				# sparks + smoke puff + recorded metal/crash sound.
+				# Before, a wall crash was silent with no FX until
+				# cumulative damage reached the smoke level.
+				var hit_local := Vector3(0.0, 0.55, -1.9)
+				if get_slide_collision_count() > 0:
+					hit_local = global_transform.affine_inverse() \
+						* get_slide_collision(0).get_position()
+				load("res://Scripts/CityV2/CarDamageKit.gd") \
+					.spawn_impact_fx(self, hit_local,
+						clampf(last_wall_impact_speed / 14.0, 0.35, 1.2))
+				var director := get_tree().get_first_node_in_group(
+					"gameplay_director") if is_inside_tree() else null
+				if director and director.has_method("audio_call"):
+					var kind := "crash" if last_wall_impact_speed >= 11.0 else "metal"
+					director.call("audio_call", ["play_impact"],
+						{3: [kind, global_position,
+							clampf(last_wall_impact_speed / 14.0, 0.3, 1.0)],
+						2: [kind, global_position], 1: [kind], 0: []})
 			current_speed *= clampf(1.0 - 0.65 * into, 0.30, 0.72)
 			_impact_damp_cd = 0.5
 
