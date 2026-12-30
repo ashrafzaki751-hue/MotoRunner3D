@@ -122,7 +122,7 @@ var yield_events: int = 0
 var _was_yielding: bool = false
 var _blinker_timer: float = 0.0
 var _blinker_lit: bool = false
-var _horn_player: AudioStreamPlayer = null
+var _horn_player: AudioStreamPlayer3D = null
 var _radio_player: AudioStreamPlayer = null
 var _key_prev: Dictionary = {}
 
@@ -663,9 +663,15 @@ func _apply_blinker_visuals() -> void:
 func sound_horn() -> void:
 	horn_active_timer = 0.35
 	if _horn_player == null:
-		_horn_player = AudioStreamPlayer.new()
+		# Slice F: positional horn (was flat 2D at -6 dB, equally loud
+		# across the map). Inverse-distance attenuation, 90 m cap.
+		_horn_player = AudioStreamPlayer3D.new()
 		_horn_player.stream = InteriorFX.get_horn_stream()
-		_horn_player.volume_db = -6.0
+		_horn_player.volume_db = -7.0
+		_horn_player.unit_size = 5.0
+		_horn_player.max_distance = 90.0
+		_horn_player.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+		_horn_player.position = Vector3(0.0, 1.0, 0.0)
 		add_child(_horn_player)
 	_horn_player.play()
 

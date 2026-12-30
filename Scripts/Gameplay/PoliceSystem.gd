@@ -66,6 +66,7 @@ var _player_vel: Vector3 = Vector3.ZERO
 var _prev_player_pos: Vector3 = Vector3.ZERO
 var _vel_init: bool = false
 var _prev_stars: int = 0 # SHOOTFIX WS-C dispatch pacing
+var _dispatch_pending: bool = false # Slice F: first unit after an escalation always dispatches
 
 # P8-1 localization helper (English primary, Arabic toggle).
 var _loc_script: GDScript = null
@@ -517,16 +518,25 @@ func _process(delta: float) -> void:
 	# burst is answered by the first car/officer, not instantly
 	# swamped by the full desired count.
 	if stars > _prev_stars:
-		_spawn_cd = maxf(_spawn_cd, 2.2 if _prev_stars == 0 else 1.4)
+		_spawn_cd = clampf(_spawn_cd, 1.4, 2.2 if _prev_stars == 0 else 1.4)
+		_dispatch_pending = true
+		# Slice F: a fresh escalation is a fresh report — dispatch
+		# knows where it happened. Without this, _unseen_t from an
+		# earlier episode stayed >3 forever (no unit exists to see
+		# the player), so no pursuit car ever spawned and the siren
+		# never sounded at 3 stars while driving.
+		_unseen_t = 0.0
+		_last_seen_pos = player_pos
 	_prev_stars = stars
 	_spawn_cd -= delta
 	if _spawn_cd <= 0.0:
 		_spawn_cd = maxf(2.6, 5.4 - 0.55 * float(stars))
-		if _unseen_t > 3.0:
+		if _unseen_t > 3.0 and not _dispatch_pending:
 			pass # Phase 5 WS-A: hiding works at every star level —
 			# no fresh units materialise on a hidden player; the
 			# units already out search the last-seen point.
 		elif _cars.size() < mini(_desired_cars(stars), MAX_CARS):
+			_dispatch_pending = false
 			_spawn_car()
 	# Roadblocks at 3★+ against a driving player.
 	_roadblock_cd -= delta

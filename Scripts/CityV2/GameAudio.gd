@@ -70,6 +70,13 @@ const CRASH_DB: float = -8.0
 const STINGER_DB: float = -12.0
 const UI_DB: float = -16.0
 const PASSBY_DB: float = -12.0
+# Slice F: recorded tire skid (BigSoundBank CC0, Assets/Audio/SliceF/,
+# credits in CREDITS.md). Loop RMS -18 dBFS; gain follows drift/hard
+# brake intensity, pitch rises slightly with speed. No synth.
+const SKID_DB: float = -13.0
+const BRAKE_SCREECH_DB: float = -11.0
+const PED_REACT_DB: float = -13.0
+const PED_REACT_COOLDOWN: float = 1.4
 
 # ------------------------------------------------- radio/engine mix balance
 # Program 5 Item 1 (Ashraf: radio clashed with the engine; balance
@@ -113,6 +120,8 @@ const SCOOTER_PITCH_FULL: float = 2.20
 const AUDIO_DIR: String = "res://Assets/Audio/Program3/"
 const FIGHT_DIR: String = "res://Assets/Audio/Fight/"
 const PHASE7_DIR: String = "res://Assets/Audio/Phase7/"
+const SLICEF_DIR: String = "res://Assets/Audio/SliceF/"
+const SLICEF_FILES: Array = ["tire_skid_loop", "tire_screech_brake"]
 const PHASE7_FILES: Array = ["objective_confirm", "checkpoint_bong", "cash_coins", "cash_coins2"]
 ## Fight one-shots, addressed as "fight/<name>" through _stream().
 const FIGHT_FILES: Array = ["swing_whoosh_0", "swing_whoosh_1",
@@ -136,7 +145,7 @@ const STEP_SURFACES: Dictionary = {
 const ALL_FILES: Array = ["bike_engine_idle", "car_drive_loop", "car_engine_idle", "car_passby", "city_ambience", "crash", "empty_click", "gun_pistol", "gun_rifle", "gun_shotgun", "gun_smg", "horn", "horn_long", "impact_metal", "impact_soft", "landing", "punch_0", "punch_1", "punch_2", "punch_3", "punch_heavy", "reload_clip", "reload_pistol", "siren_wail", "step_carpet_0", "step_carpet_1", "step_concrete_0", "step_concrete_1", "step_concrete_2", "step_concrete_3", "step_concrete_4", "step_grass_0", "step_grass_1", "step_grass_2", "step_wood_0", "step_wood_1", "step_wood_2", "stinger_fail", "stinger_success", "ui_click", "ui_confirm", "ui_error"]
 const LOOP_FILES: Array = [
 	"car_engine_idle", "car_drive_loop", "bike_engine_idle",
-	"city_ambience", "siren_wail",
+	"city_ambience", "siren_wail", "slicef/tire_skid_loop",
 ]
 
 const ST_ON_FOOT: int = 0
@@ -186,6 +195,12 @@ var engine_fill_ms_max: float = 0.0
 var engine_fill_ms_total: float = 0.0
 var engine_fill_chunks: int = 0
 
+var _skid_player: AudioStreamPlayer = null
+var _skid_gain: float = 0.0 # linear smoothed
+var _skid_prev_speed: float = 0.0
+var _skid_brake_cd: float = 0.0
+var dbg_skid_db: float = -60.0
+var _ped_react_cd: float = 0.0
 var _traffic_emitters: Array = []
 var _traffic_cars: Array = []
 var _traffic_timer: float = 0.0
@@ -218,6 +233,7 @@ func finish_startup_now() -> void:
 	if _ready_done:
 		return
 	var t0 := Time.get_ticks_usec()
+	_install_master_limiter()
 	_build_players()
 	# Boot residency: concrete steps only; ambience bed disabled
 	# (Phase E) and radio clips load lazily, one at a time.
@@ -239,6 +255,22 @@ func finish_startup_now() -> void:
 		synth_ms, str(_muted), _cache.size(),
 		int(radio.get_debug_state().get("station", -1))])
 
+## Slice F mix safety: one limiter on Master so stacked recorded
+## layers (engine+skid+crash+siren+horn) cannot clip the output.
+## Ceiling -1 dBFS; threshold -4 dB so normal levels pass untouched.
+func _install_master_limiter() -> void:
+	var bus := AudioServer.get_bus_index("Master")
+	if bus < 0:
+		return
+	for i in range(AudioServer.get_bus_effect_count(bus)):
+		if AudioServer.get_bus_effect(bus, i) is AudioEffectLimiter:
+			return
+	var lim := AudioEffectLimiter.new()
+	lim.ceiling_db = -1.0
+	lim.threshold_db = -4.0
+	AudioServer.add_bus_effect(bus, lim)
+	print("[GameAudio] master limiter ceiling=-1dB threshold=-4dB")
+
 func _build_players() -> void:
 	_ambience_player = AudioStreamPlayer.new()
 	_ambience_player.name = "StreetAmbience"
@@ -255,6 +287,10 @@ func _build_players() -> void:
 	_engine_layer = AudioStreamPlayer.new()
 	_engine_layer.name = "PlayerEngineLayer"
 	add_child(_engine_layer)
+	_skid_player = AudioStreamPlayer.new()
+	_skid_player.name = "TireSkid"
+	_skid_player.volume_db = -60.0
+	add_child(_skid_player)
 	for i in range(POOL_2D_SIZE):
 		var p := AudioStreamPlayer.new()
 		p.name = "OneShot2D_%d" % i
@@ -306,6 +342,9 @@ func _stream(name: String) -> AudioStream:
 	elif name.begins_with("phase7/"):
 		base = name.trim_prefix("phase7/")
 		dir = PHASE7_DIR
+	elif name.begins_with("slicef/"):
+		base = name.trim_prefix("slicef/")
+		dir = SLICEF_DIR
 	var path := dir + base + ".ogg"
 	var s: AudioStream = null
 	# Only load() once the editor has generated the imported binary;
@@ -345,10 +384,15 @@ func audit_streams() -> Dictionary:
 			loaded += 1
 		else:
 			missing.append("phase7/" + str(name))
-	print("[GameAudio] audit loaded=", loaded, "/",
-		ALL_FILES.size() + FIGHT_FILES.size() + PHASE7_FILES.size(), " missing=", missing)
+	for name in SLICEF_FILES:
+		if _stream("slicef/" + str(name)) != null:
+			loaded += 1
+		else:
+			missing.append("slicef/" + str(name))
+	var total := ALL_FILES.size() + FIGHT_FILES.size() + PHASE7_FILES.size() + SLICEF_FILES.size()
+	print("[GameAudio] audit loaded=", loaded, "/", total, " missing=", missing)
 	return {"loaded": loaded,
-		"total": ALL_FILES.size() + FIGHT_FILES.size() + PHASE7_FILES.size(),
+		"total": total,
 		"missing": missing, "fallback_used": false}
 
 func set_muted(m: bool) -> void:
@@ -361,6 +405,9 @@ func set_muted(m: bool) -> void:
 		_ambience_player.stop()
 		_engine_player.stop()
 		_engine_layer.stop()
+		if _skid_player:
+			_skid_player.stop()
+		_skid_gain = 0.0
 		_engine_active = false
 		for e in _traffic_emitters:
 			e.stop()
@@ -379,6 +426,8 @@ func _process(delta: float) -> void:
 	var state: int = int(_hero_state.get("state")) if _hero_state else ST_ON_FOOT
 	_update_footsteps(delta, state)
 	_update_player_engine(delta, state)
+	_update_skid(delta, state)
+	_ped_react_cd = maxf(0.0, _ped_react_cd - delta)
 	_update_mix(delta)
 	_update_traffic(delta)
 	for s in _sirens:
@@ -617,6 +666,66 @@ func _update_mix(delta: float) -> void:
 			radio.engine_duck_target_db(),
 			ENG_PROGRAM_DUCK_SLEW_DB_S * delta)
 
+# ------------------------------------------------------------ tire skid
+## Slice F: recorded skid loop for the player car. Intensity from the
+## car's own slide state (drift_amount, set by handbrake+steer in
+## TrafficVehicleV4) plus hard braking (brake input while decelerating
+## fast from speed); a recorded brake screech one-shot layers the
+## onset. Gain slews both ways so it never clicks on/off.
+func _update_skid(delta: float, state: int) -> void:
+	_skid_brake_cd = maxf(0.0, _skid_brake_cd - delta)
+	var intensity := 0.0
+	var speed := 0.0
+	if state == ST_ON_CAR and _hero_state:
+		var car: Node = _hero_state.get("active_car")
+		if is_instance_valid(car):
+			speed = absf(float(car.get("current_speed")))
+			var drift := float(car.get("drift_amount")) if "drift_amount" in car else 0.0
+			intensity = drift * clampf(speed / 13.0, 0.0, 1.0)
+			var throttle := float(car.get("touch_throttle")) if "touch_throttle" in car else 0.0
+			var decel := (_skid_prev_speed - speed) / maxf(delta, 0.001)
+			var hard_brake := throttle < -0.5 and speed > 9.0 and decel > 5.0
+			if hard_brake:
+				intensity = maxf(intensity, 0.6)
+				if _skid_brake_cd <= 0.0:
+					_skid_brake_cd = 2.5
+					_count("brake_screech")
+					_play_one("slicef/tire_screech_brake", BRAKE_SCREECH_DB,
+						null, _rng.randf_range(0.96, 1.04))
+			if "touch_handbrake" in car and bool(car.get("touch_handbrake")) and speed > 6.0:
+				intensity = maxf(intensity, 0.45)
+	_skid_prev_speed = speed
+	var was_on := _skid_gain > 0.22
+	_skid_gain = move_toward(_skid_gain, intensity, delta * (3.2 if intensity > _skid_gain else 2.2))
+	if _skid_gain > 0.22 and not was_on:
+		_count("skid_on")
+	if _skid_gain <= 0.01:
+		if _skid_player.playing:
+			_skid_player.stop()
+		dbg_skid_db = -60.0
+		return
+	if _skid_player.stream == null:
+		_skid_player.stream = _stream("slicef/tire_skid_loop")
+	if _skid_player.stream == null:
+		return
+	if not _skid_player.playing:
+		_skid_player.play()
+	_skid_player.pitch_scale = 0.92 + 0.28 * _skid_gain + clampf(speed / 90.0, 0.0, 0.18)
+	dbg_skid_db = SKID_DB + linear_to_db(maxf(_skid_gain, 0.001))
+	_skid_player.volume_db = dbg_skid_db + MASTER_VOLUME_DB
+
+## Slice F ped reaction vocal: a bystander who flees/watch-reacts
+## cries out (recorded slight-scream grunt takes, pitched up a touch
+## so it reads as alarm, not pain). Global cooldown keeps a crowd
+## from chorusing; positional so distance attenuates.
+func play_ped_react(pos = null) -> void:
+	if _muted or not _ready_done or _ped_react_cd > 0.0:
+		return
+	_ped_react_cd = PED_REACT_COOLDOWN
+	_count("ped_react")
+	_play_one("fight/grunt_pain_%d" % _rng.randi_range(0, 2),
+		PED_REACT_DB, pos, _rng.randf_range(1.04, 1.16))
+
 # ------------------------------------------------------------------ traffic
 func _focus_pos() -> Vector3:
 	if _hero_state:
@@ -752,6 +861,10 @@ func play_impact(kind: String = "soft", pos = null, strength: float = 1.0) -> vo
 	var db := CRASH_DB if kind == "crash" else PUNCH_DB
 	db += clampf(strength, 0.0, 1.0) * 4.0 - 2.0
 	_play_one("impact_" + kind if kind != "crash" else "crash", db, pos, _rng.randf_range(0.94, 1.06))
+	if kind == "crash":
+		# Slice F: recorded metal layer under the crash body so a
+		# hard hit reads as panels, not a thud (crash.ogg is 0.27 s).
+		_play_one("impact_metal", db - 5.0, pos, _rng.randf_range(0.82, 0.92))
 
 ## Fight SFX API (clean-pro Phase 1). Names: "swing" (punch whoosh),
 ## "kick_swing", "dodge", "kick" (kick impact), "block",
@@ -938,6 +1051,8 @@ func get_debug_state() -> Dictionary:
 		"engine_frames_pushed": engine_frames_pushed,
 		"engine_fill_ms_max": engine_fill_ms_max,
 		"engine_fill_ms_avg": engine_fill_ms_total / maxf(float(engine_fill_chunks), 1.0),
+		"skid_db": dbg_skid_db,
+		"skid_playing": _skid_player.playing if _skid_player else false,
 		"traffic_assigned": traffic_assigned,
 		"traffic_playing": traffic_playing,
 		"sirens_active": sirens_active,

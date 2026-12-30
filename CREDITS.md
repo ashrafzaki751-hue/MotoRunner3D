@@ -764,3 +764,24 @@ LICENSE.txt: Creative Commons Zero):
 In `Assets/Audio/Phase7/`, converted to Ogg Vorbis q5, peaks
 -0.8..-1.8 dBFS. City ambience/horn/splash now use the already
 credited recorded Program3 files (BigSoundBank CC0 / Kenney CC0).
+
+## Vice-feel Slice F — Tire skid sounds (2026-12-30)
+
+Recorded ready files only, no music, no synth. **BigSoundBank** —
+Joseph Sardin — **CC0 1.0** (licence verified on each sound page:
+"CC0 (public domain): Free and royalty-free"), downloaded without
+account or payment:
+
+1. **Screeching Tires #4** (s2371, https://bigsoundbank.com/screeching-tires-4-s2371.html)
+   -> `Assets/Audio/SliceF/tire_skid_loop.ogg` (steady 4.6–6.3 s
+   segment, 0.45 s wrap crossfade, mono 44.1 kHz, RMS −18 dBFS,
+   peak −6.3 dBFS, Ogg Vorbis q5)
+2. **Screeching Tires #1** (s2368, https://bigsoundbank.com/screeching-tires-1-s2368.html)
+   -> `Assets/Audio/SliceF/tire_screech_brake.ogg` (trimmed 1.9 s,
+   fade-out, mono 44.1 kHz, peak −2.7 dBFS, Ogg Vorbis q5)
+
+Ped reaction vocal reuses the already-credited recorded
+slight-scream grunt takes (`Assets/Audio/Fight/grunt_pain_*.ogg`,
+OpenGameArt/BigSoundBank CC0 above); no adult fear-scream CC0 file
+was found on BigSoundBank (only children's screams), so no new
+vocal file was added and none was synthesized.

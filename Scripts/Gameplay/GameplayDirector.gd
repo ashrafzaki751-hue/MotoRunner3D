@@ -1276,6 +1276,9 @@ func _set_flee_target(ped) -> void:
 ## then restores); a deterministic share flees at any range so the
 ## crowd never reacts in lockstep. Victim excluded.
 func _bystander_react(centre: Vector3, exclude) -> void:
+	# Slice F: nearest witness cries out (recorded vocal, cooldown in
+	# GameAudio keeps the crowd from chorusing).
+	audio_call(["play_ped_react"], {0: [], 1: [centre]})
 	for ped in active_peds():
 		if ped == exclude:
 			continue
@@ -1295,6 +1298,7 @@ func _bystander_react(centre: Vector3, exclude) -> void:
 			_face_node(ped, player_pos())
 
 func _panic_peds(centre: Vector3, radius: float) -> void:
+	audio_call(["play_ped_react"], {0: [], 1: [centre]})
 	for ped in active_peds():
 		if (ped as Node3D).global_position.distance_to(centre) <= radius:
 			var st := _ped_entry(ped)
