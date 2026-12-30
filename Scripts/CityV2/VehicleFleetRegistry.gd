@@ -820,13 +820,16 @@ static func _upgrade_material(src: StandardMaterial3D, node_name: String, tint: 
 			or "glass" in ns or "window" in ns or "windshield" in ns:
 		# WS-D: tinted automotive glass with sky reflection, not a
 		# near-black mirror (metallic .85 crushed it to black).
+		# Slice E: glass must stay readable — the seated driver has
+		# to read through the windows (Slice B error 3: opaque/dark
+		# glass hid him). Force real alpha transparency, capped.
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		if rich_color:
-			pass # phase3: authored rich glass tint kept
+			m.albedo_color.a = minf(m.albedo_color.a, 0.32)
 		elif has_tex:
-			m.albedo_color = Color(0.34, 0.36, 0.37, m.albedo_color.a) # PROF19 wsC neutral glass (was blue)
+			m.albedo_color = Color(0.30, 0.38, 0.44, 0.30)
 		else:
-			m.albedo_color = Color(0.24, 0.24, 0.235, # PROF20 wsC iter3 warm grey glass
-				 maxf(m.albedo_color.a, 0.62) if m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED else 1.0)
+			m.albedo_color = Color(0.25, 0.33, 0.40, 0.30)
 		m.metallic = 0.12 # PROF20 wsC weaker sky mirror (was 0.20)
 		m.roughness = 0.20
 		m.metallic_specular = 0.45 # PROF20 wsC was 0.70

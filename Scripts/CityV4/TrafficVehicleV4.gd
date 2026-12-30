@@ -959,12 +959,22 @@ func evaluate_ai_slice(grid: CityGridData, signals: TrafficLightController, peds
 		_rb_creep_timer = 0.0
 
 	# 2b. Player avoidance check (Hero / Bike / Active Vehicle)
+	# Slice E: predictive like the ped yield — ease off and swerve
+	# within the lane from 26 m, hard-stop inside 12 m (was a late
+	# 12 m stop only, so cars arrived at cruise then slammed).
+	_want_honk = false
+	_avoid_target = 0.0
 	var to_player := Vector3(bike_pos.x - global_position.x, 0.0, bike_pos.z - global_position.z)
 	var p_d2 := to_player.length_squared()
-	if p_d2 < 144.0 and p_d2 > 0.01: # 12.0m
+	if p_d2 < 676.0 and p_d2 > 0.01: # 26.0m
 		var p_d := sqrt(p_d2)
-		if fwd.dot(to_player / p_d) > 0.70 and absf(fwd.cross(to_player).y) < 2.6:
-			must_stop = true
+		var p_lat := fwd.cross(to_player).y
+		if fwd.dot(to_player / p_d) > 0.55 and absf(p_lat) < 3.4:
+			if p_d < 12.0 and absf(p_lat) < 2.6:
+				must_stop = true
+			elif absf(p_lat) < 2.8:
+				speed_cap = minf(speed_cap, cruise_speed * clampf((p_d - 10.0) / 16.0, 0.25, 1.0))
+				_avoid_target = -signf(p_lat) * 1.0
 	# FIX WS-E carjack window: hero at the driver door of a stopped/
 	# slow car holds it stopped (driver frozen) instead of it driving
 	# off the instant he steps out of the lane to reach the door.
@@ -976,8 +986,6 @@ func evaluate_ai_slice(grid: CityGridData, signals: TrafficLightController, peds
 
 	# 3. Pedestrian right-of-way (wider cone for turning corners + crossing protection)
 	var ped_blocked := false
-	_want_honk = false
-	_avoid_target = 0.0
 	var yielding_now := false
 	for ped in peds:
 		if not is_instance_valid(ped) or not ped.is_active:

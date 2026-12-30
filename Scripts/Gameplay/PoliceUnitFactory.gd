@@ -381,6 +381,9 @@ func _rich_gloss(model: Node3D) -> void:
 					dup.clearcoat = 1.0
 					dup.clearcoat_roughness = 0.05
 				elif is_glass:
+					# Slice E: officer driver readable through glass.
+					dup.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+					dup.albedo_color.a = minf(dup.albedo_color.a, 0.32)
 					dup.metallic = 0.12
 					dup.roughness = minf(dup.roughness, 0.14)
 					dup.metallic_specular = 0.65

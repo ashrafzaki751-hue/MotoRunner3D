@@ -149,7 +149,9 @@ func _init_pool() -> void:
 	# categories bus/offroad/ambulance into the GLB cache; truck
 	# (heaviest model) enters via the timed unlock, High only. The first
 	# eight slots (spawn residency) are unchanged.
-	var initial_cats: Array[String] = ["sedan", "suv", "taxi", "police", "delivery", "economy", "luxury", "sports", "bus", "offroad", "ambulance", "truck"]
+	# Slice E: police at slot 1 (slot 3 is a bike slot, so the old
+	# "police" entry there never spawned; no patrol car in traffic).
+	var initial_cats: Array[String] = ["sedan", "police", "taxi", "delivery", "suv", "economy", "luxury", "sports", "bus", "offroad", "ambulance", "truck"]
 	# Phase C: police_bike moved into the first three — only 3 bike slots
 	# exist (i % 4 == 3) and bikes are never re-categorised on placement,
 	# so the third slot is the only way its new BMW RT variant can ever
@@ -608,6 +610,10 @@ func _place_vehicle_near(v: CharacterBody3D, ref_pos: Vector3) -> void:
 ## one-per-frame and spawns 65-175 m away. Truck (258k tris, 71
 ## meshes) unlocks on High only; Medium keeps it cached-only.
 func _maybe_swap_car_category(v: TrafficVehicleV4, district: int) -> void:
+	# Slice E: the patrol unit stays a police car on recycle, so
+	# traffic always contains a stealable police car (Vice feel).
+	if v.vehicle_category == "police":
+		return
 	var dist_cat := ""
 	for attempt in 5:
 		dist_cat = FleetRegistry.pick_category_for_district(district, _rng)

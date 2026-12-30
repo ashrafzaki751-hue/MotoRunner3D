@@ -191,7 +191,7 @@ func _spawn_car() -> void:
 			dir = (side * (1.0 if _cars.size() % 2 == 0 else -1.0)
 				+ back * 0.35).normalized()
 	dir = dir.rotated(Vector3.UP, _rng.randf_range(-0.35, 0.35))
-	var pos := _snap_road(player_pos + dir * _rng.randf_range(56.0, 68.0))
+	var pos := _snap_road(player_pos + dir * _rng.randf_range(44.0, 54.0)) # Slice E: pursuit joins visibly sooner
 	pos.y = 0.05
 	var car: Dictionary = _factory.build_car()
 	add_child(car["node"])
@@ -649,7 +649,7 @@ func _update_cars(delta: float, stars: int, player_pos: Vector3) -> void:
 					c["parked"] = true
 				elif ahead < -4.0 or pd > 48.0:
 					c["parked"] = false
-		var max_speed := 13.0 + 1.7 * float(stars) # 5★ ≈ 21.5 m/s
+		var max_speed := 15.0 + 2.2 * float(stars) # Slice E: 3★ 21.6, 5★ 26 m/s (was too slow to catch a driven car)
 		if pd > 65.0:
 			max_speed += 4.5 # catch-up rubber band, only from far behind
 		elif in_vehicle and pd < 35.0:
@@ -742,7 +742,16 @@ func _handle_contact(c: Dictionary, player_pos: Vector3, in_vehicle: bool,
 			_d.call("damage_player", 10.0, "police_ram", node.global_position)
 			_d.call("feedback", _t("A police car rammed you!", ""))
 		return
-	if pd >= 2.7 or float(c["speed"]) < 4.0:
+	# Slice E: hard separation — lead intercept target is the
+	# player himself, so units drove INTO his car (dist 0.8 m,
+	# interpenetrating) and bust completed inside his vehicle.
+	if pd < 4.6:
+		c["speed"] = minf(float(c["speed"]), player_speed + 1.0)
+		var away0 := node.global_position - player_pos
+		away0.y = 0.0
+		if away0.length() > 0.05:
+			node.global_position += away0.normalized() * (4.6 - pd)
+	if pd >= 4.6 or float(c["speed"]) < 4.0:
 		return
 	# PIT / ram into the player's vehicle: shove + speed scrub.
 	# Phase 5 WS-A: PIT is a 3-star+ tactic (below that units
@@ -771,7 +780,7 @@ func _handle_contact(c: Dictionary, player_pos: Vector3, in_vehicle: bool,
 		var away := node.global_position - player_pos
 		away.y = 0.0
 		if away.length() > 0.05:
-			node.global_position += away.normalized() * (2.7 - pd) * 0.6
+			node.global_position += away.normalized() * (4.6 - pd) * 0.6
 
 func _maybe_deploy_crew(c: Dictionary, stars: int, pd: float) -> void:
 	var node := c["node"] as Node3D
@@ -981,12 +990,12 @@ func _update_bust_and_escape(delta: float, stars: int, player_pos: Vector3) -> v
 	# Bust: caught AND slow, by a unit that has itself slowed to
 	# make the arrest (a speeding pass cannot bust you).
 	var slow_enough := speed < (1.6 if in_vehicle else 2.4)
-	var caught := nearest_bust < (4.2 if in_vehicle else 3.2)
+	var caught := nearest_bust < (5.2 if in_vehicle else 3.8) # Slice E: flank-alongside (4.5 m) counts as caught when slow
 	if caught and slow_enough:
 		if not _bust_warned:
 			_bust_warned = true
 			_d.call("feedback", _t("Police are arresting you — move!", ""))
-		bust_progress += delta / 2.2
+		bust_progress += delta / 3.5 # Slice E: 2.2 s gave no escape chance once stopped
 		crime.set("_arrest_progress", 0.0) # our meter is authoritative
 		if bust_progress >= 1.0:
 			bust_progress = 0.0

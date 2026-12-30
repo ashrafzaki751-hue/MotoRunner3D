@@ -3165,8 +3165,13 @@ func _show_overlay(title: String, sub: String, color: Color) -> void:
 func _update_hud(delta: float) -> void:
 	if _hud_root == null:
 		return
+	# Slice E: bust/escape meter lives in this root, which was
+	# hidden while driving (control_enabled false in a car) — the
+	# ARRESTING meter never showed exactly when it mattered.
 	_hud_root.visible = bool(hero.get("control_enabled")) or _overlay_t > 0.0 \
-		or bool(crime.get("is_jailed"))
+		or bool(crime.get("is_jailed")) \
+		or (police != null and float(police.get("bust_progress")) > 0.02) \
+		or (police != null and bool(police.get("escaping")) and wanted() > 0)
 	_hud_t -= delta
 	if _overlay_t > 0.0:
 		_overlay_t -= delta

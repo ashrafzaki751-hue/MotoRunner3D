@@ -77,6 +77,10 @@ static func material() -> StandardMaterial3D:
 	if _mat == null:
 		_mat = StandardMaterial3D.new()
 		_mat.vertex_color_use_as_albedo = true
+		# Slice E: slight lift so the driver reads through tinted
+		# glass in daylight instead of a black silhouette.
+		_mat.emission_enabled = true
+		_mat.emission = Color(0.16, 0.16, 0.16)
 		_mat.roughness = 0.90
 		_mat.metallic_specular = 0.18
 		_mat.metallic = 0.0
