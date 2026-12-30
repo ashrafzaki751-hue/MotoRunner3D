@@ -298,6 +298,18 @@ func _update_combat_focus(delta: float) -> void:
 		elif _director_ref.has_method("is_aiming_weapon") \
 				and bool(_director_ref.call("is_aiming_weapon")):
 			fighting = true
+		# SLICE C: a melee swing is combat too. Combat focus only
+		# counted gunshot/aim/reload/hp-drop, so the incoming-call
+		# banner + random-event card stacked over every punch
+		# (Slice B error 8, reproduced in Slice C before-run).
+		var melee_ref = _director_ref.get("melee")
+		if melee_ref != null and is_instance_valid(melee_ref) \
+				and (int(melee_ref.get("combo_hits")) > 0 \
+				or float(melee_ref.get("_combo_timer")) > 0.0 \
+				or float(melee_ref.get("_guard_hold")) > 0.0 \
+				or int(melee_ref.get("_swing_kind")) >= 0):
+			fighting = true
+			hard = true
 	var hp := float(_s.get("hp_frac", 1.0))
 	if _prev_hp_frac >= 0.0 and hp < _prev_hp_frac - 0.005:
 		fighting = true

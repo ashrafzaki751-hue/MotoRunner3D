@@ -619,7 +619,9 @@ func _damage_npc(npc: FactionNPC, dmg: float) -> void:
 			npc.hit_dir = hd.normalized()
 	if npc.hp <= 0.0:
 		npc.ai_state = NpcState.KNOCKDOWN
-		npc.state_timer = 45.0 # PROF9 WS-C: stays prone, no quick stand-up
+		# SLICE C: fall -> lie -> get up in view (was 45 s prone for
+		# everyone, so the get-up half of the reference never read).
+		npc.state_timer = 8.0 if npc.faction == NpcFaction.CIVILIAN else 16.0
 		npc.fall_t = 0.0
 		npc.getup_fired = false
 		npc_knockdowns += 1
@@ -664,7 +666,16 @@ func _damage_npc(npc: FactionNPC, dmg: float) -> void:
 				_svc_mgr._player_cash += 75
 				InteriorMgrScript.show_feedback("Gang Member Defeated! (+75 CR)")
 	else:
-		npc.ai_state = NpcState.ATTACK
+		# SLICE C: a hit civilian runs (was: every faction NPC,
+		# civilians included, turned ATTACK and fought the hero).
+		# A resisting ejected driver already in ATTACK keeps fighting.
+		if npc.faction == NpcFaction.CIVILIAN \
+				and npc.ai_state != NpcState.ATTACK:
+			npc.ai_state = NpcState.FLEE
+			npc.state_timer = 0.0
+			npc.speed = 4.4
+		else:
+			npc.ai_state = NpcState.ATTACK
 		_alert_nearby_allies(npc.faction, npc.global_position)
 		# WS-C: real hit-reaction clip on the skeletal body (the clip
 		# existed in the library; faction NPCs never played it).
@@ -1657,8 +1668,16 @@ func _update_npcs(delta: float) -> void:
 					npc.head_mesh.position = Vector3(0.0,
 						lerpf(0.30, 1.72, rise), lerpf(-0.85, 0.0, rise))
 			if npc.state_timer <= 0.0:
-				npc.hp = npc.max_hp
-				npc.ai_state = NpcState.PATROL
+				# SLICE C: civilians wake hurt and run; gang/police
+				# recover to patrol as before.
+				if npc.faction == NpcFaction.CIVILIAN:
+					npc.hp = npc.max_hp * 0.5
+					npc.ai_state = NpcState.FLEE
+					npc.speed = 4.4
+				else:
+					npc.hp = npc.max_hp
+					npc.ai_state = NpcState.PATROL
+				npc.state_timer = 0.0
 				npc.fall_t = -1.0
 				_ko_contrast(npc, 0.0) # PROF15 restore materials
 				if npc.visual_mesh:

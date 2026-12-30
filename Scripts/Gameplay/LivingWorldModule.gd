@@ -314,6 +314,15 @@ func _combat_focus(delta: float) -> bool:
 			fighting = true
 		elif float(_d.get("_aim_hold_t")) > 0.0:
 			fighting = true
+		# SLICE C: melee swings hold calls/events too (was gun-only,
+		# so ANSWER/DECLINE + INTERVENE/IGNORE covered the fight).
+		var melee_ref = _d.get("melee")
+		if melee_ref != null and is_instance_valid(melee_ref) \
+				and (int(melee_ref.get("combo_hits")) > 0 \
+				or float(melee_ref.get("_combo_timer")) > 0.0 \
+				or float(melee_ref.get("_guard_hold")) > 0.0 \
+				or int(melee_ref.get("_swing_kind")) >= 0):
+			fighting = true
 	if fighting:
 		_combat_t = 2.5
 	else:

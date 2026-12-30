@@ -3154,6 +3154,18 @@ func _update_interact_panel(player_pos: Vector3) -> void:
 	var on_foot := true
 	if d != null and d.has_method("on_foot"):
 		on_foot = bool(d.call("on_foot"))
+	# SLICE C: no TALK/TRADE/HELP card over a fist fight (it sat
+	# bottom-centre through the whole sidewalk beating).
+	if d != null:
+		var melee_ref = d.get("melee")
+		if melee_ref != null and is_instance_valid(melee_ref) \
+				and (int(melee_ref.get("combo_hits")) > 0 \
+				or float(melee_ref.get("_combo_timer")) > 0.0 \
+				or float(melee_ref.get("_guard_hold")) > 0.0 \
+				or int(melee_ref.get("_swing_kind")) >= 0):
+			_interact_target = null
+			_interact_panel.visible = false
+			return
 	var best = null
 	var best_d2 := 17.6 # 4.2 m
 	var director_states = d.get("_ped_state") if d != null else null

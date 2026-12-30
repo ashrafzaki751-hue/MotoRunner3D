@@ -1228,7 +1228,7 @@ func damage_ped(ped, dmg: float, dir: Vector3, source: String, heavy: bool, kb_p
 					else "wsb/Hit_Chest"), 1.5)
 	if float(st["hp"]) <= 0.0:
 		st["mood"] = 3
-		st["timer"] = 20.0 # PROF9 WS-C stays prone
+		st["timer"] = 7.0 # SLICE C: fall, lie a beat, get up + flee (was 20 s prone)
 		st["fall_t"] = 0.0
 		st["getup_t"] = -1.0
 		ped.set("state", 0) # IDLE: manager leaves the body to us
@@ -1244,6 +1244,7 @@ func damage_ped(ped, dmg: float, dir: Vector3, source: String, heavy: bool, kb_p
 	else:
 		if witnessed or source == "gun":
 			report_crime(1, _t("Assaulted a citizen", ""), "assault", 6.0)
+		_bystander_react(node.global_position, ped) # SLICE C crowd reacts to first blow
 		# Reel first; flee/fight decision lands when the stagger ends.
 		st["decide_t"] = float(st["stagger"])
 		st["pending_fight"] = bool(st["tough"]) and source == "melee"
@@ -1267,6 +1268,31 @@ func _set_flee_target(ped) -> void:
 	target.y = node.global_position.y
 	ped.set("target_pos", target)
 	ped.set("state", 5)
+
+## SLICE C bystander reaction on the FIRST blow (was: street peds
+## only panicked on KO/gunfire/carjack, so a sidewalk beating drew
+## no crowd reaction until somebody fell). Near witnesses scatter,
+## farther ones stop and watch the fight (mood 4 faces the hero,
+## then restores); a deterministic share flees at any range so the
+## crowd never reacts in lockstep. Victim excluded.
+func _bystander_react(centre: Vector3, exclude) -> void:
+	for ped in active_peds():
+		if ped == exclude:
+			continue
+		var d: float = (ped as Node3D).global_position.distance_to(centre)
+		if d > 16.0:
+			continue
+		var st := _ped_entry(ped)
+		if int(st["mood"]) not in [0, 4]:
+			continue
+		if d < 8.0 or int(ped.get("ped_id")) % 3 == 0:
+			_start_flee(ped, st)
+		else:
+			st["mood"] = 4 # watch: face hero, restore on timer
+			st["timer"] = 3.5
+			ped.set("state", 0)
+			ped.set("_state_timer", 30.0)
+			_face_node(ped, player_pos())
 
 func _panic_peds(centre: Vector3, radius: float) -> void:
 	for ped in active_peds():
@@ -1493,6 +1519,7 @@ func damage_faction_npc(npc, dmg: float, source: String, dir: Vector3 = Vector3.
 		# every gun hit (see damage_ped).
 		spawn_blood_realistic(bp, dir, npc,
 			(npc as Node3D).global_position.y, dmg >= 40.0)
+	_bystander_react((npc as Node3D).global_position, null) # SLICE C
 	crime.call("_damage_npc", npc, dmg)
 	show_enemy_hp_bar(npc, float(npc.get("hp")),
 		maxf(float(npc.get("max_hp")), 1.0))
