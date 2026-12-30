@@ -716,12 +716,12 @@ func _hotel(b: Dictionary) -> void:
 		var step_h := float(i + 1) * 0.38
 		_box(b, "vc", Vector3(c.x + 14.5, gy + step_h * 0.5,
 			c.z + 7.6 - float(i) * 0.95), Vector3(4.2, step_h, 1.05),
-			C_CONCRETE.darkened(0.3))
+			C_CONCRETE.lightened(0.25)) # SLICE D readable treads
 		_collider(b, Vector3(c.x + 14.5, gy + step_h * 0.5,
 			c.z + 7.6 - float(i) * 0.95), Vector3(4.2, step_h, 1.05))
 	# Top landing so the climb ends standing, not falling through.
 	_box(b, "vc", Vector3(c.x + 14.5, gy + 1.90, c.z - 2.4),
-		Vector3(4.2, 3.80, 2.2), C_CONCRETE.darkened(0.3))
+		Vector3(4.2, 3.80, 2.2), C_CONCRETE.lightened(0.25))
 	_collider(b, Vector3(c.x + 14.5, gy + 1.90, c.z - 2.4),
 		Vector3(4.2, 3.80, 2.2))
 	_cyl(b, "flicker", Vector3(c.x, gy + 7.6, c.z + 2.0), 1.5, 0.5, 1.1,
@@ -736,6 +736,13 @@ func _hotel(b: Dictionary) -> void:
 		"graffiti", 0.0)
 	_interior_light(Vector3(c.x, gy + 6.6, c.z + 2.0),
 		Color(1.0, 0.85, 0.62))
+	# SLICE D: Slice A lobby/stairs were near-silhouette (one omni
+	# 15 m from the staircase in Umbra fog). Warm light over the
+	# stairs + desk so hero and treads read clearly.
+	_interior_light(Vector3(c.x + 14.5, gy + 6.2, c.z + 2.0),
+		Color(1.0, 0.88, 0.66))
+	_interior_light(Vector3(c.x, gy + 5.4, c.z - 6.0),
+		Color(1.0, 0.88, 0.66))
 
 func _house(b: Dictionary) -> void:
 	var c := Vector3(1650, SeaDataScript.UMBRA_Y, -160)

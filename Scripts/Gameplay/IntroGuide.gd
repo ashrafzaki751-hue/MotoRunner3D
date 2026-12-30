@@ -432,24 +432,25 @@ func _build_world_guidance() -> void:
 	# ahead/north, gun shop behind/south. Permanent.
 	var sign := Node3D.new()
 	sign.name = "SpawnSignpost"
-	# SLICE A: moved east into the open sidewalk view from spawn;
-	# at 558.3,-180 the cafe sign + tree occluded FIRST JOB.
-	sign.position = Vector3(563.2, 0.0, -182.5)
+	# SLICE D: road-edge spot in the open spawn view; on the east
+	# sidewalk (563.2,-182.5) the tree trunk/foliage still occluded
+	# FIRST JOB from spawn despite no-depth-test labels.
+	sign.position = Vector3(552.0, 0.0, -186.0) # avenue centre median, open spawn sightline
 	root.add_child(sign)
-	_box(sign, Vector3(0.14, 4.6, 0.14), Vector3(0, 2.3, 0), Color(0.25, 0.27, 0.30))
+	_box(sign, Vector3(0.14, 4.2, 0.14), Vector3(0, 2.1, 0), Color(0.25, 0.27, 0.30))
 	# No backing boards: billboard labels intersected them and the
 	# text hid behind the board. Outlined floating labels on a post
 	# read cleanly from spawn (same language as mission markers).
 	# SLICE A: marker-style depth test off — cafe sign, tree and
 	# shop awning occluded the text from spawn at every post spot.
-	var job_lbl := _label3d(sign, "★ FIRST JOB · 450 CR", Vector3(0, 4.15, 0),
-		Color(1.0, 0.78, 0.10), 56, 0.0056, 70.0) # Phase 7: pay on the sign
+	var job_lbl := _label3d(sign, "★ FIRST JOB · 450 CR", Vector3(0, 3.75, 0),
+		Color(1.0, 0.78, 0.10), 56, 0.0042, 90.0) # Phase 7: pay on the sign
 	job_lbl.no_depth_test = true
-	job_lbl.render_priority = 10
-	var shop_lbl := _label3d(sign, "GUN SHOP", Vector3(0, 3.35, 0),
-		Color(1.0, 0.45, 0.25), 48, 0.0042, 70.0) # P5
+	job_lbl.render_priority = 20
+	var shop_lbl := _label3d(sign, "GUN SHOP", Vector3(0, 2.95, 0),
+		Color(1.0, 0.45, 0.25), 48, 0.0036, 90.0) # P5
 	shop_lbl.no_depth_test = true
-	shop_lbl.render_priority = 10
+	shop_lbl.render_priority = 20
 	# --- Chevron trails (intro only): gold to the giver, red to shop.
 	_gold_trail = _build_trail(root, Vector3(562.5, 0, -179.0),
 		Vector3(566.8, 0, -189.5), GOLD, "GoldTrail")

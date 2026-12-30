@@ -513,6 +513,8 @@ func build_room() -> void:
 		"hospital": _layout_hospital(main, dress, glass)
 		"house": _layout_house(main, dress, glass)
 		"hotel": _layout_hotel(main, dress, glass)
+	if bool(def.get("stairs", false)):
+		_build_stairs_mezzanine(main, dress)
 	_detail_pass(main, dress, glass) # Phase 4 WS-B
 	# Floor (CC0 texture, baked light-pool vertex tint).
 	_room.add_child(_build_floor())
@@ -531,6 +533,17 @@ func build_room() -> void:
 	_omni.light_color = Color(1.0, 0.93, 0.82)
 	_omni.shadow_enabled = false
 	_room.add_child(_omni)
+	if bool(def.get("stairs", false)):
+		# SLICE D: warm light over the staircase/mezzanine so the
+		# climb reads clearly (Slice A dark-interior error).
+		var omni2 := OmniLight3D.new()
+		omni2.name = "StairsLight"
+		omni2.position = Vector3(3.4, room_h - 0.6, room_d * 0.72)
+		omni2.light_color = Color(1.0, 0.90, 0.74)
+		omni2.light_energy = 1.25
+		omni2.omni_range = 11.0
+		omni2.shadow_enabled = false
+		_room.add_child(omni2)
 	apply_quality(quality_level)
 	# Stats: draw calls = mesh instances in room, tris from batches.
 	var tris := main.tri_count() + dress.tri_count() + glass.tri_count()
@@ -970,8 +983,10 @@ func _layout_hotel(main: Batch, dress: Batch, glass: Batch) -> void:
 		dress.box(Vector3(-2.45 + float(i) * 0.45, 2.55, room_d - 0.20),
 			Vector3(0.26, 0.7, 0.04), Color(0.85, 0.68, 0.30) * 1.25)
 	main.cyl(Vector3(4.6, 2.7, room_d - 0.15), 0.42, 0.08, Color(0.95, 0.94, 0.90), 16)
-	# Columns + chandelier.
-	for cx in [-4.6, 4.6]:
+	# Columns + chandelier. SLICE D: east columns/sofa yield to the
+	# staircase run when this room has stairs (Hotel Azure).
+	var col_xs := [-4.6] if bool(def.get("stairs", false)) else [-4.6, 4.6]
+	for cx in col_xs:
 		for cz in [3.2, 6.8]:
 			main.cyl(Vector3(cx, room_h * 0.5, cz), 0.34, room_h, Color(0.86, 0.80, 0.70), 12)
 			main.cyl(Vector3(cx, 0.18, cz), 0.46, 0.36, Color(0.72, 0.58, 0.34), 12)
@@ -981,7 +996,8 @@ func _layout_hotel(main: Batch, dress: Batch, glass: Batch) -> void:
 	main.box(Vector3(0, room_h - 0.25, 5.0), Vector3(0.07, 0.5, 0.07), Color(0.55, 0.45, 0.28))
 	# Lounge sofas + rug + luggage cart + elevator doors.
 	_sofa(main, Vector3(-4.4, 0, 4.6), Color(0.42, 0.20, 0.26), PI * 0.5)
-	_sofa(main, Vector3(4.4, 0, 4.6), Color(0.20, 0.34, 0.40), -PI * 0.5)
+	if not bool(def.get("stairs", false)):
+		_sofa(main, Vector3(4.4, 0, 4.6), Color(0.20, 0.34, 0.40), -PI * 0.5)
 	main.quad(Vector3(-2.6, 0.015, 2.2), Vector3(2.6, 0.015, 2.2),
 		Vector3(2.6, 0.015, 7.6), Vector3(-2.6, 0.015, 7.6), Color(0.48, 0.16, 0.22))
 	main.quad(Vector3(-2.25, 0.02, 2.55), Vector3(2.25, 0.02, 2.55),
@@ -998,10 +1014,79 @@ func _layout_hotel(main: Batch, dress: Batch, glass: Batch) -> void:
 		main.box(Vector3(-hw + 1.2 + px, 1.05, 1.8), Vector3(0.07, 1.15, 0.07), Color(0.80, 0.66, 0.38))
 	dress.box(Vector3(-hw + 1.2, 0.95, 1.8), Vector3(0.85, 0.62, 0.45), Color(0.55, 0.25, 0.22), 0.15)
 	dress.box(Vector3(-hw + 1.25, 1.45, 1.8), Vector3(0.7, 0.4, 0.4), Color(0.25, 0.40, 0.60), -0.1)
-	_plant(main, dress, Vector3(hw - 0.9, 0, 1.4), 1.3)
+	if not bool(def.get("stairs", false)):
+		_plant(main, dress, Vector3(hw - 0.9, 0, 1.4), 1.3)
 	_plant(main, dress, Vector3(-hw + 0.9, 0, room_d - 1.0), 1.15)
-	_secret_local = Vector3(hw - 1.15, 0.6, 1.4)
+	# SLICE D: secret on the mezzanine lounge, not blocking stairs.
+	_secret_local = Vector3(-hw + 0.95, 3.15, room_d - 0.7) \
+		if bool(def.get("stairs", false)) else Vector3(hw - 1.15, 0.6, 1.4)
 
+
+## SLICE D complete district: solid staircase + mezzanine lounge
+## (Hotel Azure). Seven 0.37 m risers the step assist can climb
+## (Slice A hotel-stairs lesson), matching colliders, railing,
+## lounge furniture + AZURE LOUNGE sign on the mezzanine. All
+## merged into the existing batches: no extra draw calls.
+func _build_stairs_mezzanine(main: Batch, dress: Batch) -> void:
+	var hw := room_w * 0.5
+	var accent: Color = def["accent"]
+	var marble := Color(0.92, 0.88, 0.80)
+	var tread := Color(0.55, 0.16, 0.20)
+	# Stair run along the east wall: x 4.6..6.4, z 2.3 -> 8.6.
+	for i in range(7):
+		var top_y := float(i + 1) * 0.37
+		var cz := 2.75 + float(i) * 0.90
+		main.box(Vector3(5.5, top_y * 0.5, cz), Vector3(1.8, top_y, 0.95), marble)
+		main.box(Vector3(5.5, top_y + 0.015, cz), Vector3(1.7, 0.03, 0.88), tread)
+		main.box(Vector3(5.5, top_y - 0.06, cz - 0.44), Vector3(1.7, 0.05, 0.05),
+			Color(0.95, 0.78, 0.35) * 1.35) # lit nosing strip
+		_col(Vector3(5.5, top_y * 0.5, cz), Vector3(1.8, top_y, 0.95))
+	# Stringer + handrail posts/rail on the open side.
+	for i in range(5):
+		var pz := 2.6 + float(i) * 1.45
+		var py := 0.37 + float(i) * 0.60
+		main.box(Vector3(4.62, py + 0.45, pz), Vector3(0.07, 0.95, 0.07),
+			Color(0.72, 0.58, 0.34))
+	main.box(Vector3(4.62, 2.05, 5.5), Vector3(0.09, 0.09, 6.6),
+		Color(0.42, 0.28, 0.16), 0.0)
+	# Mezzanine slab across the back (over the desk), y top = 2.59.
+	main.box(Vector3(0, 2.44, room_d - 1.0), Vector3(room_w, 0.30, 2.0), marble)
+	main.box(Vector3(0, 2.28, room_d - 2.02), Vector3(room_w, 0.34, 0.08), accent)
+	_col(Vector3(0, 2.44, room_d - 1.0), Vector3(room_w, 0.30, 2.0))
+	# Landing strip joining stair top to the mezzanine.
+	main.box(Vector3(5.5, 2.44, 8.55), Vector3(1.8, 0.30, 1.1), marble)
+	_col(Vector3(5.5, 2.44, 8.55), Vector3(1.8, 0.30, 1.1))
+	# Balustrade along the mezzanine edge (gap at the stair landing).
+	for bx in range(-6, 5):
+		main.box(Vector3(float(bx) + 0.5, 3.05, room_d - 2.05),
+			Vector3(0.06, 0.92, 0.06), Color(0.72, 0.58, 0.34))
+	main.box(Vector3(-1.0, 3.52, room_d - 2.05), Vector3(11.0, 0.09, 0.09),
+		Color(0.42, 0.28, 0.16))
+	_col(Vector3(-1.0, 3.05, room_d - 2.05), Vector3(11.0, 1.0, 0.12))
+	# Lounge on the mezzanine: sofas, tables, plants, rug runner.
+	main.quad(Vector3(-5.4, 2.605, room_d - 1.80), Vector3(4.2, 2.605, room_d - 1.80),
+		Vector3(4.2, 2.605, room_d - 0.15), Vector3(-5.4, 2.605, room_d - 0.15),
+		Color(0.48, 0.16, 0.22))
+	_sofa(main, Vector3(-3.6, 2.59, room_d - 0.42), Color(0.10, 0.42, 0.62), PI)
+	_sofa(main, Vector3(0.6, 2.59, room_d - 0.42), Color(0.72, 0.30, 0.16), PI)
+	_table(main, Vector3(-1.5, 2.59, room_d - 0.85), Color(0.88, 0.80, 0.66))
+	_plant(main, dress, Vector3(-hw + 0.8, 2.59, room_d - 0.7), 1.0)
+	_plant(main, dress, Vector3(3.6, 2.59, room_d - 0.7), 1.0)
+	# AZURE LOUNGE sign over the mezzanine back wall.
+	main.box(Vector3(-1.0, 4.55, room_d - 0.10), Vector3(6.4, 0.85, 0.10), accent)
+	var lounge_lbl := Label3D.new()
+	lounge_lbl.name = "LoungeSign"
+	lounge_lbl.text = "AZURE LOUNGE"
+	lounge_lbl.font_size = 128
+	lounge_lbl.pixel_size = 0.0042
+	lounge_lbl.modulate = Color(1.0, 0.94, 0.78)
+	lounge_lbl.outline_size = 10
+	lounge_lbl.outline_modulate = Color(0, 0, 0, 0.7)
+	lounge_lbl.position = Vector3(-1.0, 4.55, room_d - 0.22)
+	lounge_lbl.rotation.y = PI
+	lounge_lbl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# _room exists by the time build_room calls us.
+	_room.add_child(lounge_lbl)
 
 ## Phase 4 WS-B detail pass: everything merges into the existing
 ## main/dress/glass batches, so the room draw-call count is unchanged.

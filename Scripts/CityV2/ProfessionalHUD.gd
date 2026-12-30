@@ -780,9 +780,13 @@ func _arc_line(c: Vector2, r: float, a0: float, a1: float, frac: float,
 ## Cached find with negative caching: absent foreign HUD pieces
 ## must not trigger a full tree search 10x a second.
 func _find_arb(node_name: String) -> Node:
-	var n: Node = _dc.get(node_name)
-	if n != null and is_instance_valid(n):
-		return n
+	# SLICE D: untyped fetch — a streamed-out foreign HUD piece
+	# (district banner) left a freed instance in the cache and the
+	# typed assignment itself raised a script error every tick.
+	var cached = _dc.get(node_name)
+	if cached != null and is_instance_valid(cached):
+		return cached
+	var n: Node = null
 	var now := Time.get_ticks_msec()
 	if now < int(_miss_t.get(node_name, 0)):
 		return null
@@ -1139,7 +1143,10 @@ func _arbiter_tick() -> void:
 		and objective_peek.is_visible_in_tree()
 	var promo_peek := _find_arb("BannerPanel") as Control
 	var promo_up := promo_peek != null and promo_peek.is_visible_in_tree()
-	var top_owned := objective_up or promo_up
+	var district_peek := _find_arb("DistrictBanner") as Control
+	var district_up := district_peek != null \
+		and district_peek.is_visible_in_tree()
+	var top_owned := objective_up or promo_up or district_up # SLICE D
 	_push_combat_focus() # PROFESSIONAL WS-A discs + minimap
 	_gps_chip_row(combat) # WS-C
 	var y := 8.0

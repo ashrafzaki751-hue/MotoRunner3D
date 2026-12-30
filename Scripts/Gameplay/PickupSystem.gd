@@ -723,7 +723,11 @@ func _add_weapon_beam(parent: Node3D, color: Color) -> void:
 ## 1.19 m wide at 0.95 m height and dominated the frame when
 ## walked past (walk_shoot.mp4 error 2). Bribe: 0.75 -> 0.51 m.
 func _spin_scale(kind: String) -> float:
-	return 0.52 if kind == "bribe" else 1.75 # PROF9 WS-C ~0.35 m star (was 0.51)
+	if kind == "bribe":
+		return 0.52 # PROF9 WS-C ~0.35 m star (was 0.51)
+	if kind == "weapon":
+		return 1.10 # SLICE D bat 1.05 m x 1.75 read as a giant club
+	return 1.75
 
 func _add_item(kind: String, pos: Vector3, respawn_s: float, wid: int) -> void:
 	var color := _item_color(kind, wid)

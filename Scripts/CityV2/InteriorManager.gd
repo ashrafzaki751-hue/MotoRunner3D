@@ -459,6 +459,25 @@ static func enterable_defs() -> Array:
 			"lines_en": ["Mr. Parker: Welcome to the Corniche Hotel. Rooms are 100 a night.", "Mr. Parker: Elevators at both ends, the lobby is at your service.", "Mr. Parker: A guest forgot a bag by the plant near the door..."], "lines": ["",
 				"",
 				""]},
+		# --- SLICE D complete district: Hotel Azure on the showcase
+		# avenue itself (west frontage, HOTEL AZURE bay z=-117.75), so
+		# spawn avenue -> enter -> stairs/mezzanine -> exit -> shops is
+		# one connected district route. Same shell/room system; the
+		# room gets a solid staircase + mezzanine lounge ("stairs").
+		{"id": "azure", "kind": "hotel", "name_en": "Hotel Azure", "name_ar": "",
+			"pos": Vector3(535.35, 0.24, -117.75), "rot_y": -90.0, "w": 13.0, "d": 10.0, "h": 5.6,
+			"stairs": true,
+			"floor": "marble", "floor_tint": Color(1.08, 1.00, 0.90),
+			"wall": Color(0.90, 0.84, 0.74), "accent": Color(0.10, 0.42, 0.62),
+			"sign": Color(0.05, 0.30, 0.55), "shell_wall": Color(0.88, 0.82, 0.72),
+			"npc_name": "Miss Azure", "npc_name_en": "Miss Azure", "npc_role": "", "npc_role_en": "Receptionist",
+			"gender": "female", "npc_body": "laura",
+			"npc_colors": [Color(0.10, 0.42, 0.62), Color(0.14, 0.16, 0.24),
+				Color(0.86, 0.64, 0.48), Color(0.20, 0.14, 0.10)],
+			"counter_prompt_en": "Book a room & rest", "counter_prompt": "Book a room & rest", "secret_reward": 350,
+			"lines_en": ["Miss Azure: Welcome to Hotel Azure. The lounge is up the stairs.", "Miss Azure: Best view on the avenue, straight from the mezzanine.", "Miss Azure: A guest left something by the plant near the door..."], "lines": ["",
+				"",
+				""]},
 		# --- Program 8 B1: four more enterable homes on the suburb
 		# avenue (gz=15 road), same shell/room system, own NPC+secret.
 		{"id": "villa_palm", "kind": "house", "name_en": "Palm Villa", "name_ar": "",

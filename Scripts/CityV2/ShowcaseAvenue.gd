@@ -137,6 +137,7 @@ func _build() -> void:
 		_build_prof10()
 	if not OS.get_cmdline_user_args().has("--p4-off"):
 		_build_phase4()
+		_build_district() # SLICE D
 	print("[WSF] showcase built ", stats)
 
 # ---------------------------------------------------------------- hero
@@ -609,7 +610,7 @@ func _sign(parent: Node3D, text: String, pos: Vector3, north: bool) -> void:
 	l.outline_modulate = Color(0.05, 0.05, 0.08)
 	l.position = pos + Vector3(0, 0, 0.02 if north else -0.02)
 	if not north: l.rotation.y = PI
-	l.visibility_range_end = 90.0
+	l.visibility_range_end = 170.0 # SLICE D letters readable as far as their bands
 	parent.add_child(l)
 	stats["signs"] = int(stats.get("signs", 0)) + 1
 
@@ -691,7 +692,7 @@ func _label9(parent: Node3D, text: String, pos: Vector3, rot_y_deg: float, px: f
 	l.outline_modulate = Color(0.04, 0.04, 0.06)
 	l.position = pos
 	l.rotation_degrees.y = rot_y_deg
-	l.visibility_range_end = 90.0
+	l.visibility_range_end = 170.0 # SLICE D letters readable as far as their bands
 	parent.add_child(l)
 	stats["prof9_signs"] = int(stats.get("prof9_signs", 0)) + 1
 
@@ -1273,10 +1274,19 @@ func _build_prof9() -> void:
 			for i in 4:
 				var bz := z0 + 3.25 + i * 6.5
 				var h2 := absi(int(z0) + i * 17 + side_i * 7)
+				if side_i == 0 and seg_i == 1 and i == 2:
+					# SLICE D: HOTEL AZURE bay is the enterable hotel
+					# door (InteriorManager "azure"); its shell owns
+					# the frontage, so no vitrine glass/awning across
+					# the doorway. Saturated sign band + letters stay.
+					putc.call("signbg", _xf(Vector3(front + dir * 0.96, 5.44, bz), Vector3(0.28, 0.72, 6.3)), Color(0.05, 0.30, 0.55))
+					putc.call("post", _xf(Vector3(front + dir * 0.98, 5.02, bz), Vector3(0.30, 0.09, 6.3)), Color(0.95, 0.78, 0.35))
+					_label9(root, "HOTEL AZURE", Vector3(front + dir * 1.14, 5.44, bz), 90.0, 0.0041)
+					continue
 				# PROF15 wsC per-shop identity: sign band, interior tint
 				# door and accent colours vary bay to bay (instance colour,
 				# same batches/draws). No Arabic text, names unchanged.
-				var sign_c: Color = [Color(0.10, 0.11, 0.12), Color(0.34, 0.16, 0.15), Color(0.42, 0.32, 0.20), Color(0.24, 0.22, 0.18), Color(0.20, 0.18, 0.20), Color(0.30, 0.20, 0.14)][h2 % 6] # PROF16 wsC sign bands warm/charcoal (green/slate removed)
+				var sign_c: Color = [Color(0.62, 0.08, 0.10), Color(0.02, 0.42, 0.38), Color(0.05, 0.22, 0.62), Color(0.78, 0.42, 0.05), Color(0.42, 0.12, 0.55), Color(0.08, 0.48, 0.16)][h2 % 6] # SLICE D saturated sign bands (was charcoal = blank black sign from down the avenue)
 				var int_c: Color = _int17_color(_shop_arch16(names[(seg_i * 4 + i) % names.size()]), h2 / 3) # PROF17 wsC tint by trade
 				putc.call("intback", _xf(Vector3(front + dir * 0.10, 2.15, bz), Vector3(0.10, 3.3, 5.5)), int_c)
 				putc.call("post", _xf(Vector3(front + dir * 0.17, 2.15, bz + 2.05), Vector3(0.05, 3.3, 1.15)), sign_c.lightened(0.05)) # PROF23 wsC feature panel darker (was blank grey slab)
@@ -1479,7 +1489,7 @@ func _build_prof9() -> void:
 	# cafe set west, bus shelter east, hydrant, bike rack, cones
 	var cafe9_m: Array = []; var cafe9_i: Array = []; var cafe9_w: Array = []
 	for i in 3:
-		var cz := -124.0 + i * 4.5
+		var cz: float = [-129.0, -125.5, -110.8][i] # SLICE D clear of Hotel Azure door
 		cafe9_m.append(_xf(Vector3(539.2, 0.88, cz), Vector3(1.1, 0.05, 1.1)))
 		cafe9_i.append(_xf(Vector3(539.2, 0.45, cz), Vector3(0.10, 0.85, 0.10)))
 		cafe9_w.append(_xf(Vector3(539.2, 1.6, cz), Vector3(0.08, 2.5, 0.08)))
@@ -1870,3 +1880,177 @@ func _build_phase4() -> void:
 		l.visibility_range_end = 160.0
 		root.add_child(l)
 	print("[P4] city props built ", stats.get("p4_props", 0))
+
+
+# ---------------------------------------------------------------- slice D
+## SLICE D complete district: district-entry gantry + name banner on
+## entry (one top message, yields to objective/promo), ready CC-BY
+## coconut palms (existing repo asset, CREDITS.md) at the hotel and
+## cross-street corners, and ready Poly Haven CC0 street furniture
+## density along the filmed avenue stretch. Nothing east of x=586
+## (Atlanta sightline), hotel door (535..540, z -121..-114) clear.
+var _district_banner: PanelContainer = null
+var _district_inside := false
+var _district_show_t := 0.0
+var _district_pending := false
+var _district_last_pos := Vector3(1e9, 0, 1e9)
+
+func _build_district() -> void:
+	var root := Node3D.new()
+	root.name = "SliceDDistrict"
+	add_child(root)
+	var B := "res://Assets/City/Phase4/"
+	# Street furniture density on the filmed stretch (ready CC0).
+	for z in [-132.0, -126.0, -108.0, -102.0]:
+		_p4_prop(root, B + "planter_box_01/planter_box_01_1k.gltf", Vector3(537.6, 0.12, z), 90.0, 1.7)
+		_p4_prop(root, B + "fern_02/fern_02_1k.gltf", Vector3(537.6, 0.62, z), z, 1.5)
+	for z in [-129.0, -105.0]:
+		_p4_prop(root, B + "painted_wooden_bench/painted_wooden_bench_1k.gltf", Vector3(538.2, 0.12, z), 90.0, 1.5)
+		_p4_prop(root, B + "standing_chalkboard_01/standing_chalkboard_01_1k.gltf", Vector3(536.8, 0.12, z + 2.2), 90.0, 1.15)
+	for z in [-124.0, -110.0]:
+		_p4_prop(root, B + "planter_box_01/planter_box_01_1k.gltf", Vector3(562.4, 0.12, z), 90.0, 1.7)
+		_p4_prop(root, B + "potted_plant_04/potted_plant_04_1k.gltf", Vector3(562.4, 0.12, z + 1.8), 0.0, 3.0)
+	_p4_prop(root, B + "CoffeeCart_01/CoffeeCart_01_1k.gltf", Vector3(562.0, 0.12, -131.0), -90.0, 1.35)
+	_p4_prop(root, B + "metal_trash_can/metal_trash_can_1k.gltf", Vector3(537.8, 0.12, -113.2), 0.0, 1.1)
+	_p4_prop(root, B + "street_lamp_01/street_lamp_01_1k.gltf", Vector3(537.8, 0.12, -122.6), 90.0, 1.45)
+	# Ready coconut palms (CC-BY, already in repo + credited).
+	var palm_ps: PackedScene = load("res://Assets/CityV2_Rehab/Optimized/coconut_palm_opt.scn")
+	if palm_ps != null:
+		var proto := palm_ps.instantiate() as Node3D
+		var ab := _node_aabb(proto)
+		var scl := 7.6 / maxf(ab.size.y, 0.01)
+		proto.queue_free()
+		var spots := [Vector3(537.6, 0, -124.8), Vector3(537.6, 0, -110.6),
+			Vector3(537.6, 0, -140.5), Vector3(562.4, 0, -140.5),
+			Vector3(537.6, 0, -163.5), Vector3(562.4, 0, -163.5)]
+		var trunk_body := StaticBody3D.new()
+		trunk_body.name = "PalmTrunks"
+		trunk_body.collision_layer = 1
+		trunk_body.collision_mask = 0
+		root.add_child(trunk_body)
+		for i in spots.size():
+			var palm := palm_ps.instantiate() as Node3D
+			palm.position = spots[i] + Vector3(-ab.get_center().x * scl, -ab.position.y * scl, -ab.get_center().z * scl)
+			palm.rotation.y = float(i) * 1.13
+			palm.scale = Vector3.ONE * scl
+			root.add_child(palm)
+			for n in palm.find_children("*", "MeshInstance3D", true, false):
+				(n as MeshInstance3D).visibility_range_end = 190.0
+			var col := CollisionShape3D.new()
+			var shape := CylinderShape3D.new()
+			shape.radius = 0.32
+			shape.height = 4.0
+			col.shape = shape
+			col.position = spots[i] + Vector3(0, 2.0, 0)
+			trunk_body.add_child(col)
+		stats["palm_instances"] = spots.size()
+	# District-entry gantry over the avenue at the cross street.
+	var gantry_col := Color(0.05, 0.30, 0.55)
+	for px in [541.2, 558.8]:
+		_cyl(root, 0.14, 0.14, 6.4, Vector3(px, 3.2, -140.0), _flat("gantry_iron", Color(0.16, 0.18, 0.22), 0.45, 0.6))
+	_box(root, Vector3(18.4, 1.15, 0.22), Vector3(550, 6.15, -140.0),
+		_flat("gantry_band", gantry_col, 0.42, 0.15, gantry_col, 0.35))
+	_box(root, Vector3(18.4, 0.12, 0.26), Vector3(550, 5.52, -140.0),
+		_flat("gantry_trim", Color(0.95, 0.78, 0.35), 0.42, 0.15, Color(0.95, 0.78, 0.35), 0.4))
+	for side in [1.0, -1.0]:
+		var gl := Label3D.new()
+		gl.text = "FINANCIAL DISTRICT"
+		gl.font_size = 160
+		gl.pixel_size = 0.0052
+		gl.modulate = Color(1.0, 0.94, 0.78)
+		gl.outline_size = 12
+		gl.outline_modulate = Color(0.04, 0.04, 0.06)
+		gl.position = Vector3(550, 6.15, -140.0 + side * 0.16)
+		gl.rotation.y = 0.0 if side > 0.0 else PI
+		gl.visibility_range_end = 220.0
+		root.add_child(gl)
+	# District name banner (HUD, one top message).
+	var layer := CanvasLayer.new()
+	layer.name = "DistrictBannerLayer"
+	layer.layer = 5
+	add_child(layer)
+	_district_banner = PanelContainer.new()
+	_district_banner.name = "DistrictBanner"
+	_district_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_district_banner.position = Vector2(-210, 54)
+	_district_banner.size = Vector2(420, 52)
+	_district_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.03, 0.10, 0.20, 0.78)
+	sb.border_color = Color(0.95, 0.78, 0.35, 0.9)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(10)
+	_district_banner.add_theme_stylebox_override("panel", sb)
+	var lbl := Label.new()
+	lbl.name = "DistrictBannerLabel"
+	lbl.text = "FINANCIAL DISTRICT"
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.add_theme_font_size_override("font_size", 30)
+	lbl.add_theme_color_override("font_color", Color(1.0, 0.94, 0.78))
+	_district_banner.add_child(lbl)
+	_district_banner.visible = false
+	layer.add_child(_district_banner)
+	print("[SD] district built ", stats)
+
+func _node_aabb(n: Node) -> AABB:
+	var out := AABB()
+	var first := true
+	var stack: Array = [n]
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back()
+		for c in cur.get_children():
+			stack.append(c)
+		if cur is MeshInstance3D:
+			var mi := cur as MeshInstance3D
+			var local_ab := mi.get_aabb()
+			# Node not in tree yet: use accumulated local transforms
+			# via global_transform of the detached subtree root chain.
+			var xf := Transform3D.IDENTITY
+			var p: Node = mi
+			while p != null and p != n:
+				if p is Node3D:
+					xf = (p as Node3D).transform * xf
+				p = p.get_parent()
+			var world_ab := xf * local_ab
+			out = world_ab if first else out.merge(world_ab)
+			first = false
+	return out
+
+func _process(delta: float) -> void:
+	if _district_banner == null or _hero == null or not is_instance_valid(_hero):
+		return
+	var p := _hero.global_position
+	# XZ only: an interior cell below the avenue is still in the
+	# district, so exiting a building does not re-show the banner.
+	var inside := p.x > 518.0 and p.x < 588.0 and p.z > -205.0 and p.z < -18.0
+	if inside and (not _district_inside \
+			or p.distance_to(_district_last_pos) > 25.0):
+		_district_pending = true
+	_district_inside = inside
+	_district_last_pos = p
+	if _district_pending:
+		# One top message: yield while objective/promo owns the top.
+		var objective := get_tree().root.find_child("MissionObjectiveBanner", true, false) as Control
+		var promo := get_tree().root.find_child("BannerPanel", true, false) as Control
+		var intro_skip := get_tree().root.find_child("IntroSkipBtn", true, false) as Control
+		var boot_done := true
+		var parent := get_parent()
+		if parent != null and parent.get("_boot_done") != null:
+			boot_done = bool(parent.get("_boot_done"))
+		var top_owned := not boot_done \
+			or (objective != null and objective.is_visible_in_tree()) \
+			or (promo != null and promo.is_visible_in_tree()) \
+			or (intro_skip != null and intro_skip.is_visible_in_tree())
+		if not top_owned:
+			print("[SD] district banner show")
+			_district_pending = false
+			_district_show_t = 6.0
+			_district_banner.visible = true
+			_district_banner.modulate.a = 1.0
+	if _district_show_t > 0.0:
+		_district_show_t -= delta
+		if _district_show_t < 0.6:
+			_district_banner.modulate.a = clampf(_district_show_t / 0.6, 0.0, 1.0)
+		if _district_show_t <= 0.0:
+			_district_banner.visible = false
