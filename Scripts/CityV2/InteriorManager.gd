@@ -35,7 +35,7 @@ var _interiors: Array = []
 # (set_streamed_state), yet all four were built inside _ready. Each now
 # builds when the hero first comes within BUILD_DIST (hundreds of metres
 # before it can be seen or entered) and stays built, as before.
-const _BUILD_DIST: float = 320.0
+const _BUILD_DIST: float = 150.0 # Phase 4: legacy interiors visible only <=42 m; build at 150 m, still long before seen/entered
 var _pending_defs: Array = []
 var _build_check_timer: float = 0.0
 var _registered_interactables: Dictionary = {} # Object -> {prompt, radius}

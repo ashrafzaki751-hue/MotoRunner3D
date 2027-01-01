@@ -358,14 +358,14 @@ func _trim_streaming_caches() -> void:
 	# Live vehicles/rooms hold their own refs; every cache here
 	# recreates on demand, so nothing on screen changes.
 	# Building models: floor 2 under pressure (PROF12 WS-A: was 4).
-	while BuildingAssetLibrary._cache_order.size() > 2:
+	while BuildingAssetLibrary._cache_order.size() > 1: # Phase 4 floor 2->1
 		BuildingAssetLibrary._cache.erase(BuildingAssetLibrary._cache_order.pop_front())
 	# Fleet packed GLBs: floor 2 (live pool vehicles hold their own).
-	while VehicleFleetRegistry._cache_order.size() > 2:
+	while VehicleFleetRegistry._cache_order.size() > 1: # Phase 4 floor 2->1
 		VehicleFleetRegistry._packed_cache.erase(VehicleFleetRegistry._cache_order.pop_front())
 	# Fleet upgraded mats: floor 16 under pressure (each retained mat
 	# pins its source GLB textures, defeating the fleet LRU above).
-	while VehicleFleetRegistry._upgraded_mat_order.size() > 4:
+	while VehicleFleetRegistry._upgraded_mat_order.size() > 2: # Phase 4 floor 4->2
 		VehicleFleetRegistry._upgraded_mat_cache.erase(VehicleFleetRegistry._upgraded_mat_order.pop_front())
 	# Paint mats are recreated on demand; drop the whole bounded cache.
 	VehicleFleetRegistry._paint_mat_cache.clear()
@@ -385,7 +385,7 @@ func _trim_streaming_caches() -> void:
 	# Hero variant scenes retained by the UI picker cache.
 	hero_cache.clear()
 	# Wheel split meshes: floor 2 (live wheels hold their own).
-	while WheelRig._split_cache_order.size() > 2:
+	while WheelRig._split_cache_order.size() > 1: # Phase 4 floor 2->1
 		WheelRig._split_cache.erase(WheelRig._split_cache_order.pop_front())
 	# Interior NPC scenes + shared interior textures/materials: drop
 	# under pressure (live rooms hold their own refs via their meshes).
@@ -398,4 +398,7 @@ func _trim_streaming_caches() -> void:
 	# shared-primitive mesh cache (buffer retention).
 	_CharacterBodies._scene_cache.clear()
 	TrafficDriver._mesh_cache.clear()
+	# Phase 4: per-body animation libraries are retention too; live
+	# graphs hold their own refs, a respawned kind rebuilds its lib.
+	CharacterAnimGraph._lib_cache.clear()
 	print("[Global] cache trim at %.0f MB residency" % (tex + buf))

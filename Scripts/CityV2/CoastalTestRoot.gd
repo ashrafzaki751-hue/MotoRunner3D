@@ -499,14 +499,15 @@ func finish_startup_now() -> void:
 		ped_mgr.finish_startup_now()
 	if _game_audio and _game_audio.has_method("finish_startup_now"):
 		_game_audio.finish_startup_now()
-	var interiors := get_node_or_null("InteriorManager")
-	if interiors and interiors.has_method("build_all_now"):
-		interiors.build_all_now()
-	if _services_missions and _services_missions.has_method("build_all_stations_now"):
-		_services_missions.build_all_stations_now()
+	# Phase 4 (remaining-errors): do NOT build_all far content here.
+	# Interiors, gas stations and the rehab pieces (downtown Atlanta,
+	# coastal palms/lights, cybertruck, yacht) are all distance-gated
+	# and build on approach, before they can be seen; forcing every
+	# one resident at spawn (the old synchronous world) was pure
+	# texture/buffer retention plus a boot hitch when START is tapped
+	# early. Nothing visible changes: each gate builds inside its
+	# visibility range exactly as in staged boot.
 	_ensure_rehab()
-	if _task17_24_rehab.has_method("build_all_now"):
-		_task17_24_rehab.build_all_now()
 	_boot_done = true
 	print("[Startup] playable_ms=", Time.get_ticks_msec(), " boot_ms=", Time.get_ticks_msec() - _boot_t0_ms, " (forced)")
 	if _game_ui:
@@ -514,7 +515,7 @@ func finish_startup_now() -> void:
 
 const _SHOWCASE_CENTRE := Vector2(550.0, -110.0)
 const _SHOWCASE_BUILD_DIST := 470.0
-const _SHOWCASE_FREE_DIST := 560.0
+const _SHOWCASE_FREE_DIST := 525.0 # Phase 4: props fade by 260 m from centre; free sooner, build 470 kept
 
 func _update_showcase_streaming(focus_pos: Vector3) -> void:
 	if OS.get_cmdline_user_args().has("--wsf-off"):

@@ -27,8 +27,8 @@ var _station_positions: Array[Vector3] = []
 # start (missions/prompts unchanged); the model + colliders + canopy
 # light build when the player first comes within _STATION_BUILD_DIST,
 # with a threaded preload starting further out.
-const _STATION_BUILD_DIST: float = 520.0
-const _STATION_PRELOAD_DIST: float = 820.0
+const _STATION_BUILD_DIST: float = 410.0 # Phase 4: model LOD ends 360 m; build just before visible
+const _STATION_PRELOAD_DIST: float = 560.0 # Phase 4: threaded preload nearer, less loader-cache retention
 var _pending_stations: Array = [] # station root nodes awaiting their model
 var _station_preload_requested: bool = false
 var _station_check_timer: float = 0.0

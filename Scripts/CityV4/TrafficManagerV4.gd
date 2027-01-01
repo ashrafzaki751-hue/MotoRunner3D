@@ -609,6 +609,10 @@ func _place_vehicle_near(v: CharacterBody3D, ref_pos: Vector3) -> void:
 ## once per UNLOCK_INTERVAL because this placement is queued
 ## one-per-frame and spawns 65-175 m away. Truck (258k tris, 71
 ## meshes) unlocks on High only; Medium keeps it cached-only.
+func _residency_mb() -> float:
+	return (RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED) \
+		+ RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_BUFFER_MEM_USED)) / 1048576.0
+
 func _maybe_swap_car_category(v: TrafficVehicleV4, district: int) -> void:
 	# Slice E: the patrol unit stays a police car on recycle, so
 	# traffic always contains a stealable police car (Vice feel).
@@ -632,7 +636,8 @@ func _maybe_swap_car_category(v: TrafficVehicleV4, district: int) -> void:
 	if FleetRegistry.category_has_cached_model(dist_cat, false):
 		v.apply_fleet_category(dist_cat, _rng)
 	elif _unlock_cd <= 0.0 and not (dist_cat == "truck" \
-			and FleetRegistry.quality_level < 2):
+			and FleetRegistry.quality_level < 2) \
+			and _residency_mb() <= 545.0: # Phase 4 budget governor: defer NEW category builds while over the 550 MB residency target; resident variety keeps driving, unlock resumes under budget
 		_unlock_cd = UNLOCK_INTERVAL
 		unlock_count += 1
 		v.apply_fleet_category(dist_cat, _rng)

@@ -91,7 +91,7 @@ func _update_build_gates(focus_pos: Vector3) -> void:
 	# before it can be seen again. Hysteresis vs build radius:
 	# downtown build 500/free 540, palms 560/800, lights 500/800,
 	# cybertruck 420/500, yacht 600/700.
-	if _built.has("downtown") and f.distance_to(Vector2(DOWNTOWN_PLAZA_POS.x, DOWNTOWN_PLAZA_POS.z)) > 540.0:
+	if _built.has("downtown") and f.distance_to(Vector2(DOWNTOWN_PLAZA_POS.x, DOWNTOWN_PLAZA_POS.z)) > 520.0: # Phase 4: culled >460, build 500
 		_built.erase("downtown")
 		if _atlanta_node:
 			_atlanta_node.queue_free()
@@ -99,22 +99,22 @@ func _update_build_gates(focus_pos: Vector3) -> void:
 		if _plaza_node:
 			_plaza_node.queue_free()
 			_plaza_node = null
-	if _built.has("palms") and palm_d > 800.0:
+	if _built.has("palms") and palm_d > 620.0: # Phase 4: vis 220, build 560
 		_built.erase("palms")
 		if _palm_mm_root:
 			_palm_mm_root.queue_free()
 			_palm_mm_root = null
-	if _built.has("lights") and light_d > 800.0:
+	if _built.has("lights") and light_d > 580.0: # Phase 4: vis 260, build 500
 		_built.erase("lights")
 		if _lights_root:
 			_lights_root.queue_free()
 			_lights_root = null
-	if _built.has("cybertruck") and f.distance_to(Vector2(CYBERTRUCK_POS.x, CYBERTRUCK_POS.z)) > 500.0:
+	if _built.has("cybertruck") and f.distance_to(Vector2(CYBERTRUCK_POS.x, CYBERTRUCK_POS.z)) > 460.0: # Phase 4: vis 280, build 420
 		_built.erase("cybertruck")
 		if _cybertruck_node:
 			_cybertruck_node.queue_free()
 			_cybertruck_node = null
-	if _built.has("yacht") and f.distance_to(Vector2(YACHT_POS.x, YACHT_POS.z)) > 700.0:
+	if _built.has("yacht") and f.distance_to(Vector2(YACHT_POS.x, YACHT_POS.z)) > 640.0: # Phase 4: vis 440, build 600
 		_built.erase("yacht")
 		if _yacht_node:
 			_yacht_node.queue_free()

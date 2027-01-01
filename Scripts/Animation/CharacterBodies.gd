@@ -627,7 +627,16 @@ static func build(kind: String, parent_for_graph: Node,
 		if settings != null and int(settings.get("current_level")) == 0:
 			cast = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for n in inst.find_children("*", "MeshInstance3D", true, false):
-		(n as MeshInstance3D).cast_shadow = cast
+		var mi := n as MeshInstance3D
+		mi.cast_shadow = cast
+		# Phase 4 draw calls: teeth/tongue/eyes/brows/lashes cast no
+		# readable shadow at any distance; keep them out of both
+		# shadow cascades. The parts themselves render unchanged.
+		var pn := mi.name.to_lower()
+		for k in ["teeth", "tongue", "eyebrow", "eyelash", "eyes", "eye_"]:
+			if k in pn:
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				break
 	if bool(sp.get("authored", false)):
 		_authored_tint(inst, kind, seed0) # PROF21 per-seed tint
 		_distance_lift(inst)

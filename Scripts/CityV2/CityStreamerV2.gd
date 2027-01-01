@@ -67,7 +67,7 @@ var _last_frame_call_msec: int = -1
 # U-turns (spatial hysteresis ring unchanged) while releasing the
 # previous district inside the arrival window. No load radius or
 # view distance change, so nothing visible pops earlier.
-const OUTSIDE_GRACE_MSEC: int = 2000 # PROF22 wsC was 3500: ring cells release inside transition window
+const OUTSIDE_GRACE_MSEC: int = 1200 # Phase 4: trailing ring releases sooner (behind player, invisible) # PROF22 wsC was 3500: ring cells release inside transition window
 var _outside_since: Dictionary = {} # Vector2i -> msec first seen outside
 var _prev_focus_pos: Vector3 = Vector3.ZERO
 var _focus_vel: Vector3 = Vector3.ZERO
