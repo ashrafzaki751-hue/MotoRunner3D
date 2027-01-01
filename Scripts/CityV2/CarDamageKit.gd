@@ -140,7 +140,7 @@ static func apply_damage_visual(car: Node3D, level: int, impact_dir: Vector3, sp
 		# must show smoke, not only three cumulative wrecks.
 		var smoke := CPUParticles3D.new()
 		smoke.name = "DamageSmoke"
-		smoke.amount = 14 if level >= 3 else 8
+		smoke.amount = 26 if level >= 3 else 20 # PHASE3 U26 reads from rear chase
 		smoke.lifetime = 2.2
 		smoke.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
 		smoke.emission_sphere_radius = 0.28
@@ -150,7 +150,7 @@ static func apply_damage_visual(car: Node3D, level: int, impact_dir: Vector3, sp
 		smoke.initial_velocity_max = 1.3
 		smoke.gravity = Vector3(0, 0.55, 0)
 		smoke.scale_amount_min = 0.14
-		smoke.scale_amount_max = 0.32
+		smoke.scale_amount_max = 0.95 # PHASE3 U26
 		smoke.color = Color(0.16, 0.16, 0.17, 0.35)
 		var sm := SphereMesh.new()
 		sm.radius = 0.30
@@ -158,7 +158,7 @@ static func apply_damage_visual(car: Node3D, level: int, impact_dir: Vector3, sp
 		sm.radial_segments = 8
 		sm.rings = 4
 		var smat := StandardMaterial3D.new()
-		smat.albedo_color = Color(0.15, 0.15, 0.16, 0.22)
+		smat.albedo_color = Color(0.15, 0.15, 0.16, 0.38) # PHASE3 U26
 		smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		sm.material = smat
@@ -222,8 +222,8 @@ static func spawn_impact_fx(car: Node3D, local_pos: Vector3, strength: float) ->
 	# Sparks: bright orange points thrown out and down.
 	var sparks := CPUParticles3D.new()
 	sparks.name = "ImpactSparks"
-	sparks.amount = int(34.0 * strength) + 14
-	sparks.lifetime = 0.55
+	sparks.amount = int(44.0 * strength) + 20 # PHASE3 U26
+	sparks.lifetime = 0.85 # PHASE3 U26
 	sparks.one_shot = true
 	sparks.explosiveness = 0.92
 	sparks.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
@@ -234,7 +234,7 @@ static func spawn_impact_fx(car: Node3D, local_pos: Vector3, strength: float) ->
 	sparks.initial_velocity_max = 6.4 * strength
 	sparks.gravity = Vector3(0, -7.5, 0)
 	sparks.scale_amount_min = 0.035
-	sparks.scale_amount_max = 0.11
+	sparks.scale_amount_max = 0.17 # PHASE3 U26
 	sparks.color = Color(1.0, 0.62, 0.16, 1.0)
 	var sm := SphereMesh.new()
 	sm.radius = 0.05
@@ -254,7 +254,7 @@ static func spawn_impact_fx(car: Node3D, local_pos: Vector3, strength: float) ->
 	# Smoke puff: grey, rises and expands, ~1.6 s.
 	var puff := CPUParticles3D.new()
 	puff.name = "ImpactSmoke"
-	puff.amount = int(16.0 * strength) + 8
+	puff.amount = int(22.0 * strength) + 12 # PHASE3 U26
 	puff.lifetime = 1.6
 	puff.one_shot = true
 	puff.explosiveness = 0.85
@@ -266,7 +266,7 @@ static func spawn_impact_fx(car: Node3D, local_pos: Vector3, strength: float) ->
 	puff.initial_velocity_max = 1.6 * strength
 	puff.gravity = Vector3(0, 0.7, 0)
 	puff.scale_amount_min = 0.22
-	puff.scale_amount_max = 0.75
+	puff.scale_amount_max = 1.05 # PHASE3 U26
 	puff.color = Color(0.20, 0.20, 0.22, 0.55)
 	var pm := SphereMesh.new()
 	pm.radius = 0.34

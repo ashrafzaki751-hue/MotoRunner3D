@@ -646,11 +646,11 @@ func _shell(b: Dictionary, cx: float, cz: float, w: float, d: float,
 
 ## One shadowless omni per enterable shell so interiors read in the
 ## gloom (emissive lamps alone do not light the room).
-func _interior_light(pos: Vector3, col: Color) -> void:
+func _interior_light(pos: Vector3, col: Color, energy: float = 2.4) -> void: # PHASE3 U07
 	var light := OmniLight3D.new()
 	light.position = pos
 	light.light_color = col
-	light.light_energy = 2.4
+	light.light_energy = energy
 	light.omni_range = 27.0
 	light.shadow_enabled = false
 	add_child(light)
@@ -735,14 +735,19 @@ func _hotel(b: Dictionary) -> void:
 	_sign_quad(b, Vector3(c.x - 10.0, gy + 4.6, c.z - 12.7), 6.0, 3.0,
 		"graffiti", 0.0)
 	_interior_light(Vector3(c.x, gy + 6.6, c.z + 2.0),
-		Color(1.0, 0.85, 0.62))
+		Color(1.0, 0.85, 0.62), 3.4) # PHASE3 U07 lobby reads
 	# SLICE D: Slice A lobby/stairs were near-silhouette (one omni
 	# 15 m from the staircase in Umbra fog). Warm light over the
 	# stairs + desk so hero and treads read clearly.
 	_interior_light(Vector3(c.x + 14.5, gy + 6.2, c.z + 2.0),
-		Color(1.0, 0.88, 0.66))
+		Color(1.0, 0.88, 0.66), 3.4)
 	_interior_light(Vector3(c.x, gy + 5.4, c.z - 6.0),
-		Color(1.0, 0.88, 0.66))
+		Color(1.0, 0.88, 0.66), 3.2)
+	# PHASE3 U07: entry + stair-landing pools (still gloom outside).
+	_interior_light(Vector3(c.x, gy + 5.0, c.z + 10.0),
+		Color(1.0, 0.88, 0.66), 3.0)
+	_interior_light(Vector3(c.x + 14.5, gy + 7.0, c.z - 4.0),
+		Color(1.0, 0.88, 0.66), 3.0)
 
 func _house(b: Dictionary) -> void:
 	var c := Vector3(1650, SeaDataScript.UMBRA_Y, -160)

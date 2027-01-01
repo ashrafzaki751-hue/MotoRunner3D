@@ -701,7 +701,7 @@ func _apply_atmosphere(_delta: float) -> void:
 	if gloom_factor > 0.001:
 		var g := gloom_factor
 		if _sun:
-			_sun.light_energy *= lerpf(1.0, 0.38, g)
+			_sun.light_energy *= lerpf(1.0, 0.50, g) # PHASE3 U07/U23 Port readable, still gloom
 			_sun.light_color = _sun.light_color.lerp(
 				Color(0.62, 0.68, 0.66), g)
 		if _sky_mat:
@@ -710,13 +710,13 @@ func _apply_atmosphere(_delta: float) -> void:
 			_sky_mat.sky_horizon_color = _sky_mat.sky_horizon_color.lerp(
 				Color(0.42, 0.48, 0.47), g)
 		if _env:
-			_env.fog_density = lerpf(_env.fog_density, 0.0105, g)
+			_env.fog_density = lerpf(_env.fog_density, 0.0078, g) # PHASE3 U23
 			_env.fog_light_color = _env.fog_light_color.lerp(
 				Color(0.40, 0.47, 0.45), g)
 			_env.ambient_light_color = _env.ambient_light_color.lerp(
 				Color(0.42, 0.50, 0.48), g)
 			_env.ambient_light_energy = lerpf(
-				_env.ambient_light_energy, 0.40, g)
+				_env.ambient_light_energy, 0.58, g) # PHASE3 U07
 			_env.ambient_light_sky_contribution = lerpf(
 				_env.ambient_light_sky_contribution, 0.30, g)
 

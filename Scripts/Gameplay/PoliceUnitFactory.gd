@@ -86,6 +86,8 @@ class OfficerDriver:
 		if state == 2: # ATTACK
 			if ranged:
 				aim_target = 0.85 if _speed < 3.2 else 0.40
+			elif _speed < 0.25:
+				aim_target = 0.35 # PHASE3 U28 roadblock: ready idle below, not a statue
 			elif _speed < 3.0:
 				aim_target = 0.60 # arrest stance, final metres
 			else:
@@ -96,12 +98,12 @@ class OfficerDriver:
 			pistol.visible = _aim_w > 0.25
 		# Still patrol/search: living idle (fold-arms / look-around
 		# alternation), never a frozen pointing statue.
-		if state == 0 and _speed < 0.25:
+		if (state == 0 or state == 2) and _speed < 0.25: # PHASE3 U28 ranged officers too: idle under aim, not statue
 			_idle_t += delta
 			var clip := "wsd/Idle_FoldArms_Loop" \
 				if int(_idle_t / 4.0) % 2 == 0 \
 				else "wsd/Idle_Neutral_Loop"
-			graph.set_action_loop(clip, 0.75)
+			graph.set_action_loop(clip, 0.75 if state == 0 else 0.45)
 		elif state != 3:
 			_idle_t = 0.0
 			graph.set_action_loop("", 0.0)
@@ -273,6 +275,12 @@ func build_car() -> Dictionary:
 		Color(0.05, 0.30, 1.0), 0.0022) # PHASE2 (U19) was 0.0042 huge/clipped
 	_label(node, "POLICE", Vector3(0, 0.72, -2.32), PI,
 		Color(0.02, 0.20, 0.95), 0.0022) # PHASE2 (U19)
+	# PHASE3 U22: declared in-house rear dressing so the chase view
+	# does not read near-black blue (downloaded livery untouched).
+	var rear_panel := _box(node, Vector3(1.55, 0.34, 0.04),
+		Vector3(0, 0.78, 2.30), "white")
+	rear_panel.name = "RearWhitePanel"
+	_box(node, Vector3(1.55, 0.09, 0.045), Vector3(0, 0.58, 2.30), "blue")
 	# Visible uniformed driver at the model's own wheel (steering
 	# x=+0.37 model space -> -0.34 after the flip).
 	var driver := _DriverBuilder.make_instance(
@@ -291,7 +299,7 @@ func build_car() -> Dictionary:
 			var seg := MeshInstance3D.new()
 			seg.mesh = _box_mesh
 			seg.material_override = spec2[0]
-			seg.scale = Vector3(0.19, 0.13, 0.24)
+			seg.scale = Vector3(0.19, 0.09, 0.24) # PHASE3 U22 slim lightbar
 			seg.position = Vector3(float(spec2[1]), 1.47, 0.22)
 			seg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			node.add_child(seg)
@@ -383,7 +391,7 @@ func _rich_gloss(model: Node3D) -> void:
 				elif is_glass:
 					# Slice E: officer driver readable through glass.
 					dup.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-					dup.albedo_color.a = minf(dup.albedo_color.a, 0.32)
+					dup.albedo_color.a = minf(dup.albedo_color.a, 0.22) # PHASE3 U05/U22
 					dup.metallic = 0.12
 					dup.roughness = minf(dup.roughness, 0.14)
 					dup.metallic_specular = 0.65
@@ -586,31 +594,32 @@ func build_cone(parent: Node3D, pos: Vector3) -> void:
 	var holder := Node3D.new()
 	holder.position = pos
 	parent.add_child(holder)
-	_box(holder, Vector3(0.42, 0.05, 0.42), Vector3(0, 0.03, 0), "orange")
+	_box(holder, Vector3(0.54, 0.05, 0.54), Vector3(0, 0.03, 0), "orange") # PHASE3 U27
 	var cone := MeshInstance3D.new()
 	cone.mesh = _cone_mesh
 	cone.material_override = _mats["orange"]
-	cone.scale = Vector3(0.62, 0.72, 0.62)
-	cone.position = Vector3(0, 0.41, 0)
+	cone.scale = Vector3(0.78, 0.92, 0.78) # PHASE3 U27 readable cones
+	cone.position = Vector3(0, 0.50, 0)
 	cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	holder.add_child(cone)
-	_cyl(holder, 0.20, 0.14, Vector3(0, 0.42, 0), "cone_white")
+	_cyl(holder, 0.25, 0.18, Vector3(0, 0.52, 0), "cone_white")
 
 ## Spike strip across a lane: dark mat + steel teeth. Forward = -Z,
 ## strip runs along local X. Returns the holder node.
 func build_spike_strip(length: float) -> Node3D:
 	var node := Node3D.new()
 	node.name = "SpikeStrip"
-	_box(node, Vector3(length, 0.05, 0.55), Vector3(0, 0.04, 0), "black")
-	_box(node, Vector3(length, 0.03, 0.10), Vector3(0, 0.07, 0), "amber")
+	_box(node, Vector3(length, 0.06, 0.72), Vector3(0, 0.04, 0), "black") # PHASE3 U27 wider mat
+	_box(node, Vector3(length, 0.03, 0.10), Vector3(0, 0.07, 0.30), "amber")
+	_box(node, Vector3(length, 0.03, 0.10), Vector3(0, 0.07, -0.30), "amber")
 	var teeth := int(length / 0.45)
 	for i in range(teeth):
 		var x := -length * 0.5 + 0.25 + 0.45 * float(i)
 		var tooth := MeshInstance3D.new()
 		tooth.mesh = _cone_mesh
 		tooth.material_override = _mats["chrome"]
-		tooth.scale = Vector3(0.10, 0.20, 0.10)
-		tooth.position = Vector3(x, 0.16, 0)
+		tooth.scale = Vector3(0.16, 0.30, 0.16) # PHASE3 U27 steel teeth read at chase distance
+		tooth.position = Vector3(x, 0.21, 0)
 		tooth.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(tooth)
 	return node

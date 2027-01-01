@@ -524,6 +524,8 @@ func build_room() -> void:
 	_room.add_child(_dressing)
 	var glass_mi := glass.build(mat_glass(), "GlassBatch")
 	_room.add_child(glass_mi)
+	if str(def["kind"]) == "hotel":
+		_build_ready_hotel_props() # PHASE3 U06 ready CC0 furniture
 	_build_npc()
 	_build_secret()
 	_build_colliders()
@@ -973,6 +975,52 @@ func _layout_house(main: Batch, dress: Batch, glass: Batch) -> void:
 	_poster(main, Vector3(2.8, 2.0, 0.10), Vector2(1.6, 1.2), Color(0.90, 0.62, 0.30), PI)
 	_secret_local = Vector3(-hw + 3.35, 0.45, room_d - 1.15)
 
+## PHASE3 U06: ready licensed hotel furniture. Sofa 02 by Kirill
+## Sannikov, Poly Haven CC0 (CREDITS.md), 1K glTF textures capped
+## 512^2; fern/potted plant are the already-credited Phase4 CC0
+## models. Code only places them; no in-house sofa/plant blocks.
+func _ready_prop(path: String, node_name: String, pos: Vector3,
+		yaw: float, scl: float) -> void:
+	var ps = load(path)
+	if ps == null:
+		print("[P3] MISSING ready prop ", path)
+		return
+	var inst: Node3D = ps.instantiate()
+	inst.name = node_name
+	inst.position = pos
+	inst.rotation.y = yaw
+	inst.scale = Vector3.ONE * scl
+	_room.add_child(inst)
+	for n in inst.find_children("*", "MeshInstance3D", true, false):
+		(n as MeshInstance3D).cast_shadow = \
+			GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func _build_ready_hotel_props() -> void:
+	var B := "res://Assets/City/Phase4/"
+	var hw := room_w * 0.5
+	_ready_prop(B + "sofa_02/sofa_02_1k.gltf", "ReadySofaLobby",
+		Vector3(-4.4, 0.0, 4.6), PI * 0.5, 1.15)
+	_col(Vector3(-4.4, 0.45, 4.6), Vector3(0.95, 0.9, 2.1))
+	if not bool(def.get("stairs", false)):
+		_ready_prop(B + "sofa_02/sofa_02_1k.gltf", "ReadySofaLobby2",
+			Vector3(4.4, 0.0, 4.6), -PI * 0.5, 1.15)
+		_col(Vector3(4.4, 0.45, 4.6), Vector3(0.95, 0.9, 2.1))
+	_ready_prop(B + "fern_02/fern_02_1k.gltf", "ReadyPlantLobby",
+		Vector3(-hw + 0.9, 0.0, room_d - 1.0), 0.4, 2.0)
+	_ready_prop(B + "potted_plant_04/potted_plant_04_1k.gltf",
+		"ReadyPlantDesk", Vector3(hw - 0.9, 0.0, 1.4), 0.0, 2.6)
+	if bool(def.get("stairs", false)):
+		_ready_prop(B + "sofa_02/sofa_02_1k.gltf", "ReadySofaMezz1",
+			Vector3(-3.6, 2.59, room_d - 0.55), PI, 1.05)
+		_ready_prop(B + "sofa_02/sofa_02_1k.gltf", "ReadySofaMezz2",
+			Vector3(0.6, 2.59, room_d - 0.55), PI, 1.05)
+		_col(Vector3(-3.6, 3.05, room_d - 0.55), Vector3(2.0, 0.9, 0.9))
+		_col(Vector3(0.6, 3.05, room_d - 0.55), Vector3(2.0, 0.9, 0.9))
+		_ready_prop(B + "fern_02/fern_02_1k.gltf", "ReadyPlantMezz1",
+			Vector3(-hw + 0.8, 2.59, room_d - 0.7), 1.1, 1.7)
+		_ready_prop(B + "potted_plant_04/potted_plant_04_1k.gltf",
+			"ReadyPlantMezz2", Vector3(3.6, 2.59, room_d - 0.7), 0.0, 2.2)
+
 func _layout_hotel(main: Batch, dress: Batch, glass: Batch) -> void:
 	var hw := room_w * 0.5
 	_counter(main, Vector3(0, 0, room_d - 2.6), 6.4, Color(0.30, 0.22, 0.16), Color(0.88, 0.80, 0.66))
@@ -995,9 +1043,8 @@ func _layout_hotel(main: Batch, dress: Batch, glass: Batch) -> void:
 	main.cyl(Vector3(0, room_h - 0.85, 5.0), 0.55, 0.14, Color(1.0, 0.88, 0.60) * 1.9, 12)
 	main.box(Vector3(0, room_h - 0.25, 5.0), Vector3(0.07, 0.5, 0.07), Color(0.55, 0.45, 0.28))
 	# Lounge sofas + rug + luggage cart + elevator doors.
-	_sofa(main, Vector3(-4.4, 0, 4.6), Color(0.42, 0.20, 0.26), PI * 0.5)
-	if not bool(def.get("stairs", false)):
-		_sofa(main, Vector3(4.4, 0, 4.6), Color(0.20, 0.34, 0.40), -PI * 0.5)
+	# PHASE3 U06: lobby sofas are ready CC0 models (_build_ready_hotel_props),
+	# not coloured blocks.
 	main.quad(Vector3(-2.6, 0.015, 2.2), Vector3(2.6, 0.015, 2.2),
 		Vector3(2.6, 0.015, 7.6), Vector3(-2.6, 0.015, 7.6), Color(0.48, 0.16, 0.22))
 	main.quad(Vector3(-2.25, 0.02, 2.55), Vector3(2.25, 0.02, 2.55),
@@ -1014,9 +1061,7 @@ func _layout_hotel(main: Batch, dress: Batch, glass: Batch) -> void:
 		main.box(Vector3(-hw + 1.2 + px, 1.05, 1.8), Vector3(0.07, 1.15, 0.07), Color(0.80, 0.66, 0.38))
 	dress.box(Vector3(-hw + 1.2, 0.95, 1.8), Vector3(0.85, 0.62, 0.45), Color(0.55, 0.25, 0.22), 0.15)
 	dress.box(Vector3(-hw + 1.25, 1.45, 1.8), Vector3(0.7, 0.4, 0.4), Color(0.25, 0.40, 0.60), -0.1)
-	if not bool(def.get("stairs", false)):
-		_plant(main, dress, Vector3(hw - 0.9, 0, 1.4), 1.3)
-	_plant(main, dress, Vector3(-hw + 0.9, 0, room_d - 1.0), 1.15)
+	# PHASE3 U06: ready fern/plant models replace block plants here.
 	# SLICE D: secret on the mezzanine lounge, not blocking stairs.
 	_secret_local = Vector3(-hw + 0.95, 3.15, room_d - 0.7) \
 		if bool(def.get("stairs", false)) else Vector3(hw - 1.15, 0.6, 1.4)
@@ -1067,11 +1112,9 @@ func _build_stairs_mezzanine(main: Batch, dress: Batch) -> void:
 	main.quad(Vector3(-5.4, 2.605, room_d - 1.80), Vector3(4.2, 2.605, room_d - 1.80),
 		Vector3(4.2, 2.605, room_d - 0.15), Vector3(-5.4, 2.605, room_d - 0.15),
 		Color(0.48, 0.16, 0.22))
-	_sofa(main, Vector3(-3.6, 2.59, room_d - 0.42), Color(0.10, 0.42, 0.62), PI)
-	_sofa(main, Vector3(0.6, 2.59, room_d - 0.42), Color(0.72, 0.30, 0.16), PI)
+	# PHASE3 U06: mezzanine sofas are ready CC0 models (below).
 	_table(main, Vector3(-1.5, 2.59, room_d - 0.85), Color(0.88, 0.80, 0.66))
-	_plant(main, dress, Vector3(-hw + 0.8, 2.59, room_d - 0.7), 1.0)
-	_plant(main, dress, Vector3(3.6, 2.59, room_d - 0.7), 1.0)
+	# PHASE3 U06: ready plants on the mezzanine (below).
 	# AZURE LOUNGE sign over the mezzanine back wall.
 	main.box(Vector3(-1.0, 4.35, room_d - 0.10), Vector3(5.4, 0.72, 0.10), accent) # PHASE2 (U17)
 	var lounge_lbl := Label3D.new()

@@ -138,6 +138,7 @@ func _build() -> void:
 	if not OS.get_cmdline_user_args().has("--p4-off"):
 		_build_phase4()
 		_build_district() # SLICE D
+		_build_phase3_districts() # PHASE3 U23
 	print("[WSF] showcase built ", stats)
 
 # ---------------------------------------------------------------- hero
@@ -1945,9 +1946,14 @@ func _build_district() -> void:
 		var ab := _node_aabb(proto)
 		var scl := 7.6 / maxf(ab.size.y, 0.01)
 		proto.queue_free()
+		# PHASE3 U21: 6 -> 12 ready palms, both kerbs, varied yaw/scale,
+		# hotel door + Atlanta sightline (x<=586) still clear.
 		var spots := [Vector3(537.6, 0, -124.8), Vector3(537.6, 0, -110.6),
 			Vector3(537.6, 0, -140.5), Vector3(562.4, 0, -140.5),
-			Vector3(537.6, 0, -163.5), Vector3(562.4, 0, -163.5)]
+			Vector3(537.6, 0, -163.5), Vector3(562.4, 0, -163.5),
+			Vector3(562.4, 0, -124.8), Vector3(562.4, 0, -110.6),
+			Vector3(537.6, 0, -96.0), Vector3(562.4, 0, -88.0),
+			Vector3(537.6, 0, -78.0), Vector3(562.4, 0, -70.0)]
 		var trunk_body := StaticBody3D.new()
 		trunk_body.name = "PalmTrunks"
 		trunk_body.collision_layer = 1
@@ -1957,7 +1963,7 @@ func _build_district() -> void:
 			var palm := palm_ps.instantiate() as Node3D
 			palm.position = spots[i] + Vector3(-ab.get_center().x * scl, -ab.position.y * scl, -ab.get_center().z * scl)
 			palm.rotation.y = float(i) * 1.13
-			palm.scale = Vector3.ONE * scl
+			palm.scale = Vector3.ONE * scl * (0.92 + 0.07 * float(i % 3)) # PHASE3 U21 no twins
 			root.add_child(palm)
 			for n in palm.find_children("*", "MeshInstance3D", true, false):
 				(n as MeshInstance3D).visibility_range_end = 190.0
@@ -2088,3 +2094,71 @@ func _process(delta: float) -> void:
 			_district_banner.modulate.a = clampf(_district_show_t / 0.6, 0.0, 1.0)
 		if _district_show_t <= 0.0:
 			_district_banner.visible = false
+
+
+# ---------------------------------------------------------------- phase 3
+## PHASE3 U23: ready licensed prop dressing at the filmed Harbor /
+## Sahara / Port Umbra spots (whole-city dressing remains a declared
+## gap). All models already credited in CREDITS.md: Poly Haven CC0
+## Phase4 props, Kenney Watercraft/Graveyard CC0 kits. Visibility
+## ranged so avenue residency is untouched.
+func _p3_prop(parent: Node3D, path: String, pos: Vector3,
+		yaw_deg: float, scl: float) -> void:
+	var ps = load(path)
+	if ps == null:
+		print("[P3] MISSING district prop ", path)
+		return
+	var inst: Node3D = ps.instantiate()
+	inst.name = "P3Prop_%d_%s" % [parent.get_child_count(), path.get_file().get_basename()]
+	inst.position = pos
+	inst.rotation_degrees.y = yaw_deg
+	inst.scale = Vector3.ONE * scl
+	parent.add_child(inst)
+	for n in inst.find_children("*", "MeshInstance3D", true, false):
+		(n as MeshInstance3D).visibility_range_end = 220.0
+		(n as MeshInstance3D).cast_shadow = \
+			GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func _build_phase3_districts() -> void:
+	# PHASE3 U23 fix: showcase streams out >560 m from the avenue, so
+	# district props must live on the persistent scene root, not here.
+	var host: Node = get_parent() # CoastalTestRoot, persistent (current_scene is null under harness)
+	if host == null or host.has_node("Phase3DistrictProps"):
+		return
+	var root := Node3D.new()
+	root.name = "Phase3DistrictProps"
+	host.add_child.call_deferred(root)
+	var B := "res://Assets/City/Phase4/"
+	var W := "res://Assets/WatercraftKit/"
+	var G := "res://Assets/GraveyardKit/"
+	# Harbor (filmed spot -30,-2080): cargo corner.
+	_p3_prop(root, W + "cargo-container-a.glb", Vector3(-46, 1.2, -2098), 18.0, 3.2)
+	_p3_prop(root, W + "cargo-container-b.glb", Vector3(-14, 1.2, -2102), -12.0, 3.2)
+	_p3_prop(root, B + "wooden_crate_01/wooden_crate_01_1k.gltf", Vector3(-38, 1.2, -2090), 24.0, 1.6)
+	_p3_prop(root, B + "wooden_crate_01/wooden_crate_01_1k.gltf", Vector3(-37.2, 1.85, -2090.4), -9.0, 1.6)
+	_p3_prop(root, B + "Barrel_01/Barrel_01_1k.gltf", Vector3(-22, 1.2, -2092), 0.0, 1.3)
+	_p3_prop(root, B + "Barrel_01/Barrel_01_1k.gltf", Vector3(-20.8, 1.2, -2091.2), 40.0, 1.3)
+	_p3_prop(root, W + "buoy.glb", Vector3(-30, 1.2, -2094), 15.0, 2.2)
+	_p3_prop(root, B + "street_lamp_01/street_lamp_01_1k.gltf", Vector3(-40, 1.2, -2086), 90.0, 1.45)
+	_p3_prop(root, B + "painted_wooden_bench/painted_wooden_bench_1k.gltf", Vector3(-24, 1.2, -2087), 180.0, 1.5)
+	# Sahara Desert (filmed spot -845,1520): fuel-stop dressing.
+	_p3_prop(root, B + "wooden_crate_01/wooden_crate_01_1k.gltf", Vector3(-858, 0.0, 1506), 14.0, 1.6)
+	_p3_prop(root, B + "Barrel_01/Barrel_01_1k.gltf", Vector3(-856.6, 0.0, 1505.2), 0.0, 1.3)
+	_p3_prop(root, B + "Barrel_01/Barrel_01_1k.gltf", Vector3(-855.4, 0.0, 1506.0), 70.0, 1.3)
+	_p3_prop(root, B + "plastic_crate_01/plastic_crate_01_1k.gltf", Vector3(-832, 0.0, 1508), -18.0, 2.0)
+	_p3_prop(root, B + "plastic_crate_03/plastic_crate_03_1k.gltf", Vector3(-832, 0.55, 1508), 22.0, 2.0)
+	_p3_prop(root, G + "rocks.glb", Vector3(-862, 0.0, 1514), 30.0, 3.0)
+	_p3_prop(root, G + "trunk.glb", Vector3(-828, 0.0, 1516), -35.0, 2.6)
+	_p3_prop(root, B + "painted_wooden_bench/painted_wooden_bench_1k.gltf", Vector3(-845, 0.0, 1504), 180.0, 1.5)
+	_p3_prop(root, B + "street_lamp_01/street_lamp_01_1k.gltf", Vector3(-852, 0.0, 1510), 90.0, 1.45)
+	# Port Umbra (filmed spot 1505,-238): dock dressing, gloom kept.
+	_p3_prop(root, B + "wooden_crate_01/wooden_crate_01_1k.gltf", Vector3(1492, 1.4, -252), 18.0, 1.6)
+	_p3_prop(root, B + "wooden_crate_01/wooden_crate_01_1k.gltf", Vector3(1492.8, 2.05, -252.4), -11.0, 1.6)
+	_p3_prop(root, B + "Barrel_01/Barrel_01_1k.gltf", Vector3(1518, 1.4, -250), 0.0, 1.3)
+	_p3_prop(root, B + "Barrel_01/Barrel_01_1k.gltf", Vector3(1519.2, 1.4, -249.2), 55.0, 1.3)
+	_p3_prop(root, G + "pine-crooked.glb", Vector3(1488, 1.4, -258), 20.0, 3.4)
+	_p3_prop(root, G + "pine-crooked.glb", Vector3(1524, 1.4, -262), 140.0, 3.0)
+	_p3_prop(root, G + "rocks.glb", Vector3(1505, 1.2, -256), 65.0, 3.2)
+	_p3_prop(root, G + "lightpost-single.glb", Vector3(1498, 1.4, -246), 0.0, 2.6)
+	_p3_prop(root, G + "bench-damaged.glb", Vector3(1512, 1.4, -246), 180.0, 2.4)
+	print("[P3] district props built ", root.get_child_count())

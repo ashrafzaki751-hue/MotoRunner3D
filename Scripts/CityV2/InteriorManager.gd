@@ -467,8 +467,8 @@ static func enterable_defs() -> Array:
 		{"id": "azure", "kind": "hotel", "name_en": "Hotel Azure", "name_ar": "",
 			"pos": Vector3(535.35, 0.24, -117.75), "rot_y": -90.0, "w": 13.0, "d": 10.0, "h": 5.6,
 			"stairs": true,
-			"floor": "marble", "floor_tint": Color(1.08, 1.00, 0.90),
-			"wall": Color(0.90, 0.84, 0.74), "accent": Color(0.10, 0.42, 0.62),
+			"floor": "marble", "floor_tint": Color(0.92, 0.88, 0.80), # PHASE3 U06 no blowout
+			"wall": Color(0.66, 0.60, 0.50), "accent": Color(0.10, 0.42, 0.62), # PHASE3 U06 warm saturated wall
 			"sign": Color(0.05, 0.30, 0.55), "shell_wall": Color(0.88, 0.82, 0.72),
 			"npc_name": "Miss Azure", "npc_name_en": "Miss Azure", "npc_role": "", "npc_role_en": "Receptionist",
 			"gender": "female", "npc_body": "laura",

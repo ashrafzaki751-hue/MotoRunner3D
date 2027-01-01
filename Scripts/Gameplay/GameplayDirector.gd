@@ -2645,7 +2645,7 @@ func spawn_blood_realistic(pos: Vector3, dir: Vector3,
 	gmi.rotation = Vector3(-PI * 0.5, 0.0, float(gslot["yaw"]))
 	gmi.scale = Vector3(sx * 0.55, sz * 0.55, 1.0)
 	gmi.visible = true
-	(gslot["mat"] as StandardMaterial3D).albedo_color.a = 0.80
+	(gslot["mat"] as StandardMaterial3D).albedo_color.a = 0.92 # PHASE3 U24
 	blood_pools_shown += 1
 
 func _ensure_blood_pools() -> void:
@@ -2659,7 +2659,7 @@ func _ensure_blood_pools() -> void:
 		mat.albedo_texture = splat
 		# Dark dried red (PROF2: 0.14 read as nothing on asphalt
 		# at 10 m); unshaded so it stays dark in sun, not bright.
-		mat.albedo_color = Color(0.52, 0.015, 0.015, 0.0) # P5 visible saturated blood
+		mat.albedo_color = Color(0.30, 0.012, 0.012, 0.0) # PHASE3 U24 dark red, not pink on pale stone # P5 visible saturated blood
 		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 		mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 		mat.render_priority = 1
@@ -2679,7 +2679,7 @@ func _ensure_blood_pools() -> void:
 		wmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		wmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		wmat.albedo_texture = splat
-		wmat.albedo_color = Color(0.62, 0.02, 0.02, 0.0) # P5
+		wmat.albedo_color = Color(0.34, 0.015, 0.015, 0.0) # P5
 		wmat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 		wmat.cull_mode = BaseMaterial3D.CULL_DISABLED
 		wmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
@@ -2759,7 +2759,7 @@ func spawn_hit_burst(pos: Vector3, dir: Vector3, heavy: bool) -> void:
 			puff_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			puff_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 			puff_mat.albedo_texture = splat_tex
-			puff_mat.albedo_color = Color(0.58, 0.02, 0.02, 0.0) # P5
+			puff_mat.albedo_color = Color(0.32, 0.015, 0.015, 0.0) # P5
 			puff_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 			puff_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 			puff_mat.render_priority = 3
@@ -2778,7 +2778,7 @@ func spawn_hit_burst(pos: Vector3, dir: Vector3, heavy: bool) -> void:
 				dm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 				dm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 				dm.albedo_texture = tex
-				dm.albedo_color = Color(0.72, 0.03, 0.03, 0.0) # P5
+				dm.albedo_color = Color(0.36, 0.02, 0.02, 0.0) # P5
 				dm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 				dm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 				dm.render_priority = 3

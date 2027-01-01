@@ -785,3 +785,16 @@ slight-scream grunt takes (`Assets/Audio/Fight/grunt_pain_*.ogg`,
 OpenGameArt/BigSoundBank CC0 above); no adult fear-scream CC0 file
 was found on BigSoundBank (only children's screams), so no new
 vocal file was added and none was synthesized.
+
+## Remaining-errors Phase 3 2027-01-01 — Hotel sofa (Poly Haven CC0)
+
+Downloaded ready-made model from Poly Haven, **CC0 1.0**
+(https://polyhaven.com/license), 1K glTF via the Poly Haven API
+(MD5-verified against the API file list), textures downscaled to
+512² for mobile:
+- **Sofa 02** (Kirill Sannikov) https://polyhaven.com/a/sofa_02
+  -> `Assets/City/Phase4/sofa_02/sofa_02_1k.gltf` (2,728 tris,
+  tufted leather hotel sofa; Hotel Azure lobby + mezzanine).
+District dressing (Harbor/Sahara/Port) reuses already-credited
+Poly Haven CC0 Phase4 props and Kenney Watercraft/Graveyard CC0
+kits; avenue palms reuse the already-credited CC-BY coconut palm.

@@ -226,7 +226,7 @@ static var _neutral_paint_order: Array[String] = []
 # livery colour drives the roof skin / door skin. Every other fleet
 # car model takes the muted palette, whichever category wears it.
 const MODEL_LIVERY: Dictionary = {
-	"res://Assets/Vehicles/Cars/taxi_crown_vic.glb": Color(0.58, 0.46, 0.17), # PROF17 wsC taxi identity, calmer
+	"res://Assets/Vehicles/Cars/taxi_crown_vic.glb": Color(0.88, 0.84, 0.72), # PHASE3 U25 matches rendered cream body (open door != yellow slab)
 	"res://Assets/Vehicles/Cars/vinish_police_pursuit.glb": Color(0.84, 0.855, 0.855), # phase3 fleet-white roof/labels
 	"res://Assets/Vehicles/Cars/vinish_ambulance.glb": Color(0.80, 0.82, 0.84),
 	"res://Assets/Vehicles/Cars/ambulance_unit.glb": Color(0.80, 0.82, 0.84),
@@ -825,11 +825,11 @@ static func _upgrade_material(src: StandardMaterial3D, node_name: String, tint: 
 		# glass hid him). Force real alpha transparency, capped.
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		if rich_color:
-			m.albedo_color.a = minf(m.albedo_color.a, 0.32)
+			m.albedo_color.a = minf(m.albedo_color.a, 0.22) # PHASE3 U05 driver reads through glass
 		elif has_tex:
-			m.albedo_color = Color(0.30, 0.38, 0.44, 0.30)
+			m.albedo_color = Color(0.30, 0.38, 0.44, 0.22)
 		else:
-			m.albedo_color = Color(0.25, 0.33, 0.40, 0.30)
+			m.albedo_color = Color(0.25, 0.33, 0.40, 0.22)
 		m.metallic = 0.12 # PROF20 wsC weaker sky mirror (was 0.20)
 		m.roughness = 0.20
 		m.metallic_specular = 0.45 # PROF20 wsC was 0.70

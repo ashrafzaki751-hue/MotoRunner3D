@@ -64,7 +64,7 @@ const HELMETS: Array[Color] = [
 	Color(0.24, 0.36, 0.52),
 ]
 const SHOE := Color(0.10, 0.09, 0.09)
-const SEAT_CLOTH := Color(0.16, 0.16, 0.19)
+const SEAT_CLOTH := Color(0.30, 0.30, 0.36) # PHASE3 U05 lighter cabin behind driver
 const DASH_CLOTH := Color(0.13, 0.13, 0.15)
 const WHEEL_CLOTH := Color(0.08, 0.08, 0.09)
 
@@ -80,7 +80,7 @@ static func material() -> StandardMaterial3D:
 		# Slice E: slight lift so the driver reads through tinted
 		# glass in daylight instead of a black silhouette.
 		_mat.emission_enabled = true
-		_mat.emission = Color(0.16, 0.16, 0.16)
+		_mat.emission = Color(0.30, 0.30, 0.30) # PHASE3 U05 seated figure reads through tinted glass
 		_mat.roughness = 0.90
 		_mat.metallic_specular = 0.18
 		_mat.metallic = 0.0

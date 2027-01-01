@@ -3,7 +3,7 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c06h30b2j1ao6"
-path="res://.godot/imported/npc_swat_23_Swat_5.png-eadb632430a7760c77ebd54cd6dd5fb6.ctex"
+path="res://.godot/imported/npc_swat_23_Swat_5.png-fe6d7353ad4164a6bc59f7bf069e8581.ctex"
 metadata={
 "vram_texture": false
 }
@@ -14,7 +14,7 @@ generator_parameters={
 [deps]
 
 source_file="res://Assets/Characters/Mixamo/npc_swat_23_Swat_5.png"
-dest_files=["res://.godot/imported/npc_swat_23_Swat_5.png-eadb632430a7760c77ebd54cd6dd5fb6.ctex"]
+dest_files=["res://.godot/imported/npc_swat_23_Swat_5.png-fe6d7353ad4164a6bc59f7bf069e8581.ctex"]
 
 [params]
 

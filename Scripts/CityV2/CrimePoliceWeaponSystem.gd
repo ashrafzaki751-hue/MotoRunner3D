@@ -1476,14 +1476,14 @@ func _update_npcs(delta: float) -> void:
 		_settings_ref = get_tree().get_first_node_in_group("settings")
 	var quality := int(_settings_ref.get("current_level")) \
 		if _settings_ref != null else 2
-	var slot_cap := 12 if quality >= 2 else (9 if quality == 1 else 7)
+	var slot_cap := 14 if quality >= 2 else (11 if quality == 1 else 8) # PHASE3 U20 fewer far capsules (shared bodies)
 	var skel_ids := {}
 	if true:
 		var cand: Array = []
 		for n0 in _npcs:
 			if is_instance_valid(n0) and n0.body_kind != "officer":
 				var dd := n0.global_position.distance_squared_to(ppos)
-				if dd <= 3025.0: # 55 m: combat-readable range
+				if dd <= 3844.0: # PHASE3 U20 62 m: combat-readable range
 					var tier := 3
 					if n0.priority_body and dd <= 400.0:
 						tier = 0 # giver at talk range: never capsule

@@ -1373,8 +1373,8 @@ func _build_fx_pools() -> void:
 ## of solid squares; spray count scales via amount_ratio only.
 func _build_blood_pools() -> void:
 	var blood_pm := _fx_process(
-		[[0.0, Color(0.66, 0.07, 0.06, 0.97)],
-		 [0.55, Color(0.54, 0.05, 0.05, 0.88)],
+		[[0.0, Color(0.38, 0.03, 0.03, 0.97)], # PHASE3 U24 dark red
+		 [0.55, Color(0.34, 0.025, 0.025, 0.90)],
 		 [1.0, Color(0.40, 0.03, 0.03, 0.0)]],
 		[[0.0, 0.95], [1.0, 0.38]],
 		1.8, 4.9, -8.5, 36.0, 0.45, 30.0, 0.012)
@@ -1383,7 +1383,7 @@ func _build_blood_pools() -> void:
 		_blood.append(_fx_emitter(46, 0.60, blood_pm, blood_quad))
 	var gmat := StandardMaterial3D.new()
 	gmat.albedo_texture = _splat_texture()
-	gmat.albedo_color = Color(0.36, 0.02, 0.02, 0.72)
+	gmat.albedo_color = Color(0.26, 0.012, 0.012, 0.82)
 	gmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	gmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	gmat.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -1402,7 +1402,7 @@ func _build_blood_pools() -> void:
 		_blood_ground.append({"node": mi, "t": 0.0, "s": 1.0})
 	var wmat := StandardMaterial3D.new()
 	wmat.albedo_texture = _splat_texture()
-	wmat.albedo_color = Color(0.48, 0.03, 0.03, 0.88)
+	wmat.albedo_color = Color(0.30, 0.015, 0.015, 0.90)
 	wmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	wmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	wmat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED

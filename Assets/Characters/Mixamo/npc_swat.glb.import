@@ -4,12 +4,12 @@ importer="scene"
 importer_version=1
 type="PackedScene"
 uid="uid://cj8qer6xq7ra7"
-path="res://.godot/imported/npc_swat.glb-c6ff8a31167224d8377025579b9620fa.scn"
+path="res://.godot/imported/npc_swat.glb-5bc5bcc561389472b02f2626899b2f65.scn"
 
 [deps]
 
 source_file="res://Assets/Characters/Mixamo/npc_swat.glb"
-dest_files=["res://.godot/imported/npc_swat.glb-c6ff8a31167224d8377025579b9620fa.scn"]
+dest_files=["res://.godot/imported/npc_swat.glb-5bc5bcc561389472b02f2626899b2f65.scn"]
 
 [params]
 
