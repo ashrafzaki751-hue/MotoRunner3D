@@ -148,7 +148,6 @@ var _hud_t: float = 0.0
 var _overlay_t: float = 0.0
 var _damage_flash_a: float = 0.0
 var _hitmarker_t: float = 0.0
-var _controls_hint_t: float = 25.0
 var _talk_lines: Array[String] = [
 	"",
 	"",
@@ -204,7 +203,6 @@ var _bust_bg: ColorRect = null
 var _bust_fg: ColorRect = null
 var _overlay_lbl: Label = null
 var _overlay_sub: Label = null
-var _hint_lbl: Label = null
 
 func setup(p_hero: Node3D, p_state: Node, p_crime: Node, p_svc: Node, p_peds: Node, p_traffic: Node, p_audio: Node, hud: Node) -> void:
 	hero = p_hero
@@ -2175,26 +2173,28 @@ func _build_hud(hud: Node) -> void:
 	_bust_bg = ColorRect.new()
 	_bust_bg.color = Color(0.02, 0.03, 0.05, 0.78)
 	_bust_bg.anchor_left = 0.5; _bust_bg.anchor_right = 0.5
-	_bust_bg.anchor_top = 1.0; _bust_bg.anchor_bottom = 1.0
+	_bust_bg.anchor_top = 0.0; _bust_bg.anchor_bottom = 0.0
 	_bust_bg.offset_left = -150; _bust_bg.offset_right = 150
-	_bust_bg.offset_top = -196; _bust_bg.offset_bottom = -178
+	_bust_bg.offset_top = 130; _bust_bg.offset_bottom = 146
 	_bust_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_bust_bg.visible = false
 	_hud_root.add_child(_bust_bg)
 	_bust_fg = ColorRect.new()
 	_bust_fg.color = Color(0.35, 0.55, 1.0, 0.95)
 	_bust_fg.anchor_left = 0.5; _bust_fg.anchor_right = 0.5
-	_bust_fg.anchor_top = 1.0; _bust_fg.anchor_bottom = 1.0
+	_bust_fg.anchor_top = 0.0; _bust_fg.anchor_bottom = 0.0
 	_bust_fg.offset_left = -147; _bust_fg.offset_right = -147
-	_bust_fg.offset_top = -193; _bust_fg.offset_bottom = -181
+	_bust_fg.offset_top = 133; _bust_fg.offset_bottom = 143
 	_bust_fg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_bust_fg.visible = false
 	_hud_root.add_child(_bust_fg)
 	_bust_lbl = _hud_label(_hud_root, "", 20, Color(1, 1, 1))
 	_bust_lbl.anchor_left = 0.5; _bust_lbl.anchor_right = 0.5
-	_bust_lbl.anchor_top = 1.0; _bust_lbl.anchor_bottom = 1.0
-	_bust_lbl.offset_left = -220; _bust_lbl.offset_right = 220
-	_bust_lbl.offset_top = -226; _bust_lbl.offset_bottom = -198
+	# PHASE2 (U12): top-centre under the card row (was bottom-
+	# centre, painted across the car body / hero while hiding).
+	_bust_lbl.anchor_top = 0.0; _bust_lbl.anchor_bottom = 0.0
+	_bust_lbl.offset_left = -160; _bust_lbl.offset_right = 160
+	_bust_lbl.offset_top = 104; _bust_lbl.offset_bottom = 128
 	_bust_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_bust_lbl.visible = false
 	# Damage flash + busted/wasted overlay + controls hint.
@@ -2226,14 +2226,9 @@ func _build_hud(hud: Node) -> void:
 	_overlay_sub.offset_bottom = 76
 	_overlay_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_overlay_sub.visible = false
-	_hint_lbl = _hud_label(_hud_root,
-		Localization.t("INTERACT Talk • WEAPON Swap gun • FIRE Attack • RELOAD Reload", "INTERACT Talk • WEAPON Swap gun • FIRE Attack • RELOAD Reload"),
-		20, Color(0.85, 0.90, 1.0, 0.9))
-	_hint_lbl.anchor_top = 1.0
-	_hint_lbl.anchor_bottom = 1.0
-	_hint_lbl.offset_left = 14
-	_hint_lbl.offset_top = -34
-	_hint_lbl.offset_bottom = -10
+	# PHASE2 (U04): desktop-style controls hint DELETED at owner.
+	# Touch-only game; the intro pill teaches the discs. (The HUD
+	# declutter used to race-hide this line — root cause gone.)
 
 ## Floating damage numbers (pooled Label3D, zero per-hit allocation).
 ## PROF2 WS-C: a rifle burst (0.13 s/round) used to spawn one label
@@ -3192,9 +3187,6 @@ func _update_hud(delta: float) -> void:
 	if _damage_flash_a > 0.0:
 		_damage_flash_a = maxf(0.0, _damage_flash_a - delta * 1.4)
 		_damage_rect.color.a = _damage_flash_a
-	if _controls_hint_t > 0.0:
-		_controls_hint_t -= delta
-		_hint_lbl.visible = _controls_hint_t > 0.0
 	# CARFIX WS-C: crosshair ONLY while aiming (Ashraf: it sat on
 	# screen while just walking with the pistol selected). The brief
 	# post-shot / post-equip aim hold (_aim_hold_t, same window the
@@ -3271,9 +3263,13 @@ func _update_hud(delta: float) -> void:
 		prompt = str(missions.call("prompt_text"))
 	if prompt == "" and _at_gun_shop() and on_foot():
 		prompt = _t("Gun shop — tap a weapon below to buy", "Gun shop")
-	if prompt == "" and can_act():
+	# PHASE2 (U14): no Talk prompt over a fist fight — melee live,
+	# or the nearest ped is hostile/fleeing/KO, suppresses it.
+	var melee_live := melee != null and melee.has_method("is_active") \
+			and bool(melee.call("is_active"))
+	if prompt == "" and can_act() and not melee_live:
 		var ped = nearest_ped(3.2)
-		if ped != null and int(_ped_entry(ped)["mood"]) != 3:
+		if ped != null and int(_ped_entry(ped)["mood"]) == 0:
 			prompt = _t("Talk", "Talk")
 	_prompt_lbl.text = prompt
 

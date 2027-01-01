@@ -434,7 +434,7 @@ func _layout() -> void:
 		"TouchCrawl": Vector2(w - 572, h - 88),
 		"TouchInteract": Vector2(w - 320, h - 196),
 		"TouchWeapon": Vector2(w - 54, 82), # P5 over HUD disc
-		"TouchReload": Vector2(w - 132, 82), # P5 left of disc, clear of stars/money
+		"TouchReload": Vector2(w - 162, 82), # PHASE2 (U10): was w-132, RELOAD text ran under weapon disc
 		"TouchPhoto": Vector2(w - 132, 140), # P5
 		"TouchEnterDoor": Vector2(w - 452, h - 196),
 		"TouchKick": Vector2(w - 320, h - 308),
@@ -667,12 +667,25 @@ func _update_context() -> void:
 		else:
 			enter_btn.text = "RIDE"
 	var talk := false
+	# PHASE2 (U14): INTERACT disc hides during melee (was up over
+	# fist fights, inviting Talk mid-combo).
+	var melee_live := false
+	if _director == null or not is_instance_valid(_director):
+		_director = get_tree().get_first_node_in_group("gameplay_director")
+	if _director != null:
+		var melee_ref = _director.get("melee")
+		if melee_ref != null and is_instance_valid(melee_ref) \
+				and melee_ref.has_method("is_active") \
+				and bool(melee_ref.call("is_active")):
+			melee_live = true
 	if _hero != null and _hero.global_position.distance_to(SHOP_POS) < 6.0:
 		talk = true
+	if melee_live:
+		talk = false
 	if not talk:
 		if _director == null or not is_instance_valid(_director):
 			_director = get_tree().get_first_node_in_group("gameplay_director")
-		if _director and _director.has_method("nearest_ped"):
+		if not melee_live and _director and _director.has_method("nearest_ped"):
 			talk = _director.call("nearest_ped", 4.2) != null
 	var crawl := false
 	if _hero != null:

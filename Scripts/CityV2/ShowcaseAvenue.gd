@@ -1806,6 +1806,28 @@ func _build_prof10() -> void:
 ## saturated colour (Ashraf: colours bad/unsaturated). Additive only,
 ## inherits showcase streaming, nothing east of x=586 (Atlanta clear),
 ## carriageways and Gun Shop door (566.8,-170) kept clear.
+# PHASE2 (U02): camera-only proxy (layer 16, mask 0): the hero
+# walks through foliage freely, but the camera rays pull in
+# instead of parking inside leaves.
+func _cam_proxy(parent: Node3D, pos: Vector3, radius: float, height := 0.0) -> void:
+	var body := StaticBody3D.new()
+	body.name = "CamFoliageProxy"
+	body.collision_layer = 16
+	body.collision_mask = 0
+	body.position = pos
+	var col := CollisionShape3D.new()
+	if height > 0.0:
+		var cyl := CylinderShape3D.new()
+		cyl.radius = radius
+		cyl.height = height
+		col.shape = cyl
+	else:
+		var sph := SphereShape3D.new()
+		sph.radius = radius
+		col.shape = sph
+	body.add_child(col)
+	parent.add_child(body)
+
 func _p4_prop(parent: Node3D, path: String, pos: Vector3, yaw_deg: float, scl: float) -> void:
 	var ps = load(path)
 	if ps == null:
@@ -1816,6 +1838,8 @@ func _p4_prop(parent: Node3D, path: String, pos: Vector3, yaw_deg: float, scl: f
 	inst.rotation_degrees.y = yaw_deg
 	inst.scale = Vector3.ONE * scl
 	parent.add_child(inst)
+	if "fern_02" in path or "potted_plant" in path:
+		_cam_proxy(parent, pos + Vector3(0, 0.75, 0), 0.90)
 	for n in inst.find_children("*", "", true, false):
 		if "rust" in n.name.to_lower():
 			(n as Node3D).visible = false
@@ -1894,6 +1918,7 @@ var _district_inside := false
 var _district_show_t := 0.0
 var _district_pending := false
 var _district_last_pos := Vector3(1e9, 0, 1e9)
+var _district_cooldown_t := 0.0 # PHASE2 (U08) no refire on staged arrivals
 
 func _build_district() -> void:
 	var root := Node3D.new()
@@ -1943,6 +1968,9 @@ func _build_district() -> void:
 			col.shape = shape
 			col.position = spots[i] + Vector3(0, 2.0, 0)
 			trunk_body.add_child(col)
+			# PHASE2 (U02): canopy + fat trunk camera proxies.
+			_cam_proxy(root, spots[i] + Vector3(0, 5.9, 0), 2.0)
+			_cam_proxy(root, spots[i] + Vector3(0, 2.5, 0), 0.62, 5.0)
 		stats["palm_instances"] = spots.size()
 	# District-entry gantry over the avenue at the cross street.
 	var gantry_col := Color(0.05, 0.30, 0.55)
@@ -1972,8 +2000,10 @@ func _build_district() -> void:
 	_district_banner = PanelContainer.new()
 	_district_banner.name = "DistrictBanner"
 	_district_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_district_banner.position = Vector2(-210, 54)
-	_district_banner.size = Vector2(420, 52)
+	# PHASE2 (U08): small top strip (was 420x52 at y54, painted
+	# over HOTEL AZURE / shop sign bands).
+	_district_banner.position = Vector2(-170, 14)
+	_district_banner.size = Vector2(340, 40)
 	_district_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.03, 0.10, 0.20, 0.78)
@@ -1986,7 +2016,7 @@ func _build_district() -> void:
 	lbl.text = "FINANCIAL DISTRICT"
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	lbl.add_theme_font_size_override("font_size", 30)
+	lbl.add_theme_font_size_override("font_size", 22)
 	lbl.add_theme_color_override("font_color", Color(1.0, 0.94, 0.78))
 	_district_banner.add_child(lbl)
 	_district_banner.visible = false
@@ -2024,8 +2054,11 @@ func _process(delta: float) -> void:
 	# XZ only: an interior cell below the avenue is still in the
 	# district, so exiting a building does not re-show the banner.
 	var inside := p.x > 518.0 and p.x < 588.0 and p.z > -205.0 and p.z < -18.0
-	if inside and (not _district_inside \
-			or p.distance_to(_district_last_pos) > 25.0):
+	# PHASE2 (U08): only a genuine outside->inside crossing queues
+	# the banner, and at most once per 90 s. Teleport/staged
+	# arrivals inside the district no longer refire it.
+	_district_cooldown_t = maxf(_district_cooldown_t - delta, 0.0)
+	if inside and not _district_inside and _district_cooldown_t <= 0.0:
 		_district_pending = true
 	_district_inside = inside
 	_district_last_pos = p
@@ -2045,7 +2078,8 @@ func _process(delta: float) -> void:
 		if not top_owned:
 			print("[SD] district banner show")
 			_district_pending = false
-			_district_show_t = 6.0
+			_district_show_t = 3.5
+			_district_cooldown_t = 90.0
 			_district_banner.visible = true
 			_district_banner.modulate.a = 1.0
 	if _district_show_t > 0.0:

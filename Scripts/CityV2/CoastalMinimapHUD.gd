@@ -543,11 +543,21 @@ func _draw_markers(c: Vector2, r: float) -> void:
 		_dbg("territory")
 		draw_circle(tp, tr, Color(col.r, col.g, col.b, 0.035)) # PROF25 wsB territory fill quieter (declutter)
 		draw_arc(tp, tr, 0, TAU, 40, Color(col.r, col.g, col.b, 0.13), 1.6, true) # PROF25 wsB territory ring quieter
-		if not _combat_focus and t.size() > 3 and bool(t[3]) and tp.distance_to(c) < r - 36.0: # captured: label it yours (inside rim)
+		if not _combat_focus and t.size() > 3 and bool(t[3]): # captured: label it yours
+			# PHASE2 (U16): measure the text and clamp its centre
+			# inside the rim — fixed 68 px width truncated it to
+			# "YOUR TUR…" and the rim test ignored label half-width.
 			var fnt := ThemeDB.fallback_font
-			draw_string(fnt, tp + Vector2(-34, 4), "★ YOUR TURF",
-				HORIZONTAL_ALIGNMENT_CENTER, 68, 11,
-				Color(0.66, 0.84, 0.68, 0.82)) # PROF25 wsB turf label calmer
+			var tw := fnt.get_string_size("★ YOUR TURF",
+				HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+			var lp := tp
+			var max_off := maxf(r - tw * 0.5 - 4.0, 0.0)
+			var off := lp - c
+			if off.length() > max_off:
+				lp = c + off.normalized() * max_off
+			draw_string(fnt, lp + Vector2(-tw * 0.5, 4), "★ YOUR TURF",
+				HORIZONTAL_ALIGNMENT_LEFT, tw + 2.0, 10,
+				Color(0.66, 0.84, 0.68, 0.82))
 	if not _combat_focus: # WS-A: marker soup yields in combat (police/mission below stay)
 		# Nearby collectibles (not rim-clamped; only inside the view).
 		var tier_cols := [Color(1.0, 0.82, 0.20), Color(1.0, 0.55, 0.15),

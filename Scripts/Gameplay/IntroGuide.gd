@@ -435,20 +435,27 @@ func _build_world_guidance() -> void:
 	# SLICE D: road-edge spot in the open spawn view; on the east
 	# sidewalk (563.2,-182.5) the tree trunk/foliage still occluded
 	# FIRST JOB from spawn despite no-depth-test labels.
-	sign.position = Vector3(552.0, 0.0, -186.0) # avenue centre median, open spawn sightline
+	sign.position = Vector3(554.5, 0.0, -186.0) # PHASE2 (U09): east enough that FIRST JOB clears Map/Pause column at spawn
 	root.add_child(sign)
-	_box(sign, Vector3(0.14, 4.2, 0.14), Vector3(0, 2.1, 0), Color(0.25, 0.27, 0.30))
+	# PHASE2 (U09): pole stops below the lower label — it used to
+	# run through both lines of text.
+	_box(sign, Vector3(0.14, 3.3, 0.14), Vector3(0, 1.65, 0), Color(0.25, 0.27, 0.30))
 	# No backing boards: billboard labels intersected them and the
 	# text hid behind the board. Outlined floating labels on a post
 	# read cleanly from spawn (same language as mission markers).
 	# SLICE A: marker-style depth test off — cafe sign, tree and
 	# shop awning occluded the text from spawn at every post spot.
-	var job_lbl := _label3d(sign, "★ FIRST JOB · 450 CR", Vector3(0, 3.75, 0),
-		Color(1.0, 0.78, 0.10), 56, 0.0042, 90.0) # Phase 7: pay on the sign
+	# PHASE2 (U09): bigger, above the pole, named so the HUD label
+	# sweep leaves size + no-depth-test alone (it capped them to
+	# 0.0038 and re-enabled depth test — pole/tree hid the text).
+	var job_lbl := _label3d(sign, "★ FIRST JOB · 450 CR", Vector3(0, 4.55, 0),
+		Color(1.0, 0.78, 0.10), 64, 0.0058, 90.0)
+	job_lbl.name = "SignpostFirstJob"
 	job_lbl.no_depth_test = true
 	job_lbl.render_priority = 20
-	var shop_lbl := _label3d(sign, "GUN SHOP", Vector3(0, 2.95, 0),
-		Color(1.0, 0.45, 0.25), 48, 0.0036, 90.0) # P5
+	var shop_lbl := _label3d(sign, "GUN SHOP", Vector3(0, 3.85, 0),
+		Color(1.0, 0.45, 0.25), 56, 0.0050, 90.0)
+	shop_lbl.name = "SignpostGunShop"
 	shop_lbl.no_depth_test = true
 	shop_lbl.render_priority = 20
 	# --- Chevron trails (intro only): gold to the giver, red to shop.

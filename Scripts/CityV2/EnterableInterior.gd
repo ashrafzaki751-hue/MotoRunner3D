@@ -1073,16 +1073,16 @@ func _build_stairs_mezzanine(main: Batch, dress: Batch) -> void:
 	_plant(main, dress, Vector3(-hw + 0.8, 2.59, room_d - 0.7), 1.0)
 	_plant(main, dress, Vector3(3.6, 2.59, room_d - 0.7), 1.0)
 	# AZURE LOUNGE sign over the mezzanine back wall.
-	main.box(Vector3(-1.0, 4.55, room_d - 0.10), Vector3(6.4, 0.85, 0.10), accent)
+	main.box(Vector3(-1.0, 4.35, room_d - 0.10), Vector3(5.4, 0.72, 0.10), accent) # PHASE2 (U17)
 	var lounge_lbl := Label3D.new()
 	lounge_lbl.name = "LoungeSign"
 	lounge_lbl.text = "AZURE LOUNGE"
 	lounge_lbl.font_size = 128
-	lounge_lbl.pixel_size = 0.0042
+	lounge_lbl.pixel_size = 0.0034 # PHASE2 (U17) fits mezzanine frame
 	lounge_lbl.modulate = Color(1.0, 0.94, 0.78)
 	lounge_lbl.outline_size = 10
 	lounge_lbl.outline_modulate = Color(0, 0, 0, 0.7)
-	lounge_lbl.position = Vector3(-1.0, 4.55, room_d - 0.22)
+	lounge_lbl.position = Vector3(-1.0, 4.35, room_d - 0.22) # PHASE2 (U17)
 	lounge_lbl.rotation.y = PI
 	lounge_lbl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# _room exists by the time build_room calls us.
@@ -1357,14 +1357,16 @@ func _build_npc() -> void:
 				Color(def["accent"]).darkened(0.25), "NPCHeadwear")
 	var label := Label3D.new()
 	label.name = "NPCLabel"
-	label.text = Localization.t(str(def.get("npc_name_en", def.get("npc_name", ""))), str(def.get("npc_name", ""))) + "\n" + Localization.t(str(def.get("npc_role_en", def.get("npc_role", ""))), str(def.get("npc_role", ""))) # P8-1
-	label.font_size = 72
-	label.pixel_size = 0.0038
+	# PHASE2 (U18): one line, smaller — two lines at 2.22 put the
+	# name behind the mezzanine slab edge from the entry camera.
+	label.text = Localization.t(str(def.get("npc_name_en", def.get("npc_name", ""))), str(def.get("npc_name", ""))) + " · " + Localization.t(str(def.get("npc_role_en", def.get("npc_role", ""))), str(def.get("npc_role", "")))
+	label.font_size = 56
+	label.pixel_size = 0.0030
 	label.modulate = Color(1.0, 0.96, 0.85)
 	label.outline_size = 10
 	label.outline_modulate = Color(0, 0, 0, 0.8)
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.position = Vector3(0, 2.22, 0)
+	label.position = Vector3(0, 2.02, 0) # PHASE2 (U18): was 2.22, top line clipped by mezzanine slab
 	label.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_npc.add_child(label)
 	_room.add_child(_npc)

@@ -105,8 +105,10 @@ func setup(director: Node3D) -> void:
 	cfg.load(GANG_CFG)
 	for f in cfg.get_value("gangs", "owned_turfs", []):
 		_owned[int(f)] = true
-	_attack_cd = float(cfg.get_value("gangs", "attack_cd",
-		ATTACK_FIRST_DELAY))
+	# PHASE2 (U03): session-start grace is real — a saved countdown
+	# near zero no longer ambushes the player at spawn every boot.
+	_attack_cd = maxf(float(cfg.get_value("gangs", "attack_cd",
+		ATTACK_FIRST_DELAY)), ATTACK_FIRST_DELAY)
 	_spawn_financial_gang()
 	for t in TERRITORIES:
 		_build_territory_marker(t)
@@ -120,12 +122,13 @@ func setup(director: Node3D) -> void:
 	var saved_left := float(cfg.get_value("gangs", "attack_time_left", 0.0))
 	if saved_faction != 0 and saved_left > 0.0 \
 			and is_turf_owned(saved_faction):
-		_attack = {"faction": saved_faction, "phase": "warned",
-			"time_left": maxf(saved_left, 60.0), "attackers": []}
-		_resume_toast_t = 3.0
-		_paint_attack_marker(saved_faction, true)
-		_d.call("_log", "turf attack resumed faction=%d left=%.0f" % [
-			saved_faction, float(_attack["time_left"])])
+		# PHASE2 (U03): a saved attack is POSTPONED to the session
+		# grace instead of resuming at spawn — short sessions used
+		# to re-show the DEFEND chip on every boot and never resolve
+		# it (near-permanent chip). The attack still comes.
+		_attack_cd = maxf(_attack_cd, ATTACK_FIRST_DELAY)
+		_d.call("_log", "turf attack postponed faction=%d" % saved_faction)
+		_save_cfg()
 	# P10-2B: economy/jobs/levels module (no director/scene edit).
 	economy = EconomyScript.new()
 	economy.name = "EconomySystem"

@@ -210,11 +210,11 @@ const CAM_PITCH_MAX := 0.12 # low camera, still ~1.0 m above feet
 const CAM_DIST := 3.85 # SLICE A: hero large/clear, stable framing
 const CAM_DIST_SPRINT := 4.55 # SLICE A: smaller zoom swing walk->sprint
 const CAM_DIST_AIM := 1.95 # PROF2 WS-B: closer over-shoulder, hero+gun readable
-const CAM_MIN_DIST := 1.30 # SLICE A: hero never fills the frame (Phase-7 stage-1 close-up)
+const CAM_MIN_DIST := 0.55 # PHASE2 (U02): was 1.30 — backed to a wall/hedge the camera sat INSIDE it; close pull-in beats a screen of wall/leaves
 const CAM_SHOULDER := 0.22
 const CAM_SHOULDER_AIM := 0.50 # PROF2 WS-B: less lateral offset, hands nearer crosshair line
 const CAM_PIVOT_H := 1.55
-const CAM_MIN_H := 0.55 # camera floor above hero feet
+const CAM_MIN_H := 0.85 # PHASE2 (U02): camera floor above hero feet (was 0.55, ground filled frame)
 var _cam_dist_smooth: float = CAM_DIST
 var _cam_shoulder_smooth: float = CAM_SHOULDER
 var _cam_aim_blend: float = 0.0
@@ -228,9 +228,11 @@ var _cam_aim_blend: float = 0.0
 # left of the crosshair line so both hands on the grip read clear
 # of the head/torso from directly behind (sweep B framing with the
 # PROF4 inboard grip pose; long-gun 2.15 / 0.68 untouched).
-var pistol_aim_cam_dist: float = 2.50 # PROF5 WS-A exact-geometry framing
-var pistol_aim_cam_shoulder: float = 0.65 # PROF5 WS-A: hero left of gun line, grip clear of torso
+var pistol_aim_cam_dist: float = 2.15 # PHASE2 (U11): was 2.50 — pistol too small to read in aim frame
+var pistol_aim_cam_shoulder: float = 0.48 # PHASE2 (U11): was 0.65 — gun sat far left of crosshair line
 var _touch_controls_ref: Node = null # PROF WS-B cached lookups
+var _cam_director_ref: Node = null # PHASE2 fight framing
+var _cam_fight_blend: float = 0.0 # PHASE2 (U13) melee pull-back
 var _weapon_rig_ref: Node = null
 var cam_recoil_offset: float = 0.0 # telemetry: recoil micro-kick rad
 # P10 Phase 2A camera feel: rendered yaw/pitch/pivot are spring-
@@ -1111,6 +1113,8 @@ func _physics_process(delta: float) -> void:
 	var hspd_now := Vector2(velocity.x, velocity.z).length()
 	if camera:
 		var target_fov := lerpf(_base_fov + 7.0 * smoothstep(3.0, run_speed, hspd_now), 50.0, _cam_aim_blend) # PROF2: tighter aim FOV, gun bigger
+		if str(InteriorManager.inside_id) != "" and _cam_aim_blend < 0.5:
+			target_fov = 68.0 # PHASE2 (U17): interiors/mezzanine need width, sign was cropped
 		camera.fov = lerpf(camera.fov, target_fov, clampf(6.0 * delta, 0.0, 1.0))
 	if spring_arm:
 		# Keep the spring arm's own length in step with the rig so any
@@ -1497,6 +1501,26 @@ func _update_hero_camera(delta: float) -> void:
 			aim_shoulder = 0.68
 	want_dist = lerpf(want_dist, aim_dist, _cam_aim_blend)
 	var want_shoulder := lerpf(CAM_SHOULDER, aim_shoulder, _cam_aim_blend)
+	# PHASE2 (U13/U17): melee pulls back + rises so bench/planter/
+	# tree stop hiding the victim; interiors cap distance and
+	# centre the shoulder so mezzanine framing is not a close-up
+	# against the balustrade.
+	if _cam_director_ref == null or not is_instance_valid(_cam_director_ref):
+		_cam_director_ref = get_tree().get_first_node_in_group("gameplay_director")
+	var melee_live := false
+	if _cam_director_ref != null:
+		var melee_ref = _cam_director_ref.get("melee")
+		if melee_ref != null and is_instance_valid(melee_ref) \
+				and melee_ref.has_method("is_active") \
+				and bool(melee_ref.call("is_active")):
+			melee_live = true
+	_cam_fight_blend = move_toward(_cam_fight_blend,
+		1.0 if melee_live else 0.0, delta * 3.5)
+	if _cam_fight_blend > 0.0 and _cam_aim_blend < 0.5:
+		want_dist = lerpf(want_dist, CAM_DIST_SPRINT, _cam_fight_blend)
+	if str(InteriorManager.inside_id) != "":
+		want_dist = minf(want_dist, 2.90)
+		want_shoulder = lerpf(want_shoulder, 0.05, 0.8)
 	_cam_shoulder_smooth = lerpf(_cam_shoulder_smooth, want_shoulder, clampf(8.0 * delta, 0.0, 1.0))
 	# PROF WS-B recoil camera micro-kick: pitch rides the WeaponRig
 	# recoil spring (peak ~1.5 deg, settles with it) so each shot
@@ -1506,7 +1530,7 @@ func _update_hero_camera(delta: float) -> void:
 		cam_recoil_offset = 0.14 * clampf( # PROF2: recoil nudge readable at 15 fps
 			float(_weapon_rig_ref.call("recoil_value")), 0.0, 0.6) \
 			* _cam_aim_blend
-	var basis_cam := Basis(Vector3.UP, _cam_yaw_smooth) * Basis(Vector3.RIGHT, _cam_pitch_smooth + cam_recoil_offset)
+	var basis_cam := Basis(Vector3.UP, _cam_yaw_smooth) * Basis(Vector3.RIGHT, _cam_pitch_smooth + cam_recoil_offset - 0.10 * _cam_fight_blend) # PHASE2 fight rise
 	# P8-B3: swim camera rides low over the water, pivot at the head.
 	# P10-2A: pivot spring-lags a touch at speed + landing dip +
 	# stride-synced bob (phase from the locomotion clip, so the bob
@@ -1533,27 +1557,40 @@ func _update_hero_camera(delta: float) -> void:
 		pivot_world.y += sin(phase * TAU * 2.0) * 0.012 * \
 			clampf(hspd / jog_speed, 0.0, 1.0)
 	var desired := pivot_world + basis_cam * Vector3(_cam_shoulder_smooth, 0.0, want_dist)
-	# Collision pull-in (static layer only; vehicles never collapse it).
+	# Collision pull-in. PHASE2 (U02): five offset rays (centre +
+	# 0.28 m up/down/left/right, a poor-man's sphere cast) on the
+	# static layer PLUS the camera-only foliage layer (16, proxies
+	# on palm canopies/planter ferns/hedges — hero physics ignores
+	# it). A single centre ray slipped past foliage and wall edges
+	# and the 1.30 m floor parked the camera inside them.
 	var allowed := want_dist
 	var world := get_world_3d()
 	if world != null:
-		var q := PhysicsRayQueryParameters3D.create(pivot_world, desired, 1)
-		q.exclude = [get_rid()]
-		var hit := world.direct_space_state.intersect_ray(q)
-		var guard := 0
-		while not hit.is_empty() and guard < 3:
-			var col_obj: Object = hit.get("collider")
-			if col_obj is Node and (col_obj as Node).is_in_group("cam_passthrough"):
-				q.exclude.append(hit["rid"])
-				hit = world.direct_space_state.intersect_ray(q)
-				guard += 1
-			else:
-				break
-		if not hit.is_empty():
-			var hit_pos: Vector3 = hit["position"]
-			allowed = clampf(pivot_world.distance_to(hit_pos) - 0.30, CAM_MIN_DIST, want_dist)
+		var offsets := [Vector3.ZERO, Vector3(0.28, 0, 0),
+			Vector3(-0.28, 0, 0), Vector3(0, 0.28, 0),
+			Vector3(0, -0.28, 0)]
+		for off in offsets:
+			var o: Vector3 = basis_cam * off
+			var q := PhysicsRayQueryParameters3D.create(
+				pivot_world + o, desired + o, 1 | 16)
+			q.exclude = [get_rid()]
+			var hit := world.direct_space_state.intersect_ray(q)
+			var guard := 0
+			while not hit.is_empty() and guard < 3:
+				var col_obj: Object = hit.get("collider")
+				if col_obj is Node and (col_obj as Node).is_in_group("cam_passthrough"):
+					q.exclude.append(hit["rid"])
+					hit = world.direct_space_state.intersect_ray(q)
+					guard += 1
+				else:
+					break
+			if not hit.is_empty():
+				var hit_pos: Vector3 = hit["position"]
+				allowed = minf(allowed, clampf(
+					pivot_world.distance_to(hit_pos) - 0.30,
+					CAM_MIN_DIST, want_dist))
 	# Asymmetric smoothing: snap in for walls, ease back out.
-	var rate := 13.0 if allowed < _cam_dist_smooth else 6.5 # SLICE A: gentler pull-in past poles, quicker recovery
+	var rate := 22.0 if allowed < _cam_dist_smooth - 0.4 else (13.0 if allowed < _cam_dist_smooth else 6.5)
 	_cam_dist_smooth = lerpf(_cam_dist_smooth, allowed, clampf(rate * delta, 0.0, 1.0))
 	_cam_dist_smooth = clampf(_cam_dist_smooth, CAM_MIN_DIST, CAM_DIST_SPRINT)
 	var cam_pos := pivot_world + basis_cam * Vector3(_cam_shoulder_smooth, 0.0, _cam_dist_smooth)

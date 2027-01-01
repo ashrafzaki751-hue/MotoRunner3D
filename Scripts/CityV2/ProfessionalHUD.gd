@@ -1207,16 +1207,69 @@ func _arbiter_tick() -> void:
 	# Rows 3-5 yield to modal mission cards (alpha only: owners
 	# rewrite visible every frame, never modulate/mouse_filter).
 	var suppress := 0.0 if (modal or combat or top_owned) else 1.0 # SLICE A
+	# PHASE 2 (U01/U03): ONE interactive card at a time in EVERY
+	# state, not only under objective/promo. Priority: fresh turf
+	# alert > incoming call > random event > aged DEFEND chip.
+	# Losers are alpha-held (owners pause their timers while held,
+	# see LivingWorldModule) and reveal one by one. Cards also
+	# yield inside interiors, and the event card yields while
+	# driving/pursuit owns attention. The aged DEFEND chip expires
+	# after 20 s unless fighting or near the turf (<150 m): it is
+	# an alert, not permanent furniture.
+	var inside := str(InteriorManager.inside_id) != ""
+	var in_vehicle := bool(_s.get("in_vehicle", false))
+	var turf_pre := _find_arb("TurfAttackPill") as Control
+	if turf_pre != null:
+		_turf_one_line(turf_pre)
+	var turf_lbl_pre := _dc.get("turf_lbl") as Label
+	var turf_head_pre := ""
+	var turf_dist_m := 9999
+	if turf_lbl_pre != null and is_instance_valid(turf_lbl_pre):
+		turf_head_pre = turf_lbl_pre.text.get_slice("·", 0).strip_edges()
+		for part in turf_lbl_pre.text.split("·"):
+			var pp := part.strip_edges()
+			if pp.ends_with("m") and pp.trim_suffix("m").is_valid_int():
+				turf_dist_m = int(pp.trim_suffix("m"))
+	var turf_up_pre := turf_pre != null and turf_pre.is_visible_in_tree()
+	if turf_up_pre:
+		if _turf_seen_ms < 0 or turf_head_pre != _turf_head:
+			_turf_seen_ms = Time.get_ticks_msec()
+			_turf_head = turf_head_pre
+	else:
+		_turf_seen_ms = -1
+		_turf_head = ""
+	var turf_age_s := 0.0
+	if _turf_seen_ms >= 0:
+		turf_age_s = float(Time.get_ticks_msec() - _turf_seen_ms) / 1000.0
+	var turf_aged_pre := turf_up_pre and turf_age_s > 4.5
+	var turf_fighting := turf_head_pre.begins_with("⚔")
+	var turf_expired := turf_aged_pre and turf_age_s > 20.0 \
+		and not turf_fighting and turf_dist_m >= 60
+	var call_pre := _find_arb("LivingCallBanner") as Control
+	var event_pre := _find_arb("LivingEventCard") as Control
+	var call_up_pre := call_pre != null and call_pre.is_visible_in_tree()
+	var event_up_pre := event_pre != null and event_pre.is_visible_in_tree()
+	var card_winner := ""
+	if suppress > 0.0 and not inside:
+		if turf_up_pre and not turf_aged_pre:
+			card_winner = "turf"
+		elif call_up_pre:
+			card_winner = "call"
+		elif event_up_pre and not in_vehicle:
+			card_winner = "event"
+		elif turf_up_pre and not turf_expired:
+			card_winner = "turf"
+	var turf_alpha := suppress if card_winner == "turf" else 0.0
+	var call_alpha := suppress if card_winner == "call" else 0.0
+	var event_alpha := suppress if card_winner == "event" else 0.0
 	# Row 3: turf-attack pill (WS-C one-line strip: condensed
 	# label + DEFEND chip side by side, 452x36; was a 540-wide
 	# three-line card). See _turf_one_line().
-	var turf := _find_arb("TurfAttackPill") as Control
+	var turf := turf_pre
 	if turf != null:
-		_turf_one_line(turf)
-		turf.modulate.a = suppress
-		turf.mouse_filter = Control.MOUSE_FILTER_IGNORE \
-			if (modal or combat) \
-			else Control.MOUSE_FILTER_STOP
+		turf.modulate.a = turf_alpha
+		turf.mouse_filter = Control.MOUSE_FILTER_STOP \
+			if turf_alpha > 0.0 else Control.MOUSE_FILTER_IGNORE
 		# PROF15 wsB: temporary banner — full alert for 6 s after
 		# it appears (or escalates to fighting), then it collapses
 		# to a small DEFEND chip: text gone, action still tappable.
@@ -1244,7 +1297,7 @@ func _arbiter_tick() -> void:
 		# not a bright-red pill ruling the top centre; the tap
 		# target is the whole chip. Full alert strip 320 wide.
 		if turf_aged:
-			turf.modulate.a = suppress * 0.76 # PROF24 wsB DEFEND lift (R22 was 0.78)
+			turf.modulate.a = turf_alpha * 0.76 # PHASE2 aged chip, arbiter-owned
 		var turf_btn2 := _dc.get("turf_btn") as Button
 		if turf_btn2 != null and is_instance_valid(turf_btn2) \
 				and bool(turf.get_meta("wsb16_aged", false)) != turf_aged:
@@ -1282,7 +1335,7 @@ func _arbiter_tick() -> void:
 			var th := 26.0 if turf_aged else 30.0
 			turf.custom_minimum_size = Vector2(w, th)
 			_place(turf, _zone_rect(w, y, th))
-			if not combat:
+			if turf_alpha > 0.0:
 				y += th + 4.0
 	# Row 3b: intro guidance pill (was a 760 px bar at y=84,
 	# painted behind the turf pill). Compact, in the queue.
@@ -1290,9 +1343,9 @@ func _arbiter_tick() -> void:
 	# is up (WANTED feedback / turf attack / incoming call) so
 	# the stack is mission + WANTED + turf, never 4-5 deep
 	# (Ashraf error 1). Alpha only; owner keeps visibility.
-	var urgent := combat or (fb != null and fb.visible
-			and fb.text.begins_with("WANTED")) \
-		or (turf != null and turf.is_visible_in_tree())
+	var urgent := combat or inside or card_winner != "" \
+		or (fb != null and fb.visible
+			and fb.text.begins_with("WANTED"))
 	var call_peek := _find_arb("LivingCallBanner") as Control
 	if call_peek != null and call_peek.is_visible_in_tree():
 		urgent = true
@@ -1317,8 +1370,7 @@ func _arbiter_tick() -> void:
 	var promo := _find_arb("BannerPanel") as Control
 	var toast_shown := top_owned \
 			or (promo != null and promo.is_visible_in_tree()) \
-			or _mission_visible() or fb_shown \
-			or (turf != null and turf.is_visible_in_tree()) # PROF9 WS-C
+			or _mission_visible() or fb_shown or card_winner != "" # PHASE2 one card
 	for spec in [["FlowToast", 14], ["LivingToast", 14],
 			["WsDRaceLabel", 14], ["WsDFlashLabel", 13],
 			["ProIdeasLabel", 13]]:
@@ -1336,13 +1388,12 @@ func _arbiter_tick() -> void:
 			_place(l, _zone_rect(360.0, y, 23.0)) # PROF9 WS-C
 			y += 28.0
 	# Row 5: incoming-call banner (ANSWER/DECLINE stay tappable).
-	var call := _find_arb("LivingCallBanner") as Control
+	var call := call_pre
 	if call != null:
 		_compact_panel(call, 13, 34.0, 13)
-		call.modulate.a = suppress
-		call.mouse_filter = Control.MOUSE_FILTER_IGNORE \
-			if (modal or combat) \
-			else Control.MOUSE_FILTER_STOP
+		call.modulate.a = call_alpha
+		call.mouse_filter = Control.MOUSE_FILTER_STOP \
+			if call_alpha > 0.0 else Control.MOUSE_FILTER_IGNORE
 		if call.is_visible_in_tree():
 			var w2 := minf(340.0, _zone().size.x)
 			call.custom_minimum_size.x = w2
@@ -1351,15 +1402,14 @@ func _arbiter_tick() -> void:
 	# Bottom-centre single CTA: event card only when START JOB
 	# is not up (its owner already yields to START JOB/briefing;
 	# here it also yields the JOBS/REPLAY spots below).
-	var event := _find_arb("LivingEventCard") as Control
-	var event_on := event != null and event.is_visible_in_tree() \
-		and not modal and not combat
+	var event := event_pre
+	var event_on := event_alpha > 0.0
 	if event != null:
 		_compact_panel(event, 14, 40.0, 14)
-		event.modulate.a = suppress
-		event.mouse_filter = Control.MOUSE_FILTER_IGNORE if combat \
-			else Control.MOUSE_FILTER_STOP
-		if event.is_visible_in_tree() and not combat:
+		event.modulate.a = event_alpha
+		event.mouse_filter = Control.MOUSE_FILTER_STOP \
+			if event_alpha > 0.0 else Control.MOUSE_FILTER_IGNORE
+		if event.is_visible_in_tree() and event_alpha > 0.0:
 			var ew := minf(440.0, maxf(size.x - 560.0, 320.0))
 			event.custom_minimum_size.x = ew
 			var eh := event.get_combined_minimum_size().y
@@ -1707,6 +1757,13 @@ func _label3d_sweep() -> void:
 			continue # damage numbers / counters: leave alone
 		var range_cap := 40.0
 		var pixel_cap := 0.005
+		# PHASE2 (U09): spawn signpost labels are named guidance
+		# signage. The old sweep capped them to 0.0038/25 m (the
+		# star/GUN SHOP branch below overwrote the guidance cap)
+		# and forced depth-test back on, so the pole/tree hid them
+		# again. Named signpost labels keep size + no-depth-test.
+		if l.name in ["SignpostFirstJob", "SignpostGunShop"]:
+			continue
 		if "GUN SHOP" in t or "FIRST JOB" in t:
 			# P10-WS3 guidance signage: readable from spawn.
 			range_cap = 90.0
@@ -1714,7 +1771,9 @@ func _label3d_sweep() -> void:
 		elif "WEAPON:" in t:
 			range_cap = 45.0
 			pixel_cap = 0.004
-		if t == "Bribe ★":
+		if "GUN SHOP" in t or "FIRST JOB" in t:
+			pass # guidance cap above stands (PHASE2)
+		elif t == "Bribe ★":
 			# SHOOTFIX WS-A: label only when close (was 25 m).
 			range_cap = 12.0
 			pixel_cap = 0.0028

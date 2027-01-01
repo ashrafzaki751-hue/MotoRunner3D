@@ -506,7 +506,10 @@ func _build_bubbles() -> void:
 		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		l.no_depth_test = true
 		l.font_size = 42
-		l.pixel_size = 0.006
+		l.pixel_size = 0.0042 # PHASE2 (U15) was 0.006: bubbles overlapped/clipped
+		l.width = 560.0
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		l.modulate = Color(1, 1, 1)
 		l.outline_size = 10
 		l.outline_modulate = Color(0, 0, 0, 0.75)
@@ -515,6 +518,16 @@ func _build_bubbles() -> void:
 		_bubbles.append({"node": l, "t": 0.0, "follow": null})
 
 func _say(node: Node3D, text: String, height := 2.1) -> void:
+	# PHASE2 (U15): at most 2 bubbles on screen, never two on the
+	# same person, staggered heights so lines cannot overlap.
+	var active := 0
+	for b in _bubbles:
+		if float(b["t"]) > 0.0:
+			active += 1
+			if b.get("follow") == node:
+				return
+	if active >= 2:
+		return
 	for b in _bubbles:
 		if float(b["t"]) <= 0.0:
 			var l: Label3D = b["node"]
@@ -522,7 +535,7 @@ func _say(node: Node3D, text: String, height := 2.1) -> void:
 			l.visible = true
 			b["t"] = 3.2
 			b["follow"] = node
-			b["h"] = height
+			b["h"] = height + float(active) * 0.42
 			return
 
 func _bubbles_near(pos: Vector3, lines: Array) -> void:
@@ -638,6 +651,11 @@ func _update_call(delta: float) -> void:
 		return
 	if _mission_card_open() or _combat_t > 0.0:
 		_call_banner.visible = false # paused over card / in a fight
+		return
+	# PHASE2 (U01): held behind a higher-priority card by the HUD
+	# arbiter (alpha 0) — pause the ring timer so the call is
+	# queued, not silently dropped while invisible.
+	if _call_banner.modulate.a < 0.05:
 		return
 	_call_banner.visible = true
 	_call["t"] = float(_call["t"]) - delta
@@ -1384,6 +1402,12 @@ func _update_events(delta: float, pos: Vector3) -> void:
 		_event_cd -= delta
 		if _event_cd <= 0.0 and int(_d.call("wanted")) == 0:
 			_spawn_event(str(EVENT_KINDS[_rng.randi() % EVENT_KINDS.size()]))
+		return
+	# PHASE2 (U01): choice card held by the arbiter (alpha 0,
+	# e.g. behind a call / while driving / in an interior) pauses
+	# its expiry timer; goto/race stages keep running.
+	if str(_event.get("stage", "")) == "choice" \
+			and _event_card != null and _event_card.modulate.a < 0.05:
 		return
 	_event["t"] = float(_event["t"]) - delta
 	var kind := str(_event["kind"])

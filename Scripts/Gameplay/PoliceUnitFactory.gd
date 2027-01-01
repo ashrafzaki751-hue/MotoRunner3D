@@ -215,7 +215,7 @@ func _cyl(parent: Node3D, radius: float, height: float, pos: Vector3,
 	return mi
 
 func _label(parent: Node3D, text: String, pos: Vector3, rot_y: float,
-		color: Color, pixel: float = 0.0052) -> Label3D:
+		color: Color, pixel: float = 0.0032) -> Label3D: # PHASE2 (U19) was 0.0052, lettering wider than the car
 	var l := Label3D.new()
 	l.text = text
 	l.font_size = 96
@@ -270,9 +270,9 @@ func build_car() -> Dictionary:
 		_label(node, "POLICE", Vector3(sx * 1.005, 0.72, 0.05),
 			sx * PI * 0.5, Color(0.02, 0.20, 0.95))
 	_label(node, "UNIT %d" % (100 + _unit_counter), Vector3(0, 0.78, 2.32), 0.0,
-		Color(0.05, 0.30, 1.0), 0.0042)
+		Color(0.05, 0.30, 1.0), 0.0022) # PHASE2 (U19) was 0.0042 huge/clipped
 	_label(node, "POLICE", Vector3(0, 0.72, -2.32), PI,
-		Color(0.02, 0.20, 0.95), 0.0028)
+		Color(0.02, 0.20, 0.95), 0.0022) # PHASE2 (U19)
 	# Visible uniformed driver at the model's own wheel (steering
 	# x=+0.37 model space -> -0.34 after the flip).
 	var driver := _DriverBuilder.make_instance(
@@ -530,7 +530,7 @@ func _build_car_procedural() -> Dictionary:
 		_box(node, Vector3(0.16, 0.10, 0.07), Vector3(sx * 0.90, 0.64, -2.26),
 			"amber")
 	_label(node, "POLICE", Vector3(0, 0.68, 2.30), 0.0,
-		Color(0.35, 0.60, 1.0), 0.0042)
+		Color(0.35, 0.60, 1.0), 0.0022) # PHASE2 (U19)
 	# Light bar: black base, red/blue emissive segments, clear centre.
 	_box(node, Vector3(1.45, 0.08, 0.42), Vector3(0, 1.49, 0.18), "black")
 	var red_mat := _mat(Color(1.0, 0.10, 0.10), 0.25, 3.4)
