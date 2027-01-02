@@ -828,3 +828,19 @@ Downloaded ready-made models/textures from Poly Haven, **CC0 1.0**
 Rejected after measuring: Island Tree 01/02, Pine/Fir Tree, Jacaranda
 (40–900 MB photogrammetry bins — not mobile-viable). Avenue/Harbor/
 Sahara palms reuse the already-credited CC-BY coconut palm.
+
+## Phase 12 2027-01-02 — Density/coherence street props (Poly Haven CC0)
+
+Downloaded ready-made models from Poly Haven, **CC0 1.0**
+(https://polyhaven.com/license), 1K glTF via the Poly Haven API
+(MD5-verified against the API file list), textures downscaled to
+512² for mobile, in `Assets/City/Phase12/`:
+- **Street Lamp 02** (Josh Dean) https://polyhaven.com/a/street_lamp_02
+- **Cardboard Box 01** (Rahul Chaudhary) https://polyhaven.com/a/cardboard_box_01
+- **Trashbag** (Benny Weimer) https://polyhaven.com/a/trashbag
+Used lining Harbor promenade, Port dock and avenue shopfront bases.
+Searched and rejected for this phase: Kenney Nature Kit / Quaternius
+trees (CC0 but flat low-poly, would worsen the realistic read beside
+the ready palms/shrubs); Poly Haven photogrammetry trees remain
+not mobile-viable (Phase 9). No new people/vehicle/building model
+was integrated — Mixamo sign-in gap stands for new bodies.

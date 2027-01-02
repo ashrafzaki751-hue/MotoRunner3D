@@ -140,6 +140,7 @@ func _build() -> void:
 		_build_district() # SLICE D
 		_build_phase3_districts() # PHASE3 U23
 	_build_phase9_nature() # PHASE9 nature
+	_build_phase12_density() # PHASE12 density/coherence
 	print("[WSF] showcase built ", stats)
 
 # ---------------------------------------------------------------- hero
@@ -483,23 +484,24 @@ func _build_street() -> void:
 					awn.append(_xf(Vector3(x + 3.6 + sx17, 3.48, zf + dir * 1.05) + nrm17 * 0.055, Vector3(0.62, 0.02, 1.86), 0.0, awn_ang))
 					awn_col.append(Color(0.92, 0.86, 0.74))
 			if i % 2 == 0 and i / 2 < names.size():
-				_sign(root, names[i / 2], Vector3(x + 3.6, 5.44, zf + dir * 1.10), north) # PROF25 wsC higher+prouder vs canopy (SPORTS SHOP clip)
+				_sign(root, names[i / 2], Vector3(x + 3.6, 6.18, zf + dir * 1.55), north) # PHASE12 above canopy bottom # PHASE12 proud of awning/canopy line, above hedge/tree sightline
 		for i in 12:
 			var x := 512.0 + i * 9.5
-			planters.append(_xf(Vector3(x, 0.38, zf + dir * 4.35), Vector3(2.6, 0.62, 1.0)))
-			shrubs.append(_xf(Vector3(x, 0.95, zf + dir * 4.35), Vector3(2.45, 0.62, 0.92)))
+			planters.append(_xf(Vector3(x, 0.32, zf + dir * 4.35), Vector3(2.6, 0.50, 1.0))) # PHASE12 lower hedge box
+			shrubs.append(_xf(Vector3(x, 0.80, zf + dir * 4.35), Vector3(2.30, 0.48, 0.82))) # PHASE12
 			if i % 3 == 1: # street tree in planter
-				trunks.append(_xf(Vector3(x, 2.35, zf + dir * 4.35), Vector3(0.34, 4.1, 0.34))) # PROF25 wsC trunk follows raised canopy
+				var tx := x - 2.7 # PHASE12 tree in sign gap (sign centres 511.6+k*14.4), not over lettering
+				trunks.append(_xf(Vector3(tx, 2.70, zf + dir * 4.35), Vector3(0.32, 4.8, 0.32))) # PHASE12 trunk to raised canopy
 				for cd in 4: # PROF20 wsC per-card tint: sunlit/shaded/warm-cool layers
-					canopies.append(_xf(Vector3(x, 6.38, zf + dir * 4.35), Vector3(4.4, 3.0, 1.0), float(cd) * 45.0 + float(i) * 17.0)) # PROF23 wsC canopy bottom above sign band
+					canopies.append(_xf(Vector3(tx, 7.35, zf + dir * 4.35), Vector3(3.2, 2.3, 1.0), float(cd) * 45.0 + float(i) * 17.0)) # PROF23 wsC canopy bottom above sign band
 					can_col.append([Color(1.06, 1.02, 0.86), Color(0.96, 1.02, 0.90), Color(0.94, 0.94, 0.80), Color(0.88, 0.98, 0.84)][(cd + i) % 4]) # PROF23 wsC desat layers
-				canopies.append(_xf(Vector3(x + 0.9, 6.38, zf + dir * 4.35 + 0.5), Vector3(3.1, 2.2, 1.0), 68.0 + float(i) * 17.0)) # PROF23 wsC
+				canopies.append(_xf(Vector3(tx + 0.9, 6.95, zf + dir * 4.35 + 0.5), Vector3(2.8, 2.0, 1.0), 68.0 + float(i) * 17.0)) # PROF23 wsC
 				can_col.append(Color(1.14, 1.08, 0.88)) # PROF23 wsC sunlit crown, less lime
-				canopies.append(_xf(Vector3(x - 0.85, 6.12, zf + dir * 4.35 - 0.6), Vector3(2.6, 1.8, 1.0), 112.0 + float(i) * 17.0)) # PROF23 wsC
+				canopies.append(_xf(Vector3(tx - 0.85, 6.75, zf + dir * 4.35 - 0.6), Vector3(2.4, 1.7, 1.0), 112.0 + float(i) * 17.0)) # PROF23 wsC
 				can_col.append(Color(0.90, 0.97, 0.86)) # PROF25 wsC shade underside lift
-				canopies.append(_xf(Vector3(x + 1.45, 6.30, zf + dir * 4.35 - 0.9), Vector3(2.3, 1.7, 1.0), 24.0 + float(i) * 17.0)) # PROF23 wsC
+				canopies.append(_xf(Vector3(tx + 1.45, 6.90, zf + dir * 4.35 - 0.9), Vector3(2.1, 1.6, 1.0), 24.0 + float(i) * 17.0)) # PROF23 wsC
 				can_col.append(Color(0.88, 0.90, 0.76)) # PROF23 wsC offset sub-card
-				canopies.append(_xf(Vector3(x - 1.5, 6.10, zf + dir * 4.35 + 0.8), Vector3(2.1, 1.6, 1.0), 140.0 + float(i) * 17.0)) # PROF23 wsC
+				canopies.append(_xf(Vector3(tx - 1.5, 6.72, zf + dir * 4.35 + 0.8), Vector3(1.9, 1.5, 1.0), 140.0 + float(i) * 17.0)) # PROF23 wsC
 				can_col.append(Color(0.89, 0.94, 0.83)) # PROF25 wsC underside lift
 			if i % 2 == 0: # bench: wood slats + iron legs
 				var bz := zf + dir * 3.4
@@ -510,7 +512,7 @@ func _build_street() -> void:
 				for lx in [-0.95, 0.95]:
 					legs.append(_xf(Vector3(x + 4.4 + lx, 0.26, bz), Vector3(0.08, 0.52, 0.55)))
 		for i in 10: # lamps + banners
-			var x := 514.0 + i * 11.5
+			var x := 518.2 + i * 11.5 # PHASE12 pole/banner in sign gaps (was 514: poles split COASTAL/SPORTS lettering)
 			var lz := zf + dir * 5.15
 			poles.append(_xf(Vector3(x, 2.9, lz), Vector3(0.17, 5.8, 0.17)))
 			arms.append(_xf(Vector3(x, 5.78, lz - dir * 0.75), Vector3(0.10, 0.10, 1.7)))
@@ -522,16 +524,16 @@ func _build_street() -> void:
 			boll.append(_xf(Vector3(x, 0.45, bz2), Vector3(0.20, 0.9, 0.20)))
 			bands.append(_xf(Vector3(x, 0.74, bz2), Vector3(0.215, 0.10, 0.215)))
 	_batch(root, "box", pave, pave_xf)
-	_batch(root, "box", glass, glass_xf, false, 170.0)
-	_batch(root, "box", intback, intbacks, false, 220.0, intback_col) # PROF15 wsC
+	_batch(root, "box", glass, glass_xf, false, 140.0) # PHASE12 LOD fund
+	_batch(root, "box", intback, intbacks, false, 150.0, intback_col) # PHASE12 LOD fund
 	_batch(root, "box", intlight, intlights)
 	_batch(root, "box", wood, counters)
 	var goods_m := _flat("goods20", Color.WHITE, 0.75, 0.0, Color(0.50, 0.40, 0.26), 0.05) # PROF25 wsC goods emission down (carton wash)
 	goods_m.vertex_color_use_as_albedo = true
-	_batch(root, "box", goods_m, goods_xf, false, 220.0, goods_col)
+	_batch(root, "box", goods_m, goods_xf, false, 150.0, goods_col) # PHASE12 LOD fund
 	var bottle_m := _flat("bottle20", Color.WHITE, 0.45, 0.05, Color(0.48, 0.38, 0.24), 0.06) # PHASE8 # PROF20 wsC lit bottles/jars
 	bottle_m.vertex_color_use_as_albedo = true
-	_batch(root, "cyl", bottle_m, bottle_xf, false, 220.0, bottle_col)
+	_batch(root, "cyl", bottle_m, bottle_xf, false, 150.0, bottle_col) # PHASE12 LOD fund
 	_batch(root, "box", stone, pil, true)
 	_batch(root, "box", iron, mul)
 	var fabric15 := _pbr("16_fabric", 2.0, 0.9, Color.WHITE) # PROF15 wsC instance-coloured awnings
@@ -540,7 +542,7 @@ func _build_street() -> void:
 	_batch(root, "box", marble, planters, true)
 	_batch(root, "box", _pbr10("leaves", 2.5, 1.2, Color(0.62, 0.72, 0.58)), shrubs, true) # PROF24 wsC hedge desat
 	_batch(root, "cyl", _pbr10("bark", 2.0, 3.0, Color(0.66, 0.58, 0.50)), trunks, true)
-	_batch(root, "quad", _canopy_mat("canopy21", Color(0.99, 1.03, 0.95)), canopies, true, 220.0, can_col) # PROF24 wsC calmer canopy (was 1.28 vivid)
+	_batch(root, "quad", _canopy_mat("canopy21", Color(0.99, 1.03, 0.95)), canopies, true, 170.0, can_col) # PHASE12 LOD fund # PROF24 wsC calmer canopy (was 1.28 vivid)
 	_batch(root, "box", wood, slats)
 	_batch(root, "box", iron, legs)
 	_batch(root, "cyl", iron, poles)
@@ -601,7 +603,7 @@ func _build_street() -> void:
 
 func _sign(parent: Node3D, text: String, pos: Vector3, north: bool) -> void:
 	# PROF11: backing box into shared batch (was 1 draw per sign)
-	_sign_boxes.append(_xf(pos + Vector3(0, 0, -0.10 if north else 0.10), Vector3(5.6, 0.85, 0.14)))
+	_sign_boxes.append(_xf(pos + Vector3(0, 0, -0.10 if north else 0.10), Vector3(6.1, 0.98, 0.14))) # PHASE12 bigger backing
 	_sign_cols.append([Color(0.48, 0.16, 0.16), Color(0.14, 0.38, 0.36), Color(0.16, 0.28, 0.48), Color(0.62, 0.40, 0.16), Color(0.36, 0.22, 0.42)][_sign_boxes.size() % 5]) # PHASE8 muted sign palette # PROF16 wsC
 	var l := Label3D.new()
 	l.text = text
@@ -2206,7 +2208,7 @@ func _build_phase3_districts() -> void:
 	_p3_prop(root, B + "street_lamp_01/street_lamp_01_1k.gltf", Vector3(-12, 1.2, -2088), -90.0, 1.45)
 	_p3_prop(root, B + "wooden_crate_01/wooden_crate_01_1k.gltf", Vector3(-58, 1.2, -2096), -14.0, 1.8)
 	_p3_prop(root, B + "Barrel_01/Barrel_01_1k.gltf", Vector3(-4, 1.2, -2090), 20.0, 1.3)
-	_p8_district_sign(root, "HARBOR", Vector3(-18, 6.8, -2098), Color(0.16, 0.34, 0.44))
+	_p8_district_sign(root, "HARBOR", Vector3(-24, 7.8, -2108), Color(0.16, 0.34, 0.44)) # PHASE12 not giant white-on-sky in face
 	# Sahara identity: fuel-stop furniture + shade/planters/sign.
 	_p3_prop(root, B + "CoffeeCart_01/CoffeeCart_01_1k.gltf", Vector3(-838, 0.0, 1512), 150.0, 1.4)
 	_p3_prop(root, B + "standing_chalkboard_01/standing_chalkboard_01_1k.gltf", Vector3(-852, 0.0, 1514), 180.0, 1.5)
@@ -2226,7 +2228,7 @@ func _build_phase3_districts() -> void:
 	_p3_prop(root, B + "street_lamp_01/street_lamp_01_1k.gltf", Vector3(1490, 1.4, -238), 90.0, 1.45)
 	_p3_prop(root, B + "wooden_crate_01/wooden_crate_01_1k.gltf", Vector3(1536, 1.4, -258), 12.0, 1.7)
 	_p3_prop(root, B + "Barrel_01/Barrel_01_1k.gltf", Vector3(1478, 1.4, -250), 0.0, 1.3)
-	_p8_district_sign(root, "PORT UMBRA", Vector3(1492, 6.4, -256), Color(0.24, 0.30, 0.38))
+	_p8_district_sign(root, "PORT UMBRA", Vector3(1508, 7.6, -264), Color(0.24, 0.30, 0.38)) # PHASE12 clear of rock blob
 	# Umbra Hotel lobby: ready CC0 furniture (was overturned blocks).
 	_p3_prop(root, B + "sofa_02/sofa_02_1k.gltf", Vector3(1769, 1.4, -328), 90.0, 1.15)
 	_p3_prop(root, P8 + "modern_coffee_table_01/modern_coffee_table_01_1k.gltf", Vector3(1772.5, 1.4, -328), 90.0, 1.0)
@@ -2243,7 +2245,7 @@ func _p8_district_sign(parent: Node3D, text: String, pos: Vector3, col: Color) -
 	l.name = "P8DistrictSign_" + text.replace(" ", "_")
 	l.text = text
 	l.font_size = 128
-	l.pixel_size = 0.02
+	l.pixel_size = 0.017 # PHASE12 district sign scale
 	l.modulate = Color(0.98, 0.94, 0.82)
 	l.outline_size = 16
 	l.outline_modulate = col
@@ -2353,3 +2355,114 @@ func _build_phase9_nature() -> void:
 		_p9_prop(root, shrub, Vector3(1476.0 + float(i) * 15.0, 1.4,
 			-232.0 - float(i % 2) * 8.0), float(i) * 47.0, 1.6)
 	print("[P9] nature built ", root.get_child_count())
+
+# ---------------------------------------------------------------- phase 12
+## PHASE12 density/coherence: continuous street lining on the avenue
+## route + Harbor promenade + Port dock (one district route each),
+## ready licensed props (Poly Haven CC0 Phase12 street_lamp_02 /
+## cardboard_box_01 / trashbag + already-credited Phase4 set) plus
+## MultiMesh wall/bollard/banner-pole/flag lining (one draw each,
+## funded by the interior LOD tightening above). Persistent host,
+## visibility-ranged, shadows off. Doors/carriageways kept clear.
+func _p12_prop(parent: Node3D, path: String, pos: Vector3,
+		yaw_deg: float, scl: float) -> void:
+	var ps = load(path)
+	if ps == null:
+		print("[P12] MISSING density prop ", path)
+		return
+	var inst: Node3D = ps.instantiate()
+	inst.name = "P12Prop_%d_%s" % [parent.get_child_count(),
+		path.get_file().get_basename()]
+	inst.position = pos
+	inst.rotation_degrees.y = yaw_deg
+	inst.scale = Vector3.ONE * scl
+	parent.add_child(inst)
+	for n in inst.find_children("*", "MeshInstance3D", true, false):
+		(n as MeshInstance3D).visibility_range_end = 210.0
+		(n as MeshInstance3D).cast_shadow = \
+			GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func _build_phase12_density() -> void:
+	var host: Node = get_parent()
+	if host == null or host.has_node("Phase12DensityProps"):
+		return
+	var root := Node3D.new()
+	root.name = "Phase12DensityProps"
+	host.add_child.call_deferred(root)
+	var B := "res://Assets/City/Phase4/"
+	var P := "res://Assets/City/Phase12/"
+	var lamp := P + "street_lamp_02/street_lamp_02_1k.gltf"
+	var card := P + "cardboard_box_01/cardboard_box_01_1k.gltf"
+	var bag := P + "trashbag/trashbag_1k.gltf"
+	# Harbor promenade: alternating ready furniture both edges.
+	for i in range(13):
+		var x := -96.0 + float(i) * 12.5
+		match i % 4:
+			0: _p12_prop(root, lamp, Vector3(x, 1.2, -2094.5), 180.0, 1.25)
+			1:
+				_p12_prop(root, B + "planter_box_01/planter_box_01_1k.gltf", Vector3(x, 1.2, -2094.0), 0.0, 1.7)
+				_p12_prop(root, B + "fern_02/fern_02_1k.gltf", Vector3(x, 1.7, -2094.0), x, 1.5)
+			2: _p12_prop(root, B + "painted_wooden_bench/painted_wooden_bench_1k.gltf", Vector3(x, 1.2, -2088.5), 180.0, 1.5)
+			3:
+				_p12_prop(root, card, Vector3(x, 1.2, -2095.0), float(i) * 37.0, 1.6)
+				_p12_prop(root, bag, Vector3(x + 1.1, 1.2, -2094.6), float(i) * 61.0, 1.4)
+		if i % 3 == 2:
+			_p12_prop(root, B + "metal_trash_can/metal_trash_can_1k.gltf", Vector3(x + 3.0, 1.2, -2088.8), 0.0, 1.2)
+	# Port dock route: lamps/crates/barrels/clutter, gloom kept.
+	for i in range(14):
+		var x := 1436.0 + float(i) * 13.0
+		match i % 4:
+			0: _p12_prop(root, lamp, Vector3(x, 1.4, -252.5), 180.0, 1.25)
+			1:
+				_p12_prop(root, B + "wooden_crate_01/wooden_crate_01_1k.gltf", Vector3(x, 1.4, -253.0), float(i) * 23.0, 1.6)
+				_p12_prop(root, card, Vector3(x + 1.3, 1.4, -252.4), float(i) * 41.0, 1.5)
+			2: _p12_prop(root, B + "Barrel_01/Barrel_01_1k.gltf", Vector3(x, 1.4, -240.5), 0.0, 1.3)
+			3:
+				_p12_prop(root, bag, Vector3(x, 1.4, -252.8), float(i) * 53.0, 1.4)
+				_p12_prop(root, B + "metal_trash_can/metal_trash_can_1k.gltf", Vector3(x + 1.2, 1.4, -252.2), 0.0, 1.2)
+	# Avenue route gaps (west hotel side + east side, doors clear):
+	# clutter clusters at shopfront bases, not in the walk line.
+	for z in [-84.0, -98.0, -134.0, -150.0]:
+		_p12_prop(root, card, Vector3(536.4, 0.12, z), z, 1.5)
+		_p12_prop(root, bag, Vector3(536.2, 0.12, z + 1.2), z * 2.0, 1.3)
+	for z in [-90.0, -118.0, -144.0]:
+		_p12_prop(root, lamp, Vector3(563.6, 0.12, z), -90.0, 1.2)
+		_p12_prop(root, card, Vector3(563.8, 0.12, z + 4.0), z, 1.4)
+	# MultiMesh lining: low walls, bollards, banner poles + flags.
+	var walls: Array = []; var boll: Array = []
+	var poles: Array = []; var flags: Array = []; var flag_col: Array = []
+	var flag_palette := [Color(0.62, 0.20, 0.12), Color(0.14, 0.38, 0.36),
+		Color(0.78, 0.48, 0.14), Color(0.16, 0.28, 0.48)]
+	for i in range(26): # Harbor wall + bollards, promenade north edge
+		var x := -100.0 + float(i) * 6.2
+		walls.append(_xf(Vector3(x, 1.62, -2097.5), Vector3(6.0, 0.85, 0.45)))
+		boll.append(_xf(Vector3(x + 3.0, 1.62, -2086.8), Vector3(0.22, 0.85, 0.22)))
+	for i in range(9): # Harbor banner poles/flags
+		var x := -92.0 + float(i) * 18.0
+		poles.append(_xf(Vector3(x, 4.4, -2096.2), Vector3(0.14, 6.4, 0.14)))
+		flags.append(_xf(Vector3(x + 0.55, 6.55, -2096.2), Vector3(1.05, 1.7, 0.05)))
+		flag_col.append(flag_palette[i % 4])
+	for i in range(30): # Port wall + bollards, dock edge
+		var x := 1430.0 + float(i) * 6.2
+		walls.append(_xf(Vector3(x, 1.82, -255.5), Vector3(6.0, 0.85, 0.45)))
+		boll.append(_xf(Vector3(x + 3.0, 1.82, -243.5), Vector3(0.22, 0.85, 0.22)))
+	for i in range(10): # Port banner poles, muted flags
+		var x := 1442.0 + float(i) * 18.0
+		poles.append(_xf(Vector3(x, 4.6, -254.2), Vector3(0.14, 6.4, 0.14)))
+		flags.append(_xf(Vector3(x + 0.55, 6.75, -254.2), Vector3(1.05, 1.7, 0.05)))
+		flag_col.append(flag_palette[i % 4].darkened(0.35))
+	var lining := walls.size() + boll.size() + poles.size() + flags.size()
+	_batch(root, "box", _pbr("stone", 3.0, 0.9, Color(1.05, 0.95, 0.82)), walls, false, 0.0)
+	_batch(root, "cyl", _flat("p12boll", Color(0.16, 0.18, 0.22), 0.45, 0.6), boll, false, 0.0)
+	_batch(root, "cyl", _flat("p12pole", Color(0.20, 0.22, 0.26), 0.45, 0.6), poles, false, 0.0)
+	var flag_m := _pbr("16_fabric", 1.0, 0.9, Color.WHITE)
+	flag_m.vertex_color_use_as_albedo = true
+	_batch(root, "box", flag_m, flags, false, 0.0, flag_col)
+	for n in root.find_children("*", "MultiMeshInstance3D", true, false):
+		# PHASE12 world-space instances far from origin: without a
+		# custom AABB the whole lining batch is frustum-culled.
+		(n as MultiMeshInstance3D).custom_aabb = AABB(
+			Vector3(-320, -10, -2750), Vector3(2100, 40, 5200))
+	root.set_meta("lining_instances", lining) # PHASE12 vis=0: range cull used AABB centre, lining vanished
+	print("[P12] density built props=", root.get_child_count(),
+		" lining_instances=", lining)

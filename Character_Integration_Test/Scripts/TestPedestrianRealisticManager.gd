@@ -3,9 +3,9 @@ extends Node3D
 ## Isolated test pedestrian manager using realistic CHR-M02.glb & CHR-C04.glb models.
 ## Mirrors PedestrianManager's sidewalk navigation & TrafficV4 compatibility without modifying CityV2/V3/V4.
 
-const SPAWN_MIN_DIST: float = 17.0 # P6-5: nearer spawns = visible street life (scale-fade hides pop)
-const SPAWN_MAX_DIST: float = 92.0 # P6-5: bias spawns into view range
-const RECYCLE_RADIUS: float = 108.0
+const SPAWN_MIN_DIST: float = 11.0 # PHASE12 readable band (was 17)
+const SPAWN_MAX_DIST: float = 48.0 # PHASE12 spawn inside readable range (was 92 ring: 0-2 in frame)
+const RECYCLE_RADIUS: float = 88.0 # PHASE12
 const AI_SLICE_GROUPS: int = 3
 ## City Program 2 / Phase C: pool 22 -> 30 (+36%) for a modest density
 ## lift in the core districts. All 30 agents instance the same 3 shared
@@ -48,7 +48,7 @@ var _boot_fails: int = 0
 # spawns beyond 16 already ramp one per 0.08 s in _process.
 const _PREBUILD_CAP: int = 16
 var _prebuild_idx: int = 0
-const _BOOT_TARGET: int = 8 # what the old synchronous loop reached at spawn
+const _BOOT_TARGET: int = 12 # PHASE12 populated first street # what the old synchronous loop reached at spawn
 
 var total_spawns: int = 0
 var total_recycles: int = 0
@@ -196,6 +196,8 @@ class RealisticPedAgent extends Node3D:
 		[Vector3(-892.0, 0.10, 1544.0), Vector3(-838.0, 0.10, 1544.0)],
 		[Vector3(-612.0, 0.10, 2152.0), Vector3(-612.0, 0.10, 2210.0)],
 		[Vector3(-656.0, 0.10, 2276.0), Vector3(-626.0, 0.10, 2276.0)],
+		[Vector3(-110.0, 1.65, -2092.0), Vector3(55.0, 1.65, -2092.0)], # PHASE12 Harbor promenade (filmed route)
+		[Vector3(1430.0, 1.55, -246.0), Vector3(1620.0, 1.55, -246.0)], # PHASE12 Port dock (was no ped zone)
 	]
 	var ground_y: float = DISTRICT_GROUND_Y # P8-B2 per-ped ground
 	var ped_id: int = 0
@@ -962,7 +964,8 @@ class RealisticPedAgent extends Node3D:
 		var p := Vector2(global_position.x, global_position.z)
 		return Rect2(-330.0, -2420.0, 560.0, 520.0).has_point(p) \
 			or Rect2(-940.0, 1440.0, 160.0, 170.0).has_point(p) \
-			or Rect2(-700.0, 2080.0, 160.0, 230.0).has_point(p)
+			or Rect2(-700.0, 2080.0, 160.0, 230.0).has_point(p) \
+			or Rect2(1400.0, -360.0, 260.0, 240.0).has_point(p) # PHASE12 Port
 
 	func _active_segs() -> Array:
 		# Segment set for wherever this ped currently is.
@@ -2830,12 +2833,12 @@ func _process(delta: float) -> void:
 				dist_cap = 20 # P6-5: peripheral streets alive too
 	var eff_target := mini(active_ped_target, dist_cap)
 	if fps > 0.0 and fps < 14.0:
-		eff_target = mini(eff_target, 12)
+		eff_target = mini(eff_target, 18) # PHASE12 was 12: empty street at low fps
 	elif fps >= 14.0 and fps < 18.0:
-		eff_target = mini(eff_target, 20)
+		eff_target = mini(eff_target, 24) # PHASE12 was 20
 	if _spawn_cooldown <= 0.0 and active_count < eff_target:
 		_try_spawn_near(ppos)
-		_spawn_cooldown = 0.08
+		_spawn_cooldown = 0.04 # PHASE12 faster refill
 
 ## Round-10 Fix 4: spawn pedestrians inside the coastal district, whose
 ## reserved cells have no grid sidewalks for the normal spawner. Active
@@ -2867,7 +2870,8 @@ func _try_spawn_expansion(player_pos: Vector3) -> bool:
 	var p := Vector2(player_pos.x, player_pos.z)
 	var in_zone := Rect2(-330.0, -2420.0, 560.0, 520.0).has_point(p) \
 		or Rect2(-940.0, 1440.0, 160.0, 170.0).has_point(p) \
-		or Rect2(-700.0, 2080.0, 160.0, 230.0).has_point(p)
+		or Rect2(-700.0, 2080.0, 160.0, 230.0).has_point(p) \
+			or Rect2(1400.0, -360.0, 260.0, 240.0).has_point(p) # PHASE12 Port
 	if not in_zone:
 		return false
 	for _a in range(10):
@@ -2917,7 +2921,17 @@ func _try_spawn_near(player_pos: Vector3) -> bool:
 					cells.append(c)
 	if cells.is_empty():
 		return false
-	for _a in range(12):
+	# PHASE12 front-bias: uniform ring spawns left 0-2 readable peds
+	# in frame (measured before). Prefer camera-hemisphere spawns,
+	# keep best off-axis candidate as fallback.
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	var view_dir := Vector3.ZERO
+	if cam:
+		view_dir = -cam.global_transform.basis.z
+		view_dir.y = 0.0
+		view_dir = view_dir.normalized()
+	var fallback_seg: Dictionary = {}
+	for _a in range(24):
 		var c: CityGridData.CellData = cells[_rng.randi() % cells.size()]
 		var seg := PedestrianNavigation.pick_spawn_segment(c, _grid, _rng)
 		if seg.is_empty():
@@ -2926,6 +2940,13 @@ func _try_spawn_near(player_pos: Vector3) -> bool:
 		var d2 := sp.distance_squared_to(player_pos)
 		if d2 < SPAWN_MIN_DIST * SPAWN_MIN_DIST or d2 > SPAWN_MAX_DIST * SPAWN_MAX_DIST:
 			continue
+		if view_dir != Vector3.ZERO and _a < 18:
+			var to_sp := sp - player_pos
+			to_sp.y = 0.0
+			if to_sp.normalized().dot(view_dir) < 0.35:
+				if fallback_seg.is_empty():
+					fallback_seg = seg
+				continue
 		var p1: RealisticPedAgent = null
 		var p2: RealisticPedAgent = null
 		for ped in _pool.items:
@@ -2979,6 +3000,14 @@ func _try_spawn_near(player_pos: Vector3) -> bool:
 			p1.roll_walk_variant(_rng)
 			total_spawns += 1
 			return true
+	if not fallback_seg.is_empty(): # PHASE12 off-axis fallback
+		for ped in _pool.items:
+			if not ped.is_active:
+				ped.activate(fallback_seg["spawn"], fallback_seg["target"],
+					_rng.randf_range(1.25, 1.65))
+				ped.roll_walk_variant(_rng)
+				total_spawns += 1
+				return true
 	return false
 
 func get_active_count() -> int:
