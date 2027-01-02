@@ -8,8 +8,8 @@ const PedestrianPoolScript := preload("res://Scripts/CityV2/PedestrianPool.gd")
 const _Life := preload("res://Scripts/CityV2/NpcLifeSystem.gd")
 
 const MAX_ACTIVE_PEDESTRIANS: int = 24
-const SPAWN_MIN_DIST: float = 12.0
-const SPAWN_MAX_DIST: float = 72.0 # PHASE7: denser readable crowd near hero (was 95)
+const SPAWN_MIN_DIST: float = 9.0 # PHASE15 nearer readable crowd
+const SPAWN_MAX_DIST: float = 58.0 # PHASE15: crowd where camera reads it (was 72; census counted 40m/23px people as readable, frame read empty)
 const RECYCLE_RADIUS: float = 105.0
 const AI_SLICE_GROUPS: int = 3
 
@@ -80,9 +80,12 @@ func _process(delta: float) -> void:
 				neighbours.append([other.global_position, other._vel, 0.42])
 		ped.avoid_vec = _Life.separation(ped.global_position, ped._vel, neighbours, ped.personal_space)
 		var pd: float = ped.global_position.distance_to(player_pos)
-		if pd < 0.68 and Vector2(_player_vel.x, _player_vel.z).length() > 1.1:
+		var pspd := Vector2(_player_vel.x, _player_vel.z).length()
+		if pd < 0.68 and pspd > 1.1:
 			if ped.react_bump(player_pos, _player_vel.length()):
 				total_bumps += 1
+		elif pd < 2.4 and pspd > 3.5:
+			ped.react_step_back(player_pos) # PHASE15 people flinch/step aside as hero runs past (was unwired)
 	for i in range(all_peds.size()):
 		var ped = all_peds[i]
 		if not ped.is_active:
@@ -113,7 +116,7 @@ func _process(delta: float) -> void:
 	var fps := Engine.get_frames_per_second()
 	var eff_target := mini(active_ped_target, MAX_ACTIVE_PEDESTRIANS)
 	if fps > 0.0 and fps < 15.0:
-		eff_target = mini(eff_target, 16) # PHASE7: street stays populated at low fps (was 12)
+		eff_target = mini(eff_target, 19) # PHASE15: denser in-frame crowd (was 16; far anim LOD already time-sliced)
 	if _spawn_cooldown <= 0.0 and _pool.get_active_count() < eff_target:
 		_try_spawn_near(player_pos)
 		_spawn_cooldown = 0.08
@@ -141,7 +144,7 @@ func _try_spawn_near(player_pos: Vector3) -> bool:
 	if candidate_cells.is_empty():
 		return false
 
-	for _attempt in range(12):
+	for attempt in range(12):
 		var cell: CityGridData.CellData = candidate_cells[_rng.randi() % candidate_cells.size()]
 		var seg := PedestrianNavigation.pick_spawn_segment(cell, _grid, _rng)
 		if seg.is_empty():
@@ -149,6 +152,11 @@ func _try_spawn_near(player_pos: Vector3) -> bool:
 		var spawn_pos: Vector3 = seg["spawn"]
 		var d_sq := spawn_pos.distance_squared_to(player_pos)
 		if d_sq < SPAWN_MIN_DIST * SPAWN_MIN_DIST or d_sq > SPAWN_MAX_DIST * SPAWN_MAX_DIST:
+			continue
+		# PHASE15 density-in-frame: prefer 9-26 m spawns (person
+		# >=55 px tall in frame) over 40 m+ specks; late attempts
+		# accept far so districts still fill.
+		if d_sq > 26.0 * 26.0 and attempt < 10 and _rng.randf() < 0.85: # PHASE15 9-26m in-frame band
 			continue
 		if _is_too_close_to_other_ped(spawn_pos):
 			continue

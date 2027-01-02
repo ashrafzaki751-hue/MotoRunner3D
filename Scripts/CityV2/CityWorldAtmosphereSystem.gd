@@ -701,22 +701,22 @@ func _apply_atmosphere(_delta: float) -> void:
 	if gloom_factor > 0.001:
 		var g := gloom_factor
 		if _sun:
-			_sun.light_energy *= lerpf(1.0, 0.50, g) # PHASE3 U07/U23 Port readable, still gloom
+			_sun.light_energy *= lerpf(1.0, 0.80, g) # PHASE15 Port readable daylight, muted identity kept (was 0.50: facade skin hid in gloom)
 			_sun.light_color = _sun.light_color.lerp(
-				Color(0.62, 0.68, 0.66), g)
+				Color(0.78, 0.84, 0.82), g) # PHASE15
 		if _sky_mat:
 			_sky_mat.sky_top_color = _sky_mat.sky_top_color.lerp(
-				Color(0.16, 0.20, 0.22), g)
+				Color(0.34, 0.44, 0.50), g) # PHASE15 overcast-coastal, not night
 			_sky_mat.sky_horizon_color = _sky_mat.sky_horizon_color.lerp(
-				Color(0.42, 0.48, 0.47), g)
+				Color(0.62, 0.68, 0.66), g) # PHASE15
 		if _env:
-			_env.fog_density = lerpf(_env.fog_density, 0.0078, g) # PHASE3 U23
+			_env.fog_density = lerpf(_env.fog_density, 0.0030, g) # PHASE15 was 0.0078: buildings vanished at 60m
 			_env.fog_light_color = _env.fog_light_color.lerp(
-				Color(0.40, 0.47, 0.45), g)
+				Color(0.58, 0.64, 0.62), g) # PHASE15
 			_env.ambient_light_color = _env.ambient_light_color.lerp(
-				Color(0.42, 0.50, 0.48), g)
+				Color(0.60, 0.66, 0.64), g) # PHASE15
 			_env.ambient_light_energy = lerpf(
-				_env.ambient_light_energy, 0.58, g) # PHASE3 U07
+				_env.ambient_light_energy, 0.66, g) # PHASE15
 			_env.ambient_light_sky_contribution = lerpf(
 				_env.ambient_light_sky_contribution, 0.30, g)
 
@@ -724,7 +724,7 @@ func _apply_atmosphere(_delta: float) -> void:
 		var ct := Color(1.0, 0.99, 0.97, 0.30) # PHASE9 translucent cirrus-cumulus
 		ct = ct.lerp(Color(0.62, 0.66, 0.72, 0.92), rain_blend)
 		ct = ct.lerp(Color(0.90, 0.93, 0.95, 0.55), mist_blend * 0.7)
-		ct = ct.lerp(Color(0.42, 0.47, 0.46, 0.90), gloom_factor)
+		ct = ct.lerp(Color(0.62, 0.66, 0.66, 0.80), gloom_factor) # PHASE15
 		_cloud_mat.set_shader_parameter("tint", ct)
 		if _clouds and _clouds.multimesh:
 			var lvl := _quality_level()

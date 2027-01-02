@@ -901,3 +901,17 @@ coconut palm (no new residency for those). Searched and rejected:
 Poly Haven grass_medium_01 (1.6M tris), wild_rooibos_bush
 (76k tris) and island_tree_02 (46 MB bin) — not mobile-viable;
 shrub_02/palms reused instead. No substitutes, no code movement.
+
+## Phase 15 2027-01-02 — Hero/people round 2 + Port/Harbor ground
+
+Downloaded: nothing. Mixamo sign-in gap declared again (no new
+hero/people bodies or clips; hero identity is a declared recolor
+of the existing ready Mixamo Remy's own authored maps in
+`Assets/Characters/Mixamo/Phase15/`, derived in-house).
+Ground coherence reuses already-credited ready CC0 textures
+(Poly Haven leafy-grass/coast-sand Phase 9, Showcase asphalt
+PBR), ready shrub_02 clumps, CC-BY coconut palms and the Phase 4
+painted wooden bench. Idle/turn alternative uses already-downloaded
+ready CC0 wsd clips (Idle_FoldArms/Lady/Rail, Turn_Left/Right_90)
+instead of collapsing them to Mixamo Idle/TurnLeft90. No code
+movement, no substitutes, no purchases.

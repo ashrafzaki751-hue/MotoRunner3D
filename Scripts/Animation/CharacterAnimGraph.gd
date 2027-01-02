@@ -270,9 +270,17 @@ func _map_ready(clip: String) -> String:
 		"Idle_Talking_Loop", "Gesture_Yes", "Gesture_No", \
 		"Sitting_Talking_Loop":
 			return "mix/Talking"
-		"Idle_Loop", "Idle_Neutral_Loop", "Idle_Lady_Loop", \
-		"Idle_FoldArms_Loop", "Idle_Rail_Loop", "Idle_Rail_Call", "Idle_Torch_Loop":
+		"Idle_Loop", "Idle_Neutral_Loop", "Idle_Torch_Loop":
 			return "mix/Idle"
+		# PHASE15 arms-wide idle audit (hand span measured on Remy:
+		# mix/Idle 0.53-0.58, Idle_FoldArms 0.30, Idle_Lady 0.08-0.27,
+		# Idle_Talking 0.20-0.25): FoldArms/Lady/Rail standing
+		# variety was collapsed to mix/Idle here, so every standing
+		# person shared one arms-out pose. Keep the ready CC0
+		# wsd clips themselves (relaxed/folded/clasped) instead.
+		"Idle_Lady_Loop", "Idle_FoldArms_Loop", "Idle_Rail_Loop", \
+		"Idle_Rail_Call":
+			return "wsd/" + c
 		"Punch_Jab", "Punch_Cross", "Punch_Left", "Punch_Right", \
 		"Melee_Hook", "Melee_Hook_Rec", "Sword_Attack":
 			return "mix/Punch"
@@ -354,9 +362,9 @@ func _map_ready(clip: String) -> String:
 		"Roll":
 			return "mix/FallingToRoll"
 		"Turn_Left_90":
-			return "mix/TurnLeft90"
+			return "wsd/Turn_Left_90" # PHASE15 span 0.02-0.35 vs mix 0.63-0.78 arms-wide
 		"Turn_Right_90":
-			return "mix/TurnRight90"
+			return "wsd/Turn_Right_90"
 		"Crouch_Idle_Loop":
 			return "mix/CrouchIdle"
 		"Crouch_Fwd_Loop":
@@ -789,9 +797,8 @@ func set_locomotion(speed_local: Vector2, turn_rate: float = 0.0) -> void:
 			and speed_local.length() < 0.35 and absf(turn_rate) > 1.1 \
 			and _turn_cd <= 0.0 and _action_w_target < 0.3:
 		var tclip := "wsd/Turn_Left_90" if turn_rate > 0.0 else "wsd/Turn_Right_90"
-		if ready_mixamo:
-			tclip = "mix/TurnLeft90" if turn_rate > 0.0 \
-					else "mix/TurnRight90"
+		# PHASE15: ready CC0 wsd turn for every body (span 0.02-0.35);
+		# mix/TurnLeft90 spreads arms to 0.78 (measured).
 		if has_clip(tclip):
 			oneshot_full(tclip, 2.6)
 			_turn_cd = 1.15

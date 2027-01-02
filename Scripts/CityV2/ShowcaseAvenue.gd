@@ -143,6 +143,7 @@ func _build() -> void:
 	_build_phase12_density() # PHASE12 density/coherence
 	_build_phase13() # PHASE13 buildings/fleet
 	_build_phase14() # PHASE14 districts/interiors/shops
+	_build_phase15() # PHASE15 hero/people2 + Port/Harbor ground
 	print("[WSF] showcase built ", stats)
 
 # ---------------------------------------------------------------- hero
@@ -2166,8 +2167,8 @@ func _build_phase3_districts() -> void:
 	var W := "res://Assets/WatercraftKit/"
 	var G := "res://Assets/GraveyardKit/"
 	# Harbor (filmed spot -30,-2080): cargo corner.
-	_p3_prop(root, W + "cargo-container-a.glb", Vector3(-46, 1.2, -2098), 18.0, 3.2)
-	_p3_prop(root, W + "cargo-container-b.glb", Vector3(-14, 1.2, -2102), -12.0, 3.2)
+	_p3_prop(root, W + "cargo-container-a.glb", Vector3(-54, 1.2, -2106), 18.0, 2.0) # PHASE15 red block shrunk/pushed to edge
+	_p3_prop(root, W + "cargo-container-b.glb", Vector3(-6, 1.2, -2108), -12.0, 2.0) # PHASE15 blue block shrunk/pushed to edge
 	_p3_prop(root, B + "wooden_crate_01/wooden_crate_01_1k.gltf", Vector3(-38, 1.2, -2090), 24.0, 1.6)
 	_p3_prop(root, B + "wooden_crate_01/wooden_crate_01_1k.gltf", Vector3(-37.2, 1.85, -2090.4), -9.0, 1.6)
 	_p3_prop(root, B + "Barrel_01/Barrel_01_1k.gltf", Vector3(-22, 1.2, -2092), 0.0, 1.3)
@@ -2192,9 +2193,9 @@ func _build_phase3_districts() -> void:
 	_p3_prop(root, B + "Barrel_01/Barrel_01_1k.gltf", Vector3(1519.2, 1.4, -249.2), 55.0, 1.3)
 	# PHASE9 bright mint cone pine removed (grey shrubs instead)
 	# PHASE9 bright mint cone pine removed (grey shrubs instead)
-	_p3_prop(root, G + "rocks.glb", Vector3(1505, 1.2, -256), 65.0, 3.2)
+	_p3_prop(root, G + "rocks.glb", Vector3(1496, 1.2, -262), 65.0, 1.7) # PHASE15 rock blob shrunk/off-axis
 	_p3_prop(root, G + "lightpost-single.glb", Vector3(1498, 1.4, -246), 0.0, 2.6)
-	_p3_prop(root, G + "bench-damaged.glb", Vector3(1512, 1.4, -246), 180.0, 2.4)
+	_p3_prop(root, B + "painted_wooden_bench/painted_wooden_bench_1k.gltf", Vector3(1512, 1.4, -246), 180.0, 1.5) # PHASE15 broken bench -> ready CC0 bench
 	# PHASE8 whole-city dressing + district identity: more ready CC0
 	# props at the same filmed spots (foreground/midground, not one
 	# corner) + readable district name signs. Visibility-ranged via
@@ -3005,3 +3006,107 @@ func _build_phase14() -> void:
 		" inst=", total_inst, " shelves=", shelf_n,
 		" shrubs=", shrub_n, " ground=", ground_n,
 		" palms=", palm_n)
+
+# ---------------------------------------------------------------- phase 15
+## PHASE15 Port/Harbor ground coherence + nature ground textures:
+## Harbor saturated flat lawn and Port flat green plane get ready
+## CC0 ground texture slabs (Phase9 leafy-grass/coast-sand +
+## Showcase asphalt PBR, already credited/resident -- no new
+## residency), muted tints, tiled 8 m MultiMesh (few draws),
+## ready shrub clumps + palms lining the filmed routes. Port
+## gloom lightened in CityWorldAtmosphereSystem (fog/sun/sky).
+func _p15_ground(parent: Node3D, mat: Material, centre: Vector3,
+		sz: Vector3, nm: String) -> int:
+	var tiles: Array = []
+	var nx := maxi(1, int(ceil(sz.x / 8.0)))
+	var nz := maxi(1, int(ceil(sz.z / 8.0)))
+	for ix in nx:
+		for iz in nz:
+			var tc := Vector3(
+				centre.x - sz.x * 0.5 + (float(ix) + 0.5) * sz.x / float(nx),
+				centre.y,
+				centre.z - sz.z * 0.5 + (float(iz) + 0.5) * sz.z / float(nz))
+			tiles.append(_xf(tc, Vector3(sz.x / float(nx), sz.y, sz.z / float(nz))))
+	var before := parent.get_child_count()
+	_batch(parent, "box", mat, tiles, false, 0.0)
+	if parent.get_child_count() > before:
+		var mmi := parent.get_child(parent.get_child_count() - 1) as MultiMeshInstance3D
+		mmi.name = nm
+		mmi.custom_aabb = AABB(Vector3(-1000, -10, -2400),
+			Vector3(3600, 40, 4800))
+	return tiles.size()
+
+func _build_phase15() -> void:
+	var host: Node = get_parent()
+	if host == null or host.has_node("Phase15Ground"):
+		return
+	var root := Node3D.new()
+	root.name = "Phase15Ground"
+	host.add_child.call_deferred(root)
+	# Ready CC0 grass (Phase9 leafy_grass 512) muted/desaturated:
+	# saturated flat lawn was the Harbor/Port ground read.
+	var grass := StandardMaterial3D.new()
+	grass.albedo_texture = load(
+		"res://Assets/Nature/Phase9/leafy_grass_diff_512.jpg")
+	grass.normal_enabled = true
+	grass.normal_texture = load(
+		"res://Assets/Nature/Phase9/leafy_grass_nor_512.jpg")
+	grass.normal_scale = 0.7
+	grass.albedo_color = Color(0.58, 0.68, 0.50) # PHASE15 muted lawn
+	grass.roughness = 0.95
+	grass.texture_repeat = 1 # TEXTURE_REPEAT_ENABLED
+	grass.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	grass.uv1_scale = Vector3(2.0, 2.0, 2.0)
+	var sand := StandardMaterial3D.new()
+	sand.albedo_texture = load(
+		"res://Assets/Nature/Phase9/coast_sand_diff_512.jpg")
+	sand.normal_enabled = true
+	sand.normal_texture = load(
+		"res://Assets/Nature/Phase9/coast_sand_nor_512.jpg")
+	sand.albedo_color = Color(0.92, 0.88, 0.78)
+	sand.roughness = 0.95
+	sand.texture_repeat = 1 # TEXTURE_REPEAT_ENABLED
+	sand.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	sand.uv1_scale = Vector3(2.0, 2.0, 2.0)
+	var dock := _pbr("15_asphalt", 2.5, 1.0, Color(0.60, 0.60, 0.58)) # PHASE15 dark warm grey, not blue-water specular
+	dock.uv1_scale = Vector3(0.35, 0.35, 0.35)
+	dock.normal_scale = 0.30
+	dock.metallic_specular = 0.15
+	var total := 0
+	# Harbor: textured lawn field + sand promenade strip.
+	total += _p15_ground(root, grass, Vector3(-45, 1.60, -2165), # top 1.64 above stock lawn
+		Vector3(200, 0.08, 135), "P15GroundHarborGrass")
+	total += _p15_ground(root, sand, Vector3(-30, 1.55, -2096),
+		Vector3(170, 0.08, 10), "P15GroundHarborSand")
+	# Port Umbra: asphalt dock apron over the flat green plane,
+	# muted grass verges north/south of the dock street.
+	# Port plateau is y1.4 (SeaData UMBRA_Y); west shore slopes to
+	# y0.88 at the filmed spot -- stepped dock slabs follow it.
+	total += _p15_ground(root, dock, Vector3(1680, 1.44, -250),
+		Vector3(230, 0.08, 150), "P15GroundPortDock")
+	total += _p15_ground(root, dock, Vector3(1520, 0.90, -250),
+		Vector3(110, 0.08, 100), "P15GroundPortRamp")
+	total += _p15_ground(root, grass, Vector3(1680, 1.42, -345),
+		Vector3(230, 0.08, 40), "P15GroundPortGrassS")
+	total += _p15_ground(root, grass, Vector3(1680, 1.42, -155),
+		Vector3(230, 0.08, 40), "P15GroundPortGrassN")
+	# Ready shrub clumps + palms lining filmed Harbor/Port routes.
+	var shrub := "res://Assets/Nature/Phase9/shrub_02/shrub_02_1k.gltf"
+	var prop_n := 0
+	for i in 8:
+		_p14_prop(root, shrub, Vector3(-110.0 + float(i) * 20.0, 1.5, -2104.0),
+			float(i) * 47.0, 1.6, "P15ShrubHarbor", 240.0)
+		prop_n += 1
+	for i in 6:
+		_p14_prop(root, shrub, Vector3(1490.0 + float(i) * 26.0, 1.4, -232.0),
+			float(i) * 61.0, 1.5, "P15ShrubPort", 240.0)
+		prop_n += 1
+	for spec in [Vector3(-96, 1.5, -2112), Vector3(-52, 1.5, -2116),
+			Vector3(18, 1.5, -2112), Vector3(1520, 1.4, -268),
+			Vector3(1588, 1.4, -262)]:
+		_p9_palm(root, spec, float(prop_n) * 53.0, 8.0)
+		var palm := root.get_child(root.get_child_count() - 1)
+		palm.name = "P15Palm"
+		prop_n += 1
+	stats["p15_ground_inst"] = total
+	print("[P15] ground built inst=", total, " props=", prop_n)

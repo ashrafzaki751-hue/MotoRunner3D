@@ -501,15 +501,15 @@ func step_ai(slice_dt: float, grid: CityGridData, rng: RandomNumberGenerator, ve
 	# 3. Check if reached current waypoint
 	var flat_dist_sq := Vector2(target_pos.x - global_position.x, target_pos.z - global_position.z).length_squared()
 	if flat_dist_sq <= 0.35:
-		# Occasional short pause or social idle at intersections/sidewalk points (30% chance)
-		if not _is_crossing and rng.randf() < 0.30:
+		# PHASE15: pause/social idle 45% (was 30%) -- standing readable people in frame, not only walkers at corners
+		if not _is_crossing and rng.randf() < 0.45:
 			if rng.randf() < 0.45:
 				state = State.TALK_SOCIAL
-				_state_timer = rng.randf_range(2.2, 4.5)
+				_state_timer = rng.randf_range(3.0, 6.0) # PHASE15 longer social stand
 				talk_events += 1
 			else:
 				state = State.IDLE
-				_state_timer = rng.randf_range(1.2, 2.8)
+				_state_timer = rng.randf_range(2.0, 4.5) # PHASE15 longer idle stand
 				wait_events += 1
 			return
 		_advance_waypoint(grid, rng, vehicles, bike_pos)
@@ -541,8 +541,8 @@ func react_duck(_threat: Vector3, dur: float = 2.0) -> bool:
 	return true
 
 func react_step_back(from_pos: Vector3) -> bool:
-	if not is_active:
-		return false
+	if not is_active or state == State.AVOID_VEHICLE or state == State.STUMBLE:
+		return false # PHASE15 cooldown via state, no per-frame retrigger
 	state = State.AVOID_VEHICLE
 	_state_timer = 1.1
 	var away := global_position - from_pos
