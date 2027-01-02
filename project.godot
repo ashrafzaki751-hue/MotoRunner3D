@@ -24,6 +24,7 @@ config/icon="res://Assets/UI/app_icon.png"
 
 [autoload]
 
+AssetPackLoader="*res://Scripts/AssetPackLoader.gd"
 Global="*res://Scripts/Global.gd"
 LivingWorld="*res://Scripts/Gameplay/LivingWorldModule.gd"
 
