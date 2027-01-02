@@ -141,6 +141,7 @@ func _build() -> void:
 		_build_phase3_districts() # PHASE3 U23
 	_build_phase9_nature() # PHASE9 nature
 	_build_phase12_density() # PHASE12 density/coherence
+	_build_phase13() # PHASE13 buildings/fleet
 	print("[WSF] showcase built ", stats)
 
 # ---------------------------------------------------------------- hero
@@ -2466,3 +2467,166 @@ func _build_phase12_density() -> void:
 	root.set_meta("lining_instances", lining) # PHASE12 vis=0: range cull used AABB centre, lining vanished
 	print("[P12] density built props=", root.get_child_count(),
 		" lining_instances=", lining)
+
+# ---------------------------------------------------------------- phase 13
+## PHASE13 buildings/fleet: ready Poly Haven CC0 modular apartment
+## facade bays (subset+simplified, Assets/City/Phase13, credited)
+## instanced as MultiMesh skin over the avenue podium upper floors
+## (was flat textured slab + box windows), plus ready fire escape /
+## exterior aircon / rollershutter / covered car. One MultiMesh draw
+## per module type; visibility 260 m; shadows off (memory guard).
+func _p13_prop(parent: Node3D, path: String, pos: Vector3,
+		yaw_deg: float, scl: Vector3, nm: String) -> Node3D:
+	var ps = load(path)
+	if ps == null:
+		print("[P13] MISSING prop ", path)
+		return null
+	var inst: Node3D = ps.instantiate()
+	inst.name = nm
+	inst.position = pos
+	inst.rotation_degrees.y = yaw_deg
+	inst.scale = scl
+	parent.add_child(inst)
+	for n in inst.find_children("*", "MeshInstance3D", true, false):
+		(n as MeshInstance3D).visibility_range_end = 240.0
+		(n as MeshInstance3D).cast_shadow = \
+			GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return inst
+
+func _build_phase13() -> void:
+	var root := Node3D.new()
+	root.name = "Phase13BuildingsFleet"
+	add_child(root)
+	var P := "res://Assets/City/Phase13/"
+	# --- facade bay MultiMesh skin ---
+	var ps = load(P + "facade_bays/facade_bays.gltf")
+	if ps == null:
+		print("[P13] MISSING facade_bays")
+		return
+	var proto: Node3D = ps.instantiate()
+	var meshes := {}
+	for n in proto.find_children("*", "MeshInstance3D", true, false):
+		meshes[n.name] = (n as MeshInstance3D).mesh
+	var walls := ["wall_window_centered_large_01",
+		"wall_window_centered_double_01", "wall_window_offset_small_01"]
+	var wins := ["window_centered_large_01",
+		"window_centered_double_01", "window_offset_small_01"]
+	var buckets := {}
+	var seg_z := [-192.0, -134.0, -92.0, -34.0]
+	var sx := 1.354 # 4.06 m bay, 6 cols per 26 m segment
+	var sy := 0.95
+	var bay_n := 0
+	for side_i in 2:
+		var sgn := -1.0 if side_i == 0 else 1.0
+		var dir := -sgn
+		var front := 550.0 + sgn * 15.0 + dir * 0.20
+		var plane_x := front + dir * 0.32
+		for seg_i in seg_z.size():
+			var z0: float = seg_z[seg_i]
+			for col in 6:
+				var bay_z0 := z0 + 0.8 + float(col) * 3.0 * sx
+				for fl in 3:
+					var v := (col + fl * 2 + side_i + seg_i) % 3
+					var y := 5.5 + float(fl) * 3.2
+					# local X[-3,0] along street, local -Z outward
+					var basis := Basis(
+						Vector3(0, 0, sx if side_i == 0 else -sx),
+						Vector3(0, sy, 0),
+						Vector3(-dir, 0, 0))
+					var oz := bay_z0 + 3.0 * sx if side_i == 0 else bay_z0
+					var xf := Transform3D(basis, Vector3(plane_x, y, oz))
+					for key in [walls[v], wins[v]]:
+						if not buckets.has(key):
+							buckets[key] = []
+						buckets[key].append(xf)
+					bay_n += 1
+				# cornice strip over each bay column
+				var cb := Basis(
+					Vector3(0, 0, sx if side_i == 0 else -sx),
+					Vector3(0, 1.6, 0), Vector3(-dir * 2.2, 0, 0))
+				var coz := bay_z0 + 3.0 * sx if side_i == 0 else bay_z0
+				var ck := "cornice_standard_standard_01"
+				if not buckets.has(ck):
+					buckets[ck] = []
+				buckets[ck].append(Transform3D(cb,
+					Vector3(plane_x, 14.62, coz)))
+	var mm_n := 0
+	var inst_n := 0
+	for key in buckets.keys():
+		if not meshes.has(key):
+			print("[P13] facade mesh missing ", key)
+			continue
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = meshes[key]
+		mm.instance_count = buckets[key].size()
+		for i in buckets[key].size():
+			mm.set_instance_transform(i, buckets[key][i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = "P13Facade_" + key
+		mmi.multimesh = mm
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mmi.visibility_range_end = 260.0
+		mmi.custom_aabb = AABB(Vector3(500, 0, -230),
+			Vector3(100, 30, 260))
+		root.add_child(mmi)
+		mm_n += 1
+		inst_n += buckets[key].size()
+	proto.queue_free()
+	# --- fire escapes (ready modules, original part offsets) ---
+	var fire_off := {
+		"modular_fire_escape_platform_middle": Vector3(-0.08, 4.05, 0.08),
+		"modular_fire_escape_stairs": Vector3(0.05, 1.51, 0.38),
+		"modular_fire_escape_platform_railing": Vector3(-0.15, 5.91, 0.11),
+		"modular_fire_escape_railing_middle": Vector3(-0.01, 5.76, 0.33)}
+	for spec in [[534.1, -118.0, 90.0], [565.9, -96.0, -90.0],
+			[534.1, -52.0, 90.0]]:
+		var fe := _p13_prop(root, P + "fire_escape/fire_escape.gltf",
+			Vector3(spec[0], 1.6, spec[1]), spec[2],
+			Vector3.ONE * 0.92, "P13FireEscape")
+		if fe:
+			for n in fe.find_children("*", "MeshInstance3D", true, false):
+				if fire_off.has(n.name):
+					(n as Node3D).position = fire_off[n.name]
+	# --- exterior aircon units under upper windows ---
+	var ac_n := 0
+	for side_i in 2:
+		var sgn := -1.0 if side_i == 0 else 1.0
+		var dir := -sgn
+		var front := 550.0 + sgn * 15.0 + dir * 0.20
+		for z in [-126.0, -104.0, -82.0, -60.0]:
+			for y in [7.0, 10.2]:
+				if (int(z) + int(y)) % 3 == 0:
+					continue
+				_p13_prop(root, P + "aircon_unit/aircon_unit.gltf",
+					Vector3(front + dir * 0.78, y, z + float(side_i) * 5.0),
+					90.0 if side_i == 0 else -90.0,
+					Vector3.ONE * 1.15, "P13Aircon")
+				ac_n += 1
+	# --- rollershutters at segment-end ground bays ---
+	for spec in [[535.9, -190.5, 90.0], [564.1, -132.5, -90.0],
+			[535.9, -90.5, 90.0], [564.1, -32.5, -90.0]]:
+		_p13_prop(root, P + "rollershutter/rollershutter.gltf",
+			Vector3(spec[0], 0.05, spec[1]), spec[2],
+			Vector3(2.2, 1.35, 1.0), "P13Shutter")
+	# --- covered cars (ready CC0, static parked, collision) ---
+	for spec in [[543.2, -150.0, 180.0], [556.9, -62.0, 0.0]]:
+		var cc := _p13_prop(root, P + "covered_car/covered_car_1k.gltf",
+			Vector3(spec[0], 0.02, spec[1]), spec[2],
+			Vector3.ONE, "P13CoveredCar")
+		if cc:
+			var body := StaticBody3D.new()
+			body.name = "P13CoveredCarBody"
+			body.position = Vector3(spec[0], 0.7, spec[1])
+			body.rotation_degrees.y = spec[2]
+			var col := CollisionShape3D.new()
+			var bs := BoxShape3D.new()
+			bs.size = Vector3(1.85, 1.4, 4.45)
+			col.shape = bs
+			body.add_child(col)
+			root.add_child(body)
+	stats["p13_facade_bays"] = bay_n
+	stats["p13_facade_mm"] = mm_n
+	stats["p13_facade_inst"] = inst_n
+	print("[P13] buildings/fleet built bays=", bay_n, " mm=", mm_n,
+		" inst=", inst_n, " aircon=", ac_n)

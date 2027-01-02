@@ -844,3 +844,39 @@ trees (CC0 but flat low-poly, would worsen the realistic read beside
 the ready palms/shrubs); Poly Haven photogrammetry trees remain
 not mobile-viable (Phase 9). No new people/vehicle/building model
 was integrated — Mixamo sign-in gap stands for new bodies.
+
+## Phase 13 2027-01-02 — Buildings/fleet/memory (Poly Haven CC0)
+
+Downloaded ready-made models from Poly Haven, **CC0 1.0**
+(https://polyhaven.com/license), 1K glTF via the Poly Haven API
+(MD5-verified against the API file list), textures downscaled to
+512² for mobile, in `Assets/City/Phase13/`:
+- **Modular Urban Apartments Facade** (James Ray Cock)
+  https://polyhaven.com/a/modular_urban_apartments_facade — subset
+  of 12 bay/trim modules extracted from the 147-module kit and
+  simplified (gltfpack, ~17k→6.2k tris) for MultiMesh instancing
+  over the avenue podium upper floors.
+- **Modular Fire Escape** (Juniix)
+  https://polyhaven.com/a/modular_fire_escape — 4-module subset,
+  simplified (~8.7k→4.0k tris).
+- **Exterior Aircon Unit** (Monsta3D)
+  https://polyhaven.com/a/exterior_aircon_unit — clean variant
+  only, simplified (~9.5k→3.4k tris).
+- **Rollershutter Door** https://polyhaven.com/a/rollershutter_door
+  — plain variant only (552 tris).
+- **Covered Car** (MP) https://polyhaven.com/a/covered_car
+  (12,592 tris, static parked prop).
+Searched and rejected: Kenney City/Car kits and Quaternius
+Cars/Buildings/Nature (CC0 but flat cartoon low-poly — the exact
+toy read being fixed); itch.io free CC0 city/car packs (flat
+low-poly/PSX/retro, same rejection); OpenGameArt CC0 vehicles
+(Kenney repacks / old low-poly); Mint CC0 realistic sedans
+(AI-generated static meshes, vintage/melted detail, no separate
+wheels — not integrated); Poly Haven photogrammetry trees
+(tree_small_02 bin 95 MB — not mobile-viable); Sketchfab CC-BY
+downloadable (download API requires authentication — no direct
+download without sign-in, so not used).
+Memory: 130 identical embedded texture copies across the 8 Vinish
+fleet GLBs repointed to one shared external file per identical set
+(MD5-verified identical; no visual change), duplicate extracted
+files deleted.
