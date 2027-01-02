@@ -147,9 +147,9 @@ func _init_materials() -> void:
 	_mats["rock"] = rock
 	var grass := StandardMaterial3D.new()
 	grass.vertex_color_use_as_albedo = true
-	grass.albedo_texture = load("res://Assets/CityV2/Textures/city_grass_albedo.png")
+	grass.albedo_texture = load("res://Assets/Nature/Phase9/leafy_grass_diff_512.jpg") # PHASE9 ready CC0
 	grass.normal_enabled = true
-	grass.normal_texture = load("res://Assets/CityV2/Textures/city_grass_normal.png")
+	grass.normal_texture = load("res://Assets/Nature/Phase9/leafy_grass_nor_512.jpg")
 	grass.normal_scale = 0.5
 	grass.uv1_triplanar = true
 	grass.uv1_world_triplanar = true
@@ -158,7 +158,7 @@ func _init_materials() -> void:
 	_mats["grass"] = grass
 	var sand := StandardMaterial3D.new()
 	sand.vertex_color_use_as_albedo = true
-	sand.albedo_texture = load("res://Assets/City/Realistic/desert_sand_albedo.png")
+	sand.albedo_texture = load("res://Assets/Nature/Phase9/coast_sand_diff_512.jpg") # PHASE9 ready CC0
 	sand.uv1_triplanar = true
 	sand.uv1_world_triplanar = true
 	sand.uv1_scale = Vector3(0.06, 0.06, 0.06)

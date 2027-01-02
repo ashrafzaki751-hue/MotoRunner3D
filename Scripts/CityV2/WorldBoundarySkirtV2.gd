@@ -16,8 +16,8 @@ func _init_material() -> void:
 shader_type spatial;
 render_mode cull_back, specular_schlick_ggx;
 
-uniform vec3 grass_color : source_color = vec3(0.22, 0.34, 0.19);
-uniform vec3 hill_color : source_color = vec3(0.28, 0.37, 0.24);
+uniform vec3 grass_color : source_color = vec3(0.20, 0.38, 0.17); // PHASE9
+uniform vec3 hill_color : source_color = vec3(0.30, 0.42, 0.24);
 
 varying vec3 world_pos;
 
@@ -29,7 +29,7 @@ void vertex() {
 	float dist_w = max(-1020.0 - world_pos.x, 0.0);
 	float dist_s = max(world_pos.z - 1020.0, 0.0);
 	float d = max(dist_w, dist_s);
-	float hill = sin(world_pos.x * 0.012) * cos(world_pos.z * 0.012) * min(d * 0.04, 18.0);
+	float hill = (sin(world_pos.x * 0.012) * cos(world_pos.z * 0.012) + 0.6 * sin(world_pos.x * 0.004 + world_pos.z * 0.006)) * min(d * 0.055, 34.0); // PHASE9 horizon depth
 	float corridor = smoothstep(560.0, 260.0, abs(world_pos.x + 750.0))
 		* smoothstep(760.0, 1080.0, world_pos.z);
 	hill *= 1.0 - corridor;
@@ -43,7 +43,8 @@ void vertex() {
 
 void fragment() {
 	float n = sin(world_pos.x * 0.05) * cos(world_pos.z * 0.05) * 0.5 + 0.5;
-	vec3 col = mix(grass_color, hill_color, n);
+	float patch = sin(world_pos.x * 0.008 + 1.7) * sin(world_pos.z * 0.011) * 0.5 + 0.5;
+	vec3 col = mix(grass_color, hill_color, n) * (0.86 + 0.28 * patch); // PHASE9 tonal patches, no flat plane
 	// P8-B2: desert sand south-west of the city (matches the
 	// expansion ground so the horizon reads as one desert).
 	float desert = smoothstep(1080.0, 1500.0, world_pos.z)
@@ -53,7 +54,7 @@ void fragment() {
 		* smoothstep(420.0, 580.0, world_pos.x)
 		* smoothstep(2240.0, 2080.0, world_pos.z);
 	col = mix(col, vec3(0.20, 0.38, 0.17), forest);
-	vec3 sand = mix(vec3(0.55, 0.42, 0.26), vec3(0.66, 0.51, 0.32), n);
+	vec3 sand = mix(vec3(0.60, 0.47, 0.29), vec3(0.72, 0.57, 0.36), n) * (0.88 + 0.24 * patch);
 	ALBEDO = mix(col, sand, desert);
 	ROUGHNESS = 0.92;
 }

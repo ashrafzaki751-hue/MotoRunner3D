@@ -139,6 +139,7 @@ func _build() -> void:
 		_build_phase4()
 		_build_district() # SLICE D
 		_build_phase3_districts() # PHASE3 U23
+	_build_phase9_nature() # PHASE9 nature
 	print("[WSF] showcase built ", stats)
 
 # ---------------------------------------------------------------- hero
@@ -2161,8 +2162,8 @@ func _build_phase3_districts() -> void:
 	_p3_prop(root, B + "wooden_crate_01/wooden_crate_01_1k.gltf", Vector3(1492.8, 2.05, -252.4), -11.0, 1.6)
 	_p3_prop(root, B + "Barrel_01/Barrel_01_1k.gltf", Vector3(1518, 1.4, -250), 0.0, 1.3)
 	_p3_prop(root, B + "Barrel_01/Barrel_01_1k.gltf", Vector3(1519.2, 1.4, -249.2), 55.0, 1.3)
-	_p3_prop(root, G + "pine-crooked.glb", Vector3(1488, 1.4, -258), 20.0, 3.4)
-	_p3_prop(root, G + "pine-crooked.glb", Vector3(1524, 1.4, -262), 140.0, 3.0)
+	# PHASE9 bright mint cone pine removed (grey shrubs instead)
+	# PHASE9 bright mint cone pine removed (grey shrubs instead)
 	_p3_prop(root, G + "rocks.glb", Vector3(1505, 1.2, -256), 65.0, 3.2)
 	_p3_prop(root, G + "lightpost-single.glb", Vector3(1498, 1.4, -246), 0.0, 2.6)
 	_p3_prop(root, G + "bench-damaged.glb", Vector3(1512, 1.4, -246), 180.0, 2.4)
@@ -2228,3 +2229,103 @@ func _p8_district_sign(parent: Node3D, text: String, pos: Vector3, col: Color) -
 	l.position = pos
 	l.visibility_range_end = 220.0
 	parent.add_child(l)
+
+# ---------------------------------------------------------------- phase 9
+## PHASE9 nature: ready CC0 Poly Haven shrub/quiver/mountainside
+## (Assets/Nature/Phase9, credited) + already-credited CC-BY coconut
+## palms lining Harbor/Sahara, shrubs breaking avenue hedge boxes,
+## grass patches, far mountainside horizon dressing. Persistent host,
+## visibility-ranged, shadows off (draw/memory guard).
+func _p9_prop(parent: Node3D, path: String, pos: Vector3,
+		yaw_deg: float, target_h: float, vis: float = 240.0) -> void:
+	var ps = load(path)
+	if ps == null:
+		print("[P9] MISSING nature prop ", path)
+		return
+	var proto: Node3D = ps.instantiate()
+	var ab := _node_aabb(proto)
+	proto.queue_free()
+	var scl := target_h / maxf(ab.size.y, 0.01)
+	var inst: Node3D = ps.instantiate()
+	inst.name = "P9Prop_%d_%s" % [parent.get_child_count(),
+		path.get_file().get_basename()]
+	inst.position = pos + Vector3(-ab.get_center().x * scl,
+		-ab.position.y * scl, -ab.get_center().z * scl)
+	inst.rotation_degrees.y = yaw_deg
+	inst.scale = Vector3.ONE * scl
+	parent.add_child(inst)
+	for n in inst.find_children("*", "MeshInstance3D", true, false):
+		(n as MeshInstance3D).visibility_range_end = vis
+		(n as MeshInstance3D).cast_shadow = \
+			GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func _p9_palm(parent: Node3D, pos: Vector3, yaw_deg: float,
+		height: float) -> void:
+	var ps: PackedScene = load(
+		"res://Assets/CityV2_Rehab/Optimized/coconut_palm_opt.scn")
+	if ps == null:
+		return
+	var proto := ps.instantiate() as Node3D
+	var ab := _node_aabb(proto)
+	proto.queue_free()
+	var scl := height / maxf(ab.size.y, 0.01)
+	var palm := ps.instantiate() as Node3D
+	palm.name = "P9Palm_%d" % parent.get_child_count()
+	palm.position = pos + Vector3(-ab.get_center().x * scl,
+		-ab.position.y * scl, -ab.get_center().z * scl)
+	palm.rotation_degrees.y = yaw_deg
+	palm.scale = Vector3.ONE * scl
+	parent.add_child(palm)
+	for n in palm.find_children("*", "MeshInstance3D", true, false):
+		(n as MeshInstance3D).visibility_range_end = 300.0
+		(n as MeshInstance3D).cast_shadow = \
+			GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func _build_phase9_nature() -> void:
+	var host: Node = get_parent()
+	if host == null or host.has_node("Phase9NatureProps"):
+		return
+	var root := Node3D.new()
+	root.name = "Phase9NatureProps"
+	host.add_child.call_deferred(root)
+	var N := "res://Assets/Nature/Phase9/"
+	var shrub := N + "shrub_02/shrub_02_1k.gltf"
+	var quiver := N + "quiver_tree_01/quiver_tree_01_1k.gltf"
+	var mount := N + "mountainside/mountainside_1k.gltf"
+	# Avenue: ready shrubs on hedge line + planter shrubs
+	# (breaks the hedge-box read; door/sightlines untouched).
+	for i in range(6):
+		var z := -158.0 + float(i) * 13.0
+		_p9_prop(root, shrub, Vector3(540.6, 0.55, z), float(i) * 57.0, 1.5)
+		_p9_prop(root, shrub, Vector3(559.4, 0.55, z - 6.0),
+			float(i) * 71.0, 1.4)
+	# Harbor Island: palms lining loop/landing, shrubs lawn.
+	for i in range(7):
+		_p9_palm(root, Vector3(-118.0 + float(i) * 22.0, 1.5, -2062.0),
+			float(i) * 49.0, 8.2 + 0.5 * float(i % 3))
+	for i in range(5):
+		_p9_palm(root, Vector3(-62.0 + float(i) * 4.0, 1.5,
+			-2118.0 - float(i) * 18.0), float(i) * 83.0, 7.8)
+	for i in range(8):
+		_p9_prop(root, shrub, Vector3(-72.0 + float(i) * 13.0, 1.5,
+			-2096.0 + float(i % 3) * 7.0), float(i) * 61.0, 1.7)
+	# Sahara: palms at fuel stop, quiver trees, shrubs scrub,
+	# far mountainside east backdrop (horizon depth).
+	for i in range(4):
+		_p9_palm(root, Vector3(-872.0 + float(i) * 18.0, 0.0, 1492.0),
+			float(i) * 67.0, 7.6 + 0.4 * float(i % 2))
+	_p9_prop(root, quiver, Vector3(-884, 0, 1548), 24.0, 6.5, 420.0)
+	_p9_prop(root, quiver, Vector3(-806, 0, 1562), 141.0, 5.6, 420.0)
+	_p9_prop(root, quiver, Vector3(-892, 0, 1478), 260.0, 5.0, 420.0)
+	for i in range(6):
+		_p9_prop(root, shrub, Vector3(-878.0 + float(i) * 14.0, 0.0,
+			1536.0 + float(i % 2) * 9.0), float(i) * 53.0, 1.5)
+	_p9_prop(root, mount, Vector3(-330, -4, 1660), -72.0, 78.0, 1500.0)
+	_p9_prop(root, mount, Vector3(-1180, -4, 1740), 38.0, 92.0, 1500.0)
+	# Harbor sea horizon: distant mountainside across the water NW.
+	_p9_prop(root, mount, Vector3(-760, -6, -2520), 115.0, 84.0, 1600.0)
+	# Port Umbra: grey shrubs (gloom kept), no bright cones.
+	for i in range(6):
+		_p9_prop(root, shrub, Vector3(1476.0 + float(i) * 15.0, 1.4,
+			-232.0 - float(i % 2) * 8.0), float(i) * 47.0, 1.6)
+	print("[P9] nature built ", root.get_child_count())

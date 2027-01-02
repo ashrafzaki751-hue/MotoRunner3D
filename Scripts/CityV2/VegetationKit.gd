@@ -324,8 +324,8 @@ func _zone(px: float, pz: float) -> bool:
 		_zone_y = 1.5
 		if ir > 0.72:
 			_zone_y = lerpf(1.5, 0.55, clampf((ir - 0.72) / 0.20, 0.0, 1.0))
-		_zone_tint = Color(0.82, 0.92, 0.76) # PROF17 wsC
-		_zone_dens = 0.95
+		_zone_tint = Color(0.68, 1.02, 0.60) # PHASE9 Harbor green
+		_zone_dens = 1.0
 		return true
 	# Port Umbra: grey-green scrub on the island ellipse.
 	var udx := (px - 1780.0) / 310.0
@@ -418,8 +418,8 @@ func _rebuild_rows(max_rows: int) -> bool:
 			# Per-tuft tint jitter: no adjacent twins.
 			tint = tint.lerp(Color(1.12, 1.10, 0.78), _hash01(ix, iz, 4) * 0.45)
 			tint = tint * lerpf(0.82, 1.14, _hash01(ix, iz, 5))
-			if roll < dens * 0.055 and _rb_bi < BUSH_MAX:
-				var bs := lerpf(0.75, 1.65, _hash01(ix, iz, 6))
+			if roll < dens * 0.10 and _rb_bi < BUSH_MAX: # PHASE9 more bushes
+				var bs := lerpf(1.0, 2.1, _hash01(ix, iz, 6)) # PHASE9 readable shrubs
 				var basis := Basis(Vector3.UP, _hash01(ix, iz, 7) * TAU) \
 					.scaled(Vector3(bs, bs * lerpf(0.8, 1.15, _hash01(ix, iz, 8)), bs))
 				_rb_bush_mm.set_instance_transform(_rb_bi,
@@ -427,7 +427,7 @@ func _rebuild_rows(max_rows: int) -> bool:
 				_rb_bush_mm.set_instance_color(_rb_bi, tint * 1.12) # PROF17 wsC
 				_rb_bi += 1
 			elif roll < dens and _rb_ti < TUFT_MAX:
-				var ts := lerpf(0.65, 1.25, _hash01(ix, iz, 6))
+				var ts := lerpf(0.85, 1.55, _hash01(ix, iz, 6)) # PHASE9 taller tufts
 				var basis := Basis(Vector3.UP, _hash01(ix, iz, 7) * TAU) \
 					.scaled(Vector3(ts, ts * lerpf(0.75, 1.3, _hash01(ix, iz, 8)), ts))
 				_rb_tuft_mm.set_instance_transform(_rb_ti,

@@ -135,12 +135,12 @@ void fragment() {
 		+ vnoise(p * 5.1 + 9.0) * 0.15;
 	vec2 d = (quad_uv - 0.5) * vec2(1.55, 2.6);
 	float falloff = clamp(1.0 - dot(d, d), 0.0, 1.0);
-	float edge = smoothstep(0.0, 0.22, quad_uv.x) * smoothstep(1.0, 0.78, quad_uv.x)
+	float edge = smoothstep(0.0, 0.34, quad_uv.x) * smoothstep(1.0, 0.66, quad_uv.x)
 		* smoothstep(0.0, 0.30, quad_uv.y) * smoothstep(1.0, 0.70, quad_uv.y);
-	float a = smoothstep(0.38, 0.78, n * 0.66 + falloff * 0.42) * tint.a * edge;
+	float a = smoothstep(0.54, 0.94, n * 0.66 + falloff * 0.42) * tint.a * edge; # PHASE9 wispy, not cartoon blobs
 	if (a < 0.004) discard;
 	// Soft grey belly, bright crown.
-	vec3 col = tint.rgb * mix(0.82, 1.06, quad_uv.y * 0.7 + n * 0.3);
+	vec3 col = tint.rgb * mix(0.92, 1.04, quad_uv.y * 0.7 + n * 0.3); # PHASE9 soft belly
 	ALBEDO = col;
 	ALPHA = a;
 }
@@ -160,10 +160,10 @@ func _setup_clouds() -> void:
 	rng.seed = 90210
 	for i in range(CLOUD_COUNT):
 		var a := TAU * float(i) / float(CLOUD_COUNT) + rng.randf_range(-0.14, 0.14)
-		var r := rng.randf_range(680.0, 1450.0)
-		var y := rng.randf_range(270.0, 420.0)
-		var w := rng.randf_range(160.0, 360.0)
-		var basis := Basis().scaled(Vector3(w, w * rng.randf_range(0.30, 0.42), 1.0))
+		var r := rng.randf_range(900.0, 1700.0) # PHASE9 farther/higher/thinner
+		var y := rng.randf_range(390.0, 580.0)
+		var w := rng.randf_range(280.0, 560.0)
+		var basis := Basis().scaled(Vector3(w, w * rng.randf_range(0.15, 0.25), 1.0))
 		mm.set_instance_transform(i, Transform3D(basis,
 			Vector3(cos(a) * r, y, sin(a) * r)))
 		mm.set_instance_custom_data(i, Color(rng.randf() * 10.0, 0, 0, 0))
@@ -565,7 +565,7 @@ func _apply_photographic_grade() -> void:
 		_env.volumetric_fog_enabled = false
 		_env.fog_enabled = true
 		_env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-		_env.fog_sky_affect = 0.15
+		_env.fog_sky_affect = 0.38 # PHASE9 horizon haze blends sky/sea/land
 		_env.fog_light_energy = 1.0
 		_env.fog_sun_scatter = 0.2
 		# Glow: High only. Never on Medium/Low.
@@ -581,7 +581,7 @@ func _apply_photographic_grade() -> void:
 			for i in range(weights.size()):
 				_env.set("glow_levels/%d" % (i + 1), weights[i])
 	if _sky_mat:
-		_sky_mat.sky_curve = 0.09
+		_sky_mat.sky_curve = 0.055 # PHASE9 wider horizon gradient
 		_sky_mat.sky_energy_multiplier = 1.0
 		# Hemisphere ground bounce: warm sunlit-concrete bounce below,
 		# so undersides/shadow sides pick up warm fill, not grey-blue.
@@ -654,10 +654,10 @@ func _apply_atmosphere(_delta: float) -> void:
 
 	if _sky_mat:
 		if is_day:
-			_sky_mat.sky_top_color = Color(0.02, 0.22, 0.68).lerp( # COLORFIX deep blue
-				Color(0.22, 0.38, 0.62), low_sun)
-			_sky_mat.sky_horizon_color = Color(0.38, 0.64, 0.92).lerp( # COLORFIX
-				Color(0.94, 0.79, 0.62), low_sun)
+			_sky_mat.sky_top_color = Color(0.14, 0.37, 0.72).lerp( # PHASE9 gradient, not flat electric blue
+				Color(0.32, 0.47, 0.68), low_sun)
+			_sky_mat.sky_horizon_color = Color(0.68, 0.82, 0.92).lerp( # PHASE9 pale cyan horizon (reference)
+				Color(0.96, 0.83, 0.66), low_sun)
 		else:
 			_sky_mat.sky_top_color = Color(0.07, 0.12, 0.26)
 			_sky_mat.sky_horizon_color = Color(0.16, 0.24, 0.40)
@@ -682,14 +682,14 @@ func _apply_atmosphere(_delta: float) -> void:
 		var base_amb := 0.42 if is_day else 0.85 # COLORFIX less wash
 		_env.ambient_light_color = Color(0.72, 0.76, 0.84) if is_day else Color(0.26, 0.36, 0.54)
 		_env.ambient_light_energy = 0.30 if is_day else 2.0 # COLORFIX
-		var fog_c := Color(0.42, 0.60, 0.82).lerp( # COLORFIX
+		var fog_c := Color(0.63, 0.77, 0.88).lerp( # PHASE9 fog = horizon colour, aerial depth
 			Color(0.88, 0.78, 0.66), low_sun) if is_day else Color(0.14, 0.21, 0.34)
 		fog_c = fog_c.lerp(Color(0.74, 0.82, 0.88), mist_blend)
 		fog_c = fog_c.lerp(Color(0.52, 0.60, 0.68), rain_blend)
 		_env.fog_light_color = fog_c
 		# Aerial perspective: clear density eased (0.00062 -> 0.00048)
 		# so districts keep colour; landmarks still separate by haze.
-		_env.fog_density = lerpf(lerpf(0.00022, 0.0022, mist_blend), # COLORFIX clearer
+		_env.fog_density = lerpf(lerpf(0.00036, 0.0022, mist_blend), # PHASE9 depth haze (was 0.00022 flat)
 			0.0050, rain_blend)
 		_env.ambient_light_sky_contribution = base_amb * \
 			(1.0 - 0.10 * mist_blend - 0.24 * rain_blend)
@@ -721,7 +721,7 @@ func _apply_atmosphere(_delta: float) -> void:
 				_env.ambient_light_sky_contribution, 0.30, g)
 
 	if _cloud_mat:
-		var ct := Color(1.0, 0.99, 0.97, 0.66)
+		var ct := Color(1.0, 0.99, 0.97, 0.30) # PHASE9 translucent cirrus-cumulus
 		ct = ct.lerp(Color(0.62, 0.66, 0.72, 0.92), rain_blend)
 		ct = ct.lerp(Color(0.90, 0.93, 0.95, 0.55), mist_blend * 0.7)
 		ct = ct.lerp(Color(0.42, 0.47, 0.46, 0.90), gloom_factor)

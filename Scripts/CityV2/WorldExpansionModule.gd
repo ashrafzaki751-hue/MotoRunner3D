@@ -38,14 +38,14 @@ const C_TEAL := Color(0.05, 0.55, 0.62)
 const C_STEEL := Color(0.42, 0.46, 0.50)
 const C_RAIL := Color(0.72, 0.75, 0.78)
 const C_YELLOW := Color(0.98, 0.78, 0.18)
-const C_SAND := Color(0.62, 0.46, 0.27)
+const C_SAND := Color(0.72, 0.58, 0.38) # PHASE9 sunlit sand
 const C_SAND_D := Color(0.52, 0.38, 0.22)
 const C_ROCK := Color(0.55, 0.48, 0.42)
 const C_CACTUS := Color(0.22, 0.52, 0.30)
 const C_BUSH := Color(0.55, 0.55, 0.32)
 const C_PALM := Color(0.17, 0.42, 0.22) # PROF17 wsC
 const C_BARK := Color(0.45, 0.34, 0.24)
-const C_GRASS := Color(0.24, 0.42, 0.19)
+const C_GRASS := Color(0.20, 0.46, 0.18) # PHASE9 green heart, not dry yellow
 const C_RED := Color(0.72, 0.18, 0.16)
 const C_CREAM := Color(0.96, 0.90, 0.78)
 const C_POOL := Color(0.15, 0.62, 0.78)
@@ -86,7 +86,7 @@ func _init_materials() -> void:
 	CityCellBuilder.register_wet_material(asphalt, 1.0) # P11-WS4 wet roads
 	var sand := StandardMaterial3D.new()
 	sand.vertex_color_use_as_albedo = true
-	sand.albedo_texture = load("res://Assets/City/Realistic/desert_sand_albedo.png") # P13 sand_01 CC0
+	sand.albedo_texture = load("res://Assets/Nature/Phase9/coast_sand_diff_512.jpg") # PHASE9 ready CC0
 	sand.uv1_triplanar = true
 	sand.uv1_world_triplanar = true
 	sand.uv1_scale = Vector3(0.06, 0.06, 0.06)
@@ -143,9 +143,9 @@ func _init_materials() -> void:
 	_mats["rock"] = rock
 	var grass := StandardMaterial3D.new()
 	grass.vertex_color_use_as_albedo = true
-	grass.albedo_texture = load("res://Assets/CityV2/Textures/city_grass_albedo.png")
+	grass.albedo_texture = load("res://Assets/Nature/Phase9/leafy_grass_diff_512.jpg") # PHASE9 ready CC0
 	grass.normal_enabled = true
-	grass.normal_texture = load("res://Assets/CityV2/Textures/city_grass_normal.png")
+	grass.normal_texture = load("res://Assets/Nature/Phase9/leafy_grass_nor_512.jpg")
 	grass.normal_scale = 0.5
 	grass.uv1_triplanar = true
 	grass.uv1_world_triplanar = true
@@ -844,7 +844,7 @@ func _island(b: Dictionary) -> void:
 				var jitter := 0.94 + 0.10 * fposmod(
 					sin(c2.x * 12.9898 + c2.y * 78.233) * 43758.5453, 1.0)
 				var col := C_GRASS.lerp(C_SAND,
-					clampf((r - 0.66) / 0.24, 0.0, 1.0))
+					clampf((r - 0.78) / 0.18, 0.0, 1.0)) # PHASE9 grass to near rim
 				cols.append(col * jitter)
 			if inside:
 				var rc := Vector2(gx + step * 0.5 - Data.ISLAND_CENTRE.x,
@@ -856,7 +856,7 @@ func _island(b: Dictionary) -> void:
 				for idx in [0, 1, 2, 0, 2, 3]:
 					# Grass batch: near-white tint so the texture reads;
 					# sand batch keeps the green->sand vertex blend.
-					st.set_color(Color(0.94, 1.02, 0.90) * (0.94 + 0.10 * fposmod(
+					st.set_color(Color(0.52, 0.82, 0.46) * (0.94 + 0.10 * fposmod(
 						sin(pts[idx].x * 12.9898 + pts[idx].z * 78.233) * 43758.5453, 1.0))
 						if rr < 0.80 else cols[idx])
 					st.add_vertex(pts[idx])

@@ -812,3 +812,19 @@ textures downscaled to 512² for mobile, in `Assets/City/Phase8/`:
 - **Side Table 01** (James Ray Cock) https://polyhaven.com/a/side_table_01
 Used in Hotel Azure lobby/mezzanine and Port Umbra Hotel lobby.
 District dressing reuses already-credited Poly Haven CC0 Phase4 props.
+
+## Phase 9 2027-01-02 — Nature (Poly Haven CC0)
+
+Downloaded ready-made models/textures from Poly Haven, **CC0 1.0**
+(https://polyhaven.com/license), 1K glTF/JPG via the Poly Haven API
+(MD5-verified against the API file list), textures downscaled to
+512² for mobile, in `Assets/Nature/Phase9/`:
+- **Shrub 02** https://polyhaven.com/a/shrub_02 (27k tris)
+- Grass Bermuda 01 was downloaded/measured but rejected in-game (dark shard read at scale) and not shipped.
+- **Quiver Tree 01** https://polyhaven.com/a/quiver_tree_01 (150k tris, Sahara only)
+- **Mountainside** https://polyhaven.com/a/mountainside (153k tris, far horizon only)
+- **Leafy Grass** texture https://polyhaven.com/a/leafy_grass (diffuse+normal)
+- **Coast Sand 01** texture https://polyhaven.com/a/coast_sand_01 (diffuse+normal)
+Rejected after measuring: Island Tree 01/02, Pine/Fir Tree, Jacaranda
+(40–900 MB photogrammetry bins — not mobile-viable). Avenue/Harbor/
+Sahara palms reuse the already-credited CC-BY coconut palm.

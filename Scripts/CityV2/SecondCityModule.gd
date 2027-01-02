@@ -40,7 +40,7 @@ const C_CONCRETE := Color(0.42, 0.43, 0.42)
 const C_DARK := Color(0.10, 0.11, 0.12)
 const C_RUST := Color(0.42, 0.24, 0.14)
 const C_WOOD := Color(0.32, 0.23, 0.15)
-const C_GRASS_DEAD := Color(0.15, 0.19, 0.11)
+const C_GRASS_DEAD := Color(0.20, 0.28, 0.16) # PHASE9 readable dead grass
 const C_ROCK := Color(0.34, 0.34, 0.33)
 const C_SAND := Color(0.45, 0.40, 0.30)
 
@@ -943,7 +943,7 @@ func _scatter_kit() -> void:
 func _kit_tint_mat(kit_dir: String) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_texture = load(kit_dir + "Textures/colormap.png")
-	mat.albedo_color = Color(0.40, 0.47, 0.43)
+	mat.albedo_color = Color(0.30, 0.38, 0.34) # PHASE9 pines grey-green, not mint cones
 	mat.roughness = 0.95
 	return mat
 
