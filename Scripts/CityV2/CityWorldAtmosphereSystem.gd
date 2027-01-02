@@ -546,12 +546,12 @@ func _apply_photographic_grade() -> void:
 				0.12 if level >= 2 else 0.09)
 	if _env:
 		_env.tonemap_mode = Environment.TONE_MAPPER_ACES
-		_env.tonemap_exposure = 0.90 # COLORFIX protect highlights, was blown 1.07
+		_env.tonemap_exposure = 0.98 # PHASE8 controlled grade (was 0.90 dark + sat crush)
 		_env.tonemap_white = 1.0
 		_env.adjustment_enabled = true
-		_env.adjustment_brightness = 0.97 # COLORFIX
-		_env.adjustment_contrast = 1.20 # COLORFIX deep contrast
-		_env.adjustment_saturation = 1.48 # COLORFIX Ashraf: video colors very bad
+		_env.adjustment_brightness = 1.00 # PHASE8
+		_env.adjustment_contrast = 1.10 # PHASE8 controlled (was 1.20 toy crush)
+		_env.adjustment_saturation = 1.22 # PHASE8 saturated but controlled (was 1.48 neon/toy)
 		_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 		_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 		if _env.sky:
@@ -600,7 +600,7 @@ func _apply_photographic_grade() -> void:
 				_sun.directional_shadow_split_2 = 0.20
 				_sun.directional_shadow_split_3 = 0.48
 				_sun.shadow_blur = 1.0
-				_sun.shadow_opacity = 0.85 # COLOR deep shadows
+				_sun.shadow_opacity = 0.78 # PHASE8 softer shadow sides
 				_sun.shadow_bias = 0.04
 				_sun.shadow_normal_bias = 0.6
 			1: # Medium: 2 cascades, softer (smaller atlas hides aliasing)
@@ -608,7 +608,7 @@ func _apply_photographic_grade() -> void:
 					DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 				_sun.directional_shadow_split_1 = 0.18
 				_sun.shadow_blur = 1.2
-				_sun.shadow_opacity = 0.83
+				_sun.shadow_opacity = 0.76 # PHASE8
 				_sun.shadow_bias = 0.05
 				_sun.shadow_normal_bias = 0.8
 			_: # Low: single orthogonal cascade, still shadowed (flat

@@ -533,6 +533,8 @@ func build_room() -> void:
 	_omni.name = "RoomLight"
 	_omni.position = Vector3(0, room_h - 0.45, room_d * 0.5)
 	_omni.light_color = Color(1.0, 0.93, 0.82)
+	_omni.light_energy = 1.6 # PHASE8 lobby furniture reads, not silhouettes
+	_omni.omni_range = 14.0
 	_omni.shadow_enabled = false
 	_room.add_child(_omni)
 	if bool(def.get("stairs", false)):
@@ -542,7 +544,7 @@ func build_room() -> void:
 		omni2.name = "StairsLight"
 		omni2.position = Vector3(3.4, room_h - 0.6, room_d * 0.72)
 		omni2.light_color = Color(1.0, 0.90, 0.74)
-		omni2.light_energy = 1.25
+		omni2.light_energy = 1.5 # PHASE8
 		omni2.omni_range = 11.0
 		omni2.shadow_enabled = false
 		_room.add_child(omni2)
@@ -1020,6 +1022,20 @@ func _build_ready_hotel_props() -> void:
 			Vector3(-hw + 0.8, 2.59, room_d - 0.7), 1.1, 1.7)
 		_ready_prop(B + "potted_plant_04/potted_plant_04_1k.gltf",
 			"ReadyPlantMezz2", Vector3(3.6, 2.59, room_d - 0.7), 0.0, 2.2)
+	# PHASE8 ready CC0 lobby/mezzanine furniture (Poly Haven, CREDITS):
+	# coffee tables, armchairs, side tables replace block tables.
+	var P8 := "res://Assets/City/Phase8/"
+	_ready_prop(P8 + "modern_coffee_table_01/modern_coffee_table_01_1k.gltf",
+		"ReadyTableLobby", Vector3(-4.4, 0.0, 6.6), 0.0, 1.0)
+	_ready_prop(P8 + "modern_arm_chair_01/modern_arm_chair_01_1k.gltf",
+		"ReadyChairLobby", Vector3(4.2, 0.0, 3.2), -2.2, 1.0)
+	_ready_prop(P8 + "side_table_01/side_table_01_1k.gltf",
+		"ReadyTableSide", Vector3(-5.6, 0.0, 3.4), 0.0, 1.2)
+	if bool(def.get("stairs", false)):
+		_ready_prop(P8 + "modern_coffee_table_01/modern_coffee_table_01_1k.gltf",
+			"ReadyTableMezz", Vector3(-1.5, 2.59, room_d - 0.85), 0.0, 0.9)
+		_ready_prop(P8 + "modern_arm_chair_01/modern_arm_chair_01_1k.gltf",
+			"ReadyChairMezz", Vector3(2.4, 2.59, room_d - 0.8), PI, 0.95)
 
 func _layout_hotel(main: Batch, dress: Batch, glass: Batch) -> void:
 	var hw := room_w * 0.5
@@ -1046,9 +1062,9 @@ func _layout_hotel(main: Batch, dress: Batch, glass: Batch) -> void:
 	# PHASE3 U06: lobby sofas are ready CC0 models (_build_ready_hotel_props),
 	# not coloured blocks.
 	main.quad(Vector3(-2.6, 0.015, 2.2), Vector3(2.6, 0.015, 2.2),
-		Vector3(2.6, 0.015, 7.6), Vector3(-2.6, 0.015, 7.6), Color(0.48, 0.16, 0.22))
+		Vector3(2.6, 0.015, 7.6), Vector3(-2.6, 0.015, 7.6), Color(0.42, 0.20, 0.22)) # PHASE8 muted burgundy
 	main.quad(Vector3(-2.25, 0.02, 2.55), Vector3(2.25, 0.02, 2.55),
-		Vector3(2.25, 0.02, 7.25), Vector3(-2.25, 0.02, 7.25), Color(0.72, 0.55, 0.32))
+		Vector3(2.25, 0.02, 7.25), Vector3(-2.25, 0.02, 7.25), Color(0.66, 0.54, 0.38)) # PHASE8 muted gold
 	for sx in [-1.0, 1.0]:
 		var ex: float = sx * (hw - 1.5)
 		main.box(Vector3(ex, 1.35, room_d - 0.10), Vector3(1.7, 2.7, 0.12), Color(0.62, 0.64, 0.68))
@@ -1111,9 +1127,9 @@ func _build_stairs_mezzanine(main: Batch, dress: Batch) -> void:
 	# Lounge on the mezzanine: sofas, tables, plants, rug runner.
 	main.quad(Vector3(-5.4, 2.605, room_d - 1.80), Vector3(4.2, 2.605, room_d - 1.80),
 		Vector3(4.2, 2.605, room_d - 0.15), Vector3(-5.4, 2.605, room_d - 0.15),
-		Color(0.48, 0.16, 0.22))
+		Color(0.42, 0.20, 0.22)) # PHASE8 muted burgundy
 	# PHASE3 U06: mezzanine sofas are ready CC0 models (below).
-	_table(main, Vector3(-1.5, 2.59, room_d - 0.85), Color(0.88, 0.80, 0.66))
+	# PHASE8: block table deleted; ready coffee table at same spot (_build_ready_hotel_props)
 	# PHASE3 U06: ready plants on the mezzanine (below).
 	# AZURE LOUNGE sign over the mezzanine back wall.
 	main.box(Vector3(-1.0, 4.35, room_d - 0.10), Vector3(5.4, 0.72, 0.10), accent) # PHASE2 (U17)

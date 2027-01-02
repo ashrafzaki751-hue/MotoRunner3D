@@ -688,7 +688,7 @@ func _warehouse(b: Dictionary) -> void:
 
 func _hotel(b: Dictionary) -> void:
 	var c := SeaDataScript.UMBRA_HOTEL
-	_shell(b, c.x, c.z, 42, 26, 15.0, Color(0.32, 0.27, 0.30), 0)
+	_shell(b, c.x, c.z, 42, 26, 15.0, Color(0.44, 0.38, 0.36), 0) # PHASE8 warm plaster, gloom kept outside
 	_sign(b, Vector3(c.x, SeaDataScript.UMBRA_Y + 13.2, c.z + 13.6),
 		19.0, 3.8, "hotel", 0.0, SeaDataScript.UMBRA_Y)
 	# Upper windows on the south face, mostly dark, two lit.

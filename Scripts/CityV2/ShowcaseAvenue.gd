@@ -335,12 +335,12 @@ func _build_street() -> void:
 	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	glass.cull_mode = BaseMaterial3D.CULL_DISABLED
 	glass.metallic_specular = 0.45 # PROF18 wsC warm glass sheen (shared both streets)
-	var intback := _flat("intback20", Color(1.0, 1.0, 1.0), 0.85, 0.0, Color(0.58, 0.42, 0.22), 0.48) # PROF20 wsC lit interior (R19 0.36 read dark boxes)
+	var intback := _flat("intback20", Color(1.0, 1.0, 1.0), 0.85, 0.0, Color(0.52, 0.40, 0.26), 0.30) # PHASE8 calmer interior wash
 	intback.albedo_texture = _tex("16_intwall", "albedo")
 	intback.emission_texture = intback.albedo_texture
 	intback.uv1_scale = Vector3(2.0, 1.2, 1.0) # PROF15 wsC: per-shop instance tint (vertex colour)
 	intback.vertex_color_use_as_albedo = true
-	var intlight := _flat("intlight19", Color(1.0, 0.95, 0.85), 0.4, 0.0, Color(1.0, 0.90, 0.72), 1.9) # PROF19 wsC no white strip blowout
+	var intlight := _flat("intlight19", Color(1.0, 0.95, 0.85), 0.4, 0.0, Color(1.0, 0.90, 0.72), 1.35) # PHASE8 wsC no white strip blowout
 	var chrome := _flat("chrome", Color(0.83, 0.82, 0.80), 0.14, 1.0)
 	var iron := _flat("iron", Color(0.10, 0.11, 0.13), 0.45, 0.7)
 	var leaf := _flat("leaf19", Color(0.98, 1.00, 0.90), 0.9) # PROF24 wsC no >1 vivid multiply (R23 still saturated blob)
@@ -528,7 +528,7 @@ func _build_street() -> void:
 	var goods_m := _flat("goods20", Color.WHITE, 0.75, 0.0, Color(0.50, 0.40, 0.26), 0.05) # PROF25 wsC goods emission down (carton wash)
 	goods_m.vertex_color_use_as_albedo = true
 	_batch(root, "box", goods_m, goods_xf, false, 220.0, goods_col)
-	var bottle_m := _flat("bottle20", Color.WHITE, 0.35, 0.05, Color(0.48, 0.38, 0.24), 0.14) # PROF20 wsC lit bottles/jars
+	var bottle_m := _flat("bottle20", Color.WHITE, 0.45, 0.05, Color(0.48, 0.38, 0.24), 0.06) # PHASE8 # PROF20 wsC lit bottles/jars
 	bottle_m.vertex_color_use_as_albedo = true
 	_batch(root, "cyl", bottle_m, bottle_xf, false, 220.0, bottle_col)
 	_batch(root, "box", stone, pil, true)
@@ -601,13 +601,15 @@ func _build_street() -> void:
 func _sign(parent: Node3D, text: String, pos: Vector3, north: bool) -> void:
 	# PROF11: backing box into shared batch (was 1 draw per sign)
 	_sign_boxes.append(_xf(pos + Vector3(0, 0, -0.10 if north else 0.10), Vector3(5.6, 0.85, 0.14)))
-	_sign_cols.append([Color(0.62, 0.08, 0.10), Color(0.02, 0.42, 0.38), Color(0.05, 0.16, 0.55), Color(0.78, 0.42, 0.04), Color(0.36, 0.10, 0.48)][_sign_boxes.size() % 5]) # PROF16 wsC
+	_sign_cols.append([Color(0.48, 0.16, 0.16), Color(0.14, 0.38, 0.36), Color(0.16, 0.28, 0.48), Color(0.62, 0.40, 0.16), Color(0.36, 0.22, 0.42)][_sign_boxes.size() % 5]) # PHASE8 muted sign palette # PROF16 wsC
 	var l := Label3D.new()
 	l.text = text
 	l.font_size = 128
 	l.pixel_size = 0.0042
 	l.modulate = Color(0.98, 0.92, 0.78)
-	l.outline_size = 10
+	l.outline_size = 12
+	l.no_depth_test = true # PHASE8 E-W sign letters unclipped
+	l.render_priority = 10
 	l.outline_modulate = Color(0.05, 0.05, 0.08)
 	l.position = pos + Vector3(0, 0, 0.02 if north else -0.02)
 	if not north: l.rotation.y = PI
@@ -687,9 +689,11 @@ func _label9(parent: Node3D, text: String, pos: Vector3, rot_y_deg: float, px: f
 	var l := Label3D.new()
 	l.text = text
 	l.font_size = 128
-	l.pixel_size = px
+	l.pixel_size = px * (0.82 if text.length() >= 12 else 1.0) # PHASE8 long names fit band
 	l.modulate = col
-	l.outline_size = 8
+	l.outline_size = 12 # PHASE8 readable at distance
+	l.no_depth_test = px >= 0.004 # PHASE8 main sign letters unclipped by trees/poles
+	l.render_priority = 10 if px >= 0.004 else 0
 	l.outline_modulate = Color(0.04, 0.04, 0.06)
 	l.position = pos
 	l.rotation_degrees.y = rot_y_deg
@@ -1287,7 +1291,7 @@ func _build_prof9() -> void:
 				# PROF15 wsC per-shop identity: sign band, interior tint
 				# door and accent colours vary bay to bay (instance colour,
 				# same batches/draws). No Arabic text, names unchanged.
-				var sign_c: Color = [Color(0.62, 0.08, 0.10), Color(0.02, 0.42, 0.38), Color(0.05, 0.22, 0.62), Color(0.78, 0.42, 0.05), Color(0.42, 0.12, 0.55), Color(0.08, 0.48, 0.16)][h2 % 6] # SLICE D saturated sign bands (was charcoal = blank black sign from down the avenue)
+				var sign_c: Color = [Color(0.48, 0.16, 0.16), Color(0.14, 0.38, 0.36), Color(0.16, 0.28, 0.48), Color(0.62, 0.40, 0.16), Color(0.36, 0.22, 0.42), Color(0.20, 0.40, 0.24)][h2 % 6] # PHASE8 muted # SLICE D saturated sign bands (was charcoal = blank black sign from down the avenue)
 				var int_c: Color = _int17_color(_shop_arch16(names[(seg_i * 4 + i) % names.size()]), h2 / 3) # PROF17 wsC tint by trade
 				putc.call("intback", _xf(Vector3(front + dir * 0.10, 2.15, bz), Vector3(0.10, 3.3, 5.5)), int_c)
 				putc.call("post", _xf(Vector3(front + dir * 0.17, 2.15, bz + 2.05), Vector3(0.05, 3.3, 1.15)), sign_c.lightened(0.05)) # PROF23 wsC feature panel darker (was blank grey slab)
@@ -1445,7 +1449,8 @@ func _build_prof9() -> void:
 				var px := 550.0 + sgn * 9.7 # PROF22 wsC trees toward road: canopy off the sign sightline (f186 clip)
 				put.call("marble", _xf(Vector3(px, 0.42, z), Vector3(1.05, 0.62, 2.7)))
 				put.call("hedge", _xf(Vector3(px, 1.00, z), Vector3(0.92, 0.62, 2.45)))
-				put.call("flower", _xf(Vector3(px, 1.34, z), Vector3(0.42, 0.20, 1.1)))
+				put.call("flower", _xf(Vector3(px, 1.28, z), Vector3(0.30, 0.11, 0.72))) # PHASE8 smaller mound
+				put.call("flower", _xf(Vector3(px, 1.27, z + 0.85), Vector3(0.24, 0.09, 0.5)))
 				if zi % 2 == 0: # street tree: bark trunk+branches, leaf-card canopy
 					var tz := z + 6.5 # PROF23 wsC tree on shop boundary (tz=-121 PIZZA/HAIR), was z+4.6 on PIZZA centre
 					var th := absi(int(z) + side_i * 13)
@@ -1551,7 +1556,7 @@ func _build_prof9() -> void:
 	var mats := {"stone": stone, "marble": marble, "iron": iron, "chrome": chrome, "ac": ac_mat,
 		"dark": dark, "signbg": signbg, "wood": wood, "shop": shop_glass, "shopw": shop_warm,
 		"balc": _flat("balc18", Color(0.28, 0.26, 0.23), 0.44, 0.06), # PROF18 wsC warm smoked balcony glass, "leaf": leaf
-		"flower": _flat("flower9", Color(0.52, 0.34, 0.36), 0.85), # PROF17 wsC muted
+		"flower": _flat("flower9", Color(0.42, 0.40, 0.30), 0.95), # PHASE8 no pink blob: sage-rose, rough
 		"trunk": _pbr("wood", 2.0, 0.95, Color(0.55, 0.42, 0.32)),
 		"bin": _flat("bin9", Color(0.16, 0.30, 0.22), 0.5, 0.5),
 		"barrel": _flat("barrel15", Color(0.42, 0.44, 0.45), 0.50, 0.55), # PROF15 wsC galvanised, was blue
@@ -1565,10 +1570,10 @@ func _build_prof9() -> void:
 		"canopy": _canopy_mat("canopy21", Color(0.99, 1.03, 0.95)), # PROF24 wsC calmer canopy
 		"canopy2": _canopy_mat("canopy21b", Color(0.97, 1.00, 0.92)), # PROF24 wsC shaded-side canopy desat
 		"hedge": _pbr10("leaves", 2.5, 1.2, Color(0.62, 0.72, 0.58)), # PROF24 wsC hedge desat
-		"intback": _flat("intback20b", Color.WHITE, 0.85, 0.0, Color(0.58, 0.42, 0.22), 0.48), # PROF20 wsC lit interior
+		"intback": _flat("intback20b", Color.WHITE, 0.85, 0.0, Color(0.52, 0.40, 0.26), 0.30), # PHASE8 calmer
 		"intfloor": _pbr("wood", 2.0, 0.6, Color(0.75, 0.62, 0.48)),
 		"intshelf": _pbr("wood", 1.5, 0.7, Color(0.42, 0.31, 0.22)),
-		"intlight": _flat("intlight19", Color(1.0, 0.95, 0.85), 0.4, 0.0, Color(1.0, 0.90, 0.72), 1.8), # PROF19 wsC
+		"intlight": _flat("intlight19", Color(1.0, 0.95, 0.85), 0.4, 0.0, Color(1.0, 0.90, 0.72), 1.35), # PHASE8 wsC
 		"manhole": _flat("manhole21", Color(0.258, 0.268, 0.282), 0.98, 0.0), # PROF24 wsC darker cast iron (shared cached mat)
 		"tar": _flat("tar10", Color(0.07, 0.07, 0.08), 0.85),
 		"oil": _flat("oil19", Color(0.09, 0.085, 0.08, 0.15), 0.9), # PROF19 wsC fainter stain (was black oval in foreground)
@@ -1582,9 +1587,9 @@ func _build_prof9() -> void:
 	mats["coneband"] = mats["refl"]
 	# PROF13: goods/glass/posters merged to ONE instance-coloured batch
 	# each (was 4+4+4) + 1 bottle batch = net -8 draws in this street.
-	mats["goods"] = _flat("goods20b", Color.WHITE, 0.75, 0.0, Color(0.50, 0.40, 0.26), 0.12) # PROF20 wsC
+	mats["goods"] = _flat("goods20b", Color.WHITE, 0.88, 0.0, Color(0.50, 0.40, 0.26), 0.04) # PHASE8 matte goods, no toy glow # PROF20 wsC
 	mats["goods"].vertex_color_use_as_albedo = true
-	mats["bottle"] = _flat("bottle20b", Color.WHITE, 0.35, 0.05, Color(0.48, 0.38, 0.24), 0.14) # PROF20 wsC
+	mats["bottle"] = _flat("bottle20b", Color.WHITE, 0.45, 0.05, Color(0.48, 0.38, 0.24), 0.06) # PHASE8 # PROF20 wsC
 	mats["bottle"].vertex_color_use_as_albedo = true
 	mats["glass"] = _flat("glass18", Color.WHITE, 0.34, 0.05) # PROF18 wsC matte warm glass, no blue sky mirror
 	mats["glass"].metallic_specular = 0.12
@@ -1889,7 +1894,7 @@ func _build_phase4() -> void:
 		_p4_prop(root, B + "planter_box_01/planter_box_01_1k.gltf", Vector3(x, 0.12, -184.6), 0.0, 1.7)
 		_p4_prop(root, B + "fern_02/fern_02_1k.gltf", Vector3(x, 0.62, -184.6), x, 1.5)
 	# saturated sign bands + awnings on the blank podium wall
-	var signs := [["COFFEE HOUSE", 538.0, Color(0.62, 0.08, 0.10)], ["FRESH MARKET", 555.0, Color(0.02, 0.42, 0.38)], ["FLORIST", 572.0, Color(0.05, 0.16, 0.55)]]
+	var signs := [["COFFEE HOUSE", 538.0, Color(0.48, 0.16, 0.16)], ["FRESH MARKET", 555.0, Color(0.14, 0.38, 0.36)], ["FLORIST", 572.0, Color(0.16, 0.28, 0.48)]] # PHASE8 muted
 	for s in signs:
 		var col: Color = s[2]
 		_box(root, Vector3(13.0, 1.15, 0.18), Vector3(s[1], 4.65, -162.75), _flat("p4sign" + str(s[0]), col, 0.42, 0.15, col, 0.35))
@@ -2161,4 +2166,65 @@ func _build_phase3_districts() -> void:
 	_p3_prop(root, G + "rocks.glb", Vector3(1505, 1.2, -256), 65.0, 3.2)
 	_p3_prop(root, G + "lightpost-single.glb", Vector3(1498, 1.4, -246), 0.0, 2.6)
 	_p3_prop(root, G + "bench-damaged.glb", Vector3(1512, 1.4, -246), 180.0, 2.4)
-	print("[P3] district props built ", root.get_child_count())
+	# PHASE8 whole-city dressing + district identity: more ready CC0
+	# props at the same filmed spots (foreground/midground, not one
+	# corner) + readable district name signs. Visibility-ranged via
+	# _p3_prop, so avenue residency is untouched.
+	var P8 := "res://Assets/City/Phase8/"
+	# Harbor identity: cargo + coffee cart + signs/lamps/planters.
+	_p3_prop(root, B + "CoffeeCart_01/CoffeeCart_01_1k.gltf", Vector3(-16, 1.2, -2092), -160.0, 1.4)
+	_p3_prop(root, B + "standing_chalkboard_01/standing_chalkboard_01_1k.gltf", Vector3(-22, 1.2, -2089), 180.0, 1.5)
+	_p3_prop(root, B + "planter_box_01/planter_box_01_1k.gltf", Vector3(-44, 1.2, -2090), 0.0, 1.7)
+	_p3_prop(root, B + "planter_box_01/planter_box_01_1k.gltf", Vector3(-6, 1.2, -2090), 0.0, 1.7)
+	_p3_prop(root, B + "metal_trash_can/metal_trash_can_1k.gltf", Vector3(-36, 1.2, -2088), 0.0, 1.3)
+	_p3_prop(root, B + "utility_box_01/utility_box_01_1k.gltf", Vector3(-52, 1.2, -2084), 90.0, 1.4)
+	_p3_prop(root, B + "street_lamp_01/street_lamp_01_1k.gltf", Vector3(-12, 1.2, -2088), -90.0, 1.45)
+	_p3_prop(root, B + "wooden_crate_01/wooden_crate_01_1k.gltf", Vector3(-58, 1.2, -2096), -14.0, 1.8)
+	_p3_prop(root, B + "Barrel_01/Barrel_01_1k.gltf", Vector3(-4, 1.2, -2090), 20.0, 1.3)
+	_p8_district_sign(root, "HARBOR", Vector3(-18, 6.8, -2098), Color(0.16, 0.34, 0.44))
+	# Sahara identity: fuel-stop furniture + shade/planters/sign.
+	_p3_prop(root, B + "CoffeeCart_01/CoffeeCart_01_1k.gltf", Vector3(-838, 0.0, 1512), 150.0, 1.4)
+	_p3_prop(root, B + "standing_chalkboard_01/standing_chalkboard_01_1k.gltf", Vector3(-852, 0.0, 1514), 180.0, 1.5)
+	_p3_prop(root, B + "planter_box_01/planter_box_01_1k.gltf", Vector3(-862, 0.0, 1524), 20.0, 1.7)
+	_p3_prop(root, B + "planter_box_01/planter_box_01_1k.gltf", Vector3(-828, 0.0, 1526), -15.0, 1.7)
+	_p3_prop(root, B + "metal_trash_can/metal_trash_can_1k.gltf", Vector3(-844, 0.0, 1508), 0.0, 1.3)
+	_p3_prop(root, B + "utility_box_01/utility_box_01_1k.gltf", Vector3(-866, 0.0, 1512), 90.0, 1.4)
+	_p3_prop(root, B + "street_lamp_01/street_lamp_01_1k.gltf", Vector3(-834, 0.0, 1518), -90.0, 1.45)
+	_p3_prop(root, B + "wooden_crate_01/wooden_crate_01_1k.gltf", Vector3(-820, 0.0, 1510), 30.0, 1.7)
+	_p8_district_sign(root, "SAHARA", Vector3(-845, 4.6, 1502), Color(0.62, 0.40, 0.16))
+	# Port Umbra identity: dock furniture, gloom kept, name readable.
+	_p3_prop(root, B + "standing_chalkboard_01/standing_chalkboard_01_1k.gltf", Vector3(1496, 1.4, -242), 180.0, 1.5)
+	_p3_prop(root, B + "planter_box_01/planter_box_01_1k.gltf", Vector3(1486, 1.4, -244), 0.0, 1.7)
+	_p3_prop(root, B + "planter_box_01/planter_box_01_1k.gltf", Vector3(1526, 1.4, -244), 0.0, 1.7)
+	_p3_prop(root, B + "metal_trash_can/metal_trash_can_1k.gltf", Vector3(1516, 1.4, -242), 0.0, 1.3)
+	_p3_prop(root, B + "utility_box_01/utility_box_01_1k.gltf", Vector3(1532, 1.4, -252), -90.0, 1.4)
+	_p3_prop(root, B + "street_lamp_01/street_lamp_01_1k.gltf", Vector3(1490, 1.4, -238), 90.0, 1.45)
+	_p3_prop(root, B + "wooden_crate_01/wooden_crate_01_1k.gltf", Vector3(1536, 1.4, -258), 12.0, 1.7)
+	_p3_prop(root, B + "Barrel_01/Barrel_01_1k.gltf", Vector3(1478, 1.4, -250), 0.0, 1.3)
+	_p8_district_sign(root, "PORT UMBRA", Vector3(1492, 6.4, -256), Color(0.24, 0.30, 0.38))
+	# Umbra Hotel lobby: ready CC0 furniture (was overturned blocks).
+	_p3_prop(root, B + "sofa_02/sofa_02_1k.gltf", Vector3(1769, 1.4, -328), 90.0, 1.15)
+	_p3_prop(root, P8 + "modern_coffee_table_01/modern_coffee_table_01_1k.gltf", Vector3(1772.5, 1.4, -328), 90.0, 1.0)
+	_p3_prop(root, P8 + "modern_arm_chair_01/modern_arm_chair_01_1k.gltf", Vector3(1775.5, 1.4, -325.5), -120.0, 1.0)
+	_p3_prop(root, P8 + "modern_arm_chair_01/modern_arm_chair_01_1k.gltf", Vector3(1775.5, 1.4, -330.5), -60.0, 1.0)
+	_p3_prop(root, P8 + "side_table_01/side_table_01_1k.gltf", Vector3(1769, 1.4, -324.5), 0.0, 1.2)
+	_p3_prop(root, B + "potted_plant_04/potted_plant_04_1k.gltf", Vector3(1764, 1.4, -322), 0.0, 2.4)
+	_p3_prop(root, B + "planter_box_01/planter_box_01_1k.gltf", Vector3(1772, 1.4, -314), 0.0, 1.7)
+	_p3_prop(root, B + "planter_box_01/planter_box_01_1k.gltf", Vector3(1788, 1.4, -314), 0.0, 1.7)
+	print("[P8] district dressing built ", root.get_child_count())
+
+func _p8_district_sign(parent: Node3D, text: String, pos: Vector3, col: Color) -> void:
+	var l := Label3D.new()
+	l.name = "P8DistrictSign_" + text.replace(" ", "_")
+	l.text = text
+	l.font_size = 128
+	l.pixel_size = 0.02
+	l.modulate = Color(0.98, 0.94, 0.82)
+	l.outline_size = 16
+	l.outline_modulate = col
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.no_depth_test = true # PHASE8 district name readable
+	l.render_priority = 10
+	l.position = pos
+	l.visibility_range_end = 220.0
+	parent.add_child(l)

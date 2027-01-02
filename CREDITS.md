@@ -801,3 +801,14 @@ Downloaded ready-made model from Poly Haven, **CC0 1.0**
 District dressing (Harbor/Sahara/Port) reuses already-credited
 Poly Haven CC0 Phase4 props and Kenney Watercraft/Graveyard CC0
 kits; avenue palms reuse the already-credited CC-BY coconut palm.
+
+## Phase 8 2027-01-02 — City/interior furniture (Poly Haven CC0)
+
+Downloaded ready-made models from Poly Haven, **CC0 1.0**
+(https://polyhaven.com/license), 1K glTF via the Poly Haven API,
+textures downscaled to 512² for mobile, in `Assets/City/Phase8/`:
+- **Modern Coffee Table 01** (Amin) https://polyhaven.com/a/modern_coffee_table_01
+- **Modern Arm Chair 01** (Vibrant Nordic) https://polyhaven.com/a/modern_arm_chair_01
+- **Side Table 01** (James Ray Cock) https://polyhaven.com/a/side_table_01
+Used in Hotel Azure lobby/mezzanine and Port Umbra Hotel lobby.
+District dressing reuses already-credited Poly Haven CC0 Phase4 props.
