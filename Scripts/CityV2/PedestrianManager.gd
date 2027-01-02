@@ -9,7 +9,7 @@ const _Life := preload("res://Scripts/CityV2/NpcLifeSystem.gd")
 
 const MAX_ACTIVE_PEDESTRIANS: int = 24
 const SPAWN_MIN_DIST: float = 12.0
-const SPAWN_MAX_DIST: float = 95.0
+const SPAWN_MAX_DIST: float = 72.0 # PHASE7: denser readable crowd near hero (was 95)
 const RECYCLE_RADIUS: float = 105.0
 const AI_SLICE_GROUPS: int = 3
 
@@ -113,7 +113,7 @@ func _process(delta: float) -> void:
 	var fps := Engine.get_frames_per_second()
 	var eff_target := mini(active_ped_target, MAX_ACTIVE_PEDESTRIANS)
 	if fps > 0.0 and fps < 15.0:
-		eff_target = mini(eff_target, 12)
+		eff_target = mini(eff_target, 16) # PHASE7: street stays populated at low fps (was 12)
 	if _spawn_cooldown <= 0.0 and _pool.get_active_count() < eff_target:
 		_try_spawn_near(player_pos)
 		_spawn_cooldown = 0.08
@@ -166,7 +166,7 @@ func _try_spawn_near(player_pos: Vector3) -> bool:
 
 func _is_too_close_to_other_ped(pos: Vector3) -> bool:
 	for ped in _pool.get_all():
-		if ped.is_active and ped.global_position.distance_squared_to(pos) < 16.0: # 4m min spacing
+		if ped.is_active and ped.global_position.distance_squared_to(pos) < 9.0: # PHASE7 3m min spacing (was 4m)
 			return true
 	return false
 

@@ -140,9 +140,9 @@ var _cabin_node: MeshInstance3D = null
 # Driving_Loop clip (hands on wheel); far cars keep the 1-draw figure.
 # Identity (variant/gender/outfit) is shared with the ejected actor.
 static var _real_driver_count: int = 0
-const REAL_DRIVER_MAX := 4
-const REAL_DRIVER_NEAR2 := 900.0 # 30 m
-const REAL_DRIVER_FAR2 := 2025.0 # 45 m release hysteresis
+const REAL_DRIVER_MAX := 6 # PHASE7 more readable real drivers (was 4)
+const REAL_DRIVER_NEAR2 := 1444.0 # PHASE7 38 m (was 30 m)
+const REAL_DRIVER_FAR2 := 2704.0 # PHASE7 52 m release hysteresis (was 45 m)
 var _real_driver: Node3D = null
 var _real_driver_graph = null
 var _driver_head_yaw: float = 0.0

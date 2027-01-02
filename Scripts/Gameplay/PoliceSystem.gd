@@ -215,7 +215,7 @@ func _spawn_car() -> void:
 	_unseen_t = 0.0
 	_d.call("_log", "police car spawned role=%d at %s" % [role, str(pos)])
 
-func _spawn_officer_at(pos: Vector3) -> void:
+func _spawn_officer_at(pos: Vector3, hold_post: bool = false) -> void:
 	if officer_count() >= MAX_OFFICERS:
 		return
 	var crime: Node = _d.get("crime")
@@ -230,6 +230,15 @@ func _spawn_officer_at(pos: Vector3) -> void:
 		(officer as Node3D).rotation.y = atan2(-to_p.x, -to_p.z)
 	# Program 7: downloaded Quaternius SWAT officer model (CC0).
 	_factory.dress_officer(officer)
+	if hold_post:
+		# PHASE7 U28: roadblock officers hold their post beside
+		# the car (ready idle clips) until the hero closes in,
+		# instead of sprinting 58 m and never reading as posted.
+		officer.set_meta("roadblock_post", pos)
+		officer.set("ai_state", 0) # PATROL at post
+		officer.set("home_pos", pos)
+		officer.set("patrol_target", pos)
+		officer.set("patrol_wait", 30.0)
 	_officers.append(officer)
 	officers_deployed += 1
 	_d.call("_log", "officer deployed at %s" % str(pos))
@@ -304,7 +313,7 @@ func force_roadblock() -> bool:
 			"steers": unit["steers"]})
 		units.append(unit)
 		_spawn_officer_at(node.global_position + lateral * (2.6 * s)
-			- dir * 1.5)
+			- dir * 1.5, true)
 	for i in range(7):
 		_factory.build_cone(holder, centre - dir * 10.0
 			+ lateral * (-9.0 + 3.0 * float(i)))
@@ -846,6 +855,17 @@ func _update_officers(delta: float, stars: int, player_pos: Vector3) -> void:
 	for o in _officers:
 		if not is_instance_valid(o):
 			continue
+		# PHASE7 U28: release post-hold when hero closes in.
+		if (o as Node).has_meta("roadblock_post"):
+			var post_d := (o as Node3D).global_position.distance_to(player_pos)
+			if post_d < 26.0 and int(o.get("ai_state")) == 0:
+				o.set("ai_state", 2) # ATTACK: engage
+				o.set("patrol_wait", 0.0)
+			elif post_d >= 26.0 and int(o.get("ai_state")) == 2:
+				# Hold post (ready idle) until hero closes in.
+				o.set("ai_state", 0)
+				o.set("patrol_wait", maxf(float(o.get("patrol_wait")), 2.0))
+				o.set("patrol_target", (o as Node).get_meta("roadblock_post"))
 		# SHOOTFIX WS-C: flag officers standing in the player's aim
 		# corridor; MeleeSystem strafes them out of the lane while
 		# they close (arrest approach from the side, not down the

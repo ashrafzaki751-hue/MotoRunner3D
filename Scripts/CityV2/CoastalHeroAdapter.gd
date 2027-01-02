@@ -256,9 +256,19 @@ func _apply_realistic_hero_materials() -> void:
 	# bottoms/shoes) changed. Duplicate first so the shared GLB
 	# material resource is never mutated.
 	if "Mixamo" in hero_scene_path:
+		# PHASE7 hero identity: distinct turquoise top + denim
+		# bottoms (reference look/feel only, no copied assets).
+		# Recolour of the EXISTING ready Mixamo Remy outfit maps:
+		# luminance/folds preserved, hue remapped in-house to
+		# Assets/Characters/Mixamo/Phase7/ (512px). No new body
+		# downloaded (Mixamo needs Ashraf sign-in; declared gap).
+		var top_tex: Texture2D = load(
+			"res://Assets/Characters/Mixamo/Phase7/hero_top_turquoise.jpg")
+		var bot_tex: Texture2D = load(
+			"res://Assets/Characters/Mixamo/Phase7/hero_bottoms_denim.jpg")
 		for n in model_root.find_children("*", "MeshInstance3D", true, false):
 			var mi := n as MeshInstance3D
-			if mi.mesh == null or mi.name.to_lower() != "tops":
+			if mi.mesh == null or mi.name.to_lower() not in ["tops", "bottoms"]:
 				continue
 			for s in range(mi.mesh.get_surface_count()):
 				var base := mi.get_surface_override_material(s)
@@ -268,10 +278,11 @@ func _apply_realistic_hero_materials() -> void:
 					continue
 				var dup := (base as StandardMaterial3D).duplicate() \
 					as StandardMaterial3D
-				dup.albedo_color = dup.albedo_color * Color(1.28, 1.28, 1.28, 1.0)
+				dup.albedo_color = Color.WHITE
+				dup.albedo_texture = top_tex if mi.name.to_lower() == "tops" else bot_tex
 				mi.set_surface_override_material(s, dup)
 				hero_look_surfaces += 1
-		print("[Hero] PROF21 Mixamo tee lightened surfaces=",
+		print("[Hero] PHASE7 turquoise/denim outfit surfaces=",
 			hero_look_surfaces)
 		return
 	var shirt_tex: Texture2D = load(HERO11_DIR + "hero_shirt_v11.jpg")

@@ -1476,7 +1476,7 @@ func _update_npcs(delta: float) -> void:
 		_settings_ref = get_tree().get_first_node_in_group("settings")
 	var quality := int(_settings_ref.get("current_level")) \
 		if _settings_ref != null else 2
-	var slot_cap := 14 if quality >= 2 else (11 if quality == 1 else 8) # PHASE3 U20 fewer far capsules (shared bodies)
+	var slot_cap := 16 if quality >= 2 else (13 if quality == 1 else 8) # PHASE7 U20 fewer far capsules (shared bodies)
 	var skel_ids := {}
 	if true:
 		var cand: Array = []
@@ -1778,6 +1778,10 @@ func _update_npcs(delta: float) -> void:
 			npc.skel_root.rotation_degrees.z = 0.0
 			npc.skel_root.position.y = 0.0
 
+		if npc.ai_state == NpcState.PATROL and npc.has_meta("roadblock_post") \
+				and npc.global_position.distance_to(ppos) < 26.0:
+			npc.ai_state = NpcState.ATTACK # PHASE7 U28 engage
+			npc.patrol_wait = 0.0
 		if npc.ai_state == NpcState.PATROL:
 			# WS-C talk/trade gesture: a patrolling civilian/officer
 			# near the hero stops, turns to face him and talks with
@@ -1874,6 +1878,14 @@ func _update_npcs(delta: float) -> void:
 				npc.ai_state = NpcState.PATROL
 				npc.speed = 2.6
 		elif npc.ai_state == NpcState.ATTACK:
+			# PHASE7 U28: roadblock officers hold post (ready idle
+			# via OfficerDriver) until hero closes within 26 m.
+			if npc.has_meta("roadblock_post") \
+					and npc.global_position.distance_to(ppos) >= 26.0:
+				npc.ai_state = NpcState.PATROL
+				npc.patrol_wait = maxf(npc.patrol_wait, 2.0)
+				npc.patrol_target = npc.get_meta("roadblock_post")
+				continue
 			var to_p := ppos - npc.global_position
 			to_p.y = 0.0
 			var dist := to_p.length()

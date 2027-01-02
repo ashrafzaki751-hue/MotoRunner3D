@@ -581,7 +581,10 @@ now baked per Mixamo body into
 `mixamo_ready_mix_louise_animations.res` and
 `mixamo_ready_mix_racer_animations.res` (bone names rewritten to
 the Ara rig, root travel stripped for in-place play, hips height
-shifted per body). Hero Remy, Boss, Louise and Racer idle/walk/
+shifted per body). Phase 7: hero Remy outfit maps recoloured in-house
+(turquoise top / denim bottoms, luminance preserved) in
+Assets/Characters/Mixamo/Phase7/ — derived from the licensed Remy
+textures above, no new download. Hero Remy, Boss, Louise and Racer idle/walk/
 run/talk/punch/kick/pistol/rifle/jump play these downloaded clips;
 states with no downloaded Mixamo clip (strafe, backpedal, crouch,
 turn, hit, death, get-up, sit, drive, swim, reload) keep their

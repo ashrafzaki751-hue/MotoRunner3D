@@ -808,6 +808,14 @@ static func _authored_tint(root_node: Node, kind: String,
 			Color(0.92, 0.74, 0.88), Color(0.80, 0.88, 0.70),
 			Color(0.66, 0.72, 0.86)][vi]
 		keys = ["louisemat"]
+	elif kind in ["mix_joe", "mix_sophie", "mix_pete", "mix_james"]:
+		# PHASE7 people variety: these ready Mixamo bodies had NO
+		# per-person variant (identical outfit every spawn, unlike
+		# boss/louise). Per-part multiplies below separate suit/
+		# cloth/shirt/pants colours per seed; face/hair/eyes keep
+		# near-neutral so identity stays natural. No new download.
+		mul = Color.WHITE # fallback; part_mul carries the variant
+		keys = ["joemat", "sophiemat", "petemat", "jamesmat"]
 	elif kind == "rb_female3":
 		mul = Color(0.80, 0.78, 0.60) # PROF16 v2 purple top -> mauve
 		keys = ["body"]
@@ -831,6 +839,16 @@ static func _authored_tint(root_node: Node, kind: String,
 			if not hit:
 				continue
 			var part_mul := mul
+			if kind in ["mix_joe", "mix_sophie", "mix_pete", "mix_james"]:
+				var pn := mi.name.to_lower()
+				if "body" in pn or "head" in pn or "hair" in pn or "eye" in pn or "lash" in pn or "teeth" in pn:
+					part_mul = [Color(1.0, 1.0, 1.0), Color(0.94, 0.88, 0.80), Color(0.86, 0.74, 0.62), Color(1.03, 0.99, 0.94), Color(0.90, 0.82, 0.74)][vi]
+				elif "pants" in pn or "bottom" in pn:
+					part_mul = [Color(0.72, 0.78, 1.05), Color(0.95, 0.88, 0.72), Color(0.62, 0.72, 0.62), Color(0.80, 0.72, 0.88), Color(0.58, 0.62, 0.72)][vi]
+				elif "shoe" in pn or "boot" in pn or "sneaker" in pn or "heel" in pn or "sock" in pn:
+					part_mul = [Color(0.85, 0.85, 0.85), Color(1.05, 0.92, 0.78), Color(0.62, 0.58, 0.55), Color(0.95, 0.80, 0.72), Color(0.72, 0.76, 0.85)][vi]
+				else:
+					part_mul = [Color(1.05, 0.92, 0.78), Color(0.72, 0.95, 0.92), Color(0.98, 0.72, 0.72), Color(0.78, 0.88, 0.68), Color(0.88, 0.80, 1.02)][vi]
 			if kind == "mix_boss":
 				var nname := mi.name.to_lower()
 				if "pants" in nname:
@@ -906,13 +924,13 @@ static func _distance_lift(root_node: Node) -> void:
 				continue
 			var dup := (base as StandardMaterial3D).duplicate() \
 				as StandardMaterial3D
-			dup.albedo_color = dup.albedo_color * Color(1.12, 1.11, 1.09)
+			dup.albedo_color = dup.albedo_color * Color(1.16, 1.15, 1.13) # PHASE7 far readability
 			dup.roughness = maxf(dup.roughness, 0.72)
 			dup.metallic_specular = minf(dup.metallic_specular, 0.28)
 			dup.emission_enabled = true
 			dup.emission = dup.albedo_color
 			dup.emission_texture = dup.albedo_texture
-			dup.emission_energy_multiplier = 0.07
+			dup.emission_energy_multiplier = 0.10 # PHASE7 shadow-side bounce (was 0.07)
 			mi.set_surface_override_material(surf, dup)
 
 ## Outfit/skin/hair tint by material-name keys (shared dresser core).
