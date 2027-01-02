@@ -848,11 +848,10 @@ func _scatter_kit() -> void:
 		p.y = SeaDataScript.umbra_ground_y(p) - 0.1
 		pines.append(Kit.xf(p, _rng.randf_range(0, 360),
 			_rng.randf_range(2.6, 4.2), _rng.randf_range(-7, 7)))
-	for p in [Vector3(1600, gy, -285), Vector3(1755, gy, -238),
-			Vector3(1905, gy, -282), Vector3(1660, gy, -360),
-			Vector3(1830, gy, -160), Vector3(1555, gy, -235)]:
-		pines.append(Kit.xf(p, _rng.randf_range(0, 360), 3.4,
-			_rng.randf_range(-6, 6)))
+	# PHASE14: street cone-pines removed (toy tiers at player
+	# distance); ready shrub_02 clumps dress these spots instead
+	# (ShowcaseAvenue Phase14). Shore-ring pines stay as far
+	# gloom silhouettes only.
 	_add_mm(GRAVE + "pine-crooked.glb", pines, 520.0)
 	# Shore rocks.
 	var rocks: Array = []

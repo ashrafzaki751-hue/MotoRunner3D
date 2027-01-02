@@ -142,6 +142,7 @@ func _build() -> void:
 	_build_phase9_nature() # PHASE9 nature
 	_build_phase12_density() # PHASE12 density/coherence
 	_build_phase13() # PHASE13 buildings/fleet
+	_build_phase14() # PHASE14 districts/interiors/shops
 	print("[WSF] showcase built ", stats)
 
 # ---------------------------------------------------------------- hero
@@ -489,7 +490,7 @@ func _build_street() -> void:
 		for i in 12:
 			var x := 512.0 + i * 9.5
 			planters.append(_xf(Vector3(x, 0.32, zf + dir * 4.35), Vector3(2.6, 0.50, 1.0))) # PHASE12 lower hedge box
-			shrubs.append(_xf(Vector3(x, 0.80, zf + dir * 4.35), Vector3(2.30, 0.48, 0.82))) # PHASE12
+			shrubs.append(_xf(Vector3(x, 0.66, zf + dir * 4.35), Vector3(2.05, 0.28, 0.68))) # PHASE14 hedge core under ready shrub clumps
 			if i % 3 == 1: # street tree in planter
 				var tx := x - 2.7 # PHASE12 tree in sign gap (sign centres 511.6+k*14.4), not over lettering
 				trunks.append(_xf(Vector3(tx, 2.70, zf + dir * 4.35), Vector3(0.32, 4.8, 0.32))) # PHASE12 trunk to raised canopy
@@ -612,8 +613,8 @@ func _sign(parent: Node3D, text: String, pos: Vector3, north: bool) -> void:
 	l.pixel_size = 0.0042
 	l.modulate = Color(0.98, 0.92, 0.78)
 	l.outline_size = 12
-	l.no_depth_test = true # PHASE8 E-W sign letters unclipped
-	l.render_priority = 10
+	l.no_depth_test = false # PHASE14 oblique split fix: letters occlude with backing
+	l.render_priority = 0
 	l.outline_modulate = Color(0.05, 0.05, 0.08)
 	l.position = pos + Vector3(0, 0, 0.02 if north else -0.02)
 	if not north: l.rotation.y = PI
@@ -696,8 +697,8 @@ func _label9(parent: Node3D, text: String, pos: Vector3, rot_y_deg: float, px: f
 	l.pixel_size = px * (0.82 if text.length() >= 12 else 1.0) # PHASE8 long names fit band
 	l.modulate = col
 	l.outline_size = 12 # PHASE8 readable at distance
-	l.no_depth_test = px >= 0.004 # PHASE8 main sign letters unclipped by trees/poles
-	l.render_priority = 10 if px >= 0.004 else 0
+	l.no_depth_test = false # PHASE14 oblique split fix
+	l.render_priority = 0
 	l.outline_modulate = Color(0.04, 0.04, 0.06)
 	l.position = pos
 	l.rotation_degrees.y = rot_y_deg
@@ -1452,7 +1453,7 @@ func _build_prof9() -> void:
 			if not (z > -162.0 and z < -140.0) and not (z > -62.0 and z < -40.0): # cross streets
 				var px := 550.0 + sgn * 9.7 # PROF22 wsC trees toward road: canopy off the sign sightline (f186 clip)
 				put.call("marble", _xf(Vector3(px, 0.42, z), Vector3(1.05, 0.62, 2.7)))
-				put.call("hedge", _xf(Vector3(px, 1.00, z), Vector3(0.92, 0.62, 2.45)))
+				put.call("hedge", _xf(Vector3(px, 0.86, z), Vector3(0.78, 0.32, 2.20))) # PHASE14 hedge core under ready shrub clumps
 				put.call("flower", _xf(Vector3(px, 1.28, z), Vector3(0.30, 0.11, 0.72))) # PHASE8 smaller mound
 				put.call("flower", _xf(Vector3(px, 1.27, z + 0.85), Vector3(0.24, 0.09, 0.5)))
 				if zi % 2 == 0: # street tree: bark trunk+branches, leaf-card canopy
@@ -2229,7 +2230,7 @@ func _build_phase3_districts() -> void:
 	_p3_prop(root, B + "street_lamp_01/street_lamp_01_1k.gltf", Vector3(1490, 1.4, -238), 90.0, 1.45)
 	_p3_prop(root, B + "wooden_crate_01/wooden_crate_01_1k.gltf", Vector3(1536, 1.4, -258), 12.0, 1.7)
 	_p3_prop(root, B + "Barrel_01/Barrel_01_1k.gltf", Vector3(1478, 1.4, -250), 0.0, 1.3)
-	_p8_district_sign(root, "PORT UMBRA", Vector3(1508, 7.6, -264), Color(0.24, 0.30, 0.38)) # PHASE12 clear of rock blob
+	_p8_district_sign(root, "PORT UMBRA", Vector3(1532, 7.6, -264), Color(0.24, 0.30, 0.38)) # PHASE14 clear of pole/rock, depth-tested letters
 	# Umbra Hotel lobby: ready CC0 furniture (was overturned blocks).
 	_p3_prop(root, B + "sofa_02/sofa_02_1k.gltf", Vector3(1769, 1.4, -328), 90.0, 1.15)
 	_p3_prop(root, P8 + "modern_coffee_table_01/modern_coffee_table_01_1k.gltf", Vector3(1772.5, 1.4, -328), 90.0, 1.0)
@@ -2251,8 +2252,8 @@ func _p8_district_sign(parent: Node3D, text: String, pos: Vector3, col: Color) -
 	l.outline_size = 16
 	l.outline_modulate = col
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	l.no_depth_test = true # PHASE8 district name readable
-	l.render_priority = 10
+	l.no_depth_test = false # PHASE14 district sign occludes with world
+	l.render_priority = 0
 	l.position = pos
 	l.visibility_range_end = 220.0
 	parent.add_child(l)
@@ -2630,3 +2631,377 @@ func _build_phase13() -> void:
 	stats["p13_facade_inst"] = inst_n
 	print("[P13] buildings/fleet built bays=", bay_n, " mm=", mm_n,
 		" inst=", inst_n, " aircon=", ac_n)
+
+# ---------------------------------------------------------------- phase 14
+## PHASE14 districts/interiors/shops: extend the Phase13 ready CC0
+## facade-bay MultiMesh skin (same meshes/textures, no new facade
+## residency) to Harbor hotel/cafe/villas, Port Umbra street blocks/
+## cafe/hotel/warehouse, Sahara shop/motel and the downtown E-W
+## cross-street upper floors (toy blocks were the worst gap).
+## Ready Poly Haven CC0 shelves (Assets/City/Phase14, credited) in
+## avenue vitrines + Sahara shop + Umbra warehouse/hotel interiors.
+## Hedge boxes shrunk under ready shrub_02 clump MultiMesh; ready
+## palms/shrubs + pavement aprons give district ground coherence.
+## Persistent host, per-district roots, visibility-ranged, shadows
+## off. Doors kept clear (centre ground bay skipped where a door
+## faces the skinned wall).
+func _p14_face(buckets: Dictionary, centre: Vector3, normal: Vector3,
+		width: float, floors: int, base_y: float, seed_v: int,
+		skip_centre_ground: bool = false) -> int:
+	var walls := ["wall_window_centered_large_01",
+		"wall_window_centered_double_01", "wall_window_offset_small_01"]
+	var wins := ["window_centered_large_01",
+		"window_centered_double_01", "window_offset_small_01"]
+	var along := Vector3(-normal.z, 0, normal.x)
+	var cols := maxi(2, int(round(width / 4.1)))
+	var bay_w := width / float(cols)
+	var sx := bay_w / 3.0
+	var n := 0
+	for col in cols:
+		var off := -width * 0.5 + (float(col) + 0.5) * bay_w
+		for fl in floors:
+			if skip_centre_ground and fl == 0 \
+					and col == cols / 2:
+				continue
+			var v := (col + fl * 2 + seed_v) % 3
+			var basis := Basis(along * sx, Vector3(0, 0.95, 0),
+				-normal)
+			var origin := centre + along * (off + bay_w * 0.5) \
+				+ normal * 0.20
+			origin.y = base_y + float(fl) * 3.2
+			for key in [walls[v], wins[v]]:
+				if not buckets.has(key):
+					buckets[key] = []
+				buckets[key].append(Transform3D(basis, origin))
+			n += 1
+		var cb := Basis(along * sx, Vector3(0, 1.6, 0),
+			-normal * 2.2)
+		var corigin := centre + along * (off + bay_w * 0.5) \
+			+ normal * 0.20
+		corigin.y = base_y + float(floors) * 3.2 - 0.48
+		var ck := "cornice_standard_standard_01"
+		if not buckets.has(ck):
+			buckets[ck] = []
+		buckets[ck].append(Transform3D(cb, corigin))
+	return n
+
+func _p14_flush(parent: Node3D, buckets: Dictionary,
+		meshes: Dictionary, aabb: AABB, vis: float) -> int:
+	var inst_n := 0
+	for key in buckets.keys():
+		if not meshes.has(key):
+			print("[P14] facade mesh missing ", key)
+			continue
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = meshes[key]
+		mm.instance_count = buckets[key].size()
+		for i in buckets[key].size():
+			mm.set_instance_transform(i, buckets[key][i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = "P14Facade_" + key
+		mmi.multimesh = mm
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mmi.visibility_range_end = vis
+		mmi.custom_aabb = aabb
+		parent.add_child(mmi)
+		inst_n += buckets[key].size()
+	return inst_n
+
+func _p14_prop(parent: Node3D, path: String, pos: Vector3,
+		yaw_deg: float, target_h: float, nm: String,
+		vis: float = 200.0) -> void:
+	var ps = load(path)
+	if ps == null:
+		print("[P14] MISSING prop ", path)
+		return
+	var proto: Node3D = ps.instantiate()
+	var ab := _node_aabb(proto)
+	proto.queue_free()
+	var scl := target_h / maxf(ab.size.y, 0.01)
+	var inst: Node3D = ps.instantiate()
+	inst.name = nm
+	inst.position = pos
+	inst.rotation_degrees.y = yaw_deg
+	inst.scale = Vector3.ONE * scl
+	parent.add_child(inst)
+	# recentre on the rotated footprint centre, base on pos.y
+	var ab2 := _node_aabb(inst)
+	inst.position += Vector3(pos.x - ab2.get_center().x,
+		pos.y - ab2.position.y, pos.z - ab2.get_center().z)
+	for n in inst.find_children("*", "MeshInstance3D", true, false):
+		(n as MeshInstance3D).visibility_range_end = vis
+		(n as MeshInstance3D).cast_shadow = \
+			GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func _build_phase14() -> void:
+	var host: Node = get_parent()
+	if host == null or host.has_node("Phase14Districts"):
+		return
+	var root := Node3D.new()
+	root.name = "Phase14Districts"
+	host.add_child.call_deferred(root)
+	var P := "res://Assets/City/Phase13/"
+	var S := "res://Assets/City/Phase14/"
+	var B := "res://Assets/City/Phase4/"
+	var ps = load(P + "facade_bays/facade_bays.gltf")
+	if ps == null:
+		print("[P14] MISSING facade_bays")
+		return
+	var proto: Node3D = ps.instantiate()
+	var meshes := {}
+	for n in proto.find_children("*", "MeshInstance3D", true, false):
+		meshes[n.name] = (n as MeshInstance3D).mesh
+	proto.queue_free()
+	var total_bays := 0
+	var total_inst := 0
+	# ---- Harbor: hotel west+south, cafe east, villas south ----
+	var harbor := Node3D.new(); harbor.name = "P14Harbor"
+	root.add_child(harbor)
+	var hb := {}
+	total_bays += _p14_face(hb, Vector3(-7, 0, -2180),
+		Vector3(-1, 0, 0), 52.0, 4, 1.7, 0)
+	total_bays += _p14_face(hb, Vector3(8, 0, -2154),
+		Vector3(0, 0, 1), 30.0, 4, 1.7, 1)
+	total_bays += _p14_face(hb, Vector3(-128, 0, -2180),
+		Vector3(1, 0, 0), 26.0, 2, 1.7, 2)
+	for i in 3:
+		total_bays += _p14_face(hb,
+			Vector3(-95.0 + float(i) * 55.0, 0, -2219),
+			Vector3(0, 0, 1), 24.0, 2, 1.7, i, true)
+	total_inst += _p14_flush(harbor, hb, meshes,
+		AABB(Vector3(-170, 0, -2260), Vector3(220, 30, 180)), 460.0)
+	# ---- Port Umbra: street blocks south, cafe, hotel, warehouse
+	var port := Node3D.new(); port.name = "P14Port"
+	root.add_child(port)
+	var pb := {}
+	var port_specs := [
+		[1565, -179, 28, 3], [1705, -179, 32, 3],
+		[1865, -184, 28, 2], [2015, -179, 26, 3],
+		[1565, -318, 30, 3], [1700, -318, 30, 2],
+		[1865, -324, 30, 4], [2015, -320, 24, 2],
+		[1695, -291, 26, 2]]
+	for si in port_specs.size():
+		var sp: Array = port_specs[si]
+		total_bays += _p14_face(pb,
+			Vector3(float(sp[0]), 0, float(sp[1])),
+			Vector3(0, 0, 1), float(sp[2]), int(sp[3]), 1.6, si, true)
+	total_bays += _p14_face(pb, Vector3(1780, 0, -317),
+		Vector3(0, 0, 1), 42.0, 3, 4.8, 2)
+	total_bays += _p14_face(pb, Vector3(1913, 0, -95),
+		Vector3(-1, 0, 0), 30.0, 2, 4.8, 1)
+	total_inst += _p14_flush(port, pb, meshes,
+		AABB(Vector3(1420, 0, -480), Vector3(680, 34, 460)), 620.0)
+	# ---- Sahara: shop N/S/W walls, motel upper floor ----
+	var sahara := Node3D.new(); sahara.name = "P14Sahara"
+	root.add_child(sahara)
+	var sb := {}
+	total_bays += _p14_face(sb, Vector3(-908, 0, 1501),
+		Vector3(0, 0, -1), 16.0, 2, 0.2, 0)
+	total_bays += _p14_face(sb, Vector3(-908, 0, 1539),
+		Vector3(0, 0, 1), 16.0, 2, 0.2, 1)
+	total_bays += _p14_face(sb, Vector3(-915.5, 0, 1520),
+		Vector3(-1, 0, 0), 38.0, 2, 0.2, 2)
+	total_bays += _p14_face(sb, Vector3(-606.5, 0, 2180),
+		Vector3(-1, 0, 0), 68.0, 1, 3.6, 1)
+	total_inst += _p14_flush(sahara, sb, meshes,
+		AABB(Vector3(-960, 0, 1440), Vector3(430, 24, 820)), 900.0)
+	# ---- Downtown E-W cross street upper floors (x<=586) ----
+	var down := Node3D.new(); down.name = "P14Downtown"
+	root.add_child(down)
+	var db := {}
+	total_bays += _p14_face(db, Vector3(548, 0, -189.2),
+		Vector3(0, 0, 1), 76.0, 2, 4.6, 0)
+	total_bays += _p14_face(db, Vector3(548, 0, -162.8),
+		Vector3(0, 0, -1), 76.0, 2, 4.6, 2)
+	total_inst += _p14_flush(down, db, meshes,
+		AABB(Vector3(495, 0, -205), Vector3(110, 24, 60)), 300.0)
+	# ---- ready shelves: avenue vitrines ----
+	var painted := S + "painted_wooden_shelves/painted_wooden_shelves_1k.gltf"
+	var display := S + "wooden_display_shelves_01/wooden_display_shelves_01_1k.gltf"
+	var steel := S + "steel_frame_shelves_01/steel_frame_shelves_01_1k.gltf"
+	var shelf_n := 0
+	for side_i in 2:
+		var sgn := -1.0 if side_i == 0 else 1.0
+		var dir := -sgn
+		var front := 550.0 + sgn * 15.0 + dir * 0.20
+		for seg_i in 4:
+			var z0: float = [-192.0, -134.0, -92.0, -34.0][seg_i]
+			for i in 4:
+				if side_i == 0 and seg_i == 1 and i == 2:
+					continue # Hotel Azure door bay
+				var bz := z0 + 3.25 + float(i) * 6.5
+				_p14_prop(down, painted,
+					Vector3(front + dir * 0.34, 0.55, bz + 1.95),
+					90.0 if side_i == 0 else -90.0, 2.3,
+					"P14ShelfAvenue", 150.0)
+				shelf_n += 1
+	for side_i in 2:
+		var north := side_i == 0
+		var zf := -189.0 if north else -163.0
+		var dir := 1.0 if north else -1.0
+		for i in range(0, 16, 2):
+			var x := 508.0 + float(i) * 7.2
+			_p14_prop(down, display,
+				Vector3(x + 5.9, 0.45, zf + dir * 0.34),
+				0.0 if north else 180.0, 2.2,
+				"P14ShelfCross", 150.0)
+			shelf_n += 1
+	# ---- ready shelves: Sahara shop / Umbra warehouse+hotel ----
+	for r in 3:
+		for k in 2:
+			_p14_prop(sahara, steel,
+				Vector3(-912.5 + float(r) * 3.4, 0.2,
+					1509.0 + float(k) * 11.0),
+				90.0, 2.6, "P14ShelfSahara", 160.0)
+			shelf_n += 1
+	_p14_prop(sahara, painted, Vector3(-902, 0.2, 1534),
+		-90.0, 2.4, "P14ShelfSahara", 160.0)
+	_p14_prop(sahara, display, Vector3(-902, 0.2, 1506),
+		-90.0, 2.2, "P14ShelfSahara", 160.0)
+	shelf_n += 2
+	for i in 4:
+		_p14_prop(port, steel,
+			Vector3(1923.0 + float(i) * 8.0, 1.4, -104.0),
+			0.0, 3.4, "P14ShelfWarehouse", 200.0)
+		shelf_n += 1
+	for i in 3:
+		_p14_prop(port, painted,
+			Vector3(1768.0 + float(i) * 12.0, 1.4, -340.0),
+			0.0, 2.6, "P14ShelfHotel", 200.0)
+		shelf_n += 1
+	# ---- ground coherence: pavement aprons/paths (PBR batch) ----
+	var pave := _pbr("15_asphalt", 2.5, 0.95, Color(1.15, 1.15, 1.18)) # PHASE14 grey asphalt aprons, tiled per 8 m slab below
+	pave.uv1_scale = Vector3(0.35, 0.35, 0.35)
+	var ground_specs := [
+		[harbor, Vector3(-11, 1.60, -2180), Vector3(7, 0.10, 54)],
+		[harbor, Vector3(-40, 1.60, -2214), Vector3(150, 0.10, 7)],
+		[harbor, Vector3(-123, 1.60, -2180), Vector3(7, 0.10, 28)],
+		[harbor, Vector3(-40, 1.60, -2148), Vector3(120, 0.10, 6)],
+		[port, Vector3(1780, 1.48, -174), Vector3(520, 0.10, 6)],
+		[port, Vector3(1780, 1.48, -286), Vector3(520, 0.10, 6)],
+		[port, Vector3(1620, 1.48, -215), Vector3(6, 0.10, 80)],
+		[sahara, Vector3(-896, 0.10, 1520), Vector3(8, 0.10, 40)],
+		[sahara, Vector3(-864, 0.10, 1536), Vector3(56, 0.10, 5)],
+		[sahara, Vector3(-864, 0.10, 1504), Vector3(56, 0.10, 5)],
+	]
+	var ground_n := 0
+	for gs in ground_specs:
+		var gparent: Node3D = gs[0]
+		var c: Vector3 = gs[1]
+		var sz: Vector3 = gs[2]
+		var tiles: Array = []
+		var nx := maxi(1, int(ceil(sz.x / 8.0)))
+		var nz := maxi(1, int(ceil(sz.z / 8.0)))
+		for ix in nx:
+			for iz in nz:
+				var tc := Vector3(
+					c.x - sz.x * 0.5 + (float(ix) + 0.5) * sz.x / float(nx),
+					c.y,
+					c.z - sz.z * 0.5 + (float(iz) + 0.5) * sz.z / float(nz))
+				tiles.append(_xf(tc, Vector3(sz.x / float(nx), sz.y, sz.z / float(nz))))
+		_batch(gparent, "box", pave, tiles, false, 0.0)
+		ground_n += tiles.size()
+	for gparent2 in [harbor, port, sahara]:
+		for n in gparent2.find_children("*", "MultiMeshInstance3D",
+				true, false):
+			var mmi := n as MultiMeshInstance3D
+			if mmi.name.begins_with("P14Facade"):
+				continue
+			mmi.name = "P14Ground"
+			mmi.custom_aabb = AABB(Vector3(-1000, -10, -2400),
+				Vector3(3200, 40, 4800))
+	# ---- hedge/blob: ready shrub clumps (one submesh, instanced)
+	var shrub_ps = load(
+		"res://Assets/Nature/Phase9/shrub_02/shrub_02_1k.gltf")
+	var shrub_n := 0
+	if shrub_ps != null:
+		var sproto: Node3D = shrub_ps.instantiate()
+		var clump: Mesh = null
+		for n in sproto.find_children("*", "MeshInstance3D",
+				true, false):
+			if n.name == "shrub_02_d":
+				clump = (n as MeshInstance3D).mesh
+		sproto.queue_free()
+		if clump != null:
+			var spots := {}
+			spots[down] = []
+			for side_i in 2:
+				var north := side_i == 0
+				var zf := -189.0 if north else -163.0
+				var dir := 1.0 if north else -1.0
+				for i in 12:
+					spots[down].append(Vector3(
+						512.0 + float(i) * 9.5, 0.45,
+						zf + dir * 4.35))
+				var sgn := -1.0 if side_i == 0 else 1.0
+				var z := -190.0
+				while z < -12.0:
+					if not (z > -162.0 and z < -140.0) \
+							and not (z > -62.0 and z < -40.0):
+						spots[down].append(Vector3(
+							550.0 + sgn * 9.7, 0.62, z))
+					z += 12.5
+			spots[harbor] = []
+			for i in 9:
+				spots[harbor].append(Vector3(
+					-104.0 + float(i) * 16.0, 1.55, -2211.0))
+				spots[harbor].append(Vector3(
+					-13.5, 1.55, -2200.0 + float(i) * 5.5))
+			spots[port] = []
+			for i in 12:
+				spots[port].append(Vector3(
+					1545.0 + float(i) * 42.0, 1.45, -170.5))
+			for pp in [Vector3(1600, 1.45, -285),
+					Vector3(1755, 1.45, -238),
+					Vector3(1905, 1.45, -282),
+					Vector3(1660, 1.45, -360),
+					Vector3(1830, 1.45, -160),
+					Vector3(1555, 1.45, -235)]:
+				spots[port].append(pp)
+				spots[port].append(pp + Vector3(1.6, 0, 0.8))
+			spots[sahara] = []
+			for i in 6:
+				spots[sahara].append(Vector3(
+					-894.0, 0.05, 1504.0 + float(i) * 6.5))
+			for parent_key in spots.keys():
+				var arr: Array = spots[parent_key]
+				var mm := MultiMesh.new()
+				mm.transform_format = MultiMesh.TRANSFORM_3D
+				mm.mesh = clump
+				mm.instance_count = arr.size()
+				for i in arr.size():
+					var yaw := float(i) * 0.83
+					var bas := Basis(Vector3.UP, yaw) * Basis(
+						Vector3(1.75, 0, 0), Vector3(0, 0.82, 0),
+						Vector3(0, 0, 1.15))
+					mm.set_instance_transform(i,
+						Transform3D(bas, arr[i]))
+				var mmi := MultiMeshInstance3D.new()
+				mmi.name = "P14ShrubClumps"
+				mmi.multimesh = mm
+				mmi.cast_shadow = \
+					GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				mmi.visibility_range_end = 0.0
+				mmi.custom_aabb = AABB(
+					Vector3(-1000, -10, -2400),
+					Vector3(3200, 40, 4800))
+				(parent_key as Node3D).add_child(mmi)
+				shrub_n += arr.size()
+	# ready palms at district fronts (credited CC-BY, reused)
+	var palm_n := 0
+	for spec in [[harbor, Vector3(-16, 1.5, -2150)],
+			[harbor, Vector3(-118, 1.5, -2212)],
+			[harbor, Vector3(34, 1.5, -2212)],
+			[sahara, Vector3(-892, 0, 1498)],
+			[sahara, Vector3(-892, 0, 1542)]]:
+		_p9_palm(spec[0], spec[1], float(palm_n) * 67.0, 7.8)
+		palm_n += 1
+	stats["p14_bays"] = total_bays
+	stats["p14_facade_inst"] = total_inst
+	stats["p14_shelves"] = shelf_n
+	stats["p14_shrubs"] = shrub_n
+	print("[P14] districts built bays=", total_bays,
+		" inst=", total_inst, " shelves=", shelf_n,
+		" shrubs=", shrub_n, " ground=", ground_n,
+		" palms=", palm_n)

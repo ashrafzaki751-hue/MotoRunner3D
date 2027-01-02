@@ -1381,7 +1381,7 @@ func _gas_station(b: Dictionary) -> void:
 	_ribbon(b, "asphalt", entry_pts, 7.5, Color.WHITE, 0.12)
 	# Forecourt.
 	_box(b, "vc_near", Vector3(-868, 0.03, 1520), Vector3(104, 0.10, 96),
-		Color(0.10, 0.11, 0.12))
+		Color(0.34, 0.33, 0.31)) # PHASE14 forecourt concrete, was near-black
 	# Canopy + pumps.
 	for cx in [-884.0, -844.0]:
 		for cz in [1492.0, 1518.0]:

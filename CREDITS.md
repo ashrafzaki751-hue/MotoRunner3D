@@ -880,3 +880,24 @@ Memory: 130 identical embedded texture copies across the 8 Vinish
 fleet GLBs repointed to one shared external file per identical set
 (MD5-verified identical; no visual change), duplicate extracted
 files deleted.
+
+## Phase 14 2027-01-02 — Districts/interiors/shops (Poly Haven CC0)
+
+Downloaded via the Poly Haven API at 1K glTF, MD5-verified against
+the API manifest, diffuse textures shrunk to 512² and aux maps to
+256² for mobile, in `Assets/City/Phase14/` (~0.46 MB total):
+- **Painted Wooden Shelves** (Kirill Sannikov, 524 tris)
+  https://polyhaven.com/a/painted_wooden_shelves — avenue shop
+  vitrines, Sahara shop, Umbra hotel lobby.
+- **Wooden Display Shelves 01** (James Ray Cock, 3,174 tris)
+  https://polyhaven.com/a/wooden_display_shelves_01 — downtown
+  cross-street shop vitrines, Sahara shop.
+- **Steel Frame Shelves 01** (James Ray Cock, 4,348 tris)
+  https://polyhaven.com/a/steel_frame_shelves_01 — Sahara shop
+  and Umbra warehouse interiors.
+District facade skin, shrub clumps and palms reuse the already
+credited Phase 13 modular facade, Phase 9 shrub_02 and CC-BY
+coconut palm (no new residency for those). Searched and rejected:
+Poly Haven grass_medium_01 (1.6M tris), wild_rooibos_bush
+(76k tris) and island_tree_02 (46 MB bin) — not mobile-viable;
+shrub_02/palms reused instead. No substitutes, no code movement.
