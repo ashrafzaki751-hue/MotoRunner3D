@@ -140,7 +140,7 @@ static func apply_damage_visual(car: Node3D, level: int, impact_dir: Vector3, sp
 		# must show smoke, not only three cumulative wrecks.
 		var smoke := CPUParticles3D.new()
 		smoke.name = "DamageSmoke"
-		smoke.amount = 26 if level >= 3 else 20 # PHASE3 U26 reads from rear chase
+		smoke.amount = 34 if level >= 3 else 26 # PHASE11 crash smoke rear-readable # PHASE3 U26 reads from rear chase
 		smoke.lifetime = 2.2
 		smoke.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
 		smoke.emission_sphere_radius = 0.28
@@ -150,7 +150,7 @@ static func apply_damage_visual(car: Node3D, level: int, impact_dir: Vector3, sp
 		smoke.initial_velocity_max = 1.3
 		smoke.gravity = Vector3(0, 0.55, 0)
 		smoke.scale_amount_min = 0.14
-		smoke.scale_amount_max = 0.95 # PHASE3 U26
+		smoke.scale_amount_max = 1.20 # PHASE11 # PHASE3 U26
 		smoke.color = Color(0.16, 0.16, 0.17, 0.35)
 		var sm := SphereMesh.new()
 		sm.radius = 0.30
@@ -222,7 +222,7 @@ static func spawn_impact_fx(car: Node3D, local_pos: Vector3, strength: float) ->
 	# Sparks: bright orange points thrown out and down.
 	var sparks := CPUParticles3D.new()
 	sparks.name = "ImpactSparks"
-	sparks.amount = int(44.0 * strength) + 20 # PHASE3 U26
+	sparks.amount = int(58.0 * strength) + 26 # PHASE11 impact FX # PHASE3 U26
 	sparks.lifetime = 0.85 # PHASE3 U26
 	sparks.one_shot = true
 	sparks.explosiveness = 0.92

@@ -45,7 +45,7 @@ static func _mat(key: String) -> StandardMaterial3D:
 			m.albedo_color = Color(0.92, 0.95, 1.0)
 			m.emission_enabled = true
 			m.emission = Color(0.85, 0.92, 1.0)
-			m.emission_energy_multiplier = 0.95
+			m.emission_energy_multiplier = 1.35 # PHASE11 headlights readable daytime
 			m.roughness = 0.16
 		"tailbar":
 			# WS-D natural2: lit red lens, readable on Low (no glow
@@ -53,7 +53,7 @@ static func _mat(key: String) -> StandardMaterial3D:
 			m.albedo_color = Color(0.40, 0.025, 0.025)
 			m.emission_enabled = true
 			m.emission = Color(0.85, 0.04, 0.04)
-			m.emission_energy_multiplier = 0.85
+			m.emission_energy_multiplier = 1.45 # PHASE11 tail lights readable from chase cam
 			m.roughness = 0.16
 		"disc":
 			m.albedo_color = Color(0.42, 0.44, 0.47)

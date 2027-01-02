@@ -64,8 +64,8 @@ const GRUNT_DB: float = -15.0         # pain grunt, probability-gated
 const GRUNT_CHANCE_HEAVY: float = 0.4
 const GRUNT_CHANCE_FALL: float = 0.5
 const GUNSHOT_DB: float = -6.0         # loud but not clipping the mix
-const SIREN_DB: float = -12.0          # spatial, unit_size below
-const HORN_DB: float = -10.0
+const SIREN_DB: float = -14.0 # PHASE11 siren under engine/voice          # spatial, unit_size below
+const HORN_DB: float = -12.0 # PHASE11
 const CRASH_DB: float = -8.0
 const STINGER_DB: float = -12.0
 const UI_DB: float = -16.0
@@ -73,9 +73,9 @@ const PASSBY_DB: float = -12.0
 # Slice F: recorded tire skid (BigSoundBank CC0, Assets/Audio/SliceF/,
 # credits in CREDITS.md). Loop RMS -18 dBFS; gain follows drift/hard
 # brake intensity, pitch rises slightly with speed. No synth.
-const SKID_DB: float = -13.0
-const BRAKE_SCREECH_DB: float = -11.0
-const PED_REACT_DB: float = -13.0
+const SKID_DB: float = -16.0 # PHASE11 skid mean -18dBFS was loud
+const BRAKE_SCREECH_DB: float = -14.0 # PHASE11
+const PED_REACT_DB: float = -11.0 # PHASE11 reaction audible
 const PED_REACT_COOLDOWN: float = 1.4
 
 # ------------------------------------------------- radio/engine mix balance

@@ -229,7 +229,7 @@ var _cam_aim_blend: float = 0.0
 # of the head/torso from directly behind (sweep B framing with the
 # PROF4 inboard grip pose; long-gun 2.15 / 0.68 untouched).
 var pistol_aim_cam_dist: float = 2.15 # PHASE2 (U11): was 2.50 — pistol too small to read in aim frame
-var pistol_aim_cam_shoulder: float = 0.48 # PHASE2 (U11): was 0.65 — gun sat far left of crosshair line
+var pistol_aim_cam_shoulder: float = 0.05 # PHASE11 was 0.48 gun x368 vs crosshair 640 # PHASE2 (U11): was 0.65 — gun sat far left of crosshair line
 var _touch_controls_ref: Node = null # PROF WS-B cached lookups
 var _cam_director_ref: Node = null # PHASE2 fight framing
 var _cam_fight_blend: float = 0.0 # PHASE2 (U13) melee pull-back
@@ -1507,7 +1507,7 @@ func _update_hero_camera(delta: float) -> void:
 	if _weapon_rig_ref != null and _weapon_rig_ref.has_method("current_weapon"):
 		if int(_weapon_rig_ref.call("current_weapon")) in [2, 3, 5]:
 			aim_dist = 2.15
-			aim_shoulder = 0.68
+			aim_shoulder = 0.50 # PHASE11 long gun toward crosshair
 	want_dist = lerpf(want_dist, aim_dist, _cam_aim_blend)
 	var want_shoulder := lerpf(CAM_SHOULDER, aim_shoulder, _cam_aim_blend)
 	# PHASE2 (U13/U17): melee pulls back + rises so bench/planter/

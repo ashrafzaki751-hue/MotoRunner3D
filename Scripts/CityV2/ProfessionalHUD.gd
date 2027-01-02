@@ -728,7 +728,7 @@ func _draw_speedo() -> void:
 		draw_line(c + d * (r - 20.0), c + d * (r - 15.0),
 			Color(1, 1, 1, 0.55), 2.0, true)
 	_num_text(str(int(round(spd))), c + Vector2(0, 2), 36, Color.WHITE)
-	_num_text("km/h", c + Vector2(0, 28), 14, Color(0.80, 0.87, 0.94))
+	_num_text("km/h", c + Vector2(0, 30), 16, Color(0.80, 0.87, 0.94))
 	# Fuel + vehicle condition mini-bars under the dial.
 	_mini_bar(c + Vector2(-46, 60), 92.0, float(_s.get("fuel_pct", 100.0)) / 100.0,
 		Color(1.0, 0.72, 0.25), Localization.t("Fuel", "Fuel"))
@@ -739,8 +739,8 @@ func _draw_speedo() -> void:
 func _mini_bar(pos: Vector2, w: float, frac: float, col: Color, label: String) -> void:
 	draw_rect(Rect2(pos, Vector2(w, 7)), Color(0, 0, 0, 0.55))
 	draw_rect(Rect2(pos, Vector2(w * clampf(frac, 0.0, 1.0), 7)), col)
-	draw_string(_font, pos + Vector2(-52, 8), label,
-		HORIZONTAL_ALIGNMENT_RIGHT, 46, 11, Color(0.88, 0.92, 0.97))
+	draw_string(_font, pos + Vector2(-58, 9), label,
+		HORIZONTAL_ALIGNMENT_RIGHT, 52, 13, Color(0.88, 0.92, 0.97))
 
 func _arc_line(c: Vector2, r: float, a0: float, a1: float, frac: float,
 		col: Color, width: float) -> void:
@@ -1485,7 +1485,7 @@ func _arbiter_tick() -> void:
 			var ticker_dup: bool = n == "NewsTicker" and (_mission_visible() \
 					or fb_shown or (turf != null and turf.is_visible_in_tree()))
 			# PROF15 wsB: phone/action discs idle at half alpha.
-			var idle_a := 0.38 if n in ["LivingPhoneBtn", \
+			var idle_a := 0.0 if n in ["LivingPhoneBtn", \
 					"LivingActionBtn"] else 1.0
 			c.modulate.a = 0.0 if (combat or ticker_dup) else idle_a
 			if c is Button:

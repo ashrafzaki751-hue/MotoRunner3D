@@ -871,8 +871,8 @@ func _build_objective_banner(layer: CanvasLayer) -> void:
 	_banner.anchor_right = 0.5
 	# SLICE A: the one top message, at the top; slimmer than the
 	# Phase-7 700x88 block that stacked under the DEFEND chip.
-	_banner.offset_left = -320
-	_banner.offset_right = 320
+	_banner.offset_left = -280 # PHASE11 narrower top pill
+	_banner.offset_right = 280
 	_banner.offset_top = 10
 	_banner.offset_bottom = 78
 	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -964,8 +964,8 @@ func _update_banner() -> void:
 	var clock := ""
 	if timed:
 		var secs := maxi(0, int(ceil(_timer)))
-		clock = "   ⏱ %d:%02d" % [secs / 60, secs % 60]
-	_banner_lbl.text = "★ %s   %s %d/%d   💰 %d CR 🔥+%d%%%s\n%s %s · %d m" % [
+		clock = "   %d:%02d" % [secs / 60, secs % 60]
+	_banner_lbl.text = "★ %s   %s %d/%d   %d CR +%d%%%s\n%s %s · %d m" % [
 		_mfield(_active, "name").to_upper(), _pips().strip_edges(),
 		mini(_stage + 1, total), total, int(_active.get("reward", 0)),
 		streak_pct_next(), clock, _direction_arrow(target),

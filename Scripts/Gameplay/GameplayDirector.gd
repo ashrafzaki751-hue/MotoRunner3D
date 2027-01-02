@@ -2565,7 +2565,7 @@ func spawn_blood_realistic(pos: Vector3, dir: Vector3,
 			if float(s["t"]) > 3.5 and s["target"] == target:
 				wslot = s
 				break
-		var ws := 0.20 if heavy else 0.16
+		var ws := 0.27 if heavy else 0.22 # PHASE11 wound reads at 6-10m
 		if wslot.is_empty():
 			for i in range(_blood_wounds.size()):
 				var cand: Dictionary = _blood_wounds[
@@ -2634,7 +2634,7 @@ func spawn_blood_realistic(pos: Vector3, dir: Vector3,
 	# Irregular splat 0.58-0.80 m across (was 0.42-0.62 at alpha
 	# 0.62 near-black: invisible on asphalt at 10 m), x/z unequal,
 	# random yaw. Still far under the old rig rug (0.85x1.5 m).
-	var sx := _rng.randf_range(0.58, 0.80) * (1.18 if heavy else 1.0)
+	var sx := _rng.randf_range(0.72, 0.98) * (1.18 if heavy else 1.0)
 	var sz := sx * _rng.randf_range(0.68, 0.95)
 	gslot["sx"] = sx
 	gslot["sz"] = sz
