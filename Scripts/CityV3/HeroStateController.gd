@@ -456,7 +456,7 @@ func _clamp_entry_cam_pos(car: TrafficVehicleV4, pos: Vector3) -> Vector3:
 	if not hit.is_empty():
 		var hp: Vector3 = hit["position"]
 		var dir := (to - from).normalized()
-		var d := maxf(from.distance_to(hp) - 0.30, 2.2) # keep hero+door framed, never inside the car
+		var d := maxf(from.distance_to(hp) - 0.30, 1.4) # PHASE10: never push through wall to keep framing (was 2.2)
 		return from + dir * d
 	return pos
 
@@ -493,7 +493,7 @@ func _update_car_camera(delta: float) -> void:
 		var desired := active_car.global_position + back_dir * cam_dist + Vector3(0.0, cam_h + _car_cam_lift, 0.0)
 		var space := active_car.get_world_3d().direct_space_state if active_car.get_world_3d() else null
 		if space != null:
-			var q := PhysicsRayQueryParameters3D.create(pivot_world, desired, 1)
+			var q := PhysicsRayQueryParameters3D.create(pivot_world, desired, 1 | 16) # PHASE10 foliage/facade proxies too
 			q.exclude = [active_car.get_rid(), hero.get_rid()]
 			var hit := space.intersect_ray(q)
 			# Selftest fix: the bridge deck / ramp slabs (group
@@ -515,8 +515,11 @@ func _update_car_camera(delta: float) -> void:
 				var safe_vec := hit_pos - pivot_world
 				# Program 7 item 1: never pull inside the car body
 				# (was 1.6 m from pivot = on the roof/in the cabin).
-				var dist := maxf(safe_vec.length() - 0.35, 3.4)
+				# PHASE10: was max(...,3.4) which pushed the camera
+				# THROUGH a closer wall/roof. Never beyond the hit.
+				var dist := clampf(safe_vec.length() - 0.35, 1.6, 99.0)
 				desired = pivot_world + safe_vec.normalized() * dist
+				desired.y = maxf(desired.y, active_car.global_position.y + 1.9)
 		desired.y = maxf(desired.y, active_car.global_position.y + 1.6)
 		# Asymmetric follow: pull in fast for walls, ease back out.
 		var cur_d := car_cam.global_position.distance_to(pivot_world)

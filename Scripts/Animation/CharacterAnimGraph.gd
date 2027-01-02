@@ -556,6 +556,8 @@ func gait_label() -> String:
 	# point, so label by real speed when anchors are in use.
 	if not _anchors.is_empty():
 		var spd := _last_speed_local.length()
+		if spd <= 0.35:
+			return "TurnInPlace" if absf(_last_turn_rate) > 0.35 else "Idle" # PHASE10 stop label
 		if spd > 6.0:
 			return "Sprint"
 		if spd > 3.4:
@@ -650,8 +652,8 @@ func setup(model_root: Node3D, player: AnimationPlayer,
 	_add_anim_node(bt, "full_shot_anim", "wsb/Punch_Jab", Vector2(880, 220))
 	bt.add_node("full_shot_ts", AnimationNodeTimeScale.new(), Vector2(1040, 220))
 	var full_shot := AnimationNodeOneShot.new()
-	full_shot.fadein_time = 0.07
-	full_shot.fadeout_time = 0.18
+	full_shot.fadein_time = 0.09 # PHASE10 U30 lean snap softened (blend timing only)
+	full_shot.fadeout_time = 0.26
 	bt.add_node("full_shot", full_shot, Vector2(1100, 0))
 	bt.connect_node("loco_ts", 0, "loco_sm")
 	bt.connect_node("action_blend", 0, "loco_ts")
@@ -763,7 +765,7 @@ func set_locomotion(speed_local: Vector2, turn_rate: float = 0.0) -> void:
 		var by := _anchor_blend_y(absf(speed_local.y)) \
 				* signf(speed_local.y) if speed_local.y >= 0.0 \
 				else -absf(speed_local.y) * 1.04
-		_blend_target = Vector2(speed_local.x * 0.93, by)
+		_blend_target = Vector2(speed_local.x * 0.93 * clampf(1.15 - absf(turn_rate) * 0.18, 0.45, 1.0), by) # PHASE10 U29 lateral damp while turning (blend only)
 		var spd := speed_local.length()
 		if spd > 0.08 and _blend_target.length() > 0.05:
 			# Anchors may carry an explicit TimeScale (3rd element)
@@ -798,8 +800,8 @@ func set_locomotion(speed_local: Vector2, turn_rate: float = 0.0) -> void:
 		# CC0 libraries (stated plainly); step sideways-forward in
 		# the turn direction at a cadence matched to yaw rate
 		# instead of pivoting frozen or marching forward.
-		_blend_target = Vector2(signf(turn_rate) * 0.85, 0.55)
-		_ts_target = clampf(absf(turn_rate) * 0.55, 0.70, 1.80)
+		_blend_target = Vector2(signf(turn_rate) * 0.38, 0.95) # PHASE10 U29: walk-dominant turn, strafe point arms-wide
+		_ts_target = clampf(absf(turn_rate) * 0.50, 0.70, 1.35)
 
 func blend_position() -> Vector2:
 	return _blend_pos
@@ -915,7 +917,7 @@ func _process(delta: float) -> void:
 	# Smooth blend travel: gait changes crossfade through the
 	# BlendSpace instead of snapping between clips; synced points
 	# keep foot phase aligned while travelling.
-	var rate := clampf(7.5 * delta, 0.0, 1.0)
+	var rate := clampf((11.0 if _blend_target.length() < 0.30 else 7.5) * delta, 0.0, 1.0) # PHASE10 stop settles to idle
 	_blend_pos = _blend_pos.lerp(_blend_target, rate)
 	tree.set("parameters/loco_sm/Locomotion/blend_position", _blend_pos)
 	var cur_ts := float(tree.get("parameters/loco_ts/scale"))

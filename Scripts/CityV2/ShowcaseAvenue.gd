@@ -1835,6 +1835,24 @@ func _cam_proxy(parent: Node3D, pos: Vector3, radius: float, height := 0.0) -> v
 	body.add_child(col)
 	parent.add_child(body)
 
+# PHASE10: camera-only facade proxies (layer 16). Showcase podium/
+# tower fronts are visual-only batched geometry with no collision,
+# so camera rays passed through and parked inside the facade
+# (tan screen). Thin proxy walls on the facade lines pull the
+# camera in; hero physics ignores layer 16.
+func _cam_wall_proxy(parent: Node3D, pos: Vector3, size: Vector3) -> void:
+	var body := StaticBody3D.new()
+	body.name = "CamFacadeProxy"
+	body.collision_layer = 16
+	body.collision_mask = 0
+	body.position = pos
+	var col := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = size
+	col.shape = box
+	body.add_child(col)
+	parent.add_child(body)
+
 func _p4_prop(parent: Node3D, path: String, pos: Vector3, yaw_deg: float, scl: float) -> void:
 	var ps = load(path)
 	if ps == null:
@@ -1859,6 +1877,12 @@ func _build_phase4() -> void:
 	var root := Node3D.new()
 	root.name = "CityPhase4Props"
 	add_child(root)
+	# PHASE10 facade camera proxies: west/east avenue fronts +
+	# E-W street fronts (facade lines probed in _build_prof10/_build_street).
+	_cam_wall_proxy(root, Vector3(535.9, 3.5, -100), Vector3(1.4, 7.0, 190.0)) # incl. awning volume
+	_cam_wall_proxy(root, Vector3(564.1, 3.5, -100), Vector3(1.4, 7.0, 190.0))
+	_cam_wall_proxy(root, Vector3(562, 3.5, -188.4), Vector3(118.0, 7.0, 1.4))
+	_cam_wall_proxy(root, Vector3(562, 3.5, -163.6), Vector3(118.0, 7.0, 1.4))
 	var B := "res://Assets/City/Phase4/"
 	# hero coffee cart + saturated shop dressing on the blank wall sidewalk
 	_p4_prop(root, B + "CoffeeCart_01/CoffeeCart_01_1k.gltf", Vector3(543, 0.12, -159.6), 180.0, 1.35)

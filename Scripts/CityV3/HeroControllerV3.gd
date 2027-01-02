@@ -205,12 +205,12 @@ var _cam_pitch: float = -0.16 # SLICE A: more road ahead, less top-down
 # pull-in with a hard minimum distance so it can never enter the
 # hero or the ground. Pitch sign: negative = camera above looking
 # down, positive = camera low looking up.
-const CAM_PITCH_MIN := -0.85 # high camera looking down
+const CAM_PITCH_MIN := -0.58 # PHASE10: was -0.85 (top-down frame break vs reference)
 const CAM_PITCH_MAX := 0.12 # low camera, still ~1.0 m above feet
-const CAM_DIST := 3.60 # PHASE7: hero larger/readable like reference (was 3.85)
-const CAM_DIST_SPRINT := 4.30 # PHASE7: keep hero large at sprint (was 4.55)
+const CAM_DIST := 3.25 # PHASE10: hero larger like reference (PHASE7 3.60 read small)
+const CAM_DIST_SPRINT := 3.95 # PHASE10: keep hero large at sprint (was 4.30)
 const CAM_DIST_AIM := 1.95 # PROF2 WS-B: closer over-shoulder, hero+gun readable
-const CAM_MIN_DIST := 0.55 # PHASE2 (U02): was 1.30 — backed to a wall/hedge the camera sat INSIDE it; close pull-in beats a screen of wall/leaves
+const CAM_MIN_DIST := 0.85 # PHASE10: was 0.55 (hero-head interior close-up) # PHASE2 (U02): was 1.30 — backed to a wall/hedge the camera sat INSIDE it; close pull-in beats a screen of wall/leaves
 const CAM_SHOULDER := 0.22
 const CAM_SHOULDER_AIM := 0.50 # PROF2 WS-B: less lateral offset, hands nearer crosshair line
 const CAM_PIVOT_H := 1.55
@@ -1133,7 +1133,7 @@ func _physics_process(delta: float) -> void:
 		if move_dir.length_squared() > 0.01 and _face_lock_t <= 0.0:
 			var target_yaw := atan2(-move_dir.x, -move_dir.z)
 			var diff := angle_difference(model_root.rotation.y, target_yaw)
-			var max_rate := lerpf(5.6, 3.1, smoothstep(walk_speed, run_speed, hspd_now)) # WS-A: no snap rotation; sprint turns are wide arcs
+			var max_rate := lerpf(4.0, 3.1, smoothstep(walk_speed, run_speed, hspd_now)) # PHASE10 U29 turn arc, no snap/strafe arms # WS-A: no snap rotation; sprint turns are wide arcs
 			var want_vel := clampf(diff * 8.5, -max_rate, max_rate)
 			_yaw_vel = move_toward(_yaw_vel, want_vel, 30.0 * delta)
 			var step := _yaw_vel * delta
@@ -1305,8 +1305,12 @@ func _update_locomotion_and_jump_pose(delta: float) -> void:
 					or (_air_time > LONG_FALL_AIR_TIME \
 						and velocity.y < 0.0)
 			var ledge_fall := not _jump_initiated \
-					and velocity.y < -2.0
-			if long_fall or ledge_fall or _falling_clip_on:
+					and velocity.y < -3.8 and _air_time > 0.30 # PHASE10 U29: kerb/step drops must not fire FallingIdle arms-wide
+			if not _jump_initiated and _air_time <= 0.30 and velocity.y > -3.8:
+				# PHASE10: kerb/step airborne blip keeps locomotion clip.
+				anim_graph.set_action_loop("", 0.0, 1.0, 9.0)
+				_set_locomotion_from_velocity()
+			elif long_fall or ledge_fall or _falling_clip_on:
 				if not _falling_clip_on:
 					_falling_clip_on = true
 					anims_played["FallingIdle"] = \
@@ -1329,9 +1333,10 @@ func _update_locomotion_and_jump_pose(delta: float) -> void:
 				anim_graph.set_action_loop("mix/Jump", 1.0,
 						JUMP_AIR_TS, 9.0)
 				_current_anim = "Jump"
-			anim_graph.set_locomotion(Vector2.ZERO)
+			if _jump_initiated or _air_time > 0.30 or velocity.y <= -3.8:
+				anim_graph.set_locomotion(Vector2.ZERO)
 		else: # LANDING
-			if phase_changed:
+			if phase_changed and _peak_fall_speed > 3.5: # PHASE10 small step-down: no landing crouch pose
 				anim_graph.oneshot_full("mix/Landing", LANDING_TS)
 				anims_played["Landing"] = \
 						anims_played.get("Landing", 0) + 1
@@ -1446,7 +1451,8 @@ func _update_hero_camera(delta: float) -> void:
 	# Hero must never stay hidden on foot (stuck interior-cam hide).
 	if control_enabled and not visible:
 		visible = true
-	_cam_pitch = clampf(_cam_pitch, CAM_PITCH_MIN, CAM_PITCH_MAX)
+	var _inside := str(InteriorManager.inside_id) != ""
+	_cam_pitch = clampf(_cam_pitch, -0.42 if _inside else CAM_PITCH_MIN, CAM_PITCH_MAX) # PHASE10 interior roof/head clamp
 	_cam_yaw = wrapf(_cam_yaw, -PI, PI)
 	# PROF WS-B ROOT CAUSE (pistol hidden in aim from behind): the
 	# over-shoulder aim camera only ever triggered on desktop RMB —
@@ -1471,6 +1477,9 @@ func _update_hero_camera(delta: float) -> void:
 	# player is not steering blind after a look-around. Slow enough
 	# to never fight input; aiming/manual look always wins.
 	_cam_manual_t = maxf(_cam_manual_t - delta, 0.0)
+	if control_enabled and not aiming and not swim_mode \
+			and _cam_manual_t <= 0.0 and hspd > 2.5:
+		_cam_pitch = lerpf(_cam_pitch, -0.16, clampf(0.9 * delta, 0.0, 1.0)) # PHASE10 horizon return
 	if control_enabled and not aiming and not swim_mode \
 			and _cam_manual_t <= 0.0 and hspd > 4.5:
 		var travel_yaw := atan2(-velocity.x, -velocity.z)
@@ -1519,7 +1528,7 @@ func _update_hero_camera(delta: float) -> void:
 	if _cam_fight_blend > 0.0 and _cam_aim_blend < 0.5:
 		want_dist = lerpf(want_dist, CAM_DIST_SPRINT, _cam_fight_blend)
 	if str(InteriorManager.inside_id) != "":
-		want_dist = minf(want_dist, 2.90)
+		want_dist = minf(want_dist, 2.65) # PHASE10 mezzanine framing
 		want_shoulder = lerpf(want_shoulder, 0.05, 0.8)
 	_cam_shoulder_smooth = lerpf(_cam_shoulder_smooth, want_shoulder, clampf(8.0 * delta, 0.0, 1.0))
 	# PROF WS-B recoil camera micro-kick: pitch rides the WeaponRig
@@ -1566,9 +1575,10 @@ func _update_hero_camera(delta: float) -> void:
 	var allowed := want_dist
 	var world := get_world_3d()
 	if world != null:
-		var offsets := [Vector3.ZERO, Vector3(0.28, 0, 0),
-			Vector3(-0.28, 0, 0), Vector3(0, 0.28, 0),
-			Vector3(0, -0.28, 0)]
+		var offsets := [Vector3.ZERO, Vector3(0.38, 0, 0),
+			Vector3(-0.38, 0, 0), Vector3(0, 0.22, 0),
+			Vector3(0, -0.22, 0), Vector3(0.27, 0.16, 0),
+			Vector3(-0.27, 0.16, 0)] # vertical narrow: low furniture must not pull cam to head # PHASE10 wider sphere-cast approx
 		for off in offsets:
 			var o: Vector3 = basis_cam * off
 			var q := PhysicsRayQueryParameters3D.create(
@@ -1587,14 +1597,46 @@ func _update_hero_camera(delta: float) -> void:
 			if not hit.is_empty():
 				var hit_pos: Vector3 = hit["position"]
 				allowed = minf(allowed, clampf(
-					pivot_world.distance_to(hit_pos) - 0.30,
-					CAM_MIN_DIST, want_dist))
+					pivot_world.distance_to(hit_pos) - 0.38, # PHASE10 margin
+					(1.15 if _inside else CAM_MIN_DIST), want_dist)) # PHASE10 interior head-frame floor
 	# Asymmetric smoothing: snap in for walls, ease back out.
 	var rate := 22.0 if allowed < _cam_dist_smooth - 0.4 else (13.0 if allowed < _cam_dist_smooth else 6.5)
 	_cam_dist_smooth = lerpf(_cam_dist_smooth, allowed, clampf(rate * delta, 0.0, 1.0))
-	_cam_dist_smooth = clampf(_cam_dist_smooth, CAM_MIN_DIST, CAM_DIST_SPRINT)
-	var cam_pos := pivot_world + basis_cam * Vector3(_cam_shoulder_smooth, 0.0, _cam_dist_smooth)
+	_cam_dist_smooth = clampf(_cam_dist_smooth, 1.15 if _inside else CAM_MIN_DIST, CAM_DIST_SPRINT)
+	# PHASE10: pulled-in camera slides shoulder/up so the hero head
+	# never fills the frame (interior/wall close-up break).
+	var pull_in := clampf((1.35 - _cam_dist_smooth) / 0.8, 0.0, 1.0)
+	var cam_pos := pivot_world + basis_cam * Vector3(
+		_cam_shoulder_smooth + 0.80 * pull_in, 0.45 * pull_in, _cam_dist_smooth)
 	cam_pos.y = maxf(cam_pos.y, global_position.y + (0.34 if swim_mode else CAM_MIN_H))
+	if world != null and not swim_mode:
+		# Ground guard (stairs/slope behind hero) + ceiling guard
+		# (roof/mezzanine slab above camera), passthrough excluded.
+		var gq := PhysicsRayQueryParameters3D.create(
+			cam_pos + Vector3(0, 0.25, 0), cam_pos + Vector3(0, -3.0, 0), 1)
+		gq.exclude = [get_rid()]
+		var ghit := world.direct_space_state.intersect_ray(gq)
+		if not ghit.is_empty():
+			var gy: float = (ghit["position"] as Vector3).y
+			if gy < cam_pos.y + 0.25:
+				cam_pos.y = maxf(cam_pos.y, gy + 0.45)
+		var cq := PhysicsRayQueryParameters3D.create(
+			pivot_world, cam_pos + Vector3(0, 1.2, 0), 1)
+		cq.exclude = [get_rid()]
+		var chit := world.direct_space_state.intersect_ray(cq)
+		var cguard := 0
+		while not chit.is_empty() and cguard < 3:
+			var co: Object = chit.get("collider")
+			if co is Node and (co as Node).is_in_group("cam_passthrough"):
+				cq.exclude.append(chit["rid"])
+				chit = world.direct_space_state.intersect_ray(cq)
+				cguard += 1
+			else:
+				break
+		if not chit.is_empty():
+			var cy: float = (chit["position"] as Vector3).y
+			if cy > pivot_world.y + 0.4:
+				cam_pos.y = minf(cam_pos.y, cy - 0.35)
 	# Preserve melee camera shake: MeleeSystem writes a small random
 	# cam.position offset while shaking (and ZERO otherwise — the
 	# original bug). A near-origin position here is that shake offset.
